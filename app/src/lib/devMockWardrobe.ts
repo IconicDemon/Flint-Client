@@ -65,6 +65,7 @@ export const MODELS: Record<string, { geometry: string; anchor: string; frames?:
   },
   pet: {
     anchor: "anchor_body",
+    frames: 4,
     side: "right",
     geometry: geometry("fox", [
       {
@@ -125,7 +126,7 @@ export function modelTexture(kind: string, hue: number, frames = 1): string {
     for (let y = 0; y < size; y++)
       for (let x = 0; x < size; x += 2) {
         const wave = Math.sin((x + y + f * 6) / 5);
-        g.fillStyle = `hsl(${hue} ${10 + wave * 4}% ${44 + wave * 8 + f * 6}%)`;
+        g.fillStyle = kind === "pet" ? `hsl(${hue} ${62 + wave * 8}% ${50 + wave * 8 + f * 5}%)` : `hsl(${hue} ${10 + wave * 4}% ${44 + wave * 8 + f * 6}%)`;
         g.fillRect(x, f * size + y, 2, 1);
       }
   return c.toDataURL("image/png");
@@ -225,7 +226,7 @@ function drawThumbnail(kind: string, hue: number): string {
 
 // ---------- the skin changer ----------
 
-type Saved = { id: string; name: string; source: "username" | "url"; origin: string; variant: "classic" | "slim"; legacy: boolean; addedAt: number };
+type Saved = { id: string; name: string; source: "username" | "url" | "file"; origin: string; variant: "classic" | "slim"; legacy: boolean; addedAt: number };
 const library = new Map<string, Saved[]>();
 const pngs = new Map<string, string>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -289,6 +290,17 @@ export async function skinLibraryCall(cmd: string, args: Record<string, any>): P
       pngs.set(id, png);
       const name = decodeURIComponent(value.split("/").pop()!.replace(/\.png.*$/i, "")) || new URL(value).host;
       const skin: Saved = { id, name, source: "url", origin: value, variant: "classic", legacy: false, addedAt: Date.now() };
+      library.set(uuid, [skin, ...list.filter((s) => s.id !== id)]);
+      return skin;
+    }
+    case "skin_library_upload": {
+      await sleep(300);
+      const bytes = new Uint8Array(args.bytes as number[]);
+      const png = `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`;
+      const id = hash(png);
+      pngs.set(id, png);
+      const name = String(args.name).replace(/.png$/i, "") || "Uploaded skin";
+      const skin: Saved = { id, name, source: "file", origin: name, variant: args.variant === "slim" ? "slim" : "classic", legacy: false, addedAt: Date.now() };
       library.set(uuid, [skin, ...list.filter((s) => s.id !== id)]);
       return skin;
     }

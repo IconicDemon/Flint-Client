@@ -37,6 +37,11 @@ public final class SocialLink implements FriendsClient.Source {
 	private static final int STORE_MILLIS = 45_000;
 	/** 300 friends, 200 requests and a chat's 50 messages of up to 1,000 characters fit with room to spare. */
 	private static final int MAX_FRIENDS_REPLY = 512 * 1024;
+	/**
+	 * The Store's lists (cosmetics, equip, emotes, storeCatalog, storeHome, creator): every animated cape's manifest names all
+	 * its strips (the production catalog's 22 take about 270 KB), and the launcher sends them all (store/game.rs, 1.0.5).
+	 */
+	static final int MAX_STORE_REPLY = 4 * 1024 * 1024;
 	/** An item's picture: a PNG of up to 1 MiB as base64. */
 	private static final int MAX_ART_REPLY = 1_500_000;
 	static final int MAX_ART_BYTES = 1024 * 1024;
@@ -164,9 +169,20 @@ public final class SocialLink implements FriendsClient.Source {
 	 * community catalog's {@code requirement.type}: {@code discord_member}, {@code discord_booster}, {@code first_launch}…);
 	 * null for one for sale.
 	 */
+	/**
+	 * {@code priceMinor} and {@code currency}: a locked item's real-money price in the Store's catalog (minor units of the ISO
+	 * 4217 {@code currency}: 499 USD is $4.99), or -1 and null when the Store sells it for no money (and from a Flint app before
+	 * 1.0.5); {@code price} is its Merit price (-1: none).
+	 */
 	public record Item(String id, String name, String kind, boolean gift, @Nullable String giftFrom, boolean test, long art,
 		@Nullable JsonObject animation, boolean owned, long price, long addedAt, @Nullable JsonObject model, @Nullable String unlock,
-		@Nullable String slug) {
+		@Nullable String slug, long priceMinor, @Nullable String currency) {
+		public Item(String id, String name, String kind, boolean gift, @Nullable String giftFrom, boolean test, long art,
+			@Nullable JsonObject animation, boolean owned, long price, long addedAt, @Nullable JsonObject model, @Nullable String unlock,
+			@Nullable String slug) {
+			this(id, name, kind, gift, giftFrom, test, art, animation, owned, price, addedAt, model, unlock, slug, -1, null);
+		}
+
 		public Item(String id, String name, String kind, boolean gift, @Nullable String giftFrom, boolean test, long art,
 			@Nullable JsonObject animation, boolean owned, long price, long addedAt, @Nullable JsonObject model, @Nullable String unlock) {
 			this(id, name, kind, gift, giftFrom, test, art, animation, owned, price, addedAt, model, unlock, null);
@@ -406,7 +422,238 @@ public final class SocialLink implements FriendsClient.Source {
 	public Cosmetics cosmetics(String playing) throws LinkException {
 		JsonObject fields = new JsonObject();
 		fields.addProperty("playing", playing);
-		return readCosmetics(link.request("cosmetics", fields, STORE_MILLIS, MAX_FRIENDS_REPLY));
+		return readCosmetics(link.request("cosmetics", fields, STORE_MILLIS, MAX_STORE_REPLY));
+	}
+
+	// ---------- the in-game Flint Store (gamelink ops wallet, storeCatalog, storeHome, creators, creator, storeArt, storeBuy,
+	// giftLink); each answers an error while the Flint app has no such op, and the Store screen shows what it can without it ----------
+
+	/** A Store creator: handle, name, accent (0: none), bio, social link labels, item count, avatar and banner art ids, item ids. */
+	public record Creator(String handle, String name, int accent, String bio, List<String> links, long items, @Nullable String avatar,
+		@Nullable String banner, List<String> preview) {
+	}
+
+	/** One creator's storefront: the creator and its items (the Store's, owned ones included), newest first. */
+	public record Storefront(Creator creator, List<Item> items) {
+	}
+
+	/** The Store's home: its banners (turning every {@code rotateMillis}), its featured items' ids, its collections. */
+	public record StoreHome(List<Banner> banners, List<String> featured, List<Collection> collections, long rotateMillis) {
+	}
+
+	/** A home banner: its art (16:9) and what a click opens: a collection (its slug), an item (its id), or a Store page. */
+	public record Banner(String title, String art, @Nullable String collection, @Nullable String item, @Nullable String url) {
+	}
+
+	/** A Store collection: slug, title, its items' ids. */
+	public record Collection(String slug, String title, List<String> ids) {
+	}
+
+	/** The Store's catalog: every listed item, which of them the account owns, its collections. */
+	public record Catalog(List<Item> items, java.util.Set<String> owned, List<Collection> collections) {
+	}
+
+	/** A Merit purchase's answer: the balance after it. */
+	public record Bought(long balance) {
+	}
+
+	/** The account's Merit balance (as the Flint app shows it). */
+	public long wallet(String playing) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("playing", playing);
+		JsonObject reply = link.request("wallet", fields, STORE_MILLIS, MAX_FRIENDS_REPLY);
+		return Math.max(0, number(reply, "merits"));
+	}
+
+	/** Every item the Store lists, owned ones marked. */
+	public Catalog storeCatalog(String playing) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("playing", playing);
+		JsonObject reply = link.request("storeCatalog", fields, STORE_MILLIS, MAX_STORE_REPLY);
+		java.util.Set<String> owned = new java.util.HashSet<>();
+		for (JsonObject entry : objects(reply, "items", MAX_ITEMS)) {
+			String id = cosmeticId(string(entry, "id"));
+			if (id != null && bool(entry, "owned")) {
+				owned.add(id);
+			}
+		}
+		// Each collection's items: as the answer lists them, and as each item says it belongs.
+		List<Item> items = readItems(reply, "items", false);
+		Map<String, List<String>> members = new LinkedHashMap<>();
+		for (JsonObject entry : objects(reply, "items", MAX_ITEMS)) {
+			String id = cosmeticId(string(entry, "id"));
+			JsonElement in = entry.get("collections");
+			if (id != null && in != null && in.isJsonArray()) {
+				for (JsonElement slug : in.getAsJsonArray()) {
+					if (slug != null && slug.isJsonPrimitive() && slug.getAsJsonPrimitive().isString() && slug.getAsString().matches("[a-z0-9][a-z0-9-]{0,79}")) {
+						members.computeIfAbsent(slug.getAsString(), k -> new ArrayList<>()).add(id);
+					}
+				}
+			}
+		}
+		return new Catalog(items, java.util.Set.copyOf(owned), readCollections(reply, members));
+	}
+
+	private static List<Collection> readCollections(JsonObject reply, Map<String, List<String>> members) {
+		List<Collection> out = new ArrayList<>();
+		for (JsonObject entry : objects(reply, "collections", 60)) {
+			String slug = string(entry, "slug");
+			String title = string(entry, "title");
+			if (slug == null || !slug.matches("[a-z0-9][a-z0-9-]{0,79}") || title == null || title.isBlank()) {
+				continue;
+			}
+			List<String> ids = new ArrayList<>(ids(entry, "ids", 400));
+			for (String id : members.getOrDefault(slug, List.of())) {
+				if (!ids.contains(id)) {
+					ids.add(id);
+				}
+			}
+			out.add(new Collection(slug, clean(title, 60, false), List.copyOf(ids)));
+		}
+		return List.copyOf(out);
+	}
+
+	/** The Store's home page: banners and featured items. */
+	public StoreHome storeHome() throws LinkException {
+		JsonObject reply = link.request("storeHome", new JsonObject(), STORE_MILLIS, MAX_STORE_REPLY);
+		List<Banner> banners = new ArrayList<>();
+		for (JsonObject entry : objects(reply, "banners", 8)) {
+			String art = string(entry, "art");
+			String title = string(entry, "title");
+			String collection = string(entry, "collection");
+			String url = string(entry, "linkUrl");
+			if (art != null && art.matches("[A-Za-z0-9._:-]{1,120}")) {
+				banners.add(new Banner(title == null ? "" : clean(title, 80, false), art,
+					collection != null && collection.matches("[a-z0-9][a-z0-9-]{0,79}") ? collection : null, cosmeticId(string(entry, "linkCosmeticId")),
+					url != null && url.matches("https://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?/[^\s]{0,400}") ? url : null));
+			}
+		}
+		long rotate = number(reply, "rotateMs");
+		return new StoreHome(List.copyOf(banners), ids(reply, "featured", 24), readCollections(reply, Map.of()),
+			rotate >= 2000 && rotate <= 120_000 ? rotate : 7000);
+	}
+
+	/** The Store's partners: {@code available} false while the Store has none to show yet (its route isn't there). */
+	public record Partners(boolean available, List<Creator> list) {
+	}
+
+	/** The Flint Store's creators (its partners). */
+	public Partners creators() throws LinkException {
+		JsonObject reply = link.request("creators", new JsonObject(), STORE_MILLIS, MAX_FRIENDS_REPLY);
+		List<Creator> list = new ArrayList<>();
+		for (JsonObject entry : objects(reply, "creators", 200)) {
+			Creator c = readCreator(entry);
+			if (c != null) {
+				list.add(c);
+			}
+		}
+		JsonElement available = reply.get("available");
+		return new Partners(available == null || !available.isJsonPrimitive() || available.getAsBoolean(), List.copyOf(list));
+	}
+
+	/** One creator's storefront ({@code handle} as the creators list gave it). */
+	public Storefront creator(String handle, @Nullable String playing) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("handle", handle);
+		if (playing != null) {
+			fields.addProperty("playing", playing);
+		}
+		JsonObject reply = link.request("creator", fields, STORE_MILLIS, MAX_STORE_REPLY);
+		JsonElement one = reply.get("creator");
+		Creator c = one != null && one.isJsonObject() ? readCreator(one.getAsJsonObject()) : null;
+		if (c == null) {
+			throw new LinkException("invalid", false);
+		}
+		return new Storefront(c, readItems(reply, "items", false));
+	}
+
+	/** A Store picture: its type ("png" or "jpeg") and bytes. */
+	public record StoreArt(String type, byte[] bytes) {
+	}
+
+	/** A Store picture (a creator's avatar or banner, a home banner), fetched and checked by the Flint app. */
+	public StoreArt storeArt(String id) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("id", id);
+		JsonObject reply = link.request("storeArt", fields, STORE_MILLIS, MAX_ART_BYTES * 4 / 3 + 1024);
+		String type = string(reply, "type");
+		String data = string(reply, "data");
+		if (data == null) {
+			data = string(reply, "png");
+			type = "png";
+		}
+		if (data == null || data.length() > MAX_ART_BYTES * 4 / 3 + 8 || type == null || !type.matches("png|jpeg|jpg")) {
+			throw new LinkException("Flint sent a picture this game can't read.", false);
+		}
+		try {
+			return new StoreArt("jpg".equals(type) ? "jpeg" : type, Base64.getDecoder().decode(data));
+		} catch (IllegalArgumentException e) {
+			throw new LinkException("Flint sent a picture this game can't read.", false);
+		}
+	}
+
+	/** Buys {@code id} with Merit at {@code expectedPrice}; the Store's refusal (insufficient_coins, price_changed, ...) is thrown. */
+	public Bought storeBuy(String playing, String id, long expectedPrice) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("playing", playing);
+		fields.addProperty("id", id);
+		fields.addProperty("expectedPrice", expectedPrice);
+		JsonObject reply = link.request("storeBuy", fields, STORE_MILLIS, MAX_FRIENDS_REPLY);
+		return new Bought(Math.max(0, number(reply, "balance")));
+	}
+
+	/** The Store's gift page for {@code id} to {@code to} (a friend's Minecraft UUID; null: the page asks whom it is for). */
+	public String giftLink(String id, @Nullable String to) throws LinkException {
+		JsonObject fields = new JsonObject();
+		fields.addProperty("id", id);
+		if (to != null) {
+			fields.addProperty("to", to);
+		}
+		JsonObject reply = link.request("giftLink", fields, STORE_MILLIS, MAX_FRIENDS_REPLY);
+		String url = string(reply, "url");
+		if (url == null || !url.matches("https://[A-Za-z0-9.-]{1,120}(:[0-9]{1,5})?/[^\\s]{0,400}")) {
+			throw new LinkException("invalid", false);
+		}
+		return url;
+	}
+
+	static @Nullable Creator readCreator(JsonObject entry) {
+		String handle = string(entry, "handle");
+		if (handle == null || !handle.matches("[A-Za-z0-9_.-]{1,40}")) {
+			return null;
+		}
+		String name = string(entry, "name");
+		String accent = string(entry, "accent");
+		int rgb = accent != null && accent.matches("#[0-9A-Fa-f]{6}") ? 0xFF000000 | Integer.parseInt(accent.substring(1), 16) : 0;
+		String bio = string(entry, "bio");
+		List<String> links = new ArrayList<>();
+		for (JsonObject l : objects(entry, "links", 6)) {
+			String label = string(l, "label");
+			if (label != null && !label.isBlank()) {
+				links.add(clean(label, 40, false));
+			}
+		}
+		String avatar = string(entry, "avatar");
+		String banner = string(entry, "banner");
+		long count = entry.has("itemCount") ? number(entry, "itemCount") : number(entry, "items");
+		List<String> preview = ids(entry, "previewIds", 10);
+		return new Creator(handle, clean(name != null ? name : handle, 60, false), rgb, bio == null ? "" : clean(bio, 300, false),
+			List.copyOf(links), Math.max(0, count), avatar != null && avatar.matches("[A-Za-z0-9._:-]{1,120}") ? avatar : null,
+			banner != null && banner.matches("[A-Za-z0-9._:-]{1,120}") ? banner : null, preview.isEmpty() ? ids(entry, "preview", 10) : preview);
+	}
+
+	private static List<String> ids(JsonObject object, String key, int max) {
+		List<String> out = new ArrayList<>();
+		JsonElement list = object.get(key);
+		if (list != null && list.isJsonArray()) {
+			for (JsonElement e : list.getAsJsonArray()) {
+				String id = e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? cosmeticId(e.getAsString()) : null;
+				if (id != null && out.size() < max && !out.contains(id)) {
+					out.add(id);
+				}
+			}
+		}
+		return List.copyOf(out);
 	}
 
 	/** Wears {@code id} in {@code slot} (null: empties it); the items after it. */
@@ -417,7 +664,7 @@ public final class SocialLink implements FriendsClient.Source {
 		if (id != null) {
 			fields.addProperty("id", id);
 		}
-		return readCosmetics(link.request("equip", fields, STORE_MILLIS, MAX_FRIENDS_REPLY));
+		return readCosmetics(link.request("equip", fields, STORE_MILLIS, MAX_STORE_REPLY));
 	}
 
 	/** The account's badges and the one others see (the Flint app's {@code /me}); a list of nulls when it has none. */
@@ -477,7 +724,7 @@ public final class SocialLink implements FriendsClient.Source {
 			}
 		}
 		fields.add("slots", wheel);
-		return readCosmetics(link.request("emotes", fields, STORE_MILLIS, MAX_FRIENDS_REPLY));
+		return readCosmetics(link.request("emotes", fields, STORE_MILLIS, MAX_STORE_REPLY));
 	}
 
 	// ---------- the skin changer (the launcher's skin_library.rs) ----------
@@ -787,6 +1034,11 @@ public final class SocialLink implements FriendsClient.Source {
 				// The Store's slug: its item page (/cosmetics/<slug>/) is where "Get it in the Flint Store" goes.
 				String slug = string(entry, "slug");
 				String granted = string(entry, "grantedAt");
+				JsonElement minorJson = entry.get("priceMinor");
+				double minorValue = minorJson != null && minorJson.isJsonPrimitive() && minorJson.getAsJsonPrimitive().isNumber() ? minorJson.getAsDouble() : -1;
+				long minor = minorValue >= 0 && minorValue < 1e12 && minorValue == Math.rint(minorValue) ? (long) minorValue : -1;
+				String code = string(entry, "currency");
+				String currency = minor >= 0 && code != null && code.matches("[A-Z]{3}") ? code : null;
 				if (added == 0 && granted != null) {
 					try {
 						added = java.time.Instant.parse(granted).toEpochMilli();
@@ -801,7 +1053,9 @@ public final class SocialLink implements FriendsClient.Source {
 					price != null && price.isJsonPrimitive() && price.getAsJsonPrimitive().isNumber() ? Math.max(0, number(entry, "priceCoins")) : -1,
 					added, model != null && model.isJsonObject() ? model.getAsJsonObject() : null,
 					unlock != null && unlock.matches("[a-z_]{1,32}") ? unlock : null,
-					slug != null && slug.matches("[a-z0-9][a-z0-9-]{0,79}") ? slug : null));
+					slug != null && slug.matches("[a-z0-9][a-z0-9-]{0,79}") ? slug : null,
+					// The real-money price (a Flint app from 1.0.5 on), read leniently: both or neither, only for what isn't owned.
+					!owned && currency != null ? minor : -1, owned ? null : currency));
 			}
 		}
 		return List.copyOf(items);

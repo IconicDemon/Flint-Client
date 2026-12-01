@@ -179,9 +179,11 @@ s (?s)\t@Shadow\n\tprivate FontSet createFontSet\(.*?\n\t\}\n => \t@Shadow\n\t@F
 s FontSet set = createFontSet\(id, providers, Set\.of\(\)\); => FontSet set = new FontSet(textureManager, id);\n\t\t\tset.reload(providers, Set.of());
 
 file mixin/MinecraftMixin.java
-# 1.21.1's window keeps its GUI scale as a double.
+# 1.21.1's window keeps its GUI scale as a double. A half-step GUI scale (GUI Scale module) is handed to the window as the
+# fraction itself: Minecraft's GUI projection and every scissor here multiply by getGuiScale(), so the whole GUI then sits at
+# the fraction (given the whole step above, it drew 1.2x too large at 2.5: hotbar off screen, crosshair off centre).
 s Window;setGuiScale\(I\)V => Window;setGuiScale(D)V
-s private int flint\$guiScaleChosen\(int guiScale\) \{\n\t\tFontPreload\.guiScaleChosen\(guiScale\); => private double flint\$guiScaleChosen(double guiScale) {\n\t\tFontPreload.guiScaleChosen((int) guiScale);
+s private int flint\$guiScaleChosen\(int guiScale\) \{\n\t\tFontPreload\.guiScaleChosen\(guiScale\); => private double flint\$guiScaleChosen(double guiScale) {\n\t\tFontPreload.guiScaleChosen((int) guiScale);\n\t\tif (com.flintclient.client.platform.GuiScaleState.fractional() > 0) {\n\t\t\treturn com.flintclient.client.platform.GuiScaleState.fractional();\n\t\t}
 
 file mixin/feature/ChatListenerBubblesMixin.java
 s sender\.id\(\) => sender.getId()
@@ -257,6 +259,8 @@ file control/platform/Mc263Hitbox.java
 # The toggle key flips 1.21.1's hitbox switch, which the entity render dispatcher keeps.
 s import net\.minecraft\.client\.gui\.components\.debug\.DebugScreenEntries;\n =>
 s Minecraft\.getInstance\(\)\.debugEntries\.toggleStatus\(DebugScreenEntries\.ENTITY_HITBOXES\); => Minecraft.getInstance().getEntityRenderDispatcher().setRenderHitBoxes(!Minecraft.getInstance().getEntityRenderDispatcher().shouldRenderHitBoxes());
+s Minecraft\.getInstance\(\)\.debugEntries\.isCurrentlyEnabled\(DebugScreenEntries\.ENTITY_HITBOXES\) => Minecraft.getInstance().getEntityRenderDispatcher().shouldRenderHitBoxes()
+s McCompat\.mainCamera\(\)\.position\(\) => McCompat.mainCamera().getPosition()
 
 file control/platform/Mc263Fog.java
 s import net\.minecraft\.client\.renderer\.fog\.FogData; => import com.flintclient.client.compat.FogData;
@@ -278,7 +282,7 @@ s (public static @Nullable String reason\(ModuleState module, SettingDescriptor<
 
 file control/platform/Mc263LookMods.java
 # 1.21.1's getTexture loads an unregistered id from a file (and logs it missing): asked with a fallback instead.
-s textures\.getTexture\(WHITE\) instanceof DynamicTexture => textures.getTexture(WHITE, null) instanceof DynamicTexture
+s textures\.getTexture\(WHITE\) != made => textures.getTexture(WHITE, null) != made
 
 # ---------- Animations (Not Enough Animations) and Loot Beams on 1.21.1 ----------
 file control/platform/Mc263Animations.java
@@ -318,6 +322,8 @@ skip mixin/ncr/NcrLenientJsonParserMixin.java
 # 1.21.1 numbers player chat per sender, inside the signed chain: there is no global index to give back.
 skip mixin/ncr/NcrServerGameListenerAccessor.java
 skip mixin/fx/ColorGradeMixin.java
+# 1.21.6's GUI renderer: 1.21.1 has none; its window holds a half-step GUI scale itself (MinecraftMixin's rule above).
+skip mixin/feature/GuiRendererScaleMixin.java
 # Minecraft's own falling leaves (1.21.5): 1.21.1 has none, so Falling Leaves always drops its own.
 skip mixin/feature/FallingLeavesVanillaMixin.java
 # Render states and nametag submits: 1.21.1 has none; compat.state's stand-ins carry Flint's room, and EntityRendererMixin
@@ -498,3 +504,39 @@ s return super\.keyReleased\(event\); => return super.keyReleased(flint\$key, fl
 
 
 skip mixin/fx/PanelBlurMixin.java
+
+file control/platform/Mc263Streamer.java
+# Streamer Mode: 1.21.1 and older work F3's lines out every frame (no list to rebuild).
+s if \(mc\.debugEntries != null\) \{\n\t+mc\.debugEntries\.rebuildCurrentList\(\);\n\t+\} => // F3 reads showOnlyReducedInfo every frame here.
+
+# The Flint watermark: joining a server is ReceivingLevelScreen ("Loading terrain...") before 1.21.9 merged it into LevelLoadingScreen (1.19.x too).
+s-in control/platform/Mc263Watermark.java \|\| screen instanceof LevelLoadingScreen; => || screen instanceof LevelLoadingScreen || screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen;
+
+# Clip POV: 1.21.1 has its own copies of the POV overlay files (mc12101/java: 1.21.1's names and APIs), so 1.21.11's are left out.
+skip clips/pov/platform/Mc263Pov.java
+skip clips/pov/platform/Mc263PovViewer.java
+skip clips/pov/platform/PovCompat.java
+skip clips/pov/platform/PovScreen.java
+skip mixin/pov/PovBiomeAccessor.java
+skip mixin/pov/PovBlockMixin.java
+skip mixin/pov/PovChunkLoadMixin.java
+skip mixin/pov/PovFrameMixin.java
+skip mixin/pov/PovHudHideMixin.java
+skip mixin/pov/PovHandStateAccessor.java
+skip mixin/pov/PovAvatarAccessor.java
+skip mixin/pov/PovGameModeAccessor.java
+skip mixin/pov/PovLiveHudMixin.java
+skip mixin/pov/PovXpBarMixin.java
+skip mixin/pov/PovLevelMixin.java
+skip mixin/pov/PovListenerAccessor.java
+skip mixin/pov/PovMinecraftMixin.java
+skip mixin/pov/PovPlayerInfoMixin.java
+skip mixin/pov/PovTimeMixin.java
+skip mixin/pov/PovEntityDataMixin.java
+
+# Render quality's viewport hook is for the blaze3d GL backend (1.21.5 and newer); this line sets the viewport from the target's view size.
+skip mixin/fx/SuperSampleViewportMixin.java
+
+# Damage Tint: 1.21.1 has no mace smash damage type (1.21.2 added it); a melee hit from someone holding a mace is the mace kind.
+file control/platform/DamageKinds.java
+s source\.is\(DamageTypes\.MACE_SMASH\) => (source.getDirectEntity() instanceof LivingEntity flint\$attacker && flint\$attacker.getMainHandItem().is(net.minecraft.world.item.Items.MACE))

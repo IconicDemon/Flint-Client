@@ -36,6 +36,10 @@ public final class HudData {
 	public static final int OVERWORLD = Mc263HudData.OVERWORLD;
 	public static final int NETHER = Mc263HudData.NETHER;
 	public static final int OTHER = Mc263HudData.OTHER;
+	/** Weathers {@link #weather()} tells apart. */
+	public static final int CLEAR = 0;
+	public static final int RAIN = 1;
+	public static final int THUNDER = 2;
 	/** Item Counter's groups, in display order. */
 	public static final int ARROWS = Mc263GameData.ARROWS;
 	public static final int GOLDEN_APPLES = Mc263GameData.GOLDEN_APPLES;
@@ -242,6 +246,26 @@ public final class HudData {
 
 	public static int loadedChunks() {
 		return Mc263HudData.loadedChunks();
+	}
+
+	/** The world's weather ({@link #CLEAR}, {@link #RAIN} or {@link #THUNDER}), or -1 outside a world. */
+	public static int weather() {
+		return Mc263HudData.weather();
+	}
+
+	/** How many entities the game holds (F3's count), or -1 outside a world. */
+	public static int entityCount() {
+		return Mc263HudData.entityCount();
+	}
+
+	/** Free blocks between the player's head and the first solid block within {@code range} above, or -1 for none in range. */
+	public static int blocksAbove(int range) {
+		return Mc263HudData.blocksAbove(range);
+	}
+
+	/** The ender chest's 27 slots as last seen open on this server into {@code out}; false when it hasn't been opened yet. */
+	public static boolean enderChest(Object[] out) {
+		return Mc263HudData.enderChest(out);
 	}
 
 	/** {@link #OVERWORLD}, {@link #NETHER} or {@link #OTHER}. */

@@ -9,19 +9,24 @@ test("with the game closed an install is as before", () => {
   assert.deepEqual(liveInstall(false, []), { state: "closed" });
 });
 
-test("packs go into the running game; mods need a restart", () => {
-  assert.deepEqual(liveInstall(true, [item("resourcepack")]), { state: "live", packs: 1, datapack: false });
-  assert.deepEqual(liveInstall(true, [item("shader"), item("resourcepack")]), { state: "live", packs: 2, datapack: false });
-  assert.deepEqual(liveInstall(true, [item("datapack")]), { state: "live", packs: 0, datapack: true });
-  assert.deepEqual(liveInstall(true, [item("mod")]), { state: "blocked", reason: "mods" });
-  assert.deepEqual(liveInstall(true, [item("resourcepack"), item("mod")]), { state: "blocked", reason: "mods" });
+test("packs go into the running game; a mod goes in too and applies the next time the profile starts", () => {
+  assert.deepEqual(liveInstall(true, [item("resourcepack")]), { state: "live", packs: 1, datapack: false, nextStart: null });
+  assert.deepEqual(liveInstall(true, [item("shader"), item("resourcepack")]), { state: "live", packs: 2, datapack: false, nextStart: null });
+  assert.deepEqual(liveInstall(true, [item("datapack")]), { state: "live", packs: 0, datapack: true, nextStart: null });
+  assert.deepEqual(liveInstall(true, [item("mod")]), { state: "live", packs: 0, datapack: false, nextStart: "mods" });
+  assert.deepEqual(liveInstall(true, [item("resourcepack"), item("mod")]), { state: "live", packs: 1, datapack: false, nextStart: "mods" });
 });
 
-test("a shader pack that brings Iris says the shader loader is what needs the restart", () => {
-  assert.deepEqual(liveInstall(true, [item("shader"), item("mod", IRIS_PROJECT)]), { state: "blocked", reason: "iris" });
+test("a shader pack that brings Iris says the shader loader is what waits for the next start", () => {
+  assert.deepEqual(liveInstall(true, [item("shader"), item("mod", IRIS_PROJECT)]), { state: "live", packs: 1, datapack: false, nextStart: "iris" });
   // Iris with another mod, or Iris alone, is just mods.
-  assert.deepEqual(liveInstall(true, [item("shader"), item("mod", IRIS_PROJECT), item("mod")]), { state: "blocked", reason: "mods" });
-  assert.deepEqual(liveInstall(true, [item("mod", IRIS_PROJECT)]), { state: "blocked", reason: "mods" });
+  assert.equal((liveInstall(true, [item("shader"), item("mod", IRIS_PROJECT), item("mod")]) as { nextStart: string }).nextStart, "mods");
+  assert.equal((liveInstall(true, [item("mod", IRIS_PROJECT)]) as { nextStart: string }).nextStart, "mods");
+});
+
+test("a finished install with a mod says it applies at the next start", () => {
+  assert.equal(liveOutcome({ installed: ["AppleSkin"], live: { enable: false, datapack: false, applies: true, restart: true } }), "nextStart");
+  assert.equal(liveOutcome({ installed: ["A"], live: { enable: false, datapack: false, restart: false } }), "listed");
 });
 
 test("only mods are locked while the game runs", () => {

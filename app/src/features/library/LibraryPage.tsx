@@ -5,10 +5,10 @@ import { api, errorText, type Category, type InstalledItem, type LibraryHit, typ
 import { prefetchNext, rememberSource, sessionSource, SOURCE_NAME, SOURCES, unavailableOf, type ContentSource } from "../../lib/contentSource";
 import { ago, compact } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
+import { libraryResults, LIBRARY_PAGE, resultsKey, searchParams } from "../../lib/libraryResults";
 import { dependentsOf, installedByProject, uninstallItems, withoutItems } from "../../lib/libraryUninstall";
 import { removableWhileRunning } from "../../lib/livePacks";
 import { useSettings } from "../../lib/settings";
-import { sound } from "../../lib/sound";
 import { useStoreSelect } from "../../lib/store";
 import { loaderLabel, versionMeta } from "../../lib/versions";
 import { Button, EmptyState, IconButton, Segmented } from "../../ui/controls";
@@ -65,9 +65,7 @@ const SEARCH_DELAY = 220;
 /** The next page is fetched ahead once the player has stayed on a page this long (so paging and typing don't double requests). */
 const PREFETCH_AFTER = 700;
 
-const PAGE = 24;
-/** How many result pages the Library keeps for this session (the oldest go first). */
-const RESULTS_KEPT = 60;
+const PAGE = LIBRARY_PAGE;
 /** The Library's content kinds, in tab order (Partnerships isn't one). */
 const KINDS: LibraryKind[] = ["modpack", "mod", "resourcepack", "datapack", "shader"];
 const ANY = "__any__";
@@ -96,7 +94,13 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
     if (!nav) return;
     const place = () => {
       const active = nav.querySelector<HTMLElement>('.lib-tab[aria-selected="true"]');
-      setThumb((prev) => (active ? { x: active.offsetLeft, w: active.offsetWidth, ready: prev !== null } : null));
+      // Unchanged (the window resized, the tabs didn't move): the same state, so the page doesn't render again on every
+      // step of a window resize (it did, results and all).
+      setThumb((prev) => {
+        if (!active) return null;
+        const next = { x: active.offsetLeft, w: active.offsetWidth, ready: prev !== null };
+        return prev && prev.x === next.x && prev.w === next.w && prev.ready === next.ready ? prev : next;
+      });
     };
     place();
     const resized = new ResizeObserver(place);
@@ -126,8 +130,14 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   const [pageAt, setPageAt] = useState({ filters, page: 0 });
   const page = pageAt.filters === filters ? pageAt.page : 0;
   const setPage = (n: number) => setPageAt({ filters, page: n });
-  const [results, setResults] = useState<LibraryResults | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [results, setResults] = useState<LibraryResults | null>(() => {
+    // The view the page opens on, when this run already has it (fetched ahead after start-up, or seen on an earlier visit):
+    // shown in the first frame instead of placeholders, then checked again quietly as before.
+    const first = initialTab === "partners" ? null : (initialTab as LibraryKind);
+    const opening = store.profiles.find((p) => p.id === initialProfile) ?? null;
+    return first ? (libraryResults.get(resultsKey(source, searchParams(first, opening, "", "relevance", 0, NONE))) ?? null) : null;
+  });
+  const [loading, setLoading] = useState(() => results === null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [tags, setTags] = useState<Category[]>([]);
@@ -142,14 +152,15 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   const [owned, setOwned] = useState<{ profileId: string; items: InstalledItem[] } | null>(null);
   const [uninstall, setUninstall] = useState<Uninstall | null>(null);
   const [uninstalling, setUninstalling] = useState<string | null>(null);
-  const [assisting, setAssisting] = useState(false);
+  // "<profile>:<tab>:ai" (Repair's Ask Flint AI) opens with Flint AI showing.
+  const [assisting, setAssisting] = useState(target?.split(":")[2] === "ai");
   const request = useRef(0);
   /** Results seen this session, by site, tab, search and profile: shown at once when they come back into view. */
-  const resultsCache = useRef(new Map<string, LibraryResults>());
+  const resultsCache = useRef(libraryResults);
   /** The site and tab whose results are on screen (another's never stand in while one loads). */
   const shownView = useRef("");
   /** The sites and profiles whose other tabs were already loaded ahead. */
-  const warmed = useRef(new Set<string>());
+  const warmed = useRef(libraryResults.warmed);
   const listRef = useRef<HTMLDivElement>(null);
 
   const profile: Profile | null = profileId === ANY ? null : store.profiles.find((p) => p.id === profileId) ?? null;
@@ -208,18 +219,8 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   useEffect(() => {
     if (!kind) return;
     const id = ++request.current;
-    const paramsFor = (k: LibraryKind, offset: number, picked: string[]): LibrarySearchParams => ({
-      kind: k,
-      query: debounced,
-      index: sort,
-      offset,
-      limit: PAGE,
-      gameVersion: profile && k !== "modpack" ? profile.gameVersion : null,
-      loader: profile && k !== "modpack" ? profile.loader : k === "modpack" ? "fabric" : null,
-      categories: picked,
-    });
-    const keyOf = (p: LibrarySearchParams) =>
-      [source, p.kind, p.query, p.index, p.offset, p.categories.join(","), p.gameVersion ?? "", p.loader ?? ""].join("|");
+    const paramsFor = (k: LibraryKind, offset: number, picked: string[]) => searchParams(k, profile, debounced, sort, offset, picked);
+    const keyOf = (p: LibrarySearchParams) => resultsKey(source, p);
     const params = paramsFor(kind, page * PAGE, categories);
     const key = keyOf(params);
     // What was already seen this session shows at once (and is checked again quietly); another tab's or site's results
@@ -236,13 +237,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
     shownView.current = view;
     setError(null);
     const search = source === "curseforge" ? api.curseforgeSearch : api.librarySearch;
-    const remember = (k: string, r: LibraryResults) => {
-      if (unavailableOf(r)) return;
-      const cache = resultsCache.current;
-      cache.delete(k);
-      cache.set(k, r);
-      if (cache.size > RESULTS_KEPT) cache.delete(cache.keys().next().value!);
-    };
+    const remember = (k: string, r: LibraryResults) => resultsCache.current.remember(k, r);
     let ahead = 0;
     let others = 0;
     // A newer search makes this one's answer stale: it's dropped when it comes (request.current moved on).
@@ -317,10 +312,11 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
       );
       setOwned((o) => (o && o.profileId === job.profileId ? { ...o, items: withoutItems(o.items, job.items) } : o));
       toast({ tone: "success", title: t("workspace.toast.removedOne", { name: job.title }) });
-      store.touchContent(job.profileId);
     } catch (e) {
       toast({ tone: "danger", title: t("workspace.toast.failed"), body: errorText(e) });
     } finally {
+      // Re-read either way: a removal that failed partway already removed some of the files.
+      store.touchContent(job.profileId);
       setUninstalling(null);
     }
   };
@@ -392,7 +388,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
                 aria-expanded={assisting}
                 disabled={!aiProfile}
                 title={t(aiProfile ? "library.ai.hint" : "library.ai.needsProfile")}
-                onClick={() => (sound.play(assisting ? "tap" : "open"), setAssisting((a) => !a))}
+                onClick={() => setAssisting((a) => !a)}
               >
                 <FlintMark size={20} />
                 {t("library.ai.button")}

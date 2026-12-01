@@ -12,7 +12,6 @@ import java.nio.IntBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.menu.TitleScreen;
 import net.minecraft.client.gui.screen.menu.multiplayer.ConnectScreen;
@@ -147,15 +146,6 @@ public final class SwapEngine189 implements InstantSwap.Engine {
 	public String fit() {
 		Minecraft mc = mc();
 		return mc.width + "x" + mc.height + " GUI scale " + new net.minecraft.client.render.Window(mc).getScale() + " (options " + mc.options.guiScale + ")";
-	}
-
-	@Override
-	public CompletableFuture<Boolean> loadLive(Path jar) {
-		return HotLoader189.load(jar).thenApply(r -> {
-			Flint.LOG.info("Flint: {} {}", jar.getFileName(), r.loaded() ? "loaded live (" + r.renderThreadMs() + " ms on the render thread)"
-				: "can't load live (" + r.reason() + "): Instant Swap brings it in");
-			return r.loaded();
-		});
 	}
 
 	@Override

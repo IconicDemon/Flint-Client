@@ -21,12 +21,12 @@ public final class Window {
 		return Frame.windowGuiScale();
 	}
 
-	/** Its width in GUI units (1.8.9's scaled resolution: the pixels over the GUI scale, rounded up). */
+	/** Its width in GUI units (1.8.9's scaled resolution: the pixels over the GUI scale, rounded up; half steps included). */
 	public int getGuiScaledWidth() {
-		return (int) Math.ceil(getWidth() / (double) Math.max(1, getGuiScale()));
+		return Frame.windowGuiWidth();
 	}
 
 	public int getGuiScaledHeight() {
-		return (int) Math.ceil(getHeight() / (double) Math.max(1, getGuiScale()));
+		return Frame.windowGuiHeight();
 	}
 }

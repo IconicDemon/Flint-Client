@@ -19,8 +19,8 @@ public final class DailyRewards {
 	static final long REFRESH_MILLIS = 5 * 60_000L;
 	static final long RETRY_MILLIS = 30_000L;
 	/** After a claim the balance counts up to its new total: starting this long after the answer (as the Merits arrive), over COUNT_MILLIS. */
-	public static final long COUNT_DELAY_MILLIS = 450;
-	public static final long COUNT_MILLIS = 1100;
+	public static final long COUNT_DELAY_MILLIS = 250;
+	public static final long COUNT_MILLIS = 600;
 	/** A claim refused for a reason the server didn't say lasts all day: not offered again for this long. */
 	static final long REFUSED_MILLIS = 10 * 60_000L;
 	private static final long DAY_MILLIS = 86_400_000L;
@@ -66,8 +66,12 @@ public final class DailyRewards {
 	private @Nullable String refusal;
 	private long refusedUntil = Long.MIN_VALUE;
 	// ---------- answers, from the request threads ----------
-	private volatile RewardsClient.@Nullable Answer statusAnswer;
-	private volatile RewardsClient.@Nullable Answer claimAnswer;
+	private volatile @Nullable Reply statusAnswer;
+	private volatile @Nullable Reply claimAnswer;
+
+	/** An answer and the account it was asked for: one for an account the game no longer plays as is dropped. */
+	private record Reply(UUID account, RewardsClient.Answer answer) {
+	}
 
 	public DailyRewards(RewardsClient client, FlintPresence presence) {
 		this.client = client;
@@ -110,7 +114,8 @@ public final class DailyRewards {
 			asking = true;
 			lastAsk = now;
 			nextAsk = now + REFRESH_MILLIS;
-			client.status(account.id(), token).thenAccept(a -> statusAnswer = a);
+			UUID asked = account.id();
+			client.status(asked, token).thenAccept(a -> statusAnswer = new Reply(asked, a));
 		}
 	}
 
@@ -123,20 +128,30 @@ public final class DailyRewards {
 		}
 		claiming = true;
 		balanceBefore = rewards == null ? 0 : rewards.balance();
-		client.claim(account.id(), token).thenAccept(a -> claimAnswer = a);
+		UUID asked = account.id();
+		client.claim(asked, token).thenAccept(a -> claimAnswer = new Reply(asked, a));
 	}
 
 	private void take(long now) {
-		RewardsClient.Answer s = statusAnswer;
-		if (s != null) {
+		// Answers asked for another account (the game switched accounts meanwhile) are dropped: never shown as this one's.
+		FlintPresence.Account current = presence.account();
+		UUID playing = current == null ? null : current.id();
+		Reply sr = statusAnswer;
+		if (sr != null) {
 			statusAnswer = null;
 			asking = false;
-			accept(s, now);
+			if (sr.account().equals(playing)) {
+				accept(sr.answer(), now);
+			}
 		}
-		RewardsClient.Answer c = claimAnswer;
-		if (c != null) {
+		Reply cr = claimAnswer;
+		if (cr != null) {
 			claimAnswer = null;
 			claiming = false;
+			if (!cr.account().equals(playing)) {
+				return;
+			}
+			RewardsClient.Answer c = cr.answer();
 			boolean was = rewards != null && rewards.canClaim();
 			if (c.refusal() != null) {
 				// The server answered and said no (this network's daily limit, today's total, rewards switched off…): the button

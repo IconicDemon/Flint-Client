@@ -48,6 +48,8 @@ public final class MenuFeeds {
 
 	private final @Nullable MenuLink link;
 	private final Executor worker;
+	/** Pictures ({@link MenuArt}): their own workers, {@link #ART_WORKERS} at a time, so a page of icons comes together. */
+	private final Executor artWorker;
 	private final Queue<Runnable> answers = new ConcurrentLinkedQueue<>();
 	private final long[] nextAsk = new long[Feed.values().length];
 	private final boolean[] busy = new boolean[Feed.values().length];
@@ -62,24 +64,36 @@ public final class MenuFeeds {
 	private String version = "";
 
 	MenuFeeds(@Nullable MenuLink link, Executor worker) {
-		this.link = link;
-		this.worker = worker;
+		this(link, worker, worker);
 	}
 
-	/** The game's own: the game link and one worker thread. */
+	MenuFeeds(@Nullable MenuLink link, Executor worker, Executor artWorker) {
+		this.link = link;
+		this.worker = worker;
+		this.artWorker = artWorker;
+	}
+
+	/** How many pictures are asked for at once (the Library's icons, the menu's partner art and slides). */
+	static final int ART_WORKERS = 6;
+
+	private static ThreadPoolExecutor pool(int threads, String name) {
+		ThreadPoolExecutor pool = new ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+			Thread thread = new Thread(task, name);
+			thread.setDaemon(true);
+			return thread;
+		});
+		pool.allowCoreThreadTimeOut(true);
+		return pool;
+	}
+
+	/** The game's own: the game link, one worker thread for the feeds and {@link #ART_WORKERS} for pictures. */
 	public static MenuFeeds get() {
 		MenuFeeds feeds = shared;
 		if (feeds == null) {
 			synchronized (MenuFeeds.class) {
 				feeds = shared;
 				if (feeds == null) {
-					ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
-						Thread thread = new Thread(task, "Flint menu feeds");
-						thread.setDaemon(true);
-						return thread;
-					});
-					worker.allowCoreThreadTimeOut(true);
-					feeds = new MenuFeeds(MenuLink.get(), worker);
+					feeds = new MenuFeeds(MenuLink.get(), pool(1, "Flint menu feeds"), pool(ART_WORKERS, "Flint menu art"));
 					shared = feeds;
 				}
 			}
@@ -246,13 +260,25 @@ public final class MenuFeeds {
 	 * thread at the next {@link #tick}.
 	 */
 	public <T> void run(Work<T> work, Consumer<T> done, Consumer<String> failed) {
+		run(worker, work, done, failed);
+	}
+
+	/**
+	 * As {@link #run}, on the picture workers: up to {@link #ART_WORKERS} at once, in the order asked (what is drawn first,
+	 * the first screen of a page, comes first), and never behind a feed or a Library search.
+	 */
+	public <T> void runArt(Work<T> work, Consumer<T> done, Consumer<String> failed) {
+		run(artWorker, work, done, failed);
+	}
+
+	private <T> void run(Executor on, Work<T> work, Consumer<T> done, Consumer<String> failed) {
 		MenuLink l = link;
 		if (l == null) {
 			failed.accept("unreachable");
 			return;
 		}
 		try {
-			worker.execute(() -> {
+			on.execute(() -> {
 				T result = null;
 				String error = null;
 				try {

@@ -4,7 +4,7 @@
 // frame intervals while it settles, React commits per area and backend calls.
 import { api } from "./api";
 import { sound } from "./sound";
-import { nextPaint, round, startFrames, stopFrames, takeAreas, takeCalls, takeMarks, type FrameStats } from "./perf";
+import { nextPaint, round, startFrames, stopFrames, takeAreas, takeCalls, takeMarks, takeTimeline, type FrameStats } from "./perf";
 
 type Step = {
   name: string;
@@ -299,4 +299,244 @@ export async function runSuite(run: string) {
   await step("home-idle-end", () => undefined, { observe: 3000 });
   results.errors.push("done");
   await save(run);
+}
+
+// ---------- R13 "snappy" sweep: every page, first visit and revisits ----------
+// For each page: click → first painted frame; → the page's content shown with no busy indicator left (spinner, skeleton,
+// a loading block); the longest any single busy indicator stayed; the backend calls the visit made (name, start, end:
+// a waterfall shows as calls that start only after another ended); and, after it settled, 3 s of watching for a refresh
+// loop (React commits and backend calls while nothing happens).
+const BUSY =
+  ".spinner, .is-skeleton, [aria-busy='true'], .ws-loading, .page-loading, .pack-loading, .fc-loading, .drawer-loading, .chat-loading, .install-loading, .cleanup-loading";
+
+type Visit = {
+  name: string;
+  paintMs: number;
+  contentMs: number | null;
+  settledMs: number | null;
+  longestBusyMs: number;
+  busySeen: string[];
+  calls: { c: string; s: number; e: number }[];
+  idleCommits: number;
+  idleCalls: string[];
+  frames: FrameStats;
+};
+const snappy: { run: string; marks: ReturnType<typeof takeMarks>; visits: Visit[]; errors: string[] } = { run: "", marks: takeMarks(), visits: [], errors: [] };
+
+function activePage(): Element | null {
+  return document.querySelector(".page:not(.is-parked)") ?? document.querySelector(".page-home");
+}
+
+function busyIn(root: Element | null): Element[] {
+  if (!root) return [];
+  return [...root.querySelectorAll(BUSY)].filter((el) => el.getClientRects().length > 0);
+}
+
+function busyLabel(el: Element) {
+  return `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`;
+}
+
+async function visit(name: string, action: () => void | Promise<void>, content: () => boolean, settleTimeout = 15000) {
+  // On the hidden QA desktop the window never has focus; only a hidden document (minimized) is waited out, 2 s at most.
+  for (let i = 0; i < 8 && document.visibilityState !== "visible"; i++) await sleep(250);
+  takeAreas();
+  takeCalls();
+  takeTimeline();
+  startFrames();
+  const t0 = performance.now();
+  try {
+    await action();
+  } catch (e) {
+    snappy.errors.push(`${name}: ${String(e)}`);
+  }
+  const paint = (await nextPaint()) - t0;
+  // Busy indicators: when each was first and last seen (by element), sampled every frame.
+  const seen = new Map<Element, { first: number; last: number }>();
+  const kinds = new Set<string>();
+  let contentAt: number | null = null;
+  let settledAt: number | null = null;
+  let quietFrames = 0;
+  while (performance.now() - t0 < settleTimeout) {
+    const now = performance.now();
+    const busy = busyIn(activePage());
+    for (const el of busy) {
+      const s = seen.get(el) ?? { first: now, last: now };
+      s.last = now;
+      seen.set(el, s);
+      kinds.add(busyLabel(el));
+    }
+    if (contentAt === null && content()) contentAt = now;
+    if (contentAt !== null && busy.length === 0) {
+      quietFrames += 1;
+      if (quietFrames >= 3) {
+        settledAt = now;
+        break;
+      }
+    } else {
+      quietFrames = 0;
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  const longest = Math.max(0, ...[...seen.values()].map((s) => s.last - s.first));
+  const calls = takeTimeline().map((c) => ({ ...c, s: round(c.s - t0), e: round(c.e - t0) }));
+  // Refresh-loop watch: nothing happens for 3 s; commits and calls that still come.
+  takeAreas();
+  await sleep(3000);
+  const areas = takeAreas();
+  const idleCommits = Object.values(areas).reduce((n, a) => n + a.commits, 0);
+  const idleCalls = takeTimeline().map((c) => c.c);
+  snappy.visits.push({
+    name,
+    paintMs: round(paint),
+    contentMs: contentAt === null ? null : round(contentAt - t0),
+    settledMs: settledAt === null ? null : round(settledAt - t0),
+    longestBusyMs: round(longest),
+    busySeen: [...kinds].slice(0, 8),
+    calls,
+    idleCommits,
+    idleCalls,
+    frames: stopFrames(),
+  });
+}
+
+const has = (sel: string) => () => !!activePage()?.querySelector(sel);
+const tabNamed = (text: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('.page:not(.is-parked) [role="tab"]')].find((b) => b.textContent?.trim().startsWith(text));
+
+async function saveSnappy(name: string) {
+  (window as unknown as { __snappy: unknown }).__snappy = snappy;
+  try {
+    await api.perfWrite(name, JSON.stringify(snappy, null, 1));
+  } catch (e) {
+    console.error("perf write failed", e);
+  }
+}
+
+export async function runSnappy(run: string) {
+  snappy.run = run;
+  await waitFor(() => !!$(".rail"), 20000);
+  const start = performance.now();
+  while (document.visibilityState !== "visible" && performance.now() - start < 10000) await sleep(200);
+  await sleep(1500);
+  snappy.marks = takeMarks();
+  // Home as the app opens: the 3D stage and the news.
+  await visit("home-start", () => undefined, () => !!$(".page-home canvas"));
+  const pages: [string, string, () => boolean][] = [
+    ["library", "Library", has(".result:not(.is-skeleton)")],
+    ["profiles", "Profiles", has(".pc-stage, .profile-grid, .pg-grid")],
+    ["friends", "Friends", has(".friend-row:not(.is-skeleton), .empty, h1, h2")],
+    ["store", "Store", has("h1, h2")],
+    ["settings", "Settings", has(".settings-nav")],
+    ["skins", "Skins", has("canvas")],
+    ["play", "Play", () => !!$(".page-home:not(.is-parked)")],
+  ];
+  for (let round = 1; round <= 3; round++) {
+    for (const [id, railLabel, ready] of pages) {
+      if (!$(rail(railLabel))) {
+        snappy.errors.push(`no rail item ${railLabel}`);
+        continue;
+      }
+      await visit(`${id}-${round}`, () => click(rail(railLabel)), ready);
+    }
+    await saveSnappy(run);
+  }
+  // Library kinds (each a new search), twice.
+  await visit("library-again", () => click(rail("Library")), has(".result:not(.is-skeleton)"));
+  for (let round = 1; round <= 2; round++) {
+    for (const kind of ["Resource", "Shader", "Modpack", "Mods"]) {
+      const tab = tabNamed(kind);
+      if (tab) await visit(`library-tab-${kind.toLowerCase()}-${round}`, () => tab.click(), has(".result:not(.is-skeleton)"));
+    }
+  }
+  await saveSnappy(run);
+  // A profile's workspace and its tabs, twice.
+  for (let round = 1; round <= 2; round++) {
+    await visit(`profiles-open-${round}`, () => click(rail("Profiles")), has(".pc-stage, .profile-grid, .pg-grid"));
+    const open = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open profile");
+    if (!open) {
+      snappy.errors.push("no Open profile button");
+      break;
+    }
+    await visit(`workspace-${round}`, () => open.click(), () => !!$('[aria-label="Profile sections"]'));
+    for (const tab of ["Files", "Worlds", "Logs", "Content"]) {
+      const btn = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Profile sections"] [role="tab"]')].find((b) => b.textContent?.trim() === tab);
+      if (btn) await visit(`workspace-${tab.toLowerCase()}-${round}`, () => btn.click(), () => true);
+    }
+  }
+  await saveSnappy(run);
+  // Settings: every section.
+  await visit("settings-again", () => click(rail("Settings")), has(".settings-nav"));
+  for (const btn of [...document.querySelectorAll<HTMLButtonElement>(".settings-nav")]) {
+    const name = btn.textContent?.trim().toLowerCase().replace(/\s+/g, "-") ?? "?";
+    await visit(`settings-${name}`, () => btn.click(), () => true);
+  }
+  // Store: its sections (tabs), when the page has them.
+  await visit("store-again", () => click(rail("Store")), has("h1, h2"));
+  for (const tab of [...document.querySelectorAll<HTMLButtonElement>('.page:not(.is-parked) [role="tab"]')].slice(0, 8)) {
+    const name = tab.textContent?.trim().toLowerCase().replace(/\s+/g, "-").slice(0, 24) ?? "?";
+    await visit(`store-tab-${name}`, () => tab.click(), () => true);
+  }
+  await visit("play-end", () => click(rail("Play")), () => !!$(".page-home:not(.is-parked)"));
+  // Then the window is reloaded (F5 / Ctrl+R: the interface starts again, the backend keeps running) and every page is
+  // visited once more: nothing may be stuck after a refresh.
+  let reloaded = false;
+  try {
+    reloaded = sessionStorage.getItem("snappy-reloaded") === "1";
+  } catch {
+    // no session storage: no reload pass
+  }
+  if (!reloaded) {
+    try {
+      sessionStorage.setItem("snappy-reloaded", "1");
+      sessionStorage.setItem("snappy-first", JSON.stringify(snappy));
+      await saveSnappy(run);
+      location.reload();
+      return;
+    } catch {
+      // fall through: finish without the reload pass
+    }
+  }
+  snappy.errors.push("done");
+  await saveSnappy(run);
+}
+
+/** After the reload: start-up marks and each page once (first visit after a refresh), added to the first pass's file. */
+export async function runSnappyAfterReload(run: string) {
+  const first = JSON.parse(sessionStorage.getItem("snappy-first") ?? "{}") as typeof snappy;
+  await waitFor(() => !!$(".rail"), 20000);
+  await sleep(1500);
+  const reloadMarks = takeMarks();
+  await visit("reload-home", () => undefined, () => !!$(".page-home canvas"));
+  for (const [id, railLabel, ready] of [
+    ["library", "Library", has(".result:not(.is-skeleton)")],
+    ["profiles", "Profiles", has(".pc-stage, .profile-grid, .pg-grid")],
+    ["friends", "Friends", has(".friend-row:not(.is-skeleton), .empty, h1, h2")],
+    ["store", "Store", has("h1, h2")],
+    ["settings", "Settings", has(".settings-nav")],
+    ["skins", "Skins", has("canvas")],
+    ["play", "Play", () => !!$(".page-home:not(.is-parked)")],
+  ] as [string, string, () => boolean][]) {
+    if ($(rail(railLabel))) await visit(`reload-${id}`, () => click(rail(railLabel)), ready);
+  }
+  snappy.run = run;
+  snappy.visits = [...(first.visits ?? []), ...snappy.visits];
+  snappy.errors = [...(first.errors ?? []), ...snappy.errors, "done"];
+  (snappy as unknown as { reloadMarks: unknown }).reloadMarks = reloadMarks;
+  snappy.marks = first.marks ?? snappy.marks;
+  await saveSnappy(run);
+}
+
+/**
+ * `snappy-early-<page>`: that page clicked the moment the rail is on screen (before the page chunks are fetched ahead,
+ * 1.5 s after start-up), as someone who clicks Store right away; one visit, then done.
+ */
+export async function runSnappyEarly(run: string) {
+  snappy.run = run;
+  const label = run.split("-")[2] ?? "store";
+  const railLabel = label.charAt(0).toUpperCase() + label.slice(1);
+  await waitFor(() => !!$(rail(railLabel)), 20000);
+  snappy.marks = takeMarks();
+  await visit(`early-${label}`, () => click(rail(railLabel)), has("h1, h2, .result:not(.is-skeleton), canvas"));
+  snappy.errors.push("done");
+  await saveSnappy(run);
 }

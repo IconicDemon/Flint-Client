@@ -85,8 +85,17 @@ public final class FlintPlayers {
 		if (fromApp != null) {
 			return fromApp;
 		}
-		return own == Tag.DEFAULT ? List.of(Tag.DEFAULT) : List.of(own, Tag.DEFAULT);
+		List<Tag> list = OWN_LISTS[own.ordinal()];
+		if (list == null) {
+			// Made once per mark: the wardrobe asks every frame, and must allocate nothing.
+			list = own == Tag.DEFAULT ? List.of(Tag.DEFAULT) : List.of(own, Tag.DEFAULT);
+			OWN_LISTS[own.ordinal()] = list;
+		}
+		return list;
 	}
+
+	@SuppressWarnings("unchecked")
+	private static final List<Tag>[] OWN_LISTS = new List[Tag.values().length];
 
 	/**
 	 * The mark you wear on your own nametag: the one you chose among yours, else the one Flint gives you (with the app's

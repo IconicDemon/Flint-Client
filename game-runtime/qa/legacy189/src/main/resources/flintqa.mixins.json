@@ -8,9 +8,12 @@
     "MinecraftMixin",
     "UpdateDisplayMixin",
     "PlayerInfoMixin",
+    "QaSkinInfoMixin",
     "ScreenAccessor",
     "ClientPlayNetworkHandlerAccessor",
-    "EntityPortalAccessor"
+    "EntityPortalAccessor",
+    "QaPauseButtonMixin",
+    "QaNoGrabMixin"
   ],
   "injectors": {
     "defaultRequire": 1

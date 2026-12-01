@@ -107,6 +107,38 @@ export function createSocialMock(params: URLSearchParams, me: () => { uuid: stri
     say(PIXELMOSS, false, 10 * MIN, "found a seed with a mushroom island right at spawn", { read: false });
   }
 
+  // `&friendsStress`: measurement data (lib/perf and the R11 harness): 60 more friends and a full 200-message chat with
+  // Kestrel, plus `window.flintMockSocial` to push messages, typing and presence changes the way the backend would.
+  let typing: string[] = [];
+  if (demo && params.has("friendsStress")) {
+    for (let i = 0; i < 60; i++) {
+      const uuid = `f${i.toString(16).padStart(3, "0")}`.padEnd(32, "0");
+      friends.push(friend({ uuid, name: `Player_${i}`, colors: ["#333", "#ccc", "#000"] }, { status: i % 3 === 0 ? "offline" : "online", lastSeen: now - i * HOUR }));
+    }
+    const list: ChatMessage[] = (conversations[KESTREL.uuid] = []);
+    const self = me()?.uuid ?? "";
+    for (let i = 0; i < 200; i++) {
+      const mine = i % 3 === 0;
+      list.push({ id: 1000 + i, from: mine ? self : KESTREL.uuid, to: mine ? KESTREL.uuid : self, body: `message ${i}: ${"the quick brown fox jumps over the lazy dog ".repeat(1 + (i % 4))}`, sensitive: false, at: now - (200 - i) * 20 * MIN, read: true });
+    }
+  }
+  (window as unknown as { flintMockSocial: unknown }).flintMockSocial = {
+    incoming: (body: string) => {
+      const message: ChatMessage = { id: nextId++, from: KESTREL.uuid, to: me()?.uuid ?? "", body, sensitive: false, at: Date.now(), read: false };
+      (conversations[KESTREL.uuid] ??= []).push(message);
+      publish();
+      emit("social:event", { kind: "message", name: KESTREL.name, message });
+    },
+    typing: (on: boolean) => {
+      typing = on ? [KESTREL.uuid] : [];
+      publish();
+    },
+    presence: () => {
+      friends = friends.map((f, i) => (i === friends.length - 1 ? { ...f, status: f.status === "offline" ? "online" : "offline" } : f));
+      publish();
+    },
+  };
+
   const configured = mode !== "build";
   const phase = (): SocialSnapshot["phase"] => {
     if (!me()) return "signed_out";
@@ -135,7 +167,7 @@ export function createSocialMock(params: URLSearchParams, me: () => { uuid: stri
       focus,
       stale: false,
       live: ready,
-      typing: [],
+      typing: ready ? typing : [],
     };
   };
   const publish = () => emit("social:update", snapshot());
@@ -161,7 +193,11 @@ export function createSocialMock(params: URLSearchParams, me: () => { uuid: stri
       case "social_snapshot":
         return snapshot();
       case "social_focus":
-        focus = args.chat ?? null;
+        // As social.rs: a change is published at once.
+        if ((args.chat ?? null) !== focus) {
+          focus = args.chat ?? null;
+          publish();
+        }
         return;
       case "social_typing":
         return;

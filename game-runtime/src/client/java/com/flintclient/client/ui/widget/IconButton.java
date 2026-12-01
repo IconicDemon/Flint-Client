@@ -19,12 +19,14 @@ public final class IconButton extends FlintButton {
 	private final Icon icon;
 	private final IntSupplier badge;
 	/**
-	 * The count in Minecraft's own font, at the size Flint's caps would be. A digit drawn in Flint's TrueType caps face (the
-	 * menu's other caps are letters) was followed, about 30 s after it first showed, by one GL_INVALID_ENUM debug message
-	 * raised inside the window's buffer swap (26.3, seen on NVIDIA); Minecraft's font doesn't do that.
+	 * The count in the font setting's font: Minecraft's at the size Flint's caps would be, or Flint's small bold face (whose
+	 * digits the shortcut slots draw). Never Flint's caps face: a digit drawn in it (the menu's other caps are letters) was
+	 * followed, about 30 s after it first showed, by one GL_INVALID_ENUM debug message raised inside the window's buffer swap
+	 * (26.3, seen on NVIDIA).
 	 */
-	private final TextLine badgeText = new TextLine(com.flintclient.client.render.PixelFace.of(FlintFonts.CAPS.size), "");
-	/** The count {@link #badgeText} shows, so its text is only rebuilt when the count changes. */
+	private final TextLine badgePixels = new TextLine(com.flintclient.client.render.PixelFace.of(FlintFonts.CAPS.size), "");
+	private final TextLine badgeClean = new TextLine(FlintFonts.SMALL_BOLD, "");
+	/** The count the badge shows, so its text is only rebuilt when the count changes. */
 	private int badgeCount;
 
 	public IconButton(Component name, Icon icon, Runnable action) {
@@ -56,8 +58,10 @@ public final class IconButton extends FlintButton {
 		if (count > 0) {
 			if (count != badgeCount) {
 				badgeCount = count;
-				badgeText.set(count > 9 ? "9+" : Integer.toString(count));
+				badgePixels.set(count > 9 ? "9+" : Integer.toString(count));
+				badgeClean.set(badgePixels.text());
 			}
+			TextLine badgeText = com.flintclient.client.render.UiFont.minecraft() ? badgePixels : badgeClean;
 			int d = c.px(4.4F);
 			int bw = Math.max(d, c.width(badgeText) + c.px(1.6F));
 			int bx = x + w - bw + c.px(1.2F);

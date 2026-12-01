@@ -23,6 +23,21 @@ public final class TextSetting extends SettingDescriptor<String> {
 		return maxLength;
 	}
 
+	private boolean secret;
+
+	/**
+	 * Marks this text as private to this computer (an API key): its field shows stars instead of the text, and a profile shared or
+	 * exported leaves it out ({@code LayoutCodec.withoutSecrets}). Call once, while the descriptor is built.
+	 */
+	public TextSetting secret() {
+		secret = true;
+		return this;
+	}
+
+	public boolean isSecret() {
+		return secret;
+	}
+
 	@Override
 	public Class<String> type() {
 		return String.class;

@@ -42,9 +42,16 @@ class ModuleRegistryTest {
 		assertEquals(List.of("fps", "ping", "cps", "keystrokes", "coordinates", "direction", "armor", "effects"), ids.subList(0, 8));
 		assertEquals(ModuleId.CORE, ids.subList(0, 8));
 		assertEquals(ModuleId.ALL, ids);
-		assertEquals(119, ModuleRegistry.size(), "the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves and Music Player");
-		assertEquals(List.of("wavy_capes", "minimap", "world_map", "clumps", "no_chat_reports", "sound_physics", "ambient_sounds", "health_indicators",
-			"model_gap_fix", "falling_leaves", "music_player"), ids.subList(ids.size() - 11, ids.size()), "new modules are only ever appended");
+		// Recap only in a release built with it (FlintFeatures.RECAP; off in 1.0.5)
+		boolean recap = com.flintclient.client.FlintFeatures.RECAP;
+		assertEquals(recap ? 133 : 132, ModuleRegistry.size(), "the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves, Music Player, Streamer Mode, Visual Polish, 11 small HUD ones (Battery to Lyrics) and Recap");
+		List<String> appended = new java.util.ArrayList<>(List.of("wavy_capes", "minimap", "world_map", "clumps", "no_chat_reports", "sound_physics",
+			"ambient_sounds", "health_indicators", "model_gap_fix", "falling_leaves", "music_player", "streamer_mode", "visual_polish", "battery",
+			"custom_text", "chunk_counter", "entity_counter", "weather_display", "block_above", "hud_shape", "analog_clock", "ender_chest", "player_head", "lyrics"));
+		if (recap) {
+			appended.add("flint_clips");
+		}
+		assertEquals(appended, ids.subList(ids.size() - appended.size(), ids.size()), "new modules are only ever appended");
 		assertEquals(ModuleRegistry.core(), ModuleRegistry.all().subList(0, 8));
 		assertThrows(UnsupportedOperationException.class, () -> ModuleRegistry.all().add(ModuleRegistry.all().get(0)));
 	}
@@ -101,7 +108,7 @@ class ModuleRegistryTest {
 		assertSettings(ModuleId.DIRECTION, "type", "format", "width", "visibleDegrees", "markerSize", "markerColor", "shadow", "displayWaypointDots",
 			"showAxis", "showDegrees");
 		assertSettings(ModuleId.ARMOR, "displayStyle", "widgetShown", "offhandSlotBehavior", "durabilityDisplay", "reversed", "iconsShown",
-			"showSword", "showPickaxe", "showAxe", "showMace", "showTrident", "showBow", "showShield", "mainHandDurability", "offHandDurability",
+			"showSword", "showPickaxe", "showAxe", "showMace", "showTrident", "showBow", "bowArrows", "showShield", "mainHandDurability", "offHandDurability",
 			"textPosition", "textScale", "textBold", "textShadow", "textColorMode", "textColor", "anchor", "side", "layout", "pushBossbars",
 			"pushStatusEffectIcons", "pushSubtitles", "offsetX", "offsetY", "playBreakSound", "warningShown", "warningBobIntensity",
 			"minDurabilityValue", "minDurabilityPercentage");
@@ -488,11 +495,11 @@ class ModuleRegistryTest {
 		assertEquals(ModuleDescriptor.Requirement.NONE, music.requirement(), "music plays on the title screen too");
 		assertTrue(music.keywords().size() >= 3 && music.keywords().size() <= 6);
 		assertFalse(new Layout("x", "X").module(music).enabled(), "every mod starts off");
-		assertSettings(music.id(), "hideWhenIdle", "hideWhenPaused", "musicAppsOnly", "albumArt", "albumArtSize", "artist", "appName",
-			"progressBar", "progressBarThickness", "times", "buttons", "scrollTitle", "width", "colors", "songNameColor", "artistNameColor",
-			"durationColor", "progressBarColor", "playPauseKey", "skipKey", "previousKey", "forwardKey", "backKey", "seekStep", "motion",
-			"dimWhenPaused");
-		assertSections(music.id(), "General", "Display", "Colors", "Controls", "Motion", "Mod");
+		assertSettings(music.id(), "theme", "islandView", "islandOpenSeconds", "equalizer", "show", "musicAppsOnly", "albumArt", "artist", "appName", "buttons", "times", "progressBar", "scrollTitle",
+			"width", "albumArtSize", "progressBarThickness", "cornerRadius", "accent", "progressBarColor", "textColors", "songNameColor",
+			"artistNameColor", "durationColor", "motion", "dimWhenPaused", "playPauseKey", "skipKey", "previousKey", "forwardKey", "backKey",
+			"seekStep");
+		assertSections(music.id(), "Theme", "Show", "On the card", "Size", "Colors", "Animation", "Keys", "Mod");
 		for (KeySetting key : com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.KEYS) {
 			assertEquals(KeySetting.NONE, key.defaultValue(), key.id() + " starts unbound");
 		}
@@ -507,50 +514,5 @@ class ModuleRegistryTest {
 				assertFalse(card.overlaps(rect), module.id() + " on " + screen[0] + "x" + screen[1]);
 			}
 		}
-	}
-
-	@Test
-	void musicPlayersColorsAndJumpWaitForTheirSwitches() {
-		ModuleState music = new Layout("x", "X").module(ModuleRegistry.get(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID));
-		assertEquals("Only with Custom colors", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.TITLE_COLOR));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.COLORS,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ART_COLORS);
-		assertEquals("Only with Custom colors", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.PROGRESS_COLOR), "Album art picks the bar's colour itself");
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.COLORS,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.CUSTOM_COLORS);
-		assertNull(ModuleSettings.inactiveReason(music, com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.TITLE_COLOR));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.TIMES, false);
-		assertEquals("Turn on Times first", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.TIME_COLOR));
-		assertEquals("Set Forward or Rewind first", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.SEEK_STEP));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.FORWARD_KEY, "key.keyboard.right.bracket");
-		assertNull(ModuleSettings.inactiveReason(music, com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.SEEK_STEP));
-	}
-
-	@Test
-	void musicPlayersLookAndMotionSettingsStartCalmAndWaitForTheirSwitches() {
-		ModuleState music = new Layout("x", "X").module(ModuleRegistry.get(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID));
-		assertEquals(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.MOTION_CALM,
-			music.option(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.MOTION), "Calm is the default");
-		assertEquals(100, music.integer(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ART_SIZE), "the art as before");
-		assertEquals(2, music.integer(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.BAR_THICKNESS), "the bar as before");
-		assertTrue(music.bool(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.DIM_PAUSED));
-		assertNull(ModuleSettings.inactiveReason(music, com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.SCROLL));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.MOTION,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.MOTION_OFF);
-		assertEquals("Motion is Off: long titles end in …", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.SCROLL));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ALBUM_ART, false);
-		assertEquals("Turn on Album art first", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ART_SIZE));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.PROGRESS, false);
-		assertEquals("Turn on Progress bar first", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.BAR_THICKNESS));
-		music.set(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.HIDE_PAUSED, true);
-		assertEquals("Hidden while paused", ModuleSettings.inactiveReason(music,
-			com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.DIM_PAUSED));
 	}
 }

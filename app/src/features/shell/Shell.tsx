@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentTyp
 import { api, errorText, releaseLabel, subscribe, type ImportResult, type Job, type Profile, type UpdateResult } from "../../lib/api";
 import { isShownInPlace, resultSummary } from "../../lib/contentUpdates";
 import { liveOutcome } from "../../lib/livePacks";
+import { sessionSource } from "../../lib/contentSource";
+import { prefetchLibrary } from "../../lib/libraryResults";
+import { prefetchSkinProfile } from "../../lib/skinProfiles";
 import { bytes } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { sidebarProfiles } from "../../lib/profileOrder";
 import { useSettings } from "../../lib/settings";
-import { sound } from "../../lib/sound";
 import { jobActive, useStoreSelect } from "../../lib/store";
 import { Button, IconButton, Progress, Spinner } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -19,7 +21,9 @@ import { ProfileIcon } from "../profiles/ProfileIcon";
 import { usePinToggle } from "../profiles/usePinToggle";
 import { WindowChrome } from "./WindowChrome";
 import { UpdateButton } from "./UpdateButton";
+import { StatusChip } from "./StatusChip";
 import { startUpdateChecks } from "../../lib/updater";
+import { prefetchStore } from "../../lib/storePrefetch";
 import { usePackOpenRequests } from "../../lib/flintpack";
 import { outcome } from "../import/model";
 import { importOnScreen } from "../import/useImportFlow";
@@ -90,7 +94,6 @@ export function Shell() {
   const [openProfile, setOpenProfile] = useState<string | null>(null);
 
   const navigate: Navigate = (next, nextParam) => {
-    if (next !== page) sound.play("nav");
     setParam(nextParam);
     setPage(next);
     setVisit((v) => v + 1);
@@ -124,9 +127,33 @@ export function Shell() {
   // A double-clicked .flintpack opens its import preview on Profiles.
   usePackOpenRequests(() => navigate("profiles"));
 
+  // The Store page's data and first pictures, once start-up has settled (lib/storePrefetch.ts): the page then opens
+  // with its capes already there. Once per account per run; never for the QA identity (it has no Store).
+  const storeAccount = useStoreSelect((s) => (s.activeAccount && !s.activeAccount.qa ? s.activeAccount.uuid : null));
+  const prefetched = useRef(new Set<string>());
+  useEffect(() => {
+    if (!storeAccount || prefetched.current.has(storeAccount)) return;
+    const uuid = storeAccount;
+    const timer = window.setTimeout(() => {
+      prefetched.current.add(uuid);
+      void prefetchStore(uuid).catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [storeAccount]);
+
+  // The profile Play would start: the Library opens on it, so its first page is fetched ahead for it.
+  const selected = useRef<{ gameVersion: string; loader: string } | null>(null);
+  selected.current = useStoreSelect((s) => s.selected);
+  const account = useRef<{ uuid: string; qa?: boolean } | null>(null);
+  account.current = useStoreSelect((s) => s.activeAccount);
+
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
+      // The Library's first page as it opens, fetched now: the first visit then shows results at once, not placeholders.
+      void prefetchLibrary(sessionSource(), selected.current, api.librarySearch);
+      // And the Skins page's capes (the account's Minecraft profile), without asking for the saved sign-in.
+      void prefetchSkinProfile(account.current?.uuid ?? null, !!account.current?.qa, api.skinProfile);
       for (const chunk of PRELOAD) {
         if (cancelled) return;
         // A failed fetch is retried by lazy() when the page is opened.
@@ -185,6 +212,7 @@ export function Shell() {
           <header className="topbar" data-tauri-drag-region>
             <div className="topbar-fill" data-tauri-drag-region />
             <JobsTray navigate={navigate} />
+            <StatusChip onManageAccounts={() => navigate("settings", "accounts")} />
             <UpdateButton />
             <AccountMenu onManage={() => navigate("settings", "accounts")} />
             <WindowChrome />
@@ -255,10 +283,7 @@ function SidebarProfiles({ button, active, navigate, openId }: { button: React.R
                 aria-expanded={open}
                 aria-controls="rail-profile-list"
                 aria-label={toggleLabel}
-                onClick={() => {
-                  sound.play("tap");
-                  update({ sidebarProfilesOpen: !open });
-                }}
+                onClick={() => update({ sidebarProfilesOpen: !open })}
               >
                 <Icon name="chevronDown" size={13} />
               </button>
@@ -376,7 +401,14 @@ function JobsTray({ navigate }: { navigate: Navigate }) {
           toast({
             tone: "success",
             title: t("shell.jobs.liveTitle"),
-            body: told === "on" ? t("shell.jobs.liveOn", { names }) : told === "datapack" ? t("shell.jobs.liveDatapack", { names }) : t("shell.jobs.liveListed", { names }),
+            body:
+              told === "nextStart"
+                ? t("shell.jobs.liveNextStart", { names })
+                : told === "on"
+                  ? t("shell.jobs.liveOn", { names })
+                  : told === "datapack"
+                    ? t("shell.jobs.liveDatapack", { names })
+                    : t("shell.jobs.liveListed", { names }),
           });
         } else if (job.kind === "update" && result && "updated" in result) {
           // Some items may not have gone through; the summary says so instead of a plain "Updated".

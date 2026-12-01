@@ -17,12 +17,13 @@ import org.jspecify.annotations.Nullable;
 final class IdCatalog {
 	private static @Nullable List<ListPicker.Item> sounds;
 	private static @Nullable List<ListPicker.Item> items;
+	private static @Nullable List<ListPicker.Item> particles;
 
 	private IdCatalog() {
 	}
 
 	static List<ListPicker.Item> of(IdKind kind) {
-		return kind == IdKind.SOUND ? sounds() : items();
+		return kind == IdKind.SOUND ? sounds() : kind == IdKind.PARTICLE ? particles() : items();
 	}
 
 	private static List<ListPicker.Item> sounds() {
@@ -37,6 +38,36 @@ final class IdCatalog {
 			list = sounds;
 		}
 		return list;
+	}
+
+	private static List<ListPicker.Item> particles() {
+		List<ListPicker.Item> list = particles;
+		if (list == null) {
+			list = new ArrayList<>();
+			for (String id : Ids.particles()) {
+				list.add(new ListPicker.Item(id, particleName(id.substring(id.indexOf(':') + 1)), id));
+			}
+			list.sort(Comparator.comparing(ListPicker.Item::label, String.CASE_INSENSITIVE_ORDER));
+			particles = List.copyOf(list);
+			list = particles;
+		}
+		return list;
+	}
+
+	/** "enchanted_hit" → "Enchanted hit"; 1.8.9's "magicCrit" → "Magic crit". */
+	static String particleName(String path) {
+		StringBuilder out = new StringBuilder();
+		for (int i = 0; i < path.length(); i++) {
+			char c = path.charAt(i);
+			if (c == '_' || c == '.') {
+				out.append(' ');
+			} else if (Character.isUpperCase(c) && i > 0) {
+				out.append(' ').append(Character.toLowerCase(c));
+			} else {
+				out.append(c);
+			}
+		}
+		return out.isEmpty() ? path : Character.toUpperCase(out.charAt(0)) + out.substring(1);
 	}
 
 	private static List<ListPicker.Item> items() {

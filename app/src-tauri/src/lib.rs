@@ -5,9 +5,11 @@ mod channel;
 mod content;
 mod core;
 mod curseforge;
+mod custommods;
 mod data;
 mod datadir;
 mod discord;
+mod fabricver;
 mod diagnostics;
 mod flintpack;
 mod game;
@@ -15,9 +17,12 @@ mod gamelink;
 mod gamewindow;
 mod gamesettings;
 mod import;
+mod integrity;
 mod jobs;
 mod javaplan;
 mod jvmcache;
+mod loader;
+mod logshare;
 mod mcproof;
 mod media;
 mod modarchives;
@@ -29,10 +34,16 @@ mod ornithe;
 mod netprobe;
 mod partners;
 mod perfcore;
+mod playstats;
+mod recap_natives;
 mod profilefolder;
 mod profileicon;
 mod redact;
+mod repair;
+mod resume;
 mod runtime;
+mod runtime_pack;
+mod screenshots;
 #[cfg(debug_assertions)]
 mod selftest;
 mod showcase;
@@ -45,6 +56,7 @@ mod store;
 mod swap;
 mod swapstill;
 mod timing;
+mod wallpaper;
 mod troubleshoot;
 mod windowfit;
 
@@ -139,6 +151,10 @@ pub fn run() {
             });
         })
         .setup(move |app| {
+            // The in-game menu's wallpapers are installed beside the app (wallpaper.rs).
+            if let Ok(resources) = tauri::Manager::path(app).resource_dir() {
+                wallpaper::set_resource_dir(resources);
+            }
             let root = data::app_data_root(app.handle());
             std::fs::create_dir_all(&root)?;
             jobs::clean_partials(&root);
@@ -150,10 +166,11 @@ pub fn run() {
             }
             // QA tooling (test identity, staging data) exists only in debug and measurement builds.
             let qa = (cfg!(debug_assertions) || cfg!(feature = "perf")) && isolated && std::env::var("FLINT_QA").is_ok_and(|v| v == "1");
+            // End-to-end checks (QA builds, isolated data): the window never shows (nor takes focus) while someone uses the
+            // computer, and a profile can be launched as Play does without clicking it.
+            let qa_hidden = qa && std::env::var("FLINT_QA_HIDDEN").is_ok_and(|v| v == "1");
             if qa {
-                // End-to-end checks (QA builds, isolated data): the window stays hidden behind whoever uses the computer, and a
-                // profile can be launched as Play does without clicking it.
-                if std::env::var("FLINT_QA_HIDDEN").is_ok_and(|v| v == "1") {
+                if qa_hidden {
                     if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
                         let _ = window.hide();
                     }
@@ -169,14 +186,17 @@ pub fn run() {
                     });
                 }
             }
-            let force_onboarding = (cfg!(debug_assertions) || isolated)
+            // Endpoint and test overrides by environment: development builds, and measurement builds with isolated data.
+            // Never a release build, isolated data or not (channel.rs).
+            let env_overrides = crate::channel::isolated_overrides_allowed(isolated);
+            let force_onboarding = env_overrides
                 && (std::env::args().any(|a| a == "--onboarding") || std::env::var("FLINT_ONBOARDING").is_ok_and(|v| v == "1"));
             let (http, stream_http) = build_clients();
-            // The Flint Store; development and isolated builds may point at another one (FLINT_STORE_URL).
-            let store_endpoints = store::Endpoints::from_env(cfg!(debug_assertions) || isolated);
+            // The Flint Store; development and isolated measurement builds may point at another one (FLINT_STORE_URL).
+            let store_endpoints = store::Endpoints::from_env(env_overrides);
             // Friends (social.rs): Flint's Supabase project as the build names it; development builds may name another. Its
             // live socket and writes go through the same Store (social/live.rs).
-            let social = social::Social::new(http.clone(), social::Endpoints::from_build(cfg!(debug_assertions) || isolated))
+            let social = social::Social::new(http.clone(), social::Endpoints::from_build(env_overrides))
                 .with_store(store_endpoints.clone());
             // Settings → Storage → "Installs at once", read now (it applies from the next start).
             let install_slots = storage::install_slots(&core::read_json_opt(&root.join("settings.json")).unwrap_or_default());
@@ -209,7 +229,7 @@ pub fn run() {
                 ai_cancel: Mutex::new(HashMap::new()),
                 modrinth: modrinth::Modrinth::new(qa || cfg!(debug_assertions)),
                 // CurseForge through Flint's Store proxy; development and isolated builds may name another (FLINT_CURSEFORGE_URL).
-                curseforge: curseforge::CurseForge::from_env(cfg!(debug_assertions) || isolated),
+                curseforge: curseforge::CurseForge::from_env(env_overrides),
                 jobs: jobs::Jobs::with_slots(install_slots),
                 game_link: Default::default(),
                 store: store::StoreState::new(store_endpoints),
@@ -231,9 +251,10 @@ pub fn run() {
             app.manage(showcase::ShowcaseState::default());
             let selftest = cfg!(debug_assertions) && isolated && std::env::var_os("FLINT_SELFTEST").is_some();
             startup::prepare_window(app.handle(), selftest);
-            // The window takes a size that fits its screen, then shows; its interface zooms with it (windowfit.rs).
+            // The window takes a size that fits its screen, then shows (a hidden QA window stays hidden); its interface zooms
+            // with it (windowfit.rs).
             if let (false, Some(window)) = (selftest, app.get_webview_window("main")) {
-                windowfit::start(window, true);
+                windowfit::start(window, !qa_hidden);
             }
             if !selftest {
                 game::prepare_first_play(app.handle());
@@ -253,6 +274,7 @@ pub fn run() {
             auth::accounts_list,
             auth::accounts_set_active,
             auth::accounts_refresh,
+            auth::auth_status,
             auth::accounts_remove,
             discord::discord_status,
             data::settings_get,
@@ -299,6 +321,10 @@ pub fn run() {
             data::session_summary,
             game::profile_check,
             game::profile_install,
+            loader::profile_loader_versions,
+            loader::profile_set_loader,
+            repair::profile_repair,
+            repair::profile_repair_undo,
             game::profile_cancel,
             game::profile_states,
             game::profile_launch,
@@ -322,8 +348,14 @@ pub fn run() {
             content::content_install,
             content::content_list,
             content::content_identify,
+            custommods::content_add_files,
+            custommods::content_pick_mod_files,
             content::content_set_enabled,
             content::content_remove,
+            content::enhanced_rendering,
+            content::set_enhanced_rendering,
+            content::packfeatures::pack_features,
+            content::packfeatures::set_pack_features,
             content::content_reveal,
             content::content_rollback,
             content::updates::content_updates,
@@ -333,6 +365,11 @@ pub fn run() {
             content::profile_files,
             content::profile_logs,
             content::profile_log_read,
+            logshare::profile_log_share,
+            screenshots::profile_screenshots,
+            screenshots::profile_screenshot_picture,
+            screenshots::profile_screenshot_open,
+            playstats::play_sessions,
             modpack::modpack_install,
             flintpack::flintpack_scan,
             flintpack::flintpack_pick_save,
@@ -354,6 +391,7 @@ pub fn run() {
             skins::cape_set,
             skin_library::skin_library_list,
             skin_library::skin_library_add,
+            skin_library::skin_library_upload,
             skin_library::skin_library_remove,
             skin_library::skin_library_png,
             skin_library::skin_library_apply,
@@ -379,6 +417,9 @@ pub fn run() {
             gamesettings::autosync::auto_sync_set_excluded,
             gamesettings::autosync::auto_sync_open_backups,
             store::store_info,
+            store::referral::store_supported_creator,
+            store::referral::store_support_creator,
+            store::referral::store_forget_supported_creator,
             store::store_inventory,
             store::store_sign_in,
             store::store_sign_out,
@@ -389,7 +430,17 @@ pub fn run() {
             store::store_set_emotes,
             store::store_model_file,
             store::anim::store_cape_strip,
+            store::shop::store_shop,
+            store::shop::store_shop_asset,
+            store::shop::store_shop_strip,
             store::store_wallet,
+            store::storefront::store_catalog,
+            store::storefront::store_home,
+            store::storefront::store_creators,
+            store::storefront::store_creator,
+            store::storefront::store_art,
+            store::storefront::store_buy,
+            store::storefront::store_gift_link,
             store::store_orders,
             store::badges::badge_list,
             store::badges::badge_set,
@@ -405,6 +456,7 @@ pub fn run() {
             store::community::store_reward_asset,
             store::community::store_reward_strip,
             store::community::store_open_discord_invite,
+            store::creator_link::store_creator_link,
             social::social_snapshot,
             social::social_focus,
             social::social_typing,

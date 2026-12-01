@@ -127,7 +127,8 @@ pub struct AppState {
     pub refresh_tokens: Mutex<HashMap<String, String>>,
     /// Accounts whose keychain read macOS refused this run; not retried automatically.
     pub keychain_blocked: Mutex<std::collections::HashSet<String>>,
-    pub gateway_session: Mutex<Option<CachedToken>>,
+    /// Flint AI's gateway session and the account (uuid) it was made for.
+    pub gateway_session: Mutex<Option<(String, CachedToken)>>,
     pub profile_states: Mutex<HashMap<String, Value>>,
     pub install_cancel: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub running: Mutex<HashMap<String, RunningGame>>,
@@ -240,8 +241,8 @@ pub struct ProcessScan {
 }
 
 impl ProcessScan {
-    /// macOS and Linux: `ps -axww -o pid=,command=`. Windows has no such check yet; there only games this
-    /// Flint session started (and profiles it is preparing) count as running.
+    /// macOS and Linux: `ps -axww -o pid=,command=`. Windows: the command lines of the Java processes (java.exe,
+    /// javaw.exe; a game is always one), read as `datadir.rs` reads them, so a game that outlived a Flint restart is seen.
     pub fn take() -> Self {
         #[cfg(unix)]
         {
@@ -253,7 +254,11 @@ impl ProcessScan {
             };
             Self { commands }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            Self { commands: windows_java_command_lines() }
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             Self { commands: Ok(Vec::new()) }
         }
@@ -282,16 +287,70 @@ impl ProcessScan {
     }
 }
 
+/// The command lines ("pid command") of the Java processes running now. Only java.exe and javaw.exe are opened, with
+/// the least access that reads a command line; one Flint can't open (another user's) is left out.
+#[cfg(windows)]
+fn windows_java_command_lines() -> Result<Vec<String>, String> {
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, UNICODE_STRING};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let mut lines = Vec::new();
+    // SAFETY: every handle is checked before use and closed; buffers are sized as the calls are told.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err("the process list couldn't be read".into());
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let pid = entry.th32ProcessID;
+            let exe_len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            let exe = String::from_utf16_lossy(&entry.szExeFile[..exe_len]).to_ascii_lowercase();
+            if pid != 0 && (exe == "java.exe" || exe == "javaw.exe") {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                if !process.is_null() {
+                    let mut needed = 0u32;
+                    NtQueryInformationProcess(process, ProcessCommandLineInformation, std::ptr::null_mut(), 0, &mut needed);
+                    if needed > 0 && needed < 1 << 20 {
+                        // u64s: the UNICODE_STRING at its start is pointer-aligned.
+                        let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+                        if NtQueryInformationProcess(process, ProcessCommandLineInformation, buffer.as_mut_ptr().cast(), needed, &mut needed) >= 0 {
+                            let text = &*(buffer.as_ptr() as *const UNICODE_STRING);
+                            if !text.Buffer.is_null() {
+                                let line = std::slice::from_raw_parts(text.Buffer, text.Length as usize / 2);
+                                lines.push(format!("{pid} {}", String::from_utf16_lossy(line)));
+                            }
+                        }
+                    }
+                    CloseHandle(process);
+                }
+            }
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    Ok(lines)
+}
+
 /// True when `command` is a Java process given `--gameDir <dir>` (exactly that folder, with or without a
-/// trailing slash).
+/// trailing slash; on Windows also in quotes, as a folder with a space is passed, and in any letter case).
 pub fn game_dir_in_command(command: &str, dir: &str) -> bool {
-    let dir = dir.trim_end_matches('/');
-    let needle = format!("--gameDir {dir}");
-    command.match_indices(&needle).any(|(at, _)| {
-        let after = &command[at + needle.len()..];
-        let after = after.strip_prefix('/').unwrap_or(after);
-        let whole = after.is_empty() || after.starts_with(char::is_whitespace);
-        whole && command[..at].to_ascii_lowercase().contains("java")
+    let (command, dir) = if cfg!(windows) { (command.to_lowercase(), dir.to_lowercase()) } else { (command.to_owned(), dir.to_owned()) };
+    let command = command.as_str();
+    let dir = dir.trim_end_matches(['/', '\\']);
+    let flag = if cfg!(windows) { "--gamedir " } else { "--gameDir " };
+    [(format!("{flag}{dir}"), false), (format!("{flag}\"{dir}"), true)].iter().any(|(needle, quoted)| {
+        command.match_indices(needle.as_str()).any(|(at, _)| {
+            let after = &command[at + needle.len()..];
+            let after = after.strip_prefix(['/', '\\']).unwrap_or(after);
+            let after = if *quoted { after.strip_prefix('"') } else { Some(after) };
+            let whole = after.is_some_and(|after| after.is_empty() || after.starts_with(char::is_whitespace));
+            whole && command[..at].to_ascii_lowercase().contains("java")
+        })
     })
 }
 
@@ -313,6 +372,21 @@ pub fn started_elsewhere(state: &AppState, id: &str, scan: &ProcessScan) -> Opti
         Ok(false) => None,
         Ok(true) => Some("Minecraft is running in this profile (started before Flint opened, or by another launcher). Close it first, or Minecraft would overwrite these settings.".into()),
         Err(e) => Some(format!("Flint couldn't check whether Minecraft is running in this profile ({e}), so it won't change its files.")),
+    }
+}
+
+/// Play's check: a game already runs in this profile's folder that this Flint session didn't start (one that outlived a
+/// Flint restart, or another launcher's), so a second one must not start there. Only a game seen counts: a process list
+/// Flint couldn't read never blocks Play. Games this session runs or prepares are Play's own checks (`begin_job`).
+pub fn game_running_outside(state: &AppState, id: &str, scan: &ProcessScan) -> Option<String> {
+    if state.running.lock().unwrap().contains_key(id) || state.install_cancel.lock().unwrap().contains_key(id) {
+        return None;
+    }
+    match scan.runs_in(&state.paths.profile_dir(id)) {
+        Ok(true) => Some(
+            "Minecraft is already running in this profile (started before Flint was restarted, or by another launcher). Close that game first: two games in one profile folder overwrite each other's worlds and settings.".into(),
+        ),
+        _ => None,
     }
 }
 
@@ -716,6 +790,53 @@ mod tests {
         assert_eq!(profile_running(&state, "p2", &scan), None);
         let failed = ProcessScan::from(Err("ps: not permitted".into()));
         assert!(profile_running(&state, "p2", &failed).unwrap().contains("couldn't check"), "doubt counts as running");
+        // Play's check: only a game seen blocks it, and never one this session runs or prepares.
+        assert!(game_running_outside(&state, "p1", &scan).unwrap().contains("already running"));
+        assert_eq!(game_running_outside(&state, "p2", &scan), None);
+        assert_eq!(game_running_outside(&state, "p2", &failed), None, "a list that couldn't be read never blocks Play");
+        state.running.lock().unwrap().insert("p1".into(), RunningGame { kill: None });
+        assert_eq!(game_running_outside(&state, "p1", &scan), None);
+    }
+
+    /// Windows passes a folder with a space in quotes, and its paths ignore letter case.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_command_line_names_its_game_folder_in_quotes() {
+        let dir = r"C:\Users\x\AppData\Roaming\Flint Client\profiles\My Profile-1.21.11";
+        let line = format!(r#"4242 "C:\Users\x\AppData\Roaming\Flint Client\runtimes\java-runtime-delta\bin\javaw.exe" -Xmx4G -cp a;b net.fabricmc.loader.impl.launch.knot.KnotClient --gameDir "{dir}" --assetsDir "C:\a""#);
+        assert!(game_dir_in_command(&line, dir));
+        assert!(game_dir_in_command(&line.to_uppercase(), dir), "any letter case");
+        assert!(game_dir_in_command(r"1 C:\java\bin\java.exe --gameDir C:\games\p1 --width 854", r"C:\games\p1"), "no space, no quotes");
+        assert!(!game_dir_in_command(&line.replace("1.21.11\"", "1.21.11 (2)\""), dir), "another profile whose name starts the same");
+        assert!(!game_dir_in_command(&line.replace("javaw.exe", "notepad.exe").replace("java-runtime", "rt"), dir), "not Java");
+    }
+
+    /// The real process list: a process named java.exe (a copy of Windows' cmd, waiting on ping) given a --gameDir in a
+    /// folder with a space is seen by the scan Play uses.
+    #[cfg(windows)]
+    #[test]
+    fn a_java_process_running_in_a_profile_folder_is_seen_on_windows() {
+        let dir = TestDir::new();
+        let game_dir = dir.0.join("Flint Client").join("profiles").join("My Profile-1.21.11");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let java = dir.0.join("java.exe");
+        std::fs::copy(Path::new(&system).join(r"System32\cmd.exe"), &java).unwrap();
+        assert_eq!(ProcessScan::take().runs_in(&game_dir), Ok(false));
+        let mut child = std::process::Command::new(&java)
+            .args(["/d", "/c", "ping -n 4 127.0.0.1 > nul & rem", "--gameDir"])
+            .arg(&game_dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let seen = ProcessScan::take().runs_in(&game_dir);
+        let other = ProcessScan::take().runs_in(&dir.0.join("Flint Client").join("profiles").join("Other-1.21.11"));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(seen, Ok(true));
+        assert_eq!(other, Ok(false));
     }
 
     #[test]

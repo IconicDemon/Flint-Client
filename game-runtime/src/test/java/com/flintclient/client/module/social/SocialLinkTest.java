@@ -192,6 +192,31 @@ class SocialLinkTest {
 	}
 
 	@Test
+	void aLockedItemsMoneyPriceAndAnimationAreReadLeniently() {
+		Cosmetics c = SocialLink.readCosmetics(json("""
+			{"items":[{"id":"00000000-0000-4000-8000-0000000000a1","kind":"cape","name":"Mine","priceMinor":100,"currency":"USD"}],
+			 "shop":[{"id":"00000000-0000-4000-8000-0000000000c1","kind":"cape","name":"Monarch's Cape","priceCoins":1615,"priceMinor":594,
+			   "currency":"USD","animation":{"v":1,"layout":"cape-atlas-22x17"}},
+			  {"id":"00000000-0000-4000-8000-0000000000c2","kind":"cape","name":"Merit only","priceCoins":350,"priceMinor":null,"currency":null},
+			  {"id":"00000000-0000-4000-8000-0000000000c3","kind":"cape","name":"Bad","priceMinor":4.5,"currency":"USD"},
+			  {"id":"00000000-0000-4000-8000-0000000000c4","kind":"cape","name":"No code","priceMinor":499},
+			  {"id":"00000000-0000-4000-8000-0000000000c5","kind":"cape","name":"Odd code","priceMinor":499,"currency":"usd"}]}
+			"""));
+		SocialLink.Item monarch = c.shop().get(0);
+		assertEquals(1615, monarch.price());
+		assertEquals(594, monarch.priceMinor());
+		assertEquals("USD", monarch.currency());
+		assertEquals("cape-atlas-22x17", monarch.animation().get("layout").getAsString(), "a locked cape's manifest, for its preview");
+		assertEquals(-1, c.shop().get(1).priceMinor(), "an older Flint app (or no money price): Merit only");
+		assertNull(c.shop().get(1).currency());
+		for (int i = 2; i < 5; i++) {
+			assertEquals(-1, c.shop().get(i).priceMinor(), "not a whole amount with an ISO code: no money price");
+			assertNull(c.shop().get(i).currency());
+		}
+		assertEquals(-1, c.items().get(0).priceMinor(), "what the account owns has no price");
+	}
+
+	@Test
 	void skinsAreReadCheckedAndCapped() {
 		String id = "a".repeat(64);
 		java.util.List<SocialLink.Skin> skins = SocialLink.readSkins(json("""

@@ -628,6 +628,7 @@ The launcher downloads Fabric Loader and its libraries from meta.fabricmc.net / 
 
 | Font | Files | License | Copyright | Licence file |
 |---|---|---|---|---|
+| Poppins | app/src/assets/fonts/Poppins-{400,500,600,700}-Latin.woff2, Poppins-{400,500,600,700}-LatinExt.woff2 (the launcher UI font) | SIL OFL 1.1 | 2020 The Poppins Project Authors | app/src/assets/fonts/OFL-Poppins.txt |
 | Inter | app/src/assets/fonts/Inter-Latin.woff2, Inter-LatinExt.woff2; game-runtime/.../font/inter-{regular,medium,semibold}.ttf (static instances made by game-runtime/tools/make_fonts.py) | SIL OFL 1.1 | 2016 The Inter Project Authors | app/src/assets/fonts/OFL-Inter.txt; game-runtime/src/client/resources/META-INF/licenses/OFL-Inter.txt |
 | Instrument Sans | InstrumentSans-Latin.woff2, InstrumentSans-LatinExt.woff2 | SIL OFL 1.1 | 2022 The Instrument Sans Project Authors | OFL-InstrumentSans.txt |
 | Space Grotesk | SpaceGrotesk-Latin.woff2, SpaceGrotesk-LatinExt.woff2 | SIL OFL 1.1 | 2020 The Space Grotesk Project Authors | OFL-SpaceGrotesk.txt |
@@ -642,6 +643,7 @@ None of the bundled OFL texts declares a Reserved Font Name. All fonts are bundl
 | Asset | Source | Licence |
 |---|---|---|
 | app/src/assets/brand/flint-icon.svg, app/src-tauri/icons/* | Flint original | GPL-3.0-only (Flint Client) |
+| app/src/lib/glyphs.ts (profile icons, line drawings) | Lucide 1.73.0 (lucide.dev; Copyright (c) Lucide Icons and Contributors, parts (c) 2013-2022 Cole Bemis) and Tabler Icons 3.52.0 (tabler.io/icons; Copyright (c) 2020-2024 Paweł Kuna): dragon, knight, alien, mushroom, planet, comet, spider, bat, butterfly, deer, crystal-ball, ufo, pumpkin from Tabler, the rest from Lucide | ISC (Lucide) and MIT (Tabler) |
 | app/src/assets/wallpapers/** | Flint original placeholders (charcoal and orange gradients) | GPL-3.0-only (Flint Client) |
 | app/src/assets/news/flint-1.0.1-release.png | Flint original (the 1.0.1 release banner) | GPL-3.0-only (Flint Client); the Flint name and logo are trademarks (see README) |
 | app/src/assets/news/flint-sparks.jpg | "A fire with sparks" by Wes Hicks (unsplash.com/photos/-zI5SUBdbwg), cropped | Unsplash License (free to use; not covered by Flint's licence) |

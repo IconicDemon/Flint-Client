@@ -40,3 +40,51 @@ pub const DATA_FOLDER: &str = if STAGING { "Flint Client Staging" } else { "Flin
 
 /// The system keychain's service for saved sign-ins: the staging build keeps its own.
 pub const KEYRING_SERVICE: &str = if STAGING { "com.flintclient.desktop.staging" } else { "com.flintclient.desktop" };
+
+/// Run-time overrides by environment variable (another Store, Supabase project, CurseForge proxy, Mojang endpoints, AI
+/// gateway or its access key, attestation key, forced onboarding, the QA start page): development and measurement (`perf`)
+/// builds only. A release build reads none of them, whatever is set; an isolated `FLINT_DATA_DIR` still gives it its own data
+/// folder but unlocks nothing else. The addresses build.rs bakes in (`option_env!`) are unaffected.
+pub const fn dev_overrides_allowed() -> bool {
+    overrides_allowed(cfg!(debug_assertions), cfg!(feature = "perf"))
+}
+
+/// The overrides that also need an isolated data folder (`FLINT_DATA_DIR`) outside development builds: a measurement build
+/// takes them only with isolated data; a release build never.
+pub const fn isolated_overrides_allowed(isolated: bool) -> bool {
+    isolated_allowed(cfg!(debug_assertions), cfg!(feature = "perf"), isolated)
+}
+
+const fn overrides_allowed(debug: bool, perf: bool) -> bool {
+    debug || perf
+}
+
+const fn isolated_allowed(debug: bool, perf: bool, isolated: bool) -> bool {
+    debug || (perf && isolated)
+}
+
+/// `FLINT_DATA_DIR` is set (an isolated data folder).
+pub fn isolated() -> bool {
+    std::env::var_os("FLINT_DATA_DIR").is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_builds_take_no_overrides() {
+        assert!(!overrides_allowed(false, false));
+        assert!(!isolated_allowed(false, false, true), "an isolated data folder unlocks nothing in a release build");
+        assert!(!isolated_allowed(false, false, false));
+    }
+
+    #[test]
+    fn development_and_measurement_builds_do() {
+        assert!(overrides_allowed(true, false) && overrides_allowed(false, true));
+        assert!(isolated_allowed(true, false, false));
+        assert!(isolated_allowed(false, true, true) && !isolated_allowed(false, true, false));
+        // This test binary is a development build.
+        assert_eq!(dev_overrides_allowed(), cfg!(debug_assertions) || cfg!(feature = "perf"));
+    }
+}

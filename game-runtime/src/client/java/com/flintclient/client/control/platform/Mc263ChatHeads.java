@@ -73,6 +73,10 @@ public final class Mc263ChatHeads {
 	private static @Nullable PlayerInfo contextOwner;
 	/** Who the message being added is from, once found (for Before Line and the chat tabs). */
 	private static @Nullable PlayerInfo lastSender;
+	/** Hide heads on consecutive messages: who the last message with a head was from (null after any other message). */
+	private static @Nullable UUID previousOwner;
+	/** The message just decorated repeats the previous one's sender: its head is left out (its sender is still known). */
+	private static boolean repeatHead;
 
 	private static volatile boolean serverSentUuid;
 	private static volatile boolean serverDisabled;
@@ -138,6 +142,9 @@ public final class Mc263ChatHeads {
 	 */
 	public static Component incoming(Component message) {
 		lastSender = null;
+		repeatHead = false;
+		UUID previous = previousOwner;
+		previousOwner = null;
 		if (context == NONE || !on()) {
 			return message;
 		}
@@ -168,7 +175,10 @@ public final class Mc263ChatHeads {
 				return message;
 			}
 			lastSender = found.owner;
-			return beforeLineMode(chat) ? message : found.message;
+			UUID id = found.owner.getProfile().id();
+			previousOwner = id;
+			repeatHead = chat.bool(Chat.HIDE_REPEAT_HEADS) && id != null && id.equals(previous);
+			return beforeLineMode(chat) || repeatHead ? message : found.message;
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			lastSender = null;
@@ -185,7 +195,7 @@ public final class Mc263ChatHeads {
 	public static Component beforeLine(Component body) {
 		PlayerInfo sender = lastSender;
 		lastSender = null;
-		if (sender == null || !on()) {
+		if (sender == null || repeatHead || !on()) {
 			return body;
 		}
 		try {

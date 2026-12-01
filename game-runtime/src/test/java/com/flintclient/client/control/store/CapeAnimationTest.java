@@ -1,6 +1,7 @@
 package com.flintclient.client.control.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -388,5 +389,62 @@ class CapeAnimationTest {
 		assertEquals(URI.create("https://assets.flintclient.com/cosmetic-assets/animated/" + hash + ".png"), parsed.strips().get(0).cdnUrl());
 		assertNull(parsed.strips().get(1).cdnUrl(), "an address Flint doesn't download from is dropped, the strip kept");
 		assertNotNull(parsed.strips().get(1).url());
+	}
+	/** The strips of {@code a} as their WebP copies (Store animation.webp): the same count and frames, other hashes. */
+	private static JsonArray webpCopies(JsonArray pngs, int salt) {
+		JsonArray out = new JsonArray();
+		for (int k = 0; k < pngs.size(); k++) {
+			JsonObject png = pngs.get(k).getAsJsonObject();
+			JsonObject s = new JsonObject();
+			String hash = String.format("%064x", 0x7e00 + salt * 100 + k);
+			s.addProperty("path", "animated/" + hash + ".webp");
+			s.addProperty("sha256", hash);
+			s.addProperty("bytes", 60_000);
+			s.addProperty("frames", png.get("frames").getAsInt());
+			s.addProperty("url", AnimatedCapeFixture.BUCKET + "animated/" + hash + ".webp");
+			out.add(s);
+		}
+		return out;
+	}
+
+	@Test
+	void webpCopiesArePreferredWithTheirPngTwinsAndTheSameKey() {
+		JsonObject a = standard();
+		CapeAnimation plain = parse(a);
+		JsonObject webp = new JsonObject();
+		webp.add("strips", webpCopies(a.getAsJsonArray("strips"), 1));
+		a.add("webp", webp);
+		CapeAnimation parsed = parse(a);
+		assertNotNull(parsed);
+		assertEquals(plain.strips().size(), parsed.strips().size());
+		for (int k = 0; k < parsed.strips().size(); k++) {
+			CapeAnimation.Strip s = parsed.strips().get(k);
+			assertTrue(s.webp(), "strip " + k + " plays its WebP copy");
+			assertEquals(plain.strips().get(k), s.png(), "its PNG twin is the PNG strip");
+			assertTrue(s.url().toString().endsWith(".webp"));
+		}
+		assertEquals(plain.key(), parsed.key(), "the same frames: the same key");
+	}
+
+	@Test
+	void webpCopiesThatDontMatchAreIgnored() {
+		JsonObject a = standard();
+		JsonArray copies = webpCopies(a.getAsJsonArray("strips"), 2);
+		copies.remove(copies.size() - 1);
+		JsonObject webp = new JsonObject();
+		webp.add("strips", copies);
+		a.add("webp", webp);
+		CapeAnimation parsed = parse(a);
+		assertNotNull(parsed, "a bad webp key never refuses the cape");
+		for (CapeAnimation.Strip s : parsed.strips()) {
+			assertFalse(s.webp(), "the PNGs play");
+		}
+		JsonObject b = standard();
+		JsonArray wrongFrames = webpCopies(b.getAsJsonArray("strips"), 3);
+		wrongFrames.get(0).getAsJsonObject().addProperty("frames", 1);
+		JsonObject webp2 = new JsonObject();
+		webp2.add("strips", wrongFrames);
+		b.add("webp", webp2);
+		assertFalse(parse(b).strips().get(0).webp());
 	}
 }

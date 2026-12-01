@@ -143,7 +143,6 @@ export function Popover({
 
   useEffect(() => {
     if (!open) return;
-    sound.play("open");
     const first = ref.current?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus({ preventScroll: true });
     const anchorEl = anchor.current;
@@ -205,7 +204,6 @@ export function Menu({ items, onClose }: { items: MenuItem[]; onClose: () => voi
             disabled={item.disabled}
             className={`menu-item ${item.danger ? "is-danger" : ""} ${item.active ? "is-active" : ""}`}
             onClick={() => {
-              sound.play("tap");
               item.onSelect();
               onClose();
             }}
@@ -281,8 +279,13 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null);
   const presence = usePresence(open);
   const held = useHeld({ title, children, footer }, open);
+  // Callers often pass a new onClose on every render (an inline arrow): kept in a ref, so the open sound, the focus and
+  // the focus given back happen when the dialog opens and closes, not each time the page behind re-renders.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!open) return;
+    const onClose = () => close.current();
     sound.play("open");
     const previous = document.activeElement as HTMLElement | null;
     const node = ref.current;
@@ -312,7 +315,7 @@ export function Modal({
       document.removeEventListener("keydown", onKey, true);
       previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!presence) return null;
   // While closing, the dialog is inert and lets clicks through, so the page behind is usable at once.
   return createPortal(
@@ -396,7 +399,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = useCallback((toast: Omit<Toast, "id">) => {
     const id = Date.now() + Math.random();
-    const cue = toast.sound === undefined ? (toast.tone === "danger" ? "error" : toast.tone === "success" ? "success" : "tap") : toast.sound;
+    // A plain notice is silent; only a result (done, failed) or a cue the caller picks is heard.
+    const cue = toast.sound === undefined ? (toast.tone === "danger" ? "error" : toast.tone === "success" ? "success" : null) : toast.sound;
     if (cue) sound.play(cue);
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), toast.tone === "danger" || toast.action || toast.actions?.length ? 7000 : 4200);
@@ -416,7 +420,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   type="button"
                   className="toast-action"
                   onClick={() => {
-                    sound.play("tap");
+                    if (toast.action?.primary) sound.play("tap");
                     toast.action?.onClick();
                     setToasts((prev) => prev.filter((x) => x.id !== toast.id));
                   }}
@@ -432,7 +436,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                       type="button"
                       className={`toast-action ${action.primary ? "is-primary" : ""}`}
                       onClick={() => {
-                        sound.play("tap");
+                        if (action.primary) sound.play("tap");
                         action.onClick();
                         setToasts((prev) => prev.filter((x) => x.id !== toast.id));
                       }}

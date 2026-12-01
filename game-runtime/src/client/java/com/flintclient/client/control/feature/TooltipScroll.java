@@ -147,6 +147,47 @@ public final class TooltipScroll {
 		return true;
 	}
 
+	/** Fastest scroll speed: lines moved per wheel notch. */
+	public static final int MAX_SPEED = 5;
+	/** Lines a second the arrow keys move a tooltip at scroll speed 1. */
+	public static final double KEY_LINES_PER_SECOND = 12;
+	/** When {@link #keys} last looked (0: never), for a move by the time since. */
+	private long keysAt;
+
+	/**
+	 * Arrow keys held while a tooltip shows (called each frame it is drawn): moves it {@link #KEY_LINES_PER_SECOND} times
+	 * {@code speed} lines a second, by the time since the last frame (at most a tenth of a second, so a pause doesn't jump).
+	 * Up and Left show what is above or left of the window. True when it moved.
+	 */
+	public boolean keys(boolean up, boolean down, boolean left, boolean right, int speed, long now) {
+		long last = keysAt;
+		keysAt = now;
+		if (up == down && left == right || last == 0) {
+			return false;
+		}
+		double lines = Math.min(0.1, Math.max(0, (now - last) / 1e9)) * KEY_LINES_PER_SECOND * Math.max(1, Math.min(MAX_SPEED, speed));
+		if (lines <= 0) {
+			return false;
+		}
+		boolean moved = false;
+		if (up != down) {
+			moved = scroll(true, up ? lines : -lines, false);
+		}
+		if (left != right) {
+			moved |= scroll(false, left ? lines : -lines, false);
+		}
+		return moved;
+	}
+
+	/**
+	 * Wheel notches as the tooltip should move by them: {@code speed} lines a notch (clamped to 1..{@link #MAX_SPEED}),
+	 * the other way round when {@code invert}.
+	 */
+	public static double notches(double amount, int speed, boolean invert) {
+		double moved = amount * Math.max(1, Math.min(MAX_SPEED, speed));
+		return invert ? -moved : moved;
+	}
+
 	/** A wheel movement while the scale key is held: 10% per notch. */
 	public boolean zoom(double amount) {
 		if (amount == 0) {

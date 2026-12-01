@@ -19,9 +19,9 @@ test("one profile: one sentence naming the mod and the profile, and what to do",
   assert.equal(notice.more, null);
   assert.equal(notice.outro, null);
 
-  const two = capeNotice([conflict("Survival", ["Capes", "Essential"])]);
+  const two = capeNotice([conflict("Survival", ["Capes", "MoreCosmetics"])]);
   assert.equal(text(two.title), "Cape mods are on");
-  assert.equal(text(two.body), "The Capes and Essential mods are on in your Survival profile and can hide your Flint cape there. Turn those mods off to see your cape.");
+  assert.equal(text(two.body), "The Capes and MoreCosmetics mods are on in your Survival profile and can hide your Flint cape there. Turn those mods off to see your cape.");
 });
 
 test("several profiles: a list of each with its mods, then what to do", () => {
@@ -38,7 +38,7 @@ test("several profiles: a list of each with its mods, then what to do", () => {
 });
 
 test("past four profiles, the rest are counted", () => {
-  const many = ["A", "B", "C", "D", "E", "F"].map((name) => conflict(name, ["Essential"]));
+  const many = ["A", "B", "C", "D", "E", "F"].map((name) => conflict(name, ["MoreCosmetics"]));
   const notice = capeNotice(many);
   assert.equal(notice.rows.length, LISTED);
   assert.deepEqual(notice.rows.map((r) => r.profile), ["A", "B", "C", "D"], "in the order given: the selected profile first");
@@ -50,7 +50,7 @@ test("past four profiles, the rest are counted", () => {
 test("the same mods in the same profiles are the same notice", () => {
   const a = [conflict("Survival", ["Capes"])];
   assert.equal(capeNoticeKey(a), capeNoticeKey([conflict("Survival", ["Capes"])]));
-  assert.notEqual(capeNoticeKey(a), capeNoticeKey([conflict("Survival", ["Capes", "Essential"])]));
+  assert.notEqual(capeNoticeKey(a), capeNoticeKey([conflict("Survival", ["Capes", "MoreCosmetics"])]));
   assert.notEqual(capeNoticeKey(a), capeNoticeKey([...a, conflict("PvP", ["Capes"])]));
 });
 

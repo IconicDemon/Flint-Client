@@ -106,10 +106,8 @@
   left: 4px;
   width: calc((100% - 8px) / var(--src-count));
   border-radius: calc(var(--r-lg) - 4px);
-  background: color-mix(in oklab, var(--src-color) 13%, var(--surface-4));
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--src-color) 40%, transparent),
-    0 4px 14px -10px color-mix(in oklab, var(--src-color) 45%, transparent);
+  background: color-mix(in oklab, var(--src-color) 6%, var(--surface-4));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--src-color) 20%, var(--line));
   transform: translateX(calc(100% * var(--src-index)));
   transition:
     transform 280ms var(--ease),
@@ -207,8 +205,8 @@
   padding: 4px;
   margin-bottom: 14px;
   border-radius: var(--r-lg);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px var(--line);
+  padding-left: 0;
+  background: transparent;
   overflow-x: auto;
   scrollbar-width: none;
   flex: none;
@@ -249,8 +247,8 @@
   height: 38px;
   padding: 0 14px;
   border-radius: 11px;
-  color: var(--text-2);
-  font-weight: 550;
+  color: var(--text-3);
+  font-weight: 500;
   font-size: 13.5px;
   transition:
     background-color var(--t-micro) var(--ease),
@@ -550,6 +548,12 @@
   background: var(--surface-3);
   opacity: 0.85;
   overflow: hidden;
+}
+
+/* No banner picture: no grey slab, the card starts with its icon. */
+.result-banner:not(:has(img)) {
+  height: 34px;
+  background: none;
 }
 
 .result-banner img {
@@ -871,7 +875,7 @@
   background: var(--warning-soft);
   color: var(--warning);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .drawer-note {

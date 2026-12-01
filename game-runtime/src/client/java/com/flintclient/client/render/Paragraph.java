@@ -3,7 +3,10 @@ package com.flintclient.client.render;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Text wrapped to a pixel width in one {@link FlintFonts} role; lines are re-wrapped only when the width or scale changes. */
+/**
+ * Text wrapped to a pixel width in one {@link FlintFonts} role; lines are re-wrapped only when the width, scale or font (the font
+ * setting, {@link PixelFace#everywhere}) changes.
+ */
 public final class Paragraph {
 	private final FlintFonts role;
 	private final String text;
@@ -17,7 +20,7 @@ public final class Paragraph {
 
 	/** Lines that fit {@code maxPx}; words longer than the width are left whole on their own line. */
 	public List<TextLine> lines(Canvas c, int maxPx) {
-		int key = maxPx * 31 + Float.floatToIntBits(c.unitScale());
+		int key = (maxPx * 31 + Float.floatToIntBits(c.unitScale())) * 31 + PixelFace.everywhere();
 		if (key != wrappedFor) {
 			wrappedFor = key;
 			lines.clear();

@@ -4,8 +4,10 @@
 //! - a Minecraft item or block on a coloured tile, `{"kind":"item","name":"item/diamond","color":"ember"}`. The picture is
 //!   read from the player's own installed Minecraft (its client jars), never shipped with Flint: [`ICON_GROUPS`] lists
 //!   the textures offered; the tile is one of [`COLORS`] or any colour picked, `#rrggbb`;
+//! - a drawn icon on a coloured tile, `{"kind":"glyph","name":"flame","color":"aurora"}`, one of [`GLYPHS`];
 //! - the player's own picture, `{"kind":"image","file":"<id>-<n>.png"}`, copied into `profile-icons/` in Flint's data
-//!   folder (PNG, JPEG, WebP or GIF, at most [`MAX_PICTURE`] bytes).
+//!   folder (PNG, JPEG, WebP or GIF, at most [`MAX_PICTURE`] bytes). A profile made from a modpack gets the pack's
+//!   own icon this way ([`modpack_icon`]), downloaded once from Modrinth's or CurseForge's image servers.
 //!
 //! Without one, the interface shows the profile's version picture.
 
@@ -163,6 +165,17 @@ pub const ICON_GROUPS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The drawn icons offered (Lucide and Tabler line icons the interface ships, app/src/lib/glyphs.ts), shown on a tile like
+/// an item.
+pub const GLYPHS: &[&str] = &[
+    "flame", "bolt", "sparkles", "star", "crown", "trophy", "gem", "target", "infinity", "atom", "rocket", "heart",
+    "sword", "swords", "shield", "axe", "hammer", "pickaxe", "skull", "ghost", "dragon", "knight", "bot", "alien",
+    "sun", "moon", "snowflake", "leaf", "mountain", "waves", "trees", "flower", "tornado", "storm", "mushroom",
+    "planet", "orbit", "comet", "cat", "dog", "rabbit", "bird", "fish", "squirrel", "turtle", "paw", "spider", "bat",
+    "butterfly", "deer", "gamepad", "dice", "puzzle", "music", "headphones", "coffee", "pizza", "ice-cream",
+    "potion", "crystal-ball", "wand", "map", "compass", "anchor", "castle", "key", "ufo", "pumpkin",
+];
+
 /// Whether `name` is one of the offered textures.
 fn is_icon(name: &str) -> bool {
     ICON_GROUPS.iter().any(|(_, icons)| icons.contains(&name))
@@ -174,7 +187,10 @@ fn all_icons() -> impl Iterator<Item = &'static str> {
 }
 
 /// The named tiles an item sits on (the interface draws each as a gradient); a tile can also be any colour, `#rrggbb`.
-pub const COLORS: &[&str] = &["ember", "amber", "crimson", "rose", "violet", "ocean", "teal", "emerald", "slate", "night"];
+pub const COLORS: &[&str] = &[
+    "ember", "amber", "crimson", "rose", "violet", "ocean", "teal", "emerald", "slate", "night", "aurora", "sunset", "lagoon", "nebula",
+    "frost", "lava",
+];
 
 /// A named tile or a colour the player picked (`#rrggbb`).
 fn color_ok(color: &str) -> bool {
@@ -193,6 +209,9 @@ pub fn valid(icon: &Value) -> bool {
     match icon["kind"].as_str() {
         Some("item") => {
             icon["name"].as_str().is_some_and(is_icon) && icon["color"].as_str().is_some_and(color_ok)
+        }
+        Some("glyph") => {
+            icon["name"].as_str().is_some_and(|n| GLYPHS.contains(&n)) && icon["color"].as_str().is_some_and(color_ok)
         }
         Some("image") => icon["file"].as_str().is_some_and(picture_name_ok),
         _ => false,
@@ -263,12 +282,12 @@ fn mime_of(file: &str) -> &'static str {
     }
 }
 
-/// Sets a profile's icon (an item on a tile), or clears it (None: the version's picture again). A picture it had is
+/// Sets a profile's icon (an item or a drawn icon on a tile), or clears it (None: the version's picture again). A picture it had is
 /// removed.
 #[tauri::command]
 pub async fn profiles_set_icon(state: State<'_, AppState>, id: String, icon: Option<Value>) -> CmdResult<Profile> {
     if let Some(icon) = &icon {
-        if icon["kind"] != "item" || !valid(icon) {
+        if !(icon["kind"] == "item" || icon["kind"] == "glyph") || !valid(icon) {
             return Err("That icon isn't one Flint offers.".into());
         }
     }
@@ -299,6 +318,92 @@ pub async fn profiles_choose_icon_picture(state: State<'_, AppState>, window: ta
     Ok(Some(updated))
 }
 
+/// Where a modpack's icon may be downloaded from: Modrinth's and CurseForge's image servers.
+const ICON_HOSTS: &[&str] = &["cdn.modrinth.com", "media.forgecdn.net"];
+
+/// The drawn icons a modpack's profile gets when its own icon can't be had, picked by its title (so a pack always gets
+/// the same one).
+const PACK_FALLBACK: &[(&str, &str)] = &[
+    ("rocket", "lagoon"),
+    ("gem", "aurora"),
+    ("crown", "sunset"),
+    ("dragon", "nebula"),
+    ("planet", "ocean"),
+    ("flame", "ember"),
+    ("bolt", "violet"),
+    ("compass", "teal"),
+];
+
+/// A modpack's profile icon: the pack's own icon (`icon_url`, from Modrinth or CurseForge), downloaded, checked and kept
+/// in `profile-icons/`; else (no icon, offline, too large, not a picture) a drawn icon on a tile.
+pub async fn modpack_icon(state: &AppState, id: &str, icon_url: Option<&str>, title: &str) -> Value {
+    let mut last = None;
+    for url in icon_url.map(icon_candidates).unwrap_or_default() {
+        match download_picture(state, id, &url).await {
+            Ok(file) => return json!({ "kind": "image", "file": file }),
+            Err(e) => last = Some(e),
+        }
+    }
+    if let Some(e) = last {
+        eprintln!("[flint] the modpack's icon wasn't used: {e}");
+    }
+    fallback_icon(title)
+}
+
+/// Where to look for a pack's icon, sharpest first: Modrinth names a 96 px copy (`<hash>_96.webp`); the picture as
+/// uploaded sits beside it under its own extension, crisper in the profile header.
+fn icon_candidates(url: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(base) = url.strip_prefix("https://cdn.modrinth.com/").and_then(|rest| rest.strip_suffix("_96.webp")) {
+        out.extend(["png", "jpg", "webp", "gif"].map(|ext| format!("https://cdn.modrinth.com/{base}.{ext}")));
+    }
+    out.push(url.to_owned());
+    out
+}
+
+fn fallback_icon(title: &str) -> Value {
+    let n = title.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) as usize;
+    let (name, color) = PACK_FALLBACK[n % PACK_FALLBACK.len()];
+    json!({ "kind": "glyph", "name": name, "color": color })
+}
+
+async fn download_picture(state: &AppState, id: &str, url: &str) -> CmdResult<String> {
+    let parsed = crate::jobs::host_allowed(url, ICON_HOSTS)?;
+    let response = state.http.get(parsed).timeout(std::time::Duration::from_secs(20)).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("the image server answered {}", response.status()));
+    }
+    if response.content_length().is_some_and(|n| n > MAX_PICTURE) {
+        return Err("the icon is too large".into());
+    }
+    let mut bytes = Vec::new();
+    let mut stream = response.bytes_stream();
+    use futures_util::StreamExt;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| e.to_string())?;
+        if (bytes.len() + chunk.len()) as u64 > MAX_PICTURE {
+            return Err("the icon is too large".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    save_picture(state, id, &bytes)
+}
+
+/// Keeps a checked picture (a PNG, JPEG, WebP or GIF by its first bytes, never SVG) under a name Flint makes.
+fn save_picture(state: &AppState, id: &str, bytes: &[u8]) -> CmdResult<String> {
+    let Some((ext, _)) = picture_kind(bytes) else {
+        return Err("That file isn't a PNG, JPEG, WebP or GIF picture.".into());
+    };
+    if bytes.len() as u64 > MAX_PICTURE {
+        return Err("That picture is too large. Choose one under 2 MB.".into());
+    }
+    let dir = folder(state);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't save the picture: {e}"))?;
+    let file = format!("{id}-{}.{ext}", now_millis());
+    write_atomic(&dir.join(&file), bytes)?;
+    Ok(file)
+}
+
 /// Checks a picture (size, and that it really is one) and copies it in under a name Flint makes.
 fn copy_picture(state: &AppState, id: &str, source: &Path) -> CmdResult<String> {
     let size = std::fs::metadata(source).map_err(|e| format!("Couldn't read that picture: {e}"))?.len();
@@ -307,14 +412,7 @@ fn copy_picture(state: &AppState, id: &str, source: &Path) -> CmdResult<String> 
     }
     let mut bytes = Vec::with_capacity(size as usize);
     std::fs::File::open(source).and_then(|f| f.take(MAX_PICTURE + 1).read_to_end(&mut bytes)).map_err(|e| format!("Couldn't read that picture: {e}"))?;
-    let Some((ext, _)) = picture_kind(&bytes) else {
-        return Err("That file isn't a PNG, JPEG, WebP or GIF picture.".into());
-    };
-    let dir = folder(state);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't save the picture: {e}"))?;
-    let file = format!("{id}-{}.{ext}", now_millis());
-    write_atomic(&dir.join(&file), &bytes)?;
-    Ok(file)
+    save_picture(state, id, &bytes)
 }
 
 /// A profile's own picture as a data URL (None when its icon isn't a picture, or the file is gone).
@@ -510,6 +608,12 @@ mod tests {
         assert!(!valid(&json!({ "kind": "item", "name": "item/diamond", "color": "red" })), "not a tile");
         assert!(!valid(&json!({ "kind": "item", "name": "item/diamond" })));
         assert!(!valid(&json!({ "kind": "other" })));
+        assert!(valid(&json!({ "kind": "glyph", "name": "dragon", "color": "aurora" })));
+        assert!(valid(&json!({ "kind": "glyph", "name": "flame", "color": "#123abc" })));
+        assert!(!valid(&json!({ "kind": "glyph", "name": "item/diamond", "color": "ember" })), "an item is not a drawn icon");
+        assert!(!valid(&json!({ "kind": "glyph", "name": "flame" })));
+        let mut names = std::collections::HashSet::new();
+        assert!(GLYPHS.iter().all(|g| names.insert(g)) && GLYPHS.len() >= 60, "each drawn icon once");
         assert_eq!(all_icons().count(), 108);
         let mut seen = std::collections::HashSet::new();
         assert!(all_icons().all(|i| seen.insert(i)), "each icon once");
@@ -540,6 +644,27 @@ mod tests {
         assert!(!picture_name_ok("C:\\x\\abcdef123456-1.png"));
         assert!(valid(&json!({ "kind": "image", "file": "abcdef123456-5.jpg" })));
         assert!(!valid(&json!({ "kind": "image", "file": "/etc/passwd" })));
+    }
+
+    #[test]
+    fn a_modpack_without_a_usable_icon_gets_a_drawn_one() {
+        let icon = fallback_icon("Fabulously Optimized");
+        assert!(valid(&icon), "{icon}");
+        assert_eq!(icon, fallback_icon("Fabulously Optimized"), "the same pack, the same icon");
+        assert!(PACK_FALLBACK.iter().all(|(g, c)| GLYPHS.contains(g) && COLORS.contains(c)));
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        for url in [None, Some("https://evil.example/icon.png"), Some("http://cdn.modrinth.com/icon.png"), Some("not a url")] {
+            assert_eq!(rt.block_on(modpack_icon(&state, "abcdef123456", url, "Pack"))["kind"], "glyph", "{url:?}: refused before any download");
+        }
+        assert!(save_picture(&state, "abcdef123456", b"<svg onload=alert(1)>").is_err(), "an SVG is never kept");
+        let found = icon_candidates("https://cdn.modrinth.com/data/1KVo5zza/d81529_96.webp");
+        assert_eq!(found.first().map(String::as_str), Some("https://cdn.modrinth.com/data/1KVo5zza/d81529.png"));
+        assert_eq!(found.last().map(String::as_str), Some("https://cdn.modrinth.com/data/1KVo5zza/d81529_96.webp"), "the named copy last");
+        assert_eq!(icon_candidates("https://media.forgecdn.net/avatars/1/2/x.png").len(), 1);
+        let file = save_picture(&state, "abcdef123456", &[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0]).unwrap();
+        assert!(valid(&json!({ "kind": "image", "file": file })));
     }
 
     #[test]

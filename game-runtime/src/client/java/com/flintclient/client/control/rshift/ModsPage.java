@@ -46,6 +46,8 @@ final class ModsPage extends Node {
 	private boolean comingSoon;
 	private boolean favoritesOnly;
 	private String query = "";
+	/** A search is typed: the grid shows its best answers first ({@link SearchMatch}). */
+	private boolean searching;
 	/** Where the grid was scrolled to when a mod's page opened, for going back to it. */
 	private float scrolled;
 
@@ -127,6 +129,19 @@ final class ModsPage extends Node {
 		return mod.module() != null && mod.module().status().usable() && mod.unavailable() == null;
 	}
 
+	/**
+	 * Type to search: a letter or digit typed on the grid (no mod's page open, nothing focused) goes into the search box,
+	 * which takes the focus and the rest of the typing, as if it had been clicked first.
+	 */
+	boolean typeToSearch(int codepoint) {
+		com.flintclient.client.ui.kit.KitScreen s = screen();
+		if (page != null || s == null || !search.visible() || !search.enabled() || !Character.isLetterOrDigit(codepoint)) {
+			return false;
+		}
+		s.focus(search);
+		return search.charTyped(codepoint);
+	}
+
 	private int count(Catalog.Category c) {
 		int n = 0;
 		for (Catalog.Mod m : catalog.mods()) {
@@ -147,9 +162,10 @@ final class ModsPage extends Node {
 		}
 	}
 
-	/** Shows the cards that pass the chip, the favourites filter and every word of the search. */
+	/** Shows the cards that pass the chip, the favourites filter and every word of the search, the best answers first. */
 	private void refilter() {
-		String[] words = query.isBlank() ? new String[0] : query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+		String[] words = SearchMatch.query(query);
+		searching = words.length > 0;
 		ControlSettings settings = ControlState.settings();
 		shown = 0;
 		for (int i = 0; i < grid.childCount(); i++) {
@@ -216,6 +232,12 @@ final class ModsPage extends Node {
 			CrosshairPad pad = new CrosshairPad();
 			page.pin(new CrosshairPreview(pad));
 			page.overlay(pad);
+		} else if (com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID.equals(id) && works(mod)) {
+			// Music Player: the card itself, live, kept in view while its settings scroll (the menu covers the HUD).
+			page.pin(new MusicPreview());
+		} else if (com.flintclient.client.control.model.mods.ClipMods.Recap.ID.equals(id)) {
+			// Recap: the recorder now, the buffer filling, and what a clip comes to, kept in view while its settings scroll.
+			page.pin(new RecapPreview());
 		}
 		pageAt = Clock.millis();
 		setGridShown(false);
@@ -377,8 +399,19 @@ final class ModsPage extends Node {
 			return n;
 		}
 
-		/** The cards as shown: the favourites first, in the order the player gave them, then the rest in the catalog's order. */
+		/**
+		 * The cards as shown: the favourites first, in the order the player gave them, then the rest in the catalog's order;
+		 * while searching, the best answers first (that order kept within each rank).
+		 */
 		private List<Node> ordered() {
+			List<Node> out = byFavourites();
+			if (searching) {
+				out.sort(java.util.Comparator.comparingInt(n -> n instanceof Card card ? card.rank : SearchMatch.NONE));
+			}
+			return out;
+		}
+
+		private List<Node> byFavourites() {
 			List<Node> out = new ArrayList<>(childCount());
 			for (String key : ControlState.settings().favorites()) {
 				for (int i = 0; i < childCount(); i++) {
@@ -401,7 +434,7 @@ final class ModsPage extends Node {
 			Card held = dragged;
 			for (int i = 0; i < childCount(); i++) {
 				Node child = child(i);
-				if (child != held && child.visible()) {
+				if (child != held && child.visible() && !offScreen(c, child)) {
 					// The cards come in one after another, each a few milliseconds after the one before (at most a quarter second).
 					int order = child instanceof Card card ? card.order : 0;
 					MenuStyle.appearing(c, child, MenuStyle.appear(gridAt + Math.min(order, 16) * 12L, 200), d(8), Node::paintChild);
@@ -427,6 +460,12 @@ final class ModsPage extends Node {
 				c.setOpacity(opacity);
 				c.popOffset();
 			}
+		}
+
+		/** A card scrolled out of the grid's view (with room for its rise-in, shadow and focus ring): not drawn at all. */
+		private boolean offScreen(Canvas c, Node child) {
+			float m = d(16);
+			return c.culled(c.px(child.x() - m), c.px(child.y() - m), c.px(child.x() + child.width() + m), c.px(child.y() + child.height() + m));
 		}
 
 		@Override
@@ -464,8 +503,10 @@ final class ModsPage extends Node {
 		private final Status status;
 		private final Parts.Square gear;
 		private final Star star;
-		/** Lower-case name, description and every row label, for search. */
-		private final String haystack;
+		/** Its name, description and every row label, for search. */
+		private final SearchMatch match;
+		/** How well it answers the search being typed ({@link SearchMatch}). */
+		int rank;
 		/** Its place among the shown cards (for the staggered fade in). */
 		int order;
 		/** How on the card looks, eased (its name and icon brighten as it turns on). */
@@ -480,14 +521,14 @@ final class ModsPage extends Node {
 			status = add(new Status(mod));
 			gear = add(new Parts.Square(Glyph.GEAR, mod.name() + " settings", () -> open(mod)));
 			star = add(new Star(mod));
-			StringBuilder words = new StringBuilder(mod.name()).append(' ').append(mod.description());
+			StringBuilder words = new StringBuilder(mod.description());
 			for (Catalog.Section s : mod.sections()) {
 				words.append(' ').append(s.title());
 				for (Catalog.Row row : s.rows()) {
 					words.append(' ').append(row.label());
 				}
 			}
-			haystack = words.toString().toLowerCase(Locale.ROOT);
+			match = new SearchMatch(mod.name(), words.toString());
 		}
 
 		float hoverAmount() {
@@ -541,12 +582,8 @@ final class ModsPage extends Node {
 		}
 
 		boolean matches(String[] words) {
-			for (String word : words) {
-				if (!haystack.contains(word)) {
-					return false;
-				}
-			}
-			return true;
+			rank = match.rank(words);
+			return rank != SearchMatch.NONE;
 		}
 
 		@Override
@@ -609,7 +646,7 @@ final class ModsPage extends Node {
 
 	/** The Nametags card's picture: the owner's Flint tag, lit while the mod is on (full colour, pixel art). */
 	private static final String NAMETAGS = "nametags";
-	/** The Playtime card's picture: a time, in Minecraft's font like every other word in the menu. */
+	/** The Playtime card's picture: a time, in the font setting's font like every other word in the menu. */
 	private static final String PLAYTIME = "playtime";
 	private static final String PLAYTIME_SAMPLE = "01h 12m 02s";
 	private static @Nullable TextLine playtimeLine;
@@ -632,14 +669,31 @@ final class ModsPage extends Node {
 		drawModIcon(c, mod, centerX, centerY, w * 0.7F, d(56) * k, ink);
 	}
 
-	/** Playtime's sample time in Minecraft's font, at the largest whole pixel size that fits {@code maxW} and half of {@code maxH}. */
+	/**
+	 * Playtime's sample time in the font setting's font: Minecraft's at the largest whole pixel size that fits {@code maxW} and
+	 * half of {@code maxH}, Flint's own at the size that fits them.
+	 */
 	private static void drawPixelWords(Canvas c, float centerX, float centerY, float maxW, float maxH, int ink) {
 		int base = MenuStyle.pixelScale();
 		int fitW = c.px(maxW);
 		int fitH = c.px(maxH) / 2;
-		long key = ((long) base << 40) | ((long) fitW << 20) | fitH;
+		boolean pixels = com.flintclient.client.render.UiFont.minecraft();
+		long key = ((long) base << 40) | ((long) fitW << 20) | fitH | (pixels ? 1L << 62 : 0);
 		TextLine line = playtimeLine;
 		if (line == null || key != playtimeKey) {
+			if (!pixels) {
+				// Flint's own typeface (the font setting): the size whose capitals fill seven eighths of the half and whose
+				// width fits, measured once at a reference size.
+				float ref = 10;
+				int refW = Math.max(1, c.width(new TextLine(com.flintclient.client.render.ScaledFont.of(com.flintclient.client.render.FlintFonts.UI_HEAVY, ref), PLAYTIME_SAMPLE, 0)));
+				float size = Math.min(fitH * 0.875F / (0.705F * c.scale()), ref * fitW / refW) * 0.97F;
+				line = new TextLine(com.flintclient.client.render.ScaledFont.of(com.flintclient.client.render.FlintFonts.UI_HEAVY, Math.max(0.5F, size)), PLAYTIME_SAMPLE, 0);
+				playtimeLine = line;
+				playtimeKey = key;
+				int width = c.width(line);
+				c.text(line, c.px(centerX) - width / 2, c.baselineFor(line, c.px(centerY)), ink);
+				return;
+			}
 			// The largest whole pixel size that fits, from three times the menu's own text size down.
 			int s = base * 3;
 			while (s > 1 && (8 * s > fitH || c.width(new TextLine(PixelFace.fixed(s), PLAYTIME_SAMPLE, 0)) > fitW)) {

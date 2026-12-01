@@ -27,4 +27,9 @@ public interface FontFace {
 	default int drawScale(int scale) {
 		return scale;
 	}
+
+	/** Whether this is Minecraft's own font already (it is drawn as it is whatever the font setting, {@code PixelFace#shown}). */
+	default boolean minecraft() {
+		return false;
+	}
 }

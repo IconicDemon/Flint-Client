@@ -9,12 +9,17 @@
 include FlintLog.java
 # Start-up timings for the log, and the worker that loads the Right Shift menu's classes ahead.
 include StartupTrace.java
+# Which features this release ships with (compile-time switches).
+include FlintFeatures.java
 include ClassWarmer.java
 # The saved settings and layouts every screen reads, and the quick state lookup over them.
 include control/ControlState.java
 include control/feature/Mods.java
 # What a server's rules keep off (Mods.on asks it).
 include control/feature/ServerRules.java
+# Recap: the clips engine's API and the library, and Recap's own screens' helpers.
+include control/feature/clips/**
+include control/recap/**
 # The count of what Flint keeps on the GPU (the mask atlas reports its textures).
 include graphics/GpuResourceTracker.java
 # Canvas, text, the mask atlas, icons, card pictures (FontPreload prepares 26.x's TrueType fonts: engine code).
@@ -24,6 +29,8 @@ skip render/FontPreload.java
 include ui/kit/**
 include ui/Motion.java
 include ui/FlintFrame.java
+# This launch's menu wallpaper (the Flint app picks it).
+include ui/MenuWallpaper.java
 # The Right Shift menu.
 include control/rshift/**
 # Screens and panels of mods only 26.x and 1.21.x have (their own engine's screens and packs).
@@ -42,3 +49,8 @@ include perf/FrameStats.java
 include module/account/LauncherLink.java
 # Friends and the Flint Store through the same link (the Friends and Cosmetics windows), and the credential guard.
 include module/social/**
+# Clip POV: the timeline/world sidecar formats, the recorder rings and the viewer entry point (clips/pov, pure JDK).
+include clips/pov/*.java
+# The clip engine's offline encoder contract, which POV export pushes frames into (pure JDK).
+include control/feature/clips/FrameSink.java
+include control/feature/clips/ClipSettings.java

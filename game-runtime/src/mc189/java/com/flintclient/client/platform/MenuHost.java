@@ -254,9 +254,9 @@ public final class MenuHost {
 		return false;
 	}
 
-	/** The in-game Library (Right Shift tile, Utilities row): offered when the Flint app started this game (Instant Swap is 1.8.9's too). */
+	/** The in-game Library (Right Shift tile, Utilities row): offered whenever the Flint app started this game, as on every line. */
 	public static boolean libraryOffered() {
-		return com.flintclient.client.module.social.InstantSwap.available();
+		return com.flintclient.client.module.social.LibraryLink.get() != null;
 	}
 
 	/** Minecraft's Resource Packs screen over {@code parent} (Done applies the choice and comes back). */
@@ -313,6 +313,13 @@ public final class MenuHost {
 	/** This game's Minecraft version (the partner servers it can join). */
 	public static String minecraftVersion() {
 		return "1.8.9";
+	}
+
+	/** Minecraft's language (1.8.9 writes it "en_US"): the wardrobe writes prices the player's way. */
+	public static @Nullable String languageCode() {
+		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+		String code = mc == null || mc.options == null ? null : mc.options.language;
+		return code == null ? null : code.toLowerCase(java.util.Locale.ROOT);
 	}
 
 	/** 1.8.9 has no online restrictions of Minecraft's own to report. */

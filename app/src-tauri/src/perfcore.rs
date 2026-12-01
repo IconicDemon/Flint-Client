@@ -317,6 +317,8 @@ pub fn runtime_config(profile: &Profile, tuning: &LaunchTuning, hardware: &Hardw
 
 /// The launcher's themes (Settings › Appearance, `app/src/lib/settings.tsx` THEMES), as the in-game runtime names them too.
 pub const THEMES: [&str; 6] = ["ember", "icecream", "moss", "bloodstone", "dusk", "aurora"];
+/// The fonts the app and the game share (`app/src/lib/settings.tsx` FONTS). A pick in either place must be one of these.
+pub const FONTS: [&str; 3] = ["default", "minecraft", "gothic"];
 
 /// The theme the app's settings choose, as the app reads it (lib/settings.tsx THEME_ALIASES): one of [THEMES]; Obsidian,
 /// remade as Ice Cream, and the older names that read as it (`mono`, `slate`, `frost`) → Ice Cream; else Ember (the default).
@@ -327,10 +329,35 @@ pub fn ui_theme(settings: &Value) -> &'static str {
     }
 }
 
-/// The player's theme for the in-game runtime's config (`ui.theme`): the game draws Flint's menus in it from the first frame.
+/// The font the app's settings choose (Settings › Appearance › Font, lib/settings.tsx FONTS), as the app reads it:
+/// `minecraft`, `gothic` or `default` (Flint's own). A settings file from before fontVersion 2 named Minecraft's `pixel`.
+/// The value name `gothic` and the shared asset `assets/flintclient/font/grenzegotisch.ttf` are the UiFont contract the
+/// in-game runtime reads.
+pub fn ui_font(settings: &Value) -> &'static str {
+    // A player who never picked a font keeps Flint's in-game look of 1.0.4 and earlier: Minecraft's font in the menus.
+    if settings["fontChosen"].as_bool() != Some(true) {
+        return "minecraft";
+    }
+    let font = settings["font"].as_str().unwrap_or_default();
+    // Gothic arrived with fontVersion 2; before it, only `pixel` meant Minecraft's font and everything else was Flint's own.
+    if settings["fontVersion"].as_i64() == Some(2) {
+        match font {
+            "minecraft" => "minecraft",
+            "gothic" => "gothic",
+            _ => "default",
+        }
+    } else if font == "pixel" {
+        "minecraft"
+    } else {
+        "default"
+    }
+}
+
+/// The player's theme and font for the in-game runtime's config (`ui.theme`, `ui.font`): the game draws Flint's menus in
+/// them from the first frame.
 pub fn with_ui_theme(mut config: Value, settings: &Value) -> Value {
     if let Some(fields) = config.as_object_mut() {
-        fields.insert("ui".into(), json!({ "theme": ui_theme(settings) }));
+        fields.insert("ui".into(), json!({ "theme": ui_theme(settings), "font": ui_font(settings) }));
     }
     config
 }
@@ -373,7 +400,7 @@ pub fn sync_runtime_config(game_dir: &Path, config: Option<&Value>) -> CmdResult
 // ---------- mod audit ----------
 
 /// What a jar in the `mods` folder declares in its `fabric.mod.json`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct ModJar {
     pub file: String,
     pub id: String,
@@ -390,10 +417,16 @@ pub struct ModJar {
     pub depends: Vec<String>,
     /// Mod ids the jars bundled inside it provide (Fabric API is about 70 of them): Fabric loads those too.
     pub nested: Vec<String>,
+    /// Its whole `depends` (id → predicate), Fabric Loader, Minecraft and Java included: what Repair checks versions against.
+    pub requires: BTreeMap<String, Value>,
+    /// The Java major version it needs (0: not known): the newer of what its own classes are compiled for (`class_java`; a
+    /// jar built for a newer Java than the launch's fails to load, UnsupportedClassVersionError, whatever its
+    /// `fabric.mod.json` says) and what its own or a bundled jar's `depends.java` asks for (Fabric refuses to start below it).
+    pub java: u64,
 }
 
 impl ModJar {
-    fn ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.id.as_str()).chain(self.provides.iter().map(String::as_str).filter(|p| *p != self.id))
     }
 }
@@ -416,6 +449,20 @@ pub fn scan_mods(dir: &Path) -> Vec<ModJar> {
         let Some(meta) = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file) else { continue };
         found.push((name, path, (meta.len(), meta.modified().ok()), None));
     }
+    // The first scan of this folder in this run of Flint starts from what the last run found (`SCAN_RECORD`): a Play after
+    // reopening Flint opens only the jars that changed since, instead of every jar again.
+    let first_in_run = SCAN_LOADED.lock().unwrap_or_else(|e| e.into_inner()).insert(dir.to_path_buf());
+    let mut on_record = None;
+    if first_in_run {
+        let record = read_scan_record(dir);
+        on_record = Some(record.len());
+        let mut scanned = SCANNED.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, path, _, _) in &found {
+            if let (Some(entry), false) = (record.get(name), scanned.contains_key(path)) {
+                scanned.insert(path.clone(), entry.clone());
+            }
+        }
+    }
     {
         let scanned = SCANNED.lock().unwrap_or_else(|e| e.into_inner());
         for (_, path, stamp, known) in &mut found {
@@ -429,7 +476,8 @@ pub fn scan_mods(dir: &Path) -> Vec<ModJar> {
     let mut read = read.into_iter();
     let mut learned = Vec::new();
     let mut out = Vec::with_capacity(found.len());
-    for (_, path, stamp, known) in found {
+    let mut record: HashMap<String, JarStamp> = HashMap::with_capacity(found.len());
+    for (name, path, stamp, known) in found {
         let jar = match known {
             Some(jar) => jar,
             None => {
@@ -441,13 +489,67 @@ pub fn scan_mods(dir: &Path) -> Vec<ModJar> {
                 jar
             }
         };
+        if stamp.1.is_some() {
+            record.insert(name, (stamp, jar.clone()));
+        }
         out.extend(jar);
     }
-    if !learned.is_empty() {
+    // Written when this scan learned something, or when the jars on record aren't the folder's (one was removed).
+    if !learned.is_empty() || on_record.is_some_and(|count| count != record.len()) {
         SCANNED.lock().unwrap_or_else(|e| e.into_inner()).extend(learned);
+        write_scan_record(dir, &record);
     }
     out
 }
+
+/// What the last scan of a mods folder found, kept in the folder (`.flint-scan.json`: hidden, so Fabric, exports and the
+/// folder's listings pass it by) for the next run of Flint, by jar file name with its size and modification time. Written
+/// by the Flint version that read the jars: another version reads them again (what a scan takes from a jar may change).
+const SCAN_RECORD: &str = ".flint-scan.json";
+
+/// The Flint version and the way it reads jars, as the record names them: `/2` reads `depends.java` into `ModJar::java`, so
+/// a record a 1.0.5 build without it wrote is read again.
+const SCAN_FORMAT: &str = concat!(env!("CARGO_PKG_VERSION"), "/2");
+
+#[derive(Serialize, serde::Deserialize)]
+struct ScanRecord {
+    flint: String,
+    jars: Vec<(String, u64, u128, Option<ModJar>)>,
+}
+
+fn read_scan_record(dir: &Path) -> HashMap<String, JarStamp> {
+    let Some(record) = read_json_opt::<ScanRecord>(&dir.join(SCAN_RECORD)) else { return HashMap::new() };
+    if record.flint != SCAN_FORMAT {
+        return HashMap::new();
+    }
+    record
+        .jars
+        .into_iter()
+        .map(|(name, size, nanos, jar)| {
+            let modified = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX)));
+            (name, ((size, modified), jar))
+        })
+        .collect()
+}
+
+fn write_scan_record(dir: &Path, found: &HashMap<String, JarStamp>) {
+    let mut jars: Vec<(String, u64, u128, Option<ModJar>)> = found
+        .iter()
+        .filter_map(|(name, ((size, modified), jar))| {
+            let nanos = modified.as_ref()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+            Some((name.clone(), *size, nanos, jar.clone()))
+        })
+        .collect();
+    jars.sort_by(|a, b| a.0.cmp(&b.0));
+    // One writer at a time (a launch and Home may scan the same folder at once; both would use one temporary file).
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    // Only a cache: a folder that can't be written to just means the jars are read again next run.
+    let _ = write_json(&dir.join(SCAN_RECORD), &ScanRecord { flint: SCAN_FORMAT.to_owned(), jars });
+}
+
+/// The mods folders whose `SCAN_RECORD` this run already read.
+static SCAN_LOADED: std::sync::LazyLock<std::sync::Mutex<HashSet<std::path::PathBuf>>> = std::sync::LazyLock::new(Default::default);
 
 /// A jar's size and modification time.
 type Stamp = (u64, Option<std::time::SystemTime>);
@@ -519,12 +621,44 @@ fn read_jar(path: &Path, file: String) -> Option<ModJar> {
     let bytes = read_entry(&mut archive, "fabric.mod.json", MAX_MOD_JSON)?;
     let mut jar = parse_mod_json(file, &bytes)?;
     let mut nested = Vec::new();
-    bundled_ids(&mut archive, &bytes, 0, &mut nested);
+    // The Java its own and its bundled jars' `depends.java` ask for: C2ME 0.4.0 for 1.21.1 bundles a natives-math module that
+    // declares `java >=25`, and Fabric refuses to start on Java 21 (QA r22, the "aged" pack).
+    let mut declared = java_floor(jar.requires.get("java"));
+    bundled_ids(&mut archive, &bytes, 0, &mut nested, &mut declared);
     jar.nested = nested;
+    jar.java = class_java(&mut archive).max(declared);
     Some(jar)
 }
 
-fn bundled_ids<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, mod_json: &[u8], depth: usize, out: &mut Vec<String>) {
+/// The Java a jar's classes need: its first class file's major version less 44 (52 is Java 8, 65 Java 21, 69 Java 25).
+/// `module-info` and the copies under `META-INF/` (multi-release classes only a newer Java loads) are skipped. 0: no class
+/// file, or one that can't be read.
+fn class_java<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>) -> u64 {
+    use std::io::Read;
+    let Some(name) = archive.file_names().find(|n| n.ends_with(".class") && !n.starts_with("META-INF/") && !n.ends_with("module-info.class")).map(str::to_owned) else {
+        return 0;
+    };
+    let Ok(entry) = archive.by_name(&name) else { return 0 };
+    let mut head = [0u8; 8];
+    if entry.take(8).read_exact(&mut head).is_err() || head[..4] != [0xCA, 0xFE, 0xBA, 0xBE] {
+        return 0;
+    }
+    u64::from(u16::from_be_bytes([head[6], head[7]])).saturating_sub(44)
+}
+
+/// The oldest Java major version a `depends.java` predicate accepts (`">=25"` → 25), when that is newer than Java 8: what a
+/// launch must run on for Fabric to start the mod. 0: none given, Java 8 is enough, or no version from 8 to 40 matches.
+fn java_floor(predicate: Option<&Value>) -> u64 {
+    let Some(predicate) = predicate.filter(|p| !p.is_null()) else { return 0 };
+    (8..=40).find(|major: &u64| crate::fabricver::matches(predicate, &major.to_string()) == Some(true)).filter(|major| *major > 8).unwrap_or(0)
+}
+
+/// The newest Java any of these mods is built for or declares (`ModJar::java`; 0: none known).
+pub fn java_needed(mods: &[ModJar]) -> u64 {
+    mods.iter().map(|m| m.java).max().unwrap_or(0)
+}
+
+fn bundled_ids<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, mod_json: &[u8], depth: usize, out: &mut Vec<String>, java: &mut u64) {
     let Ok(json) = serde_json::from_slice::<Value>(mod_json.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(mod_json)) else { return };
     for file in json["jars"].as_array().into_iter().flatten().filter_map(|j| j["file"].as_str()) {
         if depth >= 3 || out.len() >= MAX_NESTED {
@@ -535,8 +669,9 @@ fn bundled_ids<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R
         let Some(inner_json) = read_entry(&mut inner, "fabric.mod.json", MAX_MOD_JSON) else { continue };
         if let Some(inner_jar) = parse_mod_json(String::new(), &inner_json) {
             out.extend(inner_jar.ids().map(str::to_owned));
+            *java = (*java).max(java_floor(inner_jar.requires.get("java")));
         }
-        bundled_ids(&mut inner, &inner_json, depth + 1, out);
+        bundled_ids(&mut inner, &inner_json, depth + 1, out, java);
     }
 }
 
@@ -558,6 +693,8 @@ fn parse_mod_json(file: String, bytes: &[u8]) -> Option<ModJar> {
         minecraft: json["depends"]["minecraft"].clone(),
         depends: json["depends"].as_object().map(|o| o.keys().filter(|k| !BUILT_IN.contains(&k.as_str())).cloned().collect()).unwrap_or_default(),
         nested: Vec::new(),
+        requires: json["depends"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
+        java: 0,
     })
 }
 
@@ -649,52 +786,178 @@ pub fn missing_dependencies(mods: &[ModJar]) -> Vec<Missing> {
         .collect()
 }
 
-/// Mods that can't run together, as messages for the player: a mod whose `breaks` names another
-/// present mod for every version (`"*"`). Fabric refuses to start then. Narrower predicates
-/// (`"<2.0"`, …) are left to Fabric: telling whether one matches needs Fabric's own version
-/// semantics, and it explains those itself.
-pub fn mod_conflicts(mods: &[ModJar]) -> Vec<String> {
-    let claimed_elsewhere = |id: &str, jar: &ModJar| mods.iter().find(|o| o.file != jar.file && o.ids().any(|other| other == id));
-    let mut problems = Vec::new();
+/// Two mods Fabric won't start together: `declarer`'s `breaks` entry for `id` matches `other`'s version (`breaks`), or
+/// its `depends` entry for `id` doesn't (`!breaks`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clash {
+    pub declarer: ModJar,
+    pub other: ModJar,
+    pub id: String,
+    pub predicate: Value,
+    pub breaks: bool,
+}
+
+impl Clash {
+    /// Whether `other` itself requires the declarer: then switching the declarer off leaves `other` without it, and the fix
+    /// is another version of the declarer (Sodium 0.9.3 rules out Iris 1.11.7, which requires Sodium).
+    pub fn other_needs_declarer(&self) -> bool {
+        self.breaks && self.declarer.ids().any(|id| self.other.requires.contains_key(id))
+    }
+
+    /// What clashes, naming both mods with their versions: "Sodium 0.9.3+mc26.3 doesn't work with Iris 1.11.7+mc26.3 (Sodium
+    /// rules out Iris 1.12.0 or older)", "X 1.0 needs Y 2.0 or newer, but Y is 1.5". `files`: the jars' file names too.
+    pub fn summary(&self, files: bool) -> String {
+        let (d, o) = (&self.declarer, &self.other);
+        let named = |m: &ModJar| {
+            let version = if m.version.is_empty() { String::new() } else { format!(" {}", m.version) };
+            if files {
+                format!("{}{version} ({})", m.name, m.file)
+            } else {
+                format!("{}{version}", m.name)
+            }
+        };
+        if self.breaks {
+            let which = if breaks_every_version(&self.predicate) { "any version".to_owned() } else { crate::fabricver::describe(&self.predicate) };
+            format!("{} doesn't work with {} ({} rules out {} {which})", named(d), named(o), d.name, o.name)
+        } else {
+            format!("{} needs {} {}, but this profile has {}", named(d), o.name, crate::fabricver::describe(&self.predicate), named(o))
+        }
+    }
+
+    /// The clash before a launch, in plain words: both mods (and their files), and what to do.
+    pub fn message(&self) -> String {
+        let (d, o) = (&self.declarer, &self.other);
+        let todo = if self.other_needs_declarer() {
+            format!("Press Repair to use the {} version {} is made for, or remove {}.", d.name, o.name, o.name)
+        } else if self.breaks {
+            "Remove or switch off one of them.".to_owned()
+        } else {
+            "Press Repair, or update or remove one of them.".to_owned()
+        };
+        format!("{}, and Minecraft won't start with both. {todo}", self.summary(true))
+    }
+}
+
+/// What putting `incoming` jars into a mods folder holding `present` would make Fabric refuse: the clashes (`clashes`)
+/// that involve an incoming jar. `replaced`: files of `present` that go out as the incoming ones come in (older versions).
+/// Clashes already there between mods that stay are not the incoming jars' doing, and aren't counted.
+pub fn incoming_clashes(present: &[ModJar], replaced: &[String], incoming: &[ModJar]) -> Vec<Clash> {
+    let mut set: Vec<ModJar> = present.iter().filter(|m| !replaced.contains(&m.file) && !incoming.iter().any(|i| i.file == m.file)).cloned().collect();
+    set.extend(incoming.iter().cloned());
+    let new = |file: &str| incoming.iter().any(|i| i.file == file);
+    clashes(&set).into_iter().filter(|c| new(&c.declarer.file) || new(&c.other.file)).collect()
+}
+
+/// One jar's `fabric.mod.json` (and the ids bundled in it), as `scan_mods` reads it, under the file name `file`.
+pub fn read_mod_jar(path: &Path, file: &str) -> Option<ModJar> {
+    read_jar(path, file.to_owned())
+}
+
+/// Every pair of present mods Fabric is sure to refuse to start together, by Fabric's own version rules (`fabricver`:
+/// semver with `+build` ignored, `<`, `<=`, `>`, `>=`, `=`, `~`, `^`, `x` wildcards, space-separated terms that must all
+/// hold). A `breaks` entry clashes when it matches the version of every other jar providing that id (`"*"` matches any),
+/// a `depends` entry when it matches none of them. Left to Fabric: a declarer another jar also provides (Fabric may load
+/// that one, see `duplicate_mods`), an id also bundled inside a jar (its version isn't read), a missing dependency
+/// (`missing_dependencies`), Minecraft, Java and the loader, and any version or predicate Flint can't read.
+pub fn clashes(mods: &[ModJar]) -> Vec<Clash> {
+    let providers = |id: &str, jar: &ModJar| mods.iter().filter(|o| o.file != jar.file && o.ids().any(|other| other == id)).collect::<Vec<_>>();
+    let bundled = |id: &str| mods.iter().any(|m| m.nested.iter().any(|n| n == id));
+    let mut out = Vec::new();
     for jar in mods {
-        // Fabric may load another jar with this id instead (see `duplicate_mods`), and then these
-        // `breaks` never apply; only a launch Fabric is sure to refuse is stopped.
-        if claimed_elsewhere(&jar.id, jar).is_some() {
+        // Fabric may load another jar with this id instead (see `duplicate_mods`), and then this
+        // jar's `breaks` and `depends` never apply; only a launch Fabric is sure to refuse is stopped.
+        if !providers(&jar.id, jar).is_empty() {
             continue;
         }
         for (id, predicate) in &jar.breaks {
-            if !breaks_every_version(predicate) || jar.ids().any(|own| own == id) {
+            if jar.ids().any(|own| own == id) {
                 continue;
             }
-            if let Some(other) = claimed_elsewhere(id, jar) {
-                problems.push(format!(
-                    "{} ({} {}) doesn't work with {} ({id}), and Minecraft won't start with both. Remove or switch off one of them.",
-                    jar.file, jar.id, jar.version, other.file
-                ));
+            let others = providers(id, jar);
+            let Some(first) = others.first() else { continue };
+            let hit = breaks_every_version(predicate) || (!bundled(id) && others.iter().all(|o| crate::fabricver::matches(predicate, &o.version) == Some(true)));
+            if hit {
+                out.push(Clash { declarer: jar.clone(), other: (*first).clone(), id: id.clone(), predicate: predicate.clone(), breaks: true });
+            }
+        }
+        for (id, predicate) in &jar.requires {
+            if BUILT_IN.contains(&id.as_str()) || jar.ids().any(|own| own == id) || bundled(id) {
+                continue;
+            }
+            let others = providers(id, jar);
+            let Some(first) = others.first() else { continue };
+            if others.iter().all(|o| crate::fabricver::matches(predicate, &o.version) == Some(false)) {
+                out.push(Clash { declarer: jar.clone(), other: (*first).clone(), id: id.clone(), predicate: predicate.clone(), breaks: false });
             }
         }
     }
-    problems
+    out
+}
+
+/// Mods that can't run together (`clashes`), as messages for the player. Fabric refuses to start then; Flint says so
+/// first, naming both mods and what to do, instead of leaving the player with Fabric's error window.
+pub fn mod_conflicts(mods: &[ModJar]) -> Vec<String> {
+    clashes(mods).iter().map(Clash::message).collect()
+}
+
+/// Mods whose older builds crash at start on the Fabric Loader Flint starts (0.19.5 or newer; a pinned older one is
+/// raised, `game.rs loader_at_least_runtime`), though their `fabric.mod.json` allows it: (mod id, the first version that
+/// runs). Not Enough Crashes before 4.3.0 deobfuscates crash logs with Fabric Loader 0.14's bundled tiny-mappings-parser
+/// (`net.fabricmc.mapping.reader.v2.TinyVisitor`), which Loader 0.15 removed, and still declares `fabricloader >=0.12.0`;
+/// its mixin into `Main` then throws NoClassDefFoundError before the window opens (QA r21m-119-compat-many-1, Fabulously
+/// Optimized 4.0.0-beta.12 for 1.19, NEC 4.1.6+1.19). Read from the jars of every Fabric build on Modrinth since 1.18.2:
+/// 4.1.6 to 4.2.1 (1.18.2 to 1.19.3) reference that class; 4.3.0+1.19.3 and every later build (5.0.0+1.19.2 too) don't.
+const TOO_OLD_FOR_LOADER: [(&str, &str); 1] = [("notenoughcrashes", "4.3.0")];
+
+/// The jars of `mods` that [TOO_OLD_FOR_LOADER] names as older than the first build that runs. Left out: a mod with
+/// another copy present that isn't too old (Fabric may load that one), and a jar whose version Flint can't read.
+pub fn too_old_for_loader(mods: &[ModJar]) -> Vec<&ModJar> {
+    use crate::fabricver::Version;
+    let old = |m: &ModJar| {
+        TOO_OLD_FOR_LOADER.iter().any(|(id, first)| m.id == *id && Version::parse(&m.version).zip(Version::parse(first)).is_some_and(|(v, f)| v < f))
+    };
+    mods.iter().filter(|m| old(m) && mods.iter().filter(|o| o.id == m.id).all(old)).collect()
+}
+
+/// [too_old_for_loader] as messages for the player; `loader`: the Fabric Loader line the game starts on ("0.19").
+pub fn too_old_messages(mods: &[ModJar], loader: &str) -> Vec<String> {
+    too_old_for_loader(mods)
+        .into_iter()
+        .map(|m| format!("{} {} ({}) is too old for Fabric Loader {loader} (it crashes at start). Update it or turn it off: Repair turns it off.", m.name, m.version, m.file))
+        .collect()
 }
 
 /// Dynamic FPS's settings file in a profile (`config/`).
 const DYNAMIC_FPS_CONFIG: &str = "dynamic_fps.json";
 
 /// The settings Flint gives Dynamic FPS (part of the performance set) in a profile that has none of its own. Dynamic FPS on its
-/// own holds a window that is visible but not focused at 1 FPS with its sound at a quarter, so a game recorded or streamed while
-/// another window has focus (OBS, Discord on a second screen, an overlay that takes focus for a moment) freezes in the
-/// recording and stutters when focus flickers. Flint never limits a visible game unless the player asks (Settings: Limit when
-/// unfocused), so an unfocused window draws as Dynamic FPS's hovered one does: 60 FPS, full volume. Minimised, idle and on
-/// battery stay Dynamic FPS's own. The file holds only what differs from its defaults, as Dynamic FPS writes it itself.
+/// own holds a window that is visible but not focused at 1 FPS with its sound at a quarter, and one the pointer is over at 60
+/// FPS, and switches VSync off in both; so a game recorded or streamed while another window has focus (OBS, Discord or chat on
+/// a second screen, an overlay that takes focus for a moment) drops to a crawl in the recording and hitches when focus flickers.
+/// Flint never limits a visible game unless the player asks (Settings: Limit when unfocused): hovered and unfocused are "no
+/// limit" at full volume, and Flint's runtime reads that as "exactly as focused" (the player's own frame limit and VSync,
+/// `DynamicFpsVisibleMixin`). Minimised (nothing on screen), idle and on battery stay Dynamic FPS's own. The file holds only
+/// what differs from its defaults, as Dynamic FPS writes it itself.
 fn dynamic_fps_defaults() -> Value {
+    let visible = json!({ "frame_rate_target": -1, "volume_multipliers": {} });
+    json!({ "states": { "hovered": visible.clone(), "unfocused": visible } })
+}
+
+/// What Flint wrote before 1.0.5 (an unfocused window at 60 FPS): replaced by [dynamic_fps_defaults] as long as it is still
+/// exactly that, i.e. the player never changed a Dynamic FPS setting (its screen writes every change it saves).
+fn dynamic_fps_old_defaults() -> Value {
     json!({ "states": { "unfocused": { "frame_rate_target": 60, "volume_multipliers": {} } } })
 }
 
-/// Before a launch: gives Dynamic FPS [dynamic_fps_defaults] when it is in `game_dir`'s mods and has no settings file yet (a
-/// choice made in its own screen, which writes the file, is never touched). Whether it wrote them.
+/// Before a launch: gives Dynamic FPS [dynamic_fps_defaults] when it is in `game_dir`'s mods and has no settings file yet, or
+/// still has the ones an earlier Flint wrote (a choice made in its own screen, which writes the file, is never touched).
+/// Whether it wrote them.
 pub fn ensure_dynamic_fps_defaults(game_dir: &Path, mods: &[ModJar]) -> bool {
     let path = game_dir.join("config").join(DYNAMIC_FPS_CONFIG);
-    if path.exists() || !mods.iter().any(|m| m.ids().any(|id| id == "dynamic_fps")) {
+    if !mods.iter().any(|m| m.ids().any(|id| id == "dynamic_fps")) {
+        return false;
+    }
+    if path.exists() && read_json_opt::<Value>(&path).is_none_or(|old| old != dynamic_fps_old_defaults()) {
         return false;
     }
     let Ok(bytes) = serde_json::to_vec_pretty(&dynamic_fps_defaults()) else { return false };
@@ -850,7 +1113,25 @@ mod tests {
         assert_eq!(ui_theme(&json!({ "theme": "plaid" })), "ember");
         assert_eq!(ui_theme(&json!({})), "ember", "the default");
         let config = with_ui_theme(json!({ "schema": 1 }), &json!({ "theme": "dusk" }));
-        assert_eq!(config, json!({ "schema": 1, "ui": { "theme": "dusk" } }));
+        assert_eq!(config, json!({ "schema": 1, "ui": { "theme": "dusk", "font": "minecraft" } }), "no font picked: Minecraft's, as before 1.0.5");
+    }
+
+    #[test]
+    fn the_players_font_goes_to_the_game() {
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "minecraft", "fontVersion": 2 })), "minecraft");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "default", "fontVersion": 2 })), "default");
+        assert_eq!(ui_font(&json!({})), "minecraft", "never picked: the menus keep Minecraft's font, as before 1.0.5");
+        assert_eq!(ui_font(&json!({ "font": "default", "fontVersion": 2 })), "minecraft", "the launcher default alone does not change the game");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "pixel" })), "minecraft", "the older name, as the app reads it");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "minecraft" })), "default", "before fontVersion 2 only pixel was Minecraft's");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "comic", "fontVersion": 2 })), "default");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic", "fontVersion": 2 })), "gothic", "the Gothic setting reaches the game");
+        assert_eq!(ui_font(&json!({ "font": "gothic", "fontVersion": 2 })), "minecraft", "Gothic not picked yet keeps Minecraft's font");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic" })), "default", "Gothic is a fontVersion-2 setting only");
+        let config = with_ui_theme(json!({}), &json!({ "theme": "moss", "font": "minecraft", "fontVersion": 2 }));
+        assert_eq!(config["ui"], json!({ "theme": "moss", "font": "minecraft" }));
+        let gothic = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "gothic", "fontVersion": 2 }));
+        assert_eq!(gothic["ui"], json!({ "theme": "dusk", "font": "gothic" }));
     }
 
     #[test]
@@ -942,8 +1223,62 @@ mod tests {
         assert!(scan_mods(&dir.0).is_empty());
     }
 
+    /// Forgets this folder's scans in memory, as a new run of Flint starts.
+    fn new_run(dir: &Path) {
+        SCAN_LOADED.lock().unwrap().remove(dir);
+        SCANNED.lock().unwrap().retain(|path, _| !path.starts_with(dir));
+    }
+
     #[test]
-    fn dynamic_fps_gets_flints_unfocused_rate_only_when_it_has_no_settings() {
+    fn the_next_run_of_flint_reads_only_jars_that_changed() {
+        use std::io::Write;
+        let dir = TestDir::new();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.0.join("a.jar")).unwrap());
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        zip.write_all(br#"{"id":"first","version":"1"}"#).unwrap();
+        zip.finish().unwrap();
+        test_jar(&dir.0, "b.jar", r#"{"id":"other","version":"1"}"#);
+        assert_eq!(scan_mods(&dir.0).len(), 2);
+        assert!(dir.0.join(SCAN_RECORD).is_file(), "what the scan found is kept for the next run");
+        // A new run: the record stands in for the jar while its stamp is the same (proved by damaging it, stamp unchanged).
+        new_run(&dir.0);
+        let path = dir.0.join("a.jar");
+        let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(5).position(|w| w == b"first").unwrap();
+        bytes[at..at + 5].copy_from_slice(b"FIRST");
+        std::fs::write(&path, &bytes).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(stamp).unwrap();
+        let mods = scan_mods(&dir.0);
+        assert_eq!(mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["first", "other"]);
+        // Changed since the record: read again, in the next run too.
+        test_jar(&dir.0, "a.jar", r#"{"id":"second","version":"22"}"#);
+        new_run(&dir.0);
+        assert_eq!(scan_mods(&dir.0)[0].id, "second");
+        new_run(&dir.0);
+        assert_eq!(scan_mods(&dir.0)[0].id, "second", "the record learned the new jar");
+        // A record written by another Flint version is not trusted.
+        let mut record: ScanRecord = read_json_opt(&dir.0.join(SCAN_RECORD)).unwrap();
+        // ("1.0.5" alone: a 1.0.5 build that didn't read `depends.java` yet.)
+        assert_eq!(record.flint, SCAN_FORMAT);
+        record.flint = env!("CARGO_PKG_VERSION").into();
+        for jar in &mut record.jars {
+            if let Some(found) = &mut jar.3 {
+                found.id = "stale".into();
+            }
+        }
+        write_json(&dir.0.join(SCAN_RECORD), &record).unwrap();
+        new_run(&dir.0);
+        assert!(scan_mods(&dir.0).iter().all(|m| m.id != "stale"));
+        // A removed jar leaves the record too.
+        std::fs::remove_file(dir.0.join("b.jar")).unwrap();
+        new_run(&dir.0);
+        assert_eq!(scan_mods(&dir.0).len(), 1);
+        assert_eq!(read_json_opt::<ScanRecord>(&dir.0.join(SCAN_RECORD)).unwrap().jars.len(), 1);
+    }
+
+    #[test]
+    fn dynamic_fps_keeps_a_visible_game_unlimited_unless_the_player_chose_otherwise() {
         let dir = TestDir::new();
         let mods = dir.0.join("mods");
         let config = dir.0.join("config").join(DYNAMIC_FPS_CONFIG);
@@ -951,15 +1286,26 @@ mod tests {
         test_jar(&mods, "sodium.jar", r#"{"id":"sodium","version":"0.9.2"}"#);
         assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
         assert!(!config.exists());
-        // With it and no settings: an unfocused window at 60 FPS, full volume; nothing else differs from its defaults.
+        // With it and no settings: a visible window (hovered or unfocused) is not limited, at full volume; nothing else differs
+        // from its defaults (minimised still draws nothing).
         test_jar(&mods, "dynamic-fps.jar", r#"{"id":"dynamic_fps","version":"3.11.10+minecraft-26.3.0"}"#);
         assert!(ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
         let written: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
-        assert_eq!(written, json!({ "states": { "unfocused": { "frame_rate_target": 60, "volume_multipliers": {} } } }));
-        // The player's own settings (Dynamic FPS writes the file when they change one) are never touched.
-        std::fs::write(&config, br#"{"states":{"unfocused":{"frame_rate_target":1}}}"#).unwrap();
+        let visible = json!({ "frame_rate_target": -1, "volume_multipliers": {} });
+        assert_eq!(written, json!({ "states": { "hovered": visible, "unfocused": visible } }));
+        assert!(written["states"].get("invisible").is_none());
+        // Written once: the next launch leaves it as it is.
         assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
-        assert_eq!(std::fs::read(&config).unwrap(), br#"{"states":{"unfocused":{"frame_rate_target":1}}}"#);
+        // What Flint wrote before (unfocused at 60 FPS), never changed since: brought up to date.
+        std::fs::write(&config, br#"{"states":{"unfocused":{"frame_rate_target":60,"volume_multipliers":{}}}}"#).unwrap();
+        assert!(ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&config).unwrap()).unwrap(), written);
+        // The player's own settings (Dynamic FPS writes the file when they change one) are never touched.
+        for own in [&br#"{"states":{"unfocused":{"frame_rate_target":1}}}"#[..], br#"{"states":{"unfocused":{"frame_rate_target":60}}}"#, b"not json"] {
+            std::fs::write(&config, own).unwrap();
+            assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
+            assert_eq!(std::fs::read(&config).unwrap(), own);
+        }
     }
 
     #[test]
@@ -1131,6 +1477,24 @@ mod tests {
     }
 
     #[test]
+    fn not_enough_crashes_before_4_3_is_too_old_for_the_loader() {
+        let nec = |file: &str, version: &str| ModJar { name: "Not Enough Crashes".into(), version: version.into(), ..jar(file, "notenoughcrashes", &[], json!({})) };
+        // Every Fabric build on Modrinth that references Loader 0.14's TinyVisitor, and the first ones that don't.
+        for old in ["4.1.6+1.19", "4.1.8+1.19.2", "4.2.0+1.19.3", "4.2.1+1.19.2", "3.7.2+1.17.1", "4.3.0-beta.1"] {
+            assert_eq!(too_old_for_loader(&[nec("nec.jar", old)]).len(), 1, "{old}");
+        }
+        for fine in ["4.3.0+1.19.3", "4.4.9+1.21.11", "5.0.0+1.19.2", "4.5.1+26.3", "unknown"] {
+            assert!(too_old_for_loader(&[nec("nec.jar", fine)]).is_empty(), "{fine}");
+        }
+        let messages = too_old_messages(&[nec("notenoughcrashes-4.1.6+1.19-fabric.jar", "4.1.6+1.19"), jar("sodium.jar", "sodium", &[], json!({}))], "0.19");
+        assert_eq!(messages, ["Not Enough Crashes 4.1.6+1.19 (notenoughcrashes-4.1.6+1.19-fabric.jar) is too old for Fabric Loader 0.19 (it crashes at start). Update it or turn it off: Repair turns it off."]);
+        // A newer copy beside it: Fabric may load that one, so nothing is said.
+        assert!(too_old_for_loader(&[nec("a.jar", "4.1.6+1.19"), nec("b.jar", "5.0.0+1.19.2")]).is_empty());
+        // Another mod's 4.1.6 isn't Not Enough Crashes.
+        assert!(too_old_for_loader(&[ModJar { version: "4.1.6".into(), ..jar("x.jar", "notenoughanimations", &[], json!({})) }]).is_empty());
+    }
+
+    #[test]
     fn breaks_for_every_version_is_reported() {
         let breaking = jar("culling.jar", "entityculling", &[], json!({ "tlskincape": "*" }));
         assert!(mod_conflicts(std::slice::from_ref(&breaking)).is_empty(), "the other mod isn't there");
@@ -1140,7 +1504,7 @@ mod tests {
         // Also through `provides`, and with "*" inside a list.
         let listed = jar("lithium.jar", "lithium", &[], json!({ "optifabric": [">=1.0", "*"] }));
         assert_eq!(mod_conflicts(&[listed, jar("bridge.jar", "bridge", &["optifabric"], json!({}))]).len(), 1);
-        // Version ranges are Fabric's to judge.
+        // A range only clashes when the version present is in it (hydrogen 1.0 isn't "<=0.3").
         let ranged = jar("ferritecore.jar", "ferritecore", &[], json!({ "hydrogen": "<=0.3" }));
         assert!(mod_conflicts(&[ranged, jar("hydrogen.jar", "hydrogen", &[], json!({}))]).is_empty());
         // A mod never conflicts with itself.
@@ -1150,6 +1514,84 @@ mod tests {
         assert!(mod_conflicts(&[breaking.clone(), other_copy, jar("skins.jar", "tlskincape", &[], json!({}))]).is_empty());
         let provider = jar("bundle.jar", "bundle", &["entityculling"], json!({}));
         assert!(mod_conflicts(&[breaking, provider, jar("skins.jar", "tlskincape", &[], json!({}))]).is_empty(), "another jar providing its id can stand in too");
+    }
+
+    /// Sodium and Iris as their real `fabric.mod.json` files declare them (trimmed to what Flint reads; Sodium 0.9.3+mc26.3
+    /// breaks iris "<=1.12.0", 0.9.2 "<=1.11.2", 0.8.14+mc1.21.11 "<=1.10.7"; Iris depends on sodium ["0.9.x"] or ["0.8.x"]).
+    fn sodium(version: &str, breaks_iris: &str) -> ModJar {
+        ModJar {
+            name: "Sodium".into(),
+            version: version.into(),
+            requires: [("minecraft".to_owned(), json!("26.3")), ("fabricloader".to_owned(), json!(">=0.16.0"))].into_iter().collect(),
+            ..jar(&format!("sodium-fabric-{version}.jar"), "sodium", &["indium"], json!({ "embeddium": "*", "optifabric": "*", "iris": breaks_iris }))
+        }
+    }
+
+    fn iris(version: &str, wants_sodium: &str) -> ModJar {
+        ModJar {
+            name: "Iris".into(),
+            version: version.into(),
+            requires: [("sodium".to_owned(), json!([wants_sodium])), ("fabricloader".to_owned(), json!(">=0.12.3"))].into_iter().collect(),
+            ..jar(&format!("iris-fabric-{version}.jar"), "iris", &[], json!({}))
+        }
+    }
+
+    #[test]
+    fn version_ranges_in_breaks_and_depends_are_judged() {
+        // QA r21m: Sodium 0.9.3 (breaks iris <=1.12.0) with Iris 1.11.7, the newest Iris for 26.3. Fabric refused to start.
+        let broken = [sodium("0.9.3+mc26.3", "<=1.12.0"), iris("1.11.7+mc26.3", "0.9.x")];
+        let found = clashes(&broken);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].breaks && found[0].declarer.id == "sodium" && found[0].other.id == "iris" && found[0].other_needs_declarer());
+        let problems = mod_conflicts(&broken);
+        assert_eq!(problems.len(), 1);
+        let text = &problems[0];
+        for part in ["Sodium 0.9.3+mc26.3", "Iris 1.11.7+mc26.3", "sodium-fabric-0.9.3+mc26.3.jar", "iris-fabric-1.11.7+mc26.3.jar", "1.12.0 or older", "Repair", "won't start"] {
+            assert!(text.contains(part), "{part} missing from: {text}");
+        }
+        // Sodium 0.9.2 (breaks iris <=1.11.2) with Iris 1.11.7: what Iris is made for, fine.
+        assert!(mod_conflicts(&[sodium("0.9.2+mc26.3", "<=1.11.2"), iris("1.11.7+mc26.3", "0.9.x")]).is_empty());
+        // A newer Iris outside the range: fine too.
+        assert!(mod_conflicts(&[sodium("0.9.3+mc26.3", "<=1.12.0"), iris("1.12.1+mc26.3", "0.9.x")]).is_empty());
+        // 1.21.11's pair (Sodium 0.8.14, Iris 1.10.8): no change.
+        let pair_12111 = [
+            sodium("0.8.14+mc1.21.11", "<=1.10.7"),
+            iris("1.10.8+mc1.21.11", "0.8.x"),
+        ];
+        assert!(mod_conflicts(&pair_12111).is_empty(), "{:?}", mod_conflicts(&pair_12111));
+
+        // `depends` ranges: Iris needing Sodium 0.9.x with Sodium 0.10.0 present.
+        let wrong_dep = [sodium("0.10.0+mc26.3", "<=1.0"), iris("1.11.7+mc26.3", "0.9.x")];
+        let found = clashes(&wrong_dep);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(!found[0].breaks && found[0].declarer.id == "iris" && found[0].other.id == "sodium");
+        assert!(found[0].message().contains("needs Sodium 0.9.x"), "{}", found[0].message());
+        // Through `provides` (Sodium provides indium), and only a version Flint can read.
+        let wants_indium = ModJar { requires: [("indium".to_owned(), json!(">=1.0.30"))].into_iter().collect(), ..jar("x.jar", "x", &[], json!({})) };
+        assert_eq!(clashes(&[sodium("0.9.3+mc26.3", "<=1.0"), wants_indium.clone()]).len(), 1, "indium is Sodium's version, 0.9.3");
+        let unreadable = ModJar { version: "${version}".into(), ..sodium("0.9.3+mc26.3", "<=1.0") };
+        assert!(clashes(&[unreadable, wants_indium]).is_empty(), "an unreadable version is Fabric's to judge");
+        // Missing dependencies are `missing_dependencies`' to name, and an id also bundled in a jar is left to Fabric.
+        assert!(clashes(&[iris("1.11.7+mc26.3", "0.9.x")]).is_empty());
+        let bundles_sodium = ModJar { nested: vec!["sodium".into()], ..jar("pack.jar", "pack", &[], json!({})) };
+        assert!(clashes(&[sodium("0.10.0+mc26.3", "<=1.0"), iris("1.11.7+mc26.3", "0.9.x"), bundles_sodium]).is_empty());
+        // Two copies of Sodium (one fits): Fabric may load the one that fits.
+        let two = [sodium("0.9.3+mc26.3", "<=1.12.0"), ModJar { file: "sodium-old.jar".into(), ..sodium("0.9.2+mc26.3", "<=1.11.2") }, iris("1.11.7+mc26.3", "0.9.x")];
+        assert!(clashes(&two).is_empty(), "{:?}", clashes(&two));
+    }
+
+    #[test]
+    fn incoming_jars_are_checked_against_what_stays() {
+        let present = [sodium("0.9.2+mc26.3", "<=1.11.2"), iris("1.11.7+mc26.3", "0.9.x")];
+        // An update of Sodium to 0.9.3 (its old file goes out) clashes with Iris.
+        let update = sodium("0.9.3+mc26.3", "<=1.12.0");
+        let found = incoming_clashes(&present, &[present[0].file.clone()], std::slice::from_ref(&update));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].summary(false), "Sodium 0.9.3+mc26.3 doesn't work with Iris 1.11.7+mc26.3 (Sodium rules out Iris 1.12.0 or older)");
+        // Sodium 0.9.2 replacing 0.9.3 next to Iris: fine. A clash among mods that stay isn't the incoming jar's doing.
+        let broken = [sodium("0.9.3+mc26.3", "<=1.12.0"), iris("1.11.7+mc26.3", "0.9.x")];
+        assert!(incoming_clashes(&broken, &[broken[0].file.clone()], &[sodium("0.9.2+mc26.3", "<=1.11.2")]).is_empty());
+        assert!(incoming_clashes(&broken, &[], &[jar("other.jar", "other", &[], json!({}))]).is_empty());
     }
 
     #[test]
@@ -1171,5 +1613,71 @@ mod tests {
         for id in ["sodium", "lithium", "ferritecore", "immediatelyfast", "entityculling", "dynamic_fps", "fabric-api"] {
             assert!(ids.contains(id), "{id}");
         }
+    }
+
+    #[test]
+    fn a_jar_says_which_java_its_classes_need() {
+        use std::io::Write;
+        let dir = TestDir::new();
+        let class_jar = |name: &str, class_major: u16, extra: &[(&str, u16)]| {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.0.join(name)).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("fabric.mod.json", opts).unwrap();
+            zip.write_all(format!(r#"{{"id":"{}"}}"#, name.trim_end_matches(".jar")).as_bytes()).unwrap();
+            // Multi-release copies and module-info come first here: they're skipped.
+            for (entry, major) in extra.iter().copied().chain([("dev/mod/Main.class", class_major)]) {
+                zip.start_file(entry, opts).unwrap();
+                zip.write_all(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0]).unwrap();
+                zip.write_all(&major.to_be_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        };
+        // Argentum 1.0.2 and Sarcio 1.1.1 for 1.8.9 are built for Java 25 (69), Ksyxis for Java 8 (52).
+        class_jar("argentum.jar", 69, &[("module-info.class", 69)]);
+        class_jar("ksyxis.jar", 52, &[("META-INF/versions/21/dev/mod/Main.class", 65)]);
+        test_jar(&dir.0, "noclasses.jar", r#"{"id":"noclasses"}"#);
+        let mods = scan_mods(&dir.0);
+        let java = |id: &str| mods.iter().find(|m| m.id == id).unwrap().java;
+        assert_eq!((java("argentum"), java("ksyxis"), java("noclasses")), (25, 8, 0));
+        assert_eq!(java_needed(&mods), 25);
+        assert_eq!(java_needed(&mods[1..]), 8);
+        assert_eq!(java_needed(&[]), 0);
+    }
+
+    #[test]
+    fn declared_java_counts_inside_bundled_jars_too() {
+        use std::io::Write;
+        assert_eq!(java_floor(Some(&json!(">=25"))), 25);
+        assert_eq!(java_floor(Some(&json!(">=17"))), 17);
+        assert_eq!(java_floor(Some(&json!([">=21", ">=25"]))), 21, "any of them");
+        assert_eq!(java_floor(Some(&json!("*"))), 0, "Java 8 is enough");
+        assert_eq!(java_floor(Some(&json!(">=1.8"))), 0);
+        assert_eq!(java_floor(None), 0);
+        assert_eq!(java_floor(Some(&json!("not a version"))), 0);
+
+        let dir = TestDir::new();
+        // C2ME 0.4.0-alpha.0.30 for 1.21.1 (the "aged" pack): its own classes are Java 21, its bundled natives-math module
+        // declares java >=25, and Fabric refuses it on Java 21.
+        let inner = {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(br#"{"id":"c2me-opts-natives-math","version":"0.4.0","depends":{"java":">=25"}}"#).unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.0.join("c2me.jar")).unwrap());
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("fabric.mod.json", opts).unwrap();
+        zip.write_all(br#"{"id":"c2me","version":"0.4.0","depends":{"java":">=21"},"jars":[{"file":"META-INF/jars/natives-math.jar"}]}"#).unwrap();
+        zip.start_file("META-INF/jars/natives-math.jar", opts).unwrap();
+        zip.write_all(&inner).unwrap();
+        zip.start_file("dev/c2me/Main.class", opts).unwrap();
+        zip.write_all(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65]).unwrap();
+        zip.finish().unwrap();
+        test_jar(&dir.0, "sodium.jar", r#"{"id":"sodium","depends":{"java":">=17"}}"#);
+        let mods = scan_mods(&dir.0);
+        let java = |id: &str| mods.iter().find(|m| m.id == id).unwrap().java;
+        assert_eq!((java("c2me"), java("sodium")), (25, 17));
+        // On 1.21.1 (Java 21) the launch goes to Mojang's Java 25.
+        assert_eq!(crate::runtime::java_for_mods(21, java_needed(&mods)).map(|c| c.major), Some(25));
     }
 }

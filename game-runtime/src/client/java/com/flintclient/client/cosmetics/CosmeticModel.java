@@ -62,6 +62,8 @@ public final class CosmeticModel {
 	/** Which anchors any quad hangs from (bit per anchor). */
 	public final int anchorsUsed;
 	public final boolean mirror;
+	/** A pet's seat on the shoulder ({@link ModelPose#seat}), once worked out (empty: none); null until then. */
+	volatile float @org.jspecify.annotations.Nullable [] petSeat;
 	/** Bounds of every vertex in blocks (min x, y, z, max x, y, z), for culling and the preview's framing. */
 	public final float[] bounds;
 	/**

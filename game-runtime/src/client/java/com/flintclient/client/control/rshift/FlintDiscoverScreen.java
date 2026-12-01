@@ -14,7 +14,7 @@ public final class FlintDiscoverScreen extends WindowScreen {
 	private final DiscoverPage page;
 
 	public FlintDiscoverScreen(@Nullable Object parent) {
-		super("Discover", parent, 1320, 760);
+		super("Partnered Servers", parent, 1320, 760);
 		this.page = new DiscoverPage(this, this::openLink);
 	}
 

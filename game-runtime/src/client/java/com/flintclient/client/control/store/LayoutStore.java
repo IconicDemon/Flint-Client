@@ -302,7 +302,7 @@ public final class LayoutStore {
 		if (entry == null || entry.layout == null) {
 			return null;
 		}
-		com.google.gson.JsonObject json = LayoutCodec.toJson(entry.layout);
+		com.google.gson.JsonObject json = LayoutCodec.withoutSecrets(LayoutCodec.toJson(entry.layout));
 		json.remove("id");
 		return new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson(json);
 	}

@@ -23,4 +23,17 @@ abstract class MouseHandlerMixin {
 			ci.cancel();
 		}
 	}
+
+	/** The frame's mouse movement is applied (QaFrames: input poll to present). */
+	@Inject(method = "handleAccumulatedMovement", at = @At("HEAD"), require = 0)
+	private void flintqa$polled(CallbackInfo ci) {
+		com.flintclient.qa.QaFrames.polled();
+		com.flintclient.qa.QaInputProbe.frame();
+	}
+
+	/** A cursor event reached the game (QaInputProbe: how soon a mouse movement arrives). */
+	@Inject(method = "onMove", at = @At("HEAD"), require = 0)
+	private void flintqa$moved(long window, double x, double y, CallbackInfo ci) {
+		com.flintclient.qa.QaInputProbe.moved();
+	}
 }

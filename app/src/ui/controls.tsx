@@ -17,6 +17,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: IconName;
   iconRight?: IconName;
   loading?: boolean;
+  /** No click sound even on a primary or danger button (the caller plays its own cue). Other variants are always silent. */
   silent?: boolean;
 };
 
@@ -35,7 +36,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       onClick={(e) => {
-        if (!silent) sound.play("tap");
+        // Only the main action of a view makes a sound; secondary, ghost and icon buttons stay silent.
+        if (!silent && (variant === "primary" || variant === "danger")) sound.play("tap");
         onClick?.(e);
       }}
       {...rest}
@@ -68,10 +70,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       className={`icon-btn icon-btn-${size} icon-btn-${variant} ${className}`}
       aria-label={label}
       title={label}
-      onClick={(e) => {
-        sound.play("tap");
-        onClick?.(e);
-      }}
+      onClick={onClick}
       {...rest}
     >
       <Icon name={icon} size={size === "sm" ? 15 : 18} />
@@ -293,10 +292,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           className={value === o.value ? "is-active" : ""}
-          onClick={() => {
-            sound.play("toggle");
-            onChange(o.value);
-          }}
+          onClick={() => onChange(o.value)}
         >
           {o.label}
           {o.count !== undefined && <span className="seg-count">{o.count}</span>}
@@ -455,10 +451,7 @@ export function Tabs<T extends string>({
           type="button"
           aria-selected={value === t.value}
           className={value === t.value ? "is-active" : ""}
-          onClick={() => {
-            sound.play("nav");
-            onChange(t.value);
-          }}
+          onClick={() => onChange(t.value)}
           onKeyDown={(e) => {
             if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
             const i = tabs.findIndex((x) => x.value === value);

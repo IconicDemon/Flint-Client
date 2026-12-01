@@ -10,7 +10,6 @@ import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.Icon;
 import com.flintclient.client.render.Palette;
-import com.flintclient.client.render.PixelFace;
 import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.Motion;
 import java.util.List;
@@ -26,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  * Discord account is in Flint's server, the card goes calm ("You're in!") and opens the Cosmetics window instead.
  *
  * <p>The rewards and the invite are the Flint app's (its Store session; {@code community} on the game link); the card shows only
- * while the Store lists a Discord reward. Where this Minecraft can't draw a player from a render state (1.21.1), or while the
+ * while the Store lists a Discord reward. Where the player can't be drawn, or while the
  * cape's picture loads, the cape's front stands in. Text in Minecraft's font.
  */
 public final class DiscordCard extends FlintButton {
@@ -38,10 +37,10 @@ public final class DiscordCard extends FlintButton {
 	public static final float POP = 12.0F;
 
 	private final Supplier<@Nullable Community> community;
-	private final TextLine tag = new TextLine(PixelFace.of(FlintFonts.CAPS.size), "FREE COSMETICS");
-	private final TextLine title = new TextLine(PixelFace.of(FlintFonts.LABEL.size), "");
-	private final TextLine summary = new TextLine(PixelFace.of(FlintFonts.SMALL.size), "");
-	private final TextLine summary2 = new TextLine(PixelFace.of(FlintFonts.SMALL.size), "");
+	private final TextLine tag = new TextLine(FlintFonts.CAPS, "FREE COSMETICS");
+	private final TextLine title = new TextLine(FlintFonts.LABEL, "");
+	private final TextLine summary = new TextLine(FlintFonts.SMALL, "");
+	private final TextLine summary2 = new TextLine(FlintFonts.SMALL, "");
 	private int wrappedFor = -1;
 	private String shownTitle = "";
 	private String shownSummary = "";
@@ -54,9 +53,17 @@ public final class DiscordCard extends FlintButton {
 		tooltip(Component.translatable("flintclient.discord.tooltip"));
 	}
 
-	/** Whether the card has something to show: the Store lists a Discord reward for this account. */
+	/**
+	 * Whether the card shows: the Store lists a Discord reward for this account and the player hasn't joined yet. Owner round 6:
+	 * once the player's Discord is linked and in Flint's server (the card's "You're in!"), the card is gone from the menu.
+	 */
 	public static boolean shows(@Nullable Community c) {
-		return c != null && c.discordEnabled() && !"off".equals(c.state()) && !c.discordRewards().isEmpty();
+		return c != null && c.discordEnabled() && !"off".equals(c.state()) && !c.discordRewards().isEmpty() && !inServer(c);
+	}
+
+	/** The player's Discord account is linked and in Flint's server (or its rewards already say so). */
+	public static boolean inServer(@Nullable Community c) {
+		return c != null && (c.linked() && c.member() || joined(c));
 	}
 
 	/** The linked Discord account is in Flint's server, and its rewards are the player's. */
@@ -152,7 +159,7 @@ public final class DiscordCard extends FlintButton {
 		int inner = right - left;
 		c.text(title, left, y + c.px(18.5F), Palette.TEXT, inner);
 		// The summary on up to two lines, the second clear of the arrow.
-		int key = inner * 31 + shownSummary.hashCode();
+		int key = (inner * 31 + shownSummary.hashCode()) * 31 + com.flintclient.client.render.PixelFace.everywhere();
 		if (key != wrappedFor) {
 			wrappedFor = key;
 			wrap(c, shownSummary, inner);

@@ -266,7 +266,7 @@ public final class WaypointRenderer {
 		if (all.length == 0) {
 			return;
 		}
-		float gs = Frame.windowGuiScale();
+		float gs = Frame.windowGuiRatio();
 		float screenW = HudData.guiWidth();
 		float screenH = HudData.guiHeight();
 		// The camera in the world's relative frame (third person included) and the way it looks: from the view matrix.
@@ -517,7 +517,7 @@ public final class WaypointRenderer {
 			float visibleH = fit * inkH;
 			if (w.death) {
 				// Minecraft 1.8.9's font has no skull of its own size: Flint's icon font draws it, in window pixels.
-				float gs = Frame.windowGuiScale();
+				float gs = Frame.windowGuiRatio();
 				float size = CELL * mainScale * 0.78F * scale * gs;
 				float wx = (sx + 0) * gs;
 				float wy = (sy + (cy + CELL * mainScale / 2) * scale) * gs;

@@ -560,6 +560,30 @@ pub fn run(app: AppHandle, spec: String) {
             report("recheck", json!({ "result": recheck, "ms": timed.elapsed().as_millis() as u64 }));
         }
 
+        // `argentum` (1.8.9 Fabric): the Argentum renderer switched on as the Content tab's switch does, its install job waited
+        // for, then what the mods folder holds and the Java the next launch needs.
+        if parts.contains(&"argentum") {
+            let job = content::set_enhanced_rendering(app.clone(), app.state(), profile.id.clone(), true).await;
+            report("argentum_on", json!({ "job": job }));
+            if let Ok(Some(id)) = &job {
+                for _ in 0..1200 {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let Some(j) = state.jobs.list().into_iter().find(|j| &j.id == id) else { break };
+                    if !matches!(j.state.as_str(), "queued" | "running") {
+                        report("argentum_job", json!({ "state": j.state, "message": j.message, "result": j.result }));
+                        break;
+                    }
+                }
+            }
+            report("argentum_state", content::enhanced_rendering(app.clone(), profile.id.clone()).await.unwrap_or_else(|e| json!(e)));
+            let mods = crate::perfcore::scan_mods(&state.paths.profile_dir(&profile.id).join("mods"));
+            let files: Vec<Value> = mods.iter().map(|m| json!([m.file, m.id, m.version])).collect();
+            report("argentum_mods", json!({ "files": files, "javaNeeded": crate::perfcore::java_needed(&mods) }));
+            let listed = content::list_content(&state, &profile.id).unwrap_or_else(|e| json!(e));
+            let rows: Vec<Value> = listed["mods"].as_array().into_iter().flatten().map(|m| json!([m["fileName"], m["source"], m["versionNumber"], m["enabled"]])).collect();
+            report("argentum_content", json!(rows));
+        }
+
         // `bare`: install and launch only, skipping the content checks.
         let bare = parts.contains(&"bare");
         if loader == "fabric" && !bare {
@@ -651,6 +675,14 @@ pub fn run(app: AppHandle, spec: String) {
             return;
         }
         if launch && state.qa {
+            // `mute`: the game starts with its master volume at 0 (a test game is never heard).
+            if parts.contains(&"mute") {
+                let options = state.paths.profile_dir(&profile.id).join("options.txt");
+                let text = std::fs::read_to_string(&options).unwrap_or_default();
+                let mut lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("soundCategory_master:")).collect();
+                lines.push("soundCategory_master:0.0");
+                report("mute", json!(std::fs::write(&options, lines.join("\n") + "\n").err().map(|e| e.to_string())));
+            }
             report("qa_account", json!(auth::auth_qa_account(app.state()).map(|a| a.username)));
             let timed = Instant::now();
             let launched = game::profile_launch(app.clone(), app.state(), profile.id.clone()).await;
@@ -666,7 +698,8 @@ pub fn run(app: AppHandle, spec: String) {
                 if second % 15 == 14 {
                     println!("[selftest] hold t={}s status={:?} reply={}", second + 13, presence.status(), crate::discord::LAST_REPLY.lock().unwrap().take().map(|r| r.to_string()).unwrap_or_else(|| "-".into()));
                 }
-                if !state.running.lock().unwrap().contains_key(&profile.id) {
+                // `stay`: the whole hold even while no game runs (a Restart now ends one game before the next one starts).
+                if !parts.contains(&"stay") && !state.running.lock().unwrap().contains_key(&profile.id) {
                     break;
                 }
             }
@@ -683,6 +716,15 @@ pub fn run(app: AppHandle, spec: String) {
             game::profile_stop(app.state(), profile.id.clone());
             tokio::time::sleep(Duration::from_secs(3)).await;
             report("discord_after_stop", json!({ "status": presence.status(), "reply": crate::discord::LAST_REPLY.lock().unwrap().take() }));
+        }
+        // `argentum-off`: at the end, the Argentum renderer switched off again; what's left and the Java the next Play needs.
+        if parts.contains(&"argentum-off") {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            report("argentum_off", json!({ "result": content::set_enhanced_rendering(app.clone(), app.state(), profile.id.clone(), false).await }));
+            report("argentum_off_state", content::enhanced_rendering(app.clone(), profile.id.clone()).await.unwrap_or_else(|e| json!(e)));
+            let mods = crate::perfcore::scan_mods(&state.paths.profile_dir(&profile.id).join("mods"));
+            let files: Vec<Value> = mods.iter().map(|m| json!([m.file, m.id, m.version])).collect();
+            report("argentum_off_mods", json!({ "files": files, "javaNeeded": crate::perfcore::java_needed(&mods) }));
         }
         println!("[selftest] done");
         app.exit(0);

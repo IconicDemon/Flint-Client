@@ -27,6 +27,8 @@ final class MenuGeometry {
 	static final int RAIL_GAP = 4;
 	static final int CARD_W = 88;
 	static final int CARD_H = 33;
+	/** The What's new card: a second line for its summary. */
+	static final int NEWS_H = 40;
 	static final int CARD_MIN_W = 64;
 	/** Between the "Daily rewards" card and "What's new" under it. */
 	static final int CARD_GAP = 5;
@@ -78,6 +80,8 @@ final class MenuGeometry {
 		float footerDescent = 1.0F;
 		int buttons = 5;
 		int icons = 4;
+		/** How many of the icons, the last ones, stay at the row's right end with other mods' buttons before them (Library, Utilities). */
+		int tailIcons = 1;
 		int slots;
 		boolean news = true;
 		boolean rewards = true;
@@ -228,9 +232,9 @@ final class MenuGeometry {
 		int gap = scaled(TOP_GAP, st);
 		int pillW = in.pill.at(st);
 		out.toggle = switchBox(in.toggle, width, height, sw);
-		// Right to left: the last icon (Utilities), other mods' buttons, the rest of the icons, the account pill. The row is
+		// Right to left: the last icons (Library, Utilities), other mods' buttons, the rest of the icons, the account pill. The row is
 		// sized without other mods' buttons (it never gets smaller for them); they take what room is left before the switch.
-		int tail = Math.min(1, in.icons);
+		int tail = Math.clamp(in.tailIcons, 0, in.icons);
 		int shown = externalsThatFit(in.externals, in.icons, width - side, pillW, icon, gap, out.toggle.right() + CLEAR);
 		int x = width - side;
 		out.icons = new Box[in.icons];
@@ -395,7 +399,7 @@ final class MenuGeometry {
 		float floor = least(unit);
 		Box[] out = new Box[3];
 		if (news) {
-			out[0] = card(Math.max(floor, newsAsked), floor, room, right, bottom, ceiling, CARD_H);
+			out[0] = card(Math.max(floor, newsAsked), floor, room, right, bottom, ceiling, NEWS_H);
 			if (out[0].shown()) {
 				bottom = out[0].y() - scaled(CARD_GAP, (out[0].scale() + Math.max(floor, rewardsAsked)) / 2.0F);
 			}

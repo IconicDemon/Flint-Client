@@ -1,0 +1,464 @@
+/* The daily check-in (features/wardrobe/DailyCheckIn.tsx): the chip beside the Merit balance and its panel, in the
+   Cosmetics/Store look (cosmetics.css): the same tiles, radii, price pills and accent, day 7 in the Merit's gold. */
+
+:root {
+  --fd-gold: #e3b23c;
+  --fd-gold-ink: #241703;
+  /* Gold as text: towards the theme's ink, so it reads on dark and light themes alike. */
+  --fd-gold-text: color-mix(in srgb, var(--fd-gold) 55%, var(--fg));
+  --fd-tile: color-mix(in srgb, var(--surface-2) 88%, var(--accent) 3%);
+}
+
+/* ---------- the chip ---------- */
+
+.fd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fd-tile);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.fd-chip:hover,
+.fd-chip[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
+.fd-chip:active {
+  transform: translateY(1px);
+}
+
+.fd-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.fd-pips i {
+  width: 7px;
+  height: 16px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.fd-pips i.is-bonus {
+  width: 12px;
+  background: color-mix(in srgb, var(--fd-gold) 40%, transparent);
+}
+
+.fd-pips i.is-claimed {
+  background: var(--accent-fill);
+}
+
+.fd-pips i.is-bonus.is-claimed {
+  background: var(--fd-gold);
+}
+
+.fd-pips i.is-today {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: fd-breathe 1.6s var(--ease) infinite;
+}
+
+.fd-chip-text {
+  display: grid;
+  line-height: 1.15;
+}
+
+.fd-chip-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fd-chip-text > span {
+  color: var(--text-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fd-chip.is-waiting .fd-chip-text > span {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.fd-flame {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+/* ---------- the panel ---------- */
+
+.fd-panel {
+  width: min(460px, calc(100vw - 24px));
+  padding: 18px;
+}
+
+.fd-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fd-flame-tile {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fd-tile);
+  color: var(--text-3);
+}
+
+.fd-flame-tile .fd-flame {
+  color: inherit;
+}
+
+.fd-flame-tile.is-lit {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--fd-tile));
+  color: var(--accent);
+}
+
+.fd-head-text {
+  display: grid;
+  gap: 2px;
+}
+
+.fd-head-text strong {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.fd-head-text span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.fd-head-text span svg {
+  color: var(--fd-gold-text);
+}
+
+/* The week: six tiles and the wider bonus day. */
+.fd-week {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(0, 1.5fr);
+  gap: 6px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fd-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fd-tile);
+  color: var(--text-3);
+}
+
+.fd-day-name {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.fd-day-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 40px;
+  justify-content: center;
+}
+
+.fd-day-art > svg {
+  margin-bottom: -2px;
+  color: var(--fd-gold);
+}
+
+.fd-day-merits {
+  display: inline-flex;
+  align-items: center;
+}
+
+.fd-day-merits img:not(:only-child):first-child,
+.fd-day-merits img:not(:only-child):last-child {
+  opacity: 0.7;
+}
+
+.fd-day-merits img:first-child:not(:only-child) {
+  margin-right: -5px;
+}
+
+.fd-day-merits img:last-child:not(:only-child) {
+  margin-left: -5px;
+}
+
+.fd-day.is-future .fd-day-merits,
+.fd-day.is-next .fd-day-merits {
+  opacity: 0.4;
+}
+
+.fd-day.is-next .fd-day-merits {
+  opacity: 0.75;
+}
+
+.fd-pill {
+  display: inline-flex;
+  max-width: calc(100% - 4px);
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fd-day.is-claimed {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--fd-tile));
+  color: var(--fg);
+}
+
+.fd-day.is-claimed .fd-pill {
+  color: var(--fg);
+}
+
+.fd-day.is-today {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--fd-tile));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--accent);
+  transform: translateY(-3px);
+}
+
+.fd-day.is-today .fd-pill {
+  border-color: var(--accent);
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
+.fd-day.is-bonus {
+  border-color: color-mix(in srgb, var(--fd-gold) 45%, var(--line));
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--fd-gold) 16%, var(--fd-tile)), var(--fd-tile) 60%);
+  color: var(--fd-gold-text);
+}
+
+.fd-day.is-bonus .fd-pill {
+  border-color: color-mix(in srgb, var(--fd-gold) 50%, transparent);
+  background: color-mix(in srgb, var(--fd-gold) 16%, transparent);
+  color: var(--fd-gold-text);
+}
+
+.fd-day.is-bonus.is-today {
+  border-color: var(--accent);
+}
+
+.fd-tab {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.fd-tab.is-gold {
+  background: var(--fd-gold);
+  color: var(--fd-gold-ink);
+}
+
+.fd-tick {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  animation: fd-stamp 260ms var(--ease) both;
+}
+
+/* The track under the week: filled to the last claimed day. */
+.fd-track {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 10px;
+  margin: 12px 7% 0;
+}
+
+.fd-track::before,
+.fd-track > span {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  content: "";
+  transform: translateY(-50%);
+}
+
+.fd-track::before {
+  right: 0;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.fd-track > span {
+  background: var(--accent-fill);
+  transition: width 480ms var(--ease);
+}
+
+.fd-track i {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 18%, var(--surface-2));
+}
+
+.fd-track i.is-on {
+  background: var(--accent-fill);
+}
+
+.fd-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fd-tile);
+}
+
+.fd-status > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fd-status strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fd-status span {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.fd-status.is-done > svg {
+  flex-shrink: 0;
+  color: rgb(var(--success-rgb));
+}
+
+.fd-status.is-waiting {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--fd-tile));
+}
+
+.fd-status.is-waiting strong {
+  color: var(--accent);
+}
+
+.fd-dot {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: fd-breathe 1.6s var(--ease) infinite;
+}
+
+.fd-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fd-history:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  color: var(--fg);
+}
+
+@keyframes fd-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes fd-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-pips i.is-today,
+  .fd-dot,
+  .fd-tick {
+    animation: none;
+  }
+}
+
+@media (max-width: 1200px) {
+  .fd-chip-text > span {
+    display: none;
+  }
+}
+
+.fd-pill.is-blank {
+  visibility: hidden;
+}

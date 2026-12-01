@@ -11,13 +11,15 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The main menu's pictures from the Flint app (partner art, showcase slides, reward capes), kept for the game session: each is
- * asked for once, decoded and scaled down to the size it is shown at on {@link MenuFeeds}' worker, and uploaded as a texture
+ * asked for once, decoded and scaled down to the size it is shown at on {@link MenuFeeds}' picture workers (several at once,
+ * in the order drawn), and uploaded as a texture
  * the first time it is drawn. At most {@link #MAX_ENTRIES} are kept; the least recently drawn goes first (its texture freed).
  * A picture that couldn't be had stays failed for the session: its place shows Flint's own art. Render thread, except the
  * worker's decoding.
  */
 public final class MenuArt {
-	private static final int MAX_ENTRIES = 48;
+	/** Room for the menu's pictures and a few pages of Library icons (24 a page), so paging back finds them still here. */
+	private static final int MAX_ENTRIES = 128;
 	private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>(16, 0.75F, true);
 	private static int uploads;
 
@@ -103,7 +105,7 @@ public final class MenuArt {
 		Entry made = new Entry();
 		ENTRIES.put(key, made);
 		trim();
-		MenuFeeds.get().run(link -> {
+		MenuFeeds.get().runArt(link -> {
 			byte[] bytes = fetch.fetch(link);
 			Pixels decoded = Images.decode(bytes);
 			if (decoded == null) {

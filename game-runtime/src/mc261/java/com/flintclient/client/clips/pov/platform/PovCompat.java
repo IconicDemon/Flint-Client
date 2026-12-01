@@ -1,0 +1,204 @@
+package com.flintclient.client.clips.pov.platform;
+
+import net.minecraft.client.ClientRecipeBook;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.chat.ChatAbilities;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.stats.StatsCounter;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
+
+/**
+ * What POV does differently per 26.x line (26.1: the swing is LivingEntity's attackAnim fields, the level draws through
+ * LevelRenderer, F1's state is Options.hideGui, and the screen is Minecraft's own field).
+ */
+final class PovCompat {
+	/** Whether this line has the after-world hook POV export copies frames at (PovExportMixin). */
+	static final boolean EXPORT = true;
+
+	private PovCompat() {
+	}
+
+	static float swing(LivingEntity e) {
+		return e.swinging ? e.attackAnim : 0F;
+	}
+
+	static boolean swingOffhand(LivingEntity e) {
+		return e.swingingArm == InteractionHand.OFF_HAND;
+	}
+
+	static void setSwing(LivingEntity e, float attack, boolean offhand) {
+		e.swinging = attack > 0;
+		e.swingingArm = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+		e.attackAnim = attack;
+		e.oAttackAnim = attack;
+	}
+
+	static LocalPlayer player(Minecraft mc, ClientLevel level, ClientPacketListener listener) {
+		return new LocalPlayer(mc, level, listener, new StatsCounter(), new ClientRecipeBook(), Input.EMPTY, false, ChatAbilities.NO_RESTRICTIONS);
+	}
+
+	static ClientLevel level(Minecraft mc, ClientPacketListener listener, ResourceKey<Level> dim, Holder<DimensionType> type, long seed, int sea) {
+		return new ClientLevel(listener, new ClientLevel.ClientLevelData(Difficulty.NORMAL, false, false), dim, type, 16, 16, mc.levelRenderer,
+			false, seed, sea);
+	}
+
+	/** Every section of the (restored) level rebuilt, as after a resource reload. */
+	static void allChanged(Minecraft mc) {
+		mc.levelRenderer.allChanged();
+	}
+
+	/** A loaded live chunk reported to the renderer again (it forgot the live world's chunks while the POV level was shown). */
+	static void readyAgain(Minecraft mc, net.minecraft.client.multiplayer.ClientLevel live, int x, int z,
+		net.minecraft.world.level.chunk.LevelChunk chunk) {
+		mc.levelRenderer.onChunkReadyToRender(new net.minecraft.world.level.ChunkPos(x, z));
+	}
+
+	static boolean hudHidden(Minecraft mc) {
+		return mc.options.hideGui;
+	}
+
+	static void setHudHidden(Minecraft mc, boolean hidden) {
+		mc.options.hideGui = hidden;
+	}
+
+	static net.minecraft.client.gui.screens.Screen screen(Minecraft mc) {
+		return mc.screen;
+	}
+
+	static void setScreen(Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+		mc.setScreen(screen);
+	}
+
+	static net.minecraft.client.telemetry.WorldSessionTelemetryManager telemetry() {
+		return new net.minecraft.client.telemetry.WorldSessionTelemetryManager(net.minecraft.client.telemetry.TelemetryEventSender.DISABLED, false, null, null);
+	}
+
+	static String version() {
+		return net.minecraft.SharedConstants.getCurrentVersion().name();
+	}
+
+	static net.minecraft.client.multiplayer.CommonListenerCookie cookie(Minecraft mc, net.minecraft.core.RegistryAccess.Frozen registries,
+		net.minecraft.world.flag.FeatureFlagSet features) {
+		return new net.minecraft.client.multiplayer.CommonListenerCookie(new net.minecraft.client.multiplayer.LevelLoadTracker(), mc.getGameProfile(),
+			telemetry(), registries, features, null, null, null, java.util.Map.of(), null, java.util.Map.of(), net.minecraft.server.ServerLinks.EMPTY,
+			java.util.Map.of(), false);
+	}
+
+	static net.minecraft.world.entity.Entity create(net.minecraft.world.entity.EntityType<?> type, ClientLevel level) {
+		return type.create(level, net.minecraft.world.entity.EntitySpawnReason.LOAD);
+	}
+
+	static com.mojang.authlib.GameProfile profile(java.util.UUID id, String name, String textures, String signature) {
+		com.mojang.authlib.properties.PropertyMap props = textures == null ? com.mojang.authlib.properties.PropertyMap.EMPTY
+			: new com.mojang.authlib.properties.PropertyMap(com.google.common.collect.ImmutableMultimap.of("textures",
+				new com.mojang.authlib.properties.Property("textures", textures, signature)));
+		return new com.mojang.authlib.GameProfile(id, name, props);
+	}
+
+	/** A profile's skin: the textures property's value and signature, or null. */
+	static String[] textures(com.mojang.authlib.GameProfile profile) {
+		for (com.mojang.authlib.properties.Property p : profile.properties().get("textures")) {
+			return new String[] {p.value(), p.signature()};
+		}
+		return null;
+	}
+
+	static void setLevel(Minecraft mc, ClientLevel level) {
+		mc.setLevel(level);
+	}
+
+	/** The camera player's view bobbing (PovBob): both halves of each pair set, so the live partial tick changes nothing. */
+	static void setBob(net.minecraft.world.entity.Entity e, float walk, float bob) {
+		if (e instanceof net.minecraft.client.player.AbstractClientPlayer p) {
+			com.flintclient.client.mixin.pov.PovAvatarAccessor s = (com.flintclient.client.mixin.pov.PovAvatarAccessor) p.avatarState();
+			s.flint$setWalkDist(walk);
+			s.flint$setWalkDistO(walk);
+			s.flint$setBob(bob);
+			s.flint$setBobO(bob);
+		}
+	}
+
+	/** Another player's position and view as the server last sent them (the target the client eases toward). */
+	static boolean cameraTarget(net.minecraft.world.entity.Entity e, double[] out) {
+		net.minecraft.world.entity.InterpolationHandler h = e.getInterpolation();
+		if (h == null) {
+			return false;
+		}
+		net.minecraft.world.phys.Vec3 p = h.position();
+		out[0] = p.x;
+		out[1] = p.y;
+		out[2] = p.z;
+		out[3] = h.yRot();
+		out[4] = h.xRot();
+		return true;
+	}
+
+	static void walkReset(LivingEntity e) {
+		e.walkAnimation.stop();
+	}
+
+	/** One tick of Minecraft's walk cycle (LivingEntity.calculateEntityAnimation). */
+	static void walkStep(LivingEntity e, float movement) {
+		e.walkAnimation.update(movement, 0.4F, e.isBaby() ? 3F : 1F);
+	}
+
+	// ---- true-resolution export: the frames are drawn offscreen at the export's own size (no upscale, no window size) ----
+
+	private static int exportSavedW;
+	private static int exportSavedH;
+	private static boolean exportResized;
+
+	/** An export starts: the main render target is drawn at {@code w} x {@code h} for its frames (the copy is then 1:1). */
+	static void exportTargetBegin(int w, int h) {
+		var t = com.flintclient.client.compat.McCompat.mainRenderTarget();
+		if (t == null || exportResized) {
+			return;
+		}
+		exportSavedW = t.width;
+		exportSavedH = t.height;
+		exportResized = true;
+		if (t.width != w || t.height != h) {
+			t.resize(w, h);
+		}
+		com.flintclient.client.FlintClient.LOGGER.info("Flint: POV export draws offscreen at {}x{} (window {}x{})", w, h, exportSavedW, exportSavedH);
+	}
+
+	/**
+	 * Before each export frame: the main render target is the export's size (a window resize or fullscreen during the export
+	 * makes Minecraft size it to the window again; the export's frames stay at the export's size).
+	 */
+	static void exportTargetEnsure(int w, int h) {
+		if (!exportResized) {
+			return;
+		}
+		var t = com.flintclient.client.compat.McCompat.mainRenderTarget();
+		if (t != null && (t.width != w || t.height != h)) {
+			t.resize(w, h);
+		}
+	}
+
+	/** The export ended (or was cancelled): the main render target is the window's size again. */
+	static void exportTargetEnd() {
+		if (!exportResized) {
+			return;
+		}
+		exportResized = false;
+		var t = com.flintclient.client.compat.McCompat.mainRenderTarget();
+		// The window's size now (it may have been resized, or gone fullscreen, during the export), as Minecraft sizes it.
+		var window = Minecraft.getInstance().getWindow();
+		int savedW = Math.max(1, window.getWidth());
+		int savedH = Math.max(1, window.getHeight());
+		if (t != null && (t.width != savedW || t.height != savedH)) {
+			t.resize(savedW, savedH);
+		}
+	}
+}

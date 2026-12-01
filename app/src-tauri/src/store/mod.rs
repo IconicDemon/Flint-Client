@@ -22,17 +22,22 @@ pub mod badges;
 pub mod asset_cache;
 pub mod community;
 pub mod community_game;
+pub mod creator_link;
+pub mod referral;
 pub mod game;
 pub mod handoff;
 pub mod kinds;
 pub mod model;
 pub mod shop;
+pub mod storefront;
 #[cfg(test)]
 mod community_tests;
 #[cfg(test)]
 mod fake;
 #[cfg(test)]
 mod shop_tests;
+#[cfg(test)]
+mod storefront_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,8 +67,10 @@ pub const MOJANG_SESSION_SERVER: &str = "https://sessionserver.mojang.com";
 pub use kinds::SLOTS;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(5);
-/// A real inventory is a few kilobytes; anything near this is not one.
-const MAX_JSON: usize = 1024 * 1024;
+/// Cap for one Store JSON reply. The whole cosmetics catalog comes in one reply and every animated cape adds its manifest
+/// (~12-15 KB for an HD cape), so it is already ~342 KiB with 24 animated capes; 1 MiB would have broken the catalog for
+/// the app and the game once ~45 more HD capes were listed. 8 MiB leaves years of room and still refuses runaway bodies.
+const MAX_JSON: usize = 8 * 1024 * 1024;
 /// A cosmetic texture is a small PNG (a 64×32 cape is under 2 KB); the Store allows up to 2 MiB (an HD cape, or an animated
 /// cape's poster at 1024×512).
 const MAX_ASSET: usize = 2 * 1024 * 1024;
@@ -206,6 +213,8 @@ pub struct StoreState {
     blocked: Mutex<HashSet<String>>,
     /// When the player last changed what they wear through this launcher (ms since the epoch; 0 = not this run).
     pub equip_revision: AtomicU64,
+    /// A wear on its way to the Store, told to running games at once ([`handoff::wearing`]).
+    pub wearing: Mutex<Option<handoff::Wearing>>,
     /// The Store's partner listings (partners/mod.rs): this run's requests and pictures.
     pub partners: crate::partners::PartnersState,
     /// Discord connections and community rewards (community.rs): the public reward catalog, and each account's open
@@ -217,7 +226,7 @@ pub struct StoreState {
 
 impl StoreState {
     pub fn new(endpoints: Endpoints) -> Self {
-        Self { endpoints, sessions: Mutex::default(), blocked: Mutex::default(), equip_revision: AtomicU64::new(0), partners: Default::default(), community: Default::default(), showcase: Default::default() }
+        Self { endpoints, sessions: Mutex::default(), blocked: Mutex::default(), equip_revision: AtomicU64::new(0), wearing: Mutex::default(), partners: Default::default(), community: Default::default(), showcase: Default::default() }
     }
 }
 
@@ -516,6 +525,9 @@ pub struct Owned {
     /// that doesn't send it. Never the catalog's `origin` (who made the cape).
     #[serde(default, deserialize_with = "lenient_text")]
     pub obtained_via: Option<String>,
+    /// The account's own creation (its creator is linked to this Minecraft account, Backend 8220): no badge at all.
+    #[serde(default)]
+    pub own_creation: bool,
     /// `permanent` or `conditional` (counts only while its condition holds, a Discord reward). Read as conditional
     /// whenever the Store marks the item as a reward, so a conditional reward is never shown as owned for good.
     #[serde(default, deserialize_with = "lenient_text")]
@@ -749,7 +761,14 @@ pub async fn view(state: &AppState, uuid: &str, interactive: bool) -> StoreView 
         session_expires_at: Some(session.expires_at.clone()),
         ..empty_view(state, uuid)
     };
-    match fetch_inventory(state, uuid, &session.token).await {
+    let answer = fetch_inventory(state, uuid, &session.token).await;
+    // Signed out while this read was out: kept, its answer would re-create the cache sign-out deleted and flip the page
+    // back to signed in (with every action then failing "sign in first").
+    if answer.is_ok() && matches!(load_session(state, uuid, false), Lookup::Missing) {
+        clear_cache(state, uuid);
+        return empty_view(state, uuid);
+    }
+    match answer {
         Ok((inventory, _)) => StoreView { inventory: Some(inventory), fetched_at: Some(now_millis()), ..signed_in },
         Err(Failure::SignedOut) => signed_out_view(state, uuid, SIGN_IN_AGAIN),
         Err(Failure::Refused { code, .. }) if code == "account_mismatch" => signed_out_view(
@@ -889,7 +908,9 @@ pub async fn changes(state: &AppState, uuid: &str, since: Option<i64>) -> Change
         Lookup::Found(session) if !session.expired() => session,
         _ => return Changes::SignedOut,
     };
-    let path = format!("/api/v1/me/changes/?since={}", since.map(|v| v.to_string()).unwrap_or_default());
+    // No version yet: -1, which no inventory has. An empty `since=` reads as 0 at the Store (`Number("")`), so an
+    // account still at version 0 was told "unchanged" and its first inventory never loaded from the poll.
+    let path = format!("/api/v1/me/changes/?since={}", since.unwrap_or(-1));
     match call(state, Method::GET, &path, Some(&session.token), None, None).await {
         Ok(answer) => {
             let poll = answer.body["pollAfterSeconds"].as_u64().unwrap_or(DEFAULT_POLL_SECONDS).clamp(POLL_RANGE.0, POLL_RANGE.1);
@@ -917,10 +938,13 @@ pub async fn equip(state: &AppState, uuid: &str, slot: &str, cosmetic_id: Option
         return Err("That isn't a Flint Store item.".into());
     }
     let session = session_for_action(state, uuid)?;
-    let answer = call(state, Method::PUT, "/api/v1/me/equipped/", Some(&session.token), Some(json!({ "slot": slot, "cosmeticId": cosmetic_id })), None)
-        .await
-        .map_err(|f| action_failure(state, uuid, f))?;
-    handoff::equip_changed(state);
+    // Running games show it at once; the Store's answer (or refusal) then replaces it.
+    let wear = handoff::Wearing { uuid: uuid.replace('-', "").to_ascii_lowercase(), slot: slot.to_owned(), cosmetic_id: cosmetic_id.map(str::to_owned) };
+    handoff::wearing(state, Some(wear.clone()));
+    let answer = call(state, Method::PUT, "/api/v1/me/equipped/", Some(&session.token), Some(json!({ "slot": slot, "cosmeticId": cosmetic_id })), None).await;
+    // Only this wear's own pick is cleared: an outfit's other slots, asked at the same time, stay shown until their answers.
+    handoff::wear_answered(state, &wear);
+    let answer = answer.map_err(|f| action_failure(state, uuid, f))?;
     // `{ ok, version }`: the inventory version the equip made. The inventory read after it is at least that version; one
     // older (a copy on its way from before the equip) is read once more, so the answer is never behind the equip.
     let equipped = answer.body["version"].as_i64();
@@ -930,7 +954,38 @@ pub async fn equip(state: &AppState, uuid: &str, slot: &str, cosmetic_id: Option
             shown = view(state, uuid, false).await;
         }
     }
+    // The Store took the wear but the read after it failed: the last copy shown says what it now wears, as the game
+    // (told by the handoff) already does, instead of the item from before the equip.
+    if shown.stale {
+        if let Some(inventory) = shown.inventory.as_mut() {
+            match cosmetic_id {
+                Some(id) => {
+                    inventory.equipped.insert(slot.to_owned(), id.to_owned());
+                }
+                None => {
+                    inventory.equipped.remove(slot);
+                }
+            }
+        }
+    }
     Ok(shown)
+}
+
+/// The emote wheel route answers the general codes (`invalid`, `not_emote`, `not_owned`; backend 7860): the wheel's
+/// own words, not the item-ownership text.
+fn emote_failure(failure: Failure) -> Failure {
+    match failure {
+        Failure::Refused { status, code } => {
+            let code = match code.as_str() {
+                "not_emote" => "not_an_emote".into(),
+                "invalid" => "invalid_slots".into(),
+                "not_owned" => "not_owned_emote".into(),
+                _ => code,
+            };
+            Failure::Refused { status, code }
+        }
+        other => other,
+    }
 }
 
 /// `PUT /api/v1/me/emotes/`: asks the Store to put these emotes on the wheel (exactly [`kinds::EMOTE_SLOTS`] places, each an
@@ -942,7 +997,7 @@ pub async fn set_emotes(state: &AppState, uuid: &str, slots: &[Option<String>]) 
     let session = session_for_action(state, uuid)?;
     let answer = call(state, Method::PUT, "/api/v1/me/emotes/", Some(&session.token), Some(json!({ "slots": slots })), None)
         .await
-        .map_err(|f| action_failure(state, uuid, f))?;
+        .map_err(|f| action_failure(state, uuid, emote_failure(f)))?;
     handoff::equip_changed(state);
     let changed = answer.body["version"].as_i64();
     let mut shown = view(state, uuid, false).await;

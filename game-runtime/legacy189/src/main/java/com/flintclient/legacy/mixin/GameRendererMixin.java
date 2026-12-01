@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Zoom narrows the world's field of view (not the hand's) and slows the mouse; Brightness builds the light map with its own
+ * Zoom narrows the world's field of view (and the hand's, when asked), slows the mouse, calms view bobbing and sets the glide; Brightness builds the light map with its own
  * gamma; Motion Blur blurs the terrain before the entities and the finished world before the hand.
  */
 @Mixin(GameRenderer.class)
@@ -19,10 +19,18 @@ public abstract class GameRendererMixin {
 	@org.spongepowered.asm.mixin.Unique
 	private static long lastFrameNanos;
 
+	/** Crosshair: Minecraft's 3D debug axes give way to Flint's crosshair while F3 is open, unless it keeps Minecraft's. */
+	@Inject(method = "renderAxisIndicators(F)V", at = @At("HEAD"), cancellable = true)
+	private void flint$debugAxes(float tickDelta, CallbackInfo ci) {
+		if (Flint.ready() && Flint.modules().crosshair.overDebug()) {
+			ci.cancel();
+		}
+	}
+
 	@Inject(method = "getFov(FZ)F", at = @At("RETURN"), cancellable = true)
 	private void flint$zoom(float tickDelta, boolean world, CallbackInfoReturnable<Float> cir) {
-		if (world && Flint.ready() && Flint.modules().zoom.enabled()) {
-			float factor = Flint.modules().zoom.factor();
+		if (Flint.ready() && Flint.modules().zoom.enabled()) {
+			float factor = Flint.modules().zoom.factor(tickDelta, world);
 			if (factor != 1) {
 				cir.setReturnValue(cir.getReturnValue() / factor);
 			}
@@ -34,6 +42,7 @@ public abstract class GameRendererMixin {
 	private void flint$folderNotice(float tickDelta, long startTime, CallbackInfo ci) {
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc.screen != null) {
+			com.flintclient.legacy.Watermark189.draw(mc, mc.screen);
 			com.flintclient.legacy.GameFolders.drawNotice(mc, mc.screen);
 		}
 	}
@@ -57,15 +66,32 @@ public abstract class GameRendererMixin {
 		}
 		lastFrameNanos = now;
 		com.flintclient.client.platform.HudData.setPartialTick(tickDelta);
+		// Visual Polish: the block atlas filtering (nothing to do unless it changed).
+		if (Flint.ready()) {
+			Flint.modules().visualPolish.frame(net.minecraft.client.Minecraft.getInstance());
+		}
 	}
 
 	@Redirect(method = "render(FJ)V", at = @At(value = "FIELD", target = "Lnet/minecraft/client/options/GameOptions;mouseSensitivity:F"))
 	private float flint$sensitivity(GameOptions options) {
 		float own = options.mouseSensitivity;
-		if (Flint.ready() && Flint.modules().zoom.active()) {
-			return Flint.modules().zoom.sensitivity(own, Flint.modules().zoom.factor());
+		if (Flint.ready() && Flint.modules().zoom.enabled()) {
+			return Flint.modules().zoom.sensitivity(own);
 		}
 		return own;
+	}
+
+	/** Zoom: view bobbing calmer while zoomed (relative view bobbing). */
+	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "applyViewBobbing(F)V", at = @At("STORE"), index = 5)
+	private float flint$zoomBob(float bob) {
+		return Flint.ready() ? Flint.modules().zoom.bob(bob) : bob;
+	}
+
+	/** Zoom: the cinematic camera's glide while zooming, by its cinematic camera percentage (each tick's smoothing). */
+	@org.spongepowered.asm.mixin.injection.ModifyArg(method = "tick()V", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/util/SmoothUtil;smooth(FF)F"), index = 1)
+	private float flint$zoomGlide(float smoother) {
+		return Flint.ready() ? Flint.modules().zoom.smoother(smoother) : smoother;
 	}
 
 	@Redirect(method = "updateLightMap(F)V", at = @At(value = "FIELD", target = "Lnet/minecraft/client/options/GameOptions;gamma:F"))

@@ -72,7 +72,9 @@ public final class ControlSettings {
 	private boolean showWithDebugScreen;
 	private List<String> favorites = List.of();
 	private List<String> recents = List.of();
-	private boolean hintShown;
+	/** The menu hint (MenuHint): the launches it showed on, and whether the Right Shift menu was ever opened. */
+	private int hintShows;
+	private boolean menuOpened;
 	private @Nullable String activeLayout;
 	private com.flintclient.client.control.model.MenuTheme menuTheme = com.flintclient.client.control.model.MenuTheme.FLINT;
 	/** The mods grid as compact rows (two columns) instead of cards. */
@@ -90,7 +92,8 @@ public final class ControlSettings {
 	}
 
 	ControlSettings(Path configDir, Clock clock) {
-		this.store = new JsonStore(configDir.resolve(DIR).resolve(FILE), SCHEMA, clock);
+		// A damaged file keeps every setting still whole in it (and its copy): never a silent reset of everything.
+		this.store = new JsonStore(configDir.resolve(DIR).resolve(FILE), SCHEMA, clock).salvaging();
 	}
 
 	public Path file() {
@@ -122,7 +125,11 @@ public final class ControlSettings {
 		favorites = ids(JsonFields.strings(library, "favorites"), Integer.MAX_VALUE);
 		recents = ids(JsonFields.strings(library, "recents"), LibraryQuery.MAX_RECENTS);
 		JsonObject onboarding = JsonFields.object(root, "onboarding");
-		hintShown = Boolean.TRUE.equals(JsonFields.bool(onboarding, "hintShown"));
+		Long shows = JsonFields.integer(onboarding, "hintShows");
+		// Before 1.0.5 only "hintShown" was kept: a hint already shown then is not shown again.
+		hintShows = shows != null ? (int) Math.max(0, Math.min(MenuHint.MAX_SHOWS, shows))
+			: Boolean.TRUE.equals(JsonFields.bool(onboarding, "hintShown")) ? MenuHint.MAX_SHOWS : 0;
+		menuOpened = Boolean.TRUE.equals(JsonFields.bool(onboarding, "menuOpened"));
 		String active = JsonFields.string(root, "activeLayout");
 		activeLayout = LayoutNames.validId(active) ? active : null;
 		JsonObject menu = JsonFields.object(root, "menu");
@@ -197,7 +204,9 @@ public final class ControlSettings {
 		library.add("favorites", JsonFields.array(favorites));
 		library.add("recents", JsonFields.array(recents));
 		JsonObject onboarding = JsonFields.child(root, "onboarding");
-		onboarding.addProperty("hintShown", hintShown);
+		onboarding.addProperty("hintShown", hintShows > 0);
+		onboarding.addProperty("hintShows", hintShows);
+		onboarding.addProperty("menuOpened", menuOpened);
 		if (activeLayout != null) {
 			root.addProperty("activeLayout", activeLayout);
 		}
@@ -284,6 +293,22 @@ public final class ControlSettings {
 	/** Why the file couldn't be used as is (shown in the Control Center), or null. */
 	public @Nullable String notice() {
 		return store.notice();
+	}
+
+	/**
+	 * The toast for a damaged or unreadable file ("what · what Flint did", the notice toast's two lines), or null when the file
+	 * was fine. The full sentence, with the copy's name, is {@link #notice}.
+	 */
+	public @Nullable String damageToast() {
+		JsonStore.State state = store.state();
+		if (state == JsonStore.State.UNREADABLE) {
+			return "Flint couldn't read its settings file · Using defaults; the file is left as it is";
+		}
+		if (state != JsonStore.State.DAMAGED) {
+			return null;
+		}
+		return store.recovered() ? "Flint's settings file was damaged · A copy was kept; every setting it could read is back"
+			: "Flint's settings file was damaged · A copy was kept; settings are back to defaults";
 	}
 
 	/** True when changes can't be saved (a newer Flint wrote the file). */
@@ -507,16 +532,30 @@ public final class ControlSettings {
 		}
 	}
 
-	/** Whether the first-world "Press Right Shift" toast has been shown. */
-	public boolean hintShown() {
+	/** The launches the menu hint showed on (MenuHint), 0 to {@link MenuHint#MAX_SHOWS}. */
+	public int hintShows() {
 		load();
-		return hintShown;
+		return hintShows;
 	}
 
-	public void setHintShown(boolean value) {
+	/** Whether the Right Shift menu has ever been opened in this profile. */
+	public boolean menuOpened() {
 		load();
-		if (hintShown != value) {
-			hintShown = value;
+		return menuOpened;
+	}
+
+	/** Whether the menu hint has been shown at least once. */
+	public boolean hintShown() {
+		return hintShows() > 0;
+	}
+
+	/** Remembers the menu hint's state (MenuHint). */
+	public void setOnboarding(int shows, boolean opened) {
+		load();
+		int n = Math.max(0, Math.min(MenuHint.MAX_SHOWS, shows));
+		if (hintShows != n || menuOpened != opened) {
+			hintShows = n;
+			menuOpened = opened;
 			dirty = true;
 		}
 	}

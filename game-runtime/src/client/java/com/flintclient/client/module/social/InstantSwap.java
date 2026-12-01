@@ -17,23 +17,23 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Instant Swap, the game's half (the launcher's {@code swap.rs} has the whole story): a mod the in-game Library adds or takes
- * out works as soon as the Library closes, by a second game the launcher started in the background with the new mods taking
- * this one's place, without a word to the player.
+ * Restart now, the game's half (the launcher's {@code swap.rs} has the whole story): a mod the in-game Library adds or takes
+ * out works after a restart (owner, 1.0.5: an install never starts a second game), and the Library's Restart now restarts
+ * Minecraft cleanly, back in the same world or on the same server, with its window, options and GUI scale. It is 1.0.4's
+ * Instant Swap, always sequential: the old game hands over and ends, then the launcher starts the profile again.
  *
  * <ul>
- * <li>In this game ({@link #libraryClosed}): once the new game is ready, this one holds its last frame on screen
- * ({@link #framesHeld}: nothing more is drawn), saves and leaves its world (or leaves its server) under it, saves its options
- * and hands over where it was and its window. It quits as soon as the new game is in the world and showing ({@code taken});
- * if the new game can't get there, this one lets go of the frame and goes back where it was, with a short notice.
- * <li>In the standby game ({@link #standby}): its window is made hidden, it is silent, steps back in the system and draws
- * nothing once it waits at its menu; meanwhile it reads the world the player is in from disk ahead. On the handover it reads
- * the options the old game saved, joins the same world or server still hidden, and once it is in and loaded shows itself in
- * the old window's place and mode, in front.
+ * <li>In this game ({@link #restart}): once the launcher agrees, this one holds its last frame on screen (the Library's
+ * "Restarting Minecraft…" card, which the launcher's still window shows meanwhile; {@link #framesHeld}: nothing more is
+ * drawn), saves and leaves its world (or leaves its server) under it, saves its options and hands over where it was and its
+ * window, then quits. If the handover can't go through, it lets go of the frame and goes back where it was, with a notice.
+ * <li>In the new game ({@link #standby}, started by the launcher once the old one ended): its window is made hidden and it is
+ * silent while it starts. It reads the options the old game saved, joins the same world or server still hidden, and once it
+ * is in and loaded shows itself in the old window's place and mode, in front.
  * </ul>
  *
- * The engine work is the line's own {@link Engine}, found by name: a line without one has no Instant Swap (the Library isn't
- * offered there). Nothing runs while no swap is going on. Render thread, except the link calls. Platform-free.
+ * The engine work is the line's own {@link Engine}, found by name: a line without one has no Restart now (the Library isn't
+ * offered there). Nothing runs while no restart is going on. Render thread, except the link calls. Platform-free.
  */
 public final class InstantSwap {
 	/** The launcher's mark on a standby game (swap.rs ENV_STANDBY): "1", or "urgent" when the old game has already ended. */
@@ -96,13 +96,6 @@ public final class InstantSwap {
 			return "";
 		}
 
-		/**
-		 * Loads a mod jar into this running game (the line's hot loader), for a mod that needs no restart: true once it is in
-		 * and working, false when it can't be (Instant Swap brings it in). Completes on the render thread; never fails.
-		 */
-		default java.util.concurrent.CompletableFuture<Boolean> loadLive(Path jar) {
-			return java.util.concurrent.CompletableFuture.completedFuture(false);
-		}
 
 		/** Closes the screens over the world (Flint's menus, a pause menu), before the last frame is taken. */
 		default void closeScreens() {
@@ -226,42 +219,6 @@ public final class InstantSwap {
 	private InstantSwap() {
 	}
 
-	/**
-	 * Loads the mods an install just put in ({@code files}, libraries first) into this game live (HotLoader), one after the
-	 * other; {@code done} hears on the render thread whether every one went in (then no swap is needed for them), false at
-	 * the first that can't (mixins, a main entrypoint, assets that need a reload...: Instant Swap brings it in).
-	 */
-	public static void loadLive(List<String> files, java.util.function.Consumer<Boolean> done) {
-		Engine e = engine();
-		if (e == null || files.isEmpty()) {
-			done.accept(false);
-			return;
-		}
-		Path mods = e.gameDir().resolve("mods");
-		java.util.concurrent.CompletableFuture<Boolean> chain = java.util.concurrent.CompletableFuture.completedFuture(true);
-		for (String file : files) {
-			chain = chain.thenCompose(ok -> !ok ? java.util.concurrent.CompletableFuture.completedFuture(false)
-				: e.loadLive(mods.resolve(file)));
-		}
-		chain.whenComplete((all, error) -> ON_RENDER.add(() -> done.accept(error == null && Boolean.TRUE.equals(all))));
-	}
-
-	/** Everything changed since the last swap went in live: the standby game the launcher started for it ends. */
-	public static void dropStandby() {
-		LibraryLink link = LibraryLink.get();
-		if (link != null) {
-			Thread t = new Thread(() -> {
-				try {
-					link.swapDrop();
-				} catch (LinkException ex) {
-					FlintLog.LOGGER.debug("Flint: Instant Swap: {}", ex.getMessage());
-				}
-			}, "Flint instant swap");
-			t.setDaemon(true);
-			t.start();
-		}
-	}
-
 	/** This game is a standby game waiting to take over. */
 	public static boolean standby() {
 		return STANDBY;
@@ -293,8 +250,6 @@ public final class InstantSwap {
 	/** The launcher raised this standby game to normal priority (the player closed the Library): it loads at full speed. */
 	private static volatile boolean promoted;
 	private static long nextPromotedCheck;
-	/** The old game said "getting ready" once for this wait. */
-	private static boolean readyNoticeShown;
 
 	/** Whether this line can swap (it has an engine) and Flint started this game. */
 	public static boolean available() {
@@ -306,39 +261,76 @@ public final class InstantSwap {
 			engineLooked = true;
 			try {
 				engine = (Engine) Class.forName(ENGINE).getDeclaredConstructor().newInstance();
+				FlintLog.LOGGER.info("Flint: Restart now: engine {}", engine.getClass().getSimpleName());
 			} catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
+				// The Library still works (mods apply at the next start); only Restart now is missing. Said once, with why.
+				FlintLog.LOGGER.warn("Flint: Restart now: no engine on this line ({})", e.toString());
 				engine = null;
 			}
 		}
 		return engine;
 	}
 
-	/**
-	 * Early in a standby game (the client initialiser). The launcher started it at below-normal CPU priority (normal disk and
-	 * memory priority) and raises it to normal once the player closes the Library; nothing to do here. (Windows' background
-	 * mode, used before, starved its loading for minutes on a 16 GB PC.)
-	 */
+	/** Early in the game Restart now started (the client initialiser): it starts hidden and silent, at normal priority. */
 	public static void standbyStarting() {
 		if (STANDBY) {
-			FlintLog.LOGGER.info("Flint: Instant Swap: standby game starting ({})", URGENT ? "the player waits" : "below normal priority until the Library closes");
+			FlintLog.LOGGER.info("Flint: Restart now: Minecraft starting again ({})", URGENT ? "the player waits" : "in the background");
 		}
 	}
 
-	/** The Library closed after a mod changed: this game hands over to the new one once it's ready. */
-	public static void libraryClosed() {
-		// A game that took over (started as a standby) swaps again like any other; one still waiting or joining doesn't.
-		if (!waiting && !joining && !handingOver && available()) {
-			pending = true;
-			nextPoll = 0;
-			readyNoticeShown = false;
-			// The world is saved now, in the background on its own thread, while the player still plays (as an autosave
-			// would): the save at the handover then has only what changed since, and the frozen picture is shorter.
-			Engine e = engine();
-			if (e != null) {
-				e.preSave();
-			}
-		}
+	/** Whether a restart is going on (asked, or handing over): the Library shows "Restarting Minecraft…" meanwhile. */
+	public static boolean restarting() {
+		return asking || pending || capturing || handingOver;
 	}
+
+	/**
+	 * Restart now (the in-game Library's pop-up or header): the launcher checks that the profile would start with its new mods,
+	 * then this game hands over (sequentially: it ends, then the launcher starts the profile again, back where the player is).
+	 * {@code failed} hears why not, on the render thread (the player keeps playing). A game that was restarted restarts again
+	 * like any other.
+	 */
+	public static void restart(java.util.function.Consumer<String> failed) {
+		LibraryLink link = LibraryLink.get();
+		Engine e = engine();
+		if (link == null || e == null) {
+			failed.accept("Close Minecraft and start it again from Flint.");
+			return;
+		}
+		if (waiting || joining || restarting()) {
+			return;
+		}
+		asking = true;
+		Thread thread = new Thread(() -> {
+			String why = null;
+			try {
+				link.restart();
+			} catch (LinkException ex) {
+				why = ex.unreachable() ? "Flint isn't running. Open the Flint app, then try again."
+					: ex.getMessage() == null ? "Flint couldn't restart Minecraft." : firstLine(ex.getMessage());
+			} catch (RuntimeException ex) {
+				why = "Flint couldn't restart Minecraft.";
+			}
+			String reason = why;
+			ON_RENDER.add(() -> {
+				asking = false;
+				if (reason != null) {
+					failed.accept(reason);
+					return;
+				}
+				FlintLog.LOGGER.info("Flint: Restart now: restarting Minecraft with the new mods");
+				pending = true;
+				nextPoll = 0;
+				// The world is saved now, in the background on its own thread (as an autosave would): the save at the handover
+				// then has only what changed since.
+				e.preSave();
+			});
+		}, "Flint restart");
+		thread.setDaemon(true);
+		thread.start();
+	}
+
+	/** Restart now was asked and the launcher hasn't answered yet. */
+	private static volatile boolean asking;
 
 	/** Once a game tick: nothing unless a swap is going on. */
 	public static void tick() {
@@ -425,16 +417,11 @@ public final class InstantSwap {
 			case "ready" -> capture(e, status.sequential());
 			case "failed" -> {
 				pending = false;
-				e.notice(what(status) + " couldn't be loaded · " + (status.reason() == null ? "Minecraft didn't start" : firstLine(status.reason())));
+				e.notice("Minecraft couldn't restart · " + (status.reason() == null ? "it didn't start" : firstLine(status.reason())));
 			}
 			case "none" -> pending = false;
 			default -> {
-				// Preparing: the player keeps playing (no cover, nothing frozen) and hears once that the mod is on its way;
-				// asked again in a second, and the swap happens as soon as the new game is ready.
-				if (!readyNoticeShown) {
-					readyNoticeShown = true;
-					e.notice("Getting " + what(status) + " ready…");
-				}
+				// Asked again in a second: the handover goes as soon as the launcher says ready.
 			}
 		}
 	}
@@ -449,9 +436,8 @@ public final class InstantSwap {
 		try {
 			// Never an earlier swap's frame.
 			Files.deleteIfExists(e.gameDir().resolve(FRAME_FILE));
-			// The player sees the world come back with the mod, not a menu frozen: Flint's menus close first, and the frame
-			// is taken two ticks later (the world drawn without them).
-			e.closeScreens();
+			// The frame is the Library's "Restarting Minecraft…" card (the launcher's still shows it until Minecraft is back),
+			// taken two ticks later, once it is drawn.
 			Path frame = e.gameDir().resolve(FRAME_FILE);
 			captureIn = 2;
 			captureNow = () -> {
@@ -526,8 +512,8 @@ public final class InstantSwap {
 		handingOver = false;
 		frozen = false;
 		e.join(leftWorld, leftServer);
-		String why = status != null && status.reason() != null ? firstLine(status.reason()) : "Minecraft didn't start";
-		e.notice((status == null ? "The new mods" : what(status)) + " couldn't be loaded · " + why);
+		String why = status != null && status.reason() != null ? firstLine(status.reason()) : "it didn't start";
+		e.notice("Minecraft couldn't restart · " + why);
 	}
 
 	// ---------- the standby game ----------
@@ -624,7 +610,7 @@ public final class InstantSwap {
 	public static void framePresented() {
 		if (revealStage > 1) {
 			Engine e = engine();
-			if (e != null && e.drawsWorld()) {
+			if (e != null && (revealAnyFrame || e.drawsWorld())) {
 				framesSinceStage++;
 			}
 		}
@@ -695,7 +681,8 @@ public final class InstantSwap {
 		} else {
 			settled = 0;
 		}
-		if (settled >= SETTLE_TICKS) {
+		boolean late = settled < SETTLE_TICKS && System.currentTimeMillis() - joinStarted > JOIN_LIMIT_MILLIS;
+		if (settled >= SETTLE_TICKS || late) {
 			joining = false;
 			// Placed and scaled while still hidden; shown only once it has drawn there, and the still goes only once it has
 			// drawn on screen (revealTick): never a white, empty or wrongly scaled first frame.
@@ -705,14 +692,21 @@ public final class InstantSwap {
 			framesHiddenTicks = 0;
 			stageSince = System.currentTimeMillis();
 			slowLogged = false;
-			FlintLog.LOGGER.info("Flint: Instant Swap: in the world, {} ms after the handover ({})", System.currentTimeMillis() - joinStarted, e.fit());
-		} else if (System.currentTimeMillis() - joinStarted > JOIN_LIMIT_MILLIS) {
-			// It never got in: it ends, and the old game goes back where it was.
-			FlintLog.LOGGER.warn("Flint: Instant Swap: couldn't join in time; quitting");
-			joining = false;
-			e.quit();
+			// Not in the world in time (a screen waits for an answer: the server's resource pack, a world warning, a refused
+			// connection; or a very slow load): the old game has already ended (the swap is sequential), so quitting here left
+			// the player with no Minecraft at all. It is shown as it is instead, so they can answer it, any frame counting.
+			revealAnyFrame = late;
+			if (late) {
+				FlintLog.LOGGER.warn("Flint: Instant Swap: not in the world {} ms after the handover; showing the game as it is",
+					System.currentTimeMillis() - joinStarted);
+			} else {
+				FlintLog.LOGGER.info("Flint: Instant Swap: in the world, {} ms after the handover ({})", System.currentTimeMillis() - joinStarted, e.fit());
+			}
 		}
 	}
+
+	/** The game is shown though it isn't in the world (joiningTick, late): every presented frame counts while it comes in. */
+	private static boolean revealAnyFrame;
 
 	/**
 	 * Reads the newest world's region files (the one the player is in, saved most recently) once, at the lowest priority, so
@@ -797,9 +791,6 @@ public final class InstantSwap {
 		thread.start();
 	}
 
-	private static String what(LibraryLink.SwapStatus status) {
-		return status.titles().isEmpty() ? "The new mods" : String.join(", ", status.titles());
-	}
 
 	private static String firstLine(String text) {
 		int nl = text.indexOf('\n');

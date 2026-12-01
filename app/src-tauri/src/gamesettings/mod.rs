@@ -28,6 +28,7 @@ mod registry;
 pub mod serverlist;
 mod tables;
 mod versions;
+pub mod graphicsapi;
 
 pub use apply::clean_interrupted_writes;
 

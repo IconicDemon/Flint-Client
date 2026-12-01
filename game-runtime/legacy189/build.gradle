@@ -59,6 +59,8 @@ dependencies {
 	testImplementation "org.junit.jupiter:junit-jupiter"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
+apply from: "../recap-deps.gradle"
+addRecapDependencies("compileOnly")
 
 // The tests run on the Java 1.8.9 players get: Mojang's Java 21 (java-runtime-delta), as Flint's launcher or the QA runner
 // installed it on this computer (-Ptest_java=PATH names another java). Without one, on the build's own JDK.
@@ -146,6 +148,8 @@ sourceSets.main.java.srcDir(relocateGson)
 sourceSets.test.java.srcDir(adaptSharedTests)
 // The shared tests read Flint's assets (the catalog, sound data, fonts) from the class path.
 sourceSets.test.resources.srcDir(new File(src, "client/resources"))
+// And the shared tests own files (the WebP decoder test files).
+sourceSets.test.resources.srcDir(new File(src, "test/resources"))
 
 // Flint's shared assets this runtime shows: the mod cards' pictures and line icons, the glyph font and its licence.
 def shared = file("../src/client/resources")
@@ -221,8 +225,13 @@ processResources {
 		include "tag_*.png"
 		into "assets/flintclient/textures/font"
 	}
+	// The icon font, and Flint's own typefaces for the font setting ("Flint Default" Nunito and "Gothic" Grenze Gotisch; platform/TrueTypeText draws them).
 	from(new File(shared, "assets/flintclient/font")) {
 		include "fa-solid-900.ttf"
+		include "nunitosans-*.ttf"
+		include "outfit-bold.ttf"
+		include "inter-semibold.ttf"
+		include "grenzegotisch.ttf"
 		into "assets/flintclient/font"
 	}
 	// The shared Right Shift catalog (cards, sections, rows), which the shared model in this jar reads.
@@ -254,3 +263,6 @@ jar {
 		rename { "LICENSE_flintclient" }
 	}
 }
+
+ext.mixinAuditJarTask = "remapJar"
+apply from: "../gradle/mixin-audit.gradle"

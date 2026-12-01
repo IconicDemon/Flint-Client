@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Profile, ProfileState } from "../../lib/api";
 import { useT } from "../../lib/i18n";
-import { sound } from "../../lib/sound";
 import { isBusy, stateOf, useStoreSelect } from "../../lib/store";
 import { loaderLabel, platformBlock, versionMeta } from "../../lib/versions";
 import { Badge, Button, IconButton, Spinner } from "../../ui/controls";
@@ -124,7 +123,6 @@ function GridCard({
         onClick={(e) => {
           // The second click of a double-click would open the profile the first one just selected.
           if (e.detail > 1) return;
-          sound.play("tap");
           if (selected || blocked) onOpen();
           else onSelect();
         }}

@@ -1,5 +1,6 @@
 package com.flintclient.client.mixin.feature;
 
+import com.flintclient.client.control.platform.Mc263Features;
 import com.flintclient.client.control.platform.Mc263Inventory;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -19,6 +20,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ScreenContainerAnimationMixin {
 	@Inject(method = "extractBackground", at = @At("RETURN"))
 	private void flint$containerMoves(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo callback) {
+		// Menu Blur's Gradient: over the blurred backdrop, under everything the menu draws (and before a container starts moving).
+		Screen screen = (Screen) (Object) this;
+		int[] gradient = Mc263Features.menuBlurGradient(screen);
+		if (gradient != null) {
+			graphics.fillGradient(0, 0, screen.width, screen.height, gradient[0], gradient[1]);
+		}
 		if ((Object) this instanceof AbstractContainerScreen<?>) {
 			Mc263Inventory.animationBegin(graphics, (Screen) (Object) this);
 		}

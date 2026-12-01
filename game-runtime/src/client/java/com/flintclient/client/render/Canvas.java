@@ -43,8 +43,8 @@ public final class Canvas {
 	 * ({@link #beginAtGuiScale(Frame, float)}: the main menu's own size), where text is rasterised for that exact size.
 	 */
 	private float scale = 1;
-	/** Pixels per GUI unit (the pose undoes it). */
-	private int guiScale = 1;
+	/** Pixels per GUI unit (the pose undoes it); a fraction at a half-step GUI scale (1.5, 2.5, 3.5), else a whole number. */
+	private float guiScale = 1;
 	/** While above 0, what {@link #unitsPerGui()} reports (a frame drawing a HUD at another size); clips still use the real one. */
 	private float guiOverride;
 	private float[] outerOverrides = new float[4];
@@ -54,6 +54,8 @@ public final class Canvas {
 	private float opacity = 1.0F;
 	private int clips;
 	private final int[] clipBox = new int[4];
+	/** Each open clip's rectangle where it lands on screen (x0, y0, x1, y1, nested ones intersected): {@link #culled}. */
+	private int[] cull = new int[32];
 	/** The total {@link #pushOffset} move in pixels, and each open one's move (x, y pairs) for {@link #popOffset}. */
 	/**
 	 * The transform {@link #pushOffset} and {@link #pushZoom} have applied since the outermost begin, as
@@ -61,10 +63,16 @@ public final class Canvas {
 	 * With offsets alone it is a whole-pixel move, exactly as before zooms existed.
 	 */
 	private float zoom = 1.0F;
+	/** Outermost begins so far: tells a zoom at rest (the same from one frame to the next) from an animation ({@link TextLine#zoomed}). */
+	private int frames;
 	private float moveX;
 	private float moveY;
 	private int offsetDepth;
-	private float[] saved = new float[24];
+	private float[] saved = new float[32];
+	/** Whether a zoom at rest draws text rasterised for its zoomed size ({@link TextLine#zoomed}); off only to compare with the enlarged glyphs (QA). */
+	static boolean crispZoomedText = true;
+	/** Open {@link #pushExactZoom}s: while above 0, zoomed text is enlarged with the rest, as before crisp zoomed text. */
+	private int scaledText;
 
 	/** {@code guiScale}: pixels per GUI unit until the first {@link #begin} reads the window's (tests set it). */
 	Canvas(int guiScale) {
@@ -84,8 +92,9 @@ public final class Canvas {
 	public static Canvas begin(Frame frame, int unitScale) {
 		Canvas canvas = SHARED;
 		if (canvas.depth == 0) {
+			canvas.frames++;
 			canvas.frame = frame;
-			canvas.guiScale = Frame.windowGuiScale();
+			canvas.guiScale = Frame.windowGuiRatio();
 			canvas.text = frame.beginPixels(canvas.guiScale);
 		}
 		canvas.enter(unitScale);
@@ -107,6 +116,7 @@ public final class Canvas {
 			opacity = 1.0F;
 			clips = 0;
 			offsetDepth = 0;
+			scaledText = 0;
 			zoom = 1.0F;
 			moveX = 0;
 			moveY = 0;
@@ -149,7 +159,7 @@ public final class Canvas {
 		Canvas canvas = SHARED;
 		if (canvas.depth == 0) {
 			canvas.text = Frame.measuringText();
-			canvas.guiScale = Frame.windowGuiScale();
+			canvas.guiScale = Frame.windowGuiRatio();
 			canvas.scale = canvas.guiScale;
 		}
 		return canvas;
@@ -202,9 +212,17 @@ public final class Canvas {
 		return scale;
 	}
 
-	/** Pixels per GUI unit (the window's GUI scale, or a nested {@link #beginAtGuiScale} frame's), whatever the unit scale. */
+	/**
+	 * Pixels per GUI unit as a whole number (the window's GUI scale, or a nested {@link #beginAtGuiScale} frame's), whatever the
+	 * unit scale: a half-step window scale is reported as the nearest whole number (clips round to it).
+	 */
 	public int guiScale() {
-		return guiOverride > 0 ? Math.max(1, Math.round(guiOverride)) : guiScale;
+		return guiOverride > 0 ? Math.max(1, Math.round(guiOverride)) : Math.max(1, Math.round(guiScale));
+	}
+
+	/** Pixels per GUI unit exactly (a fraction at a half-step window scale): the pose and clips use this, not the rounded one. */
+	public float guiScaleExact() {
+		return guiOverride > 0 ? guiOverride : guiScale;
 	}
 
 	/** {@link #guiScale()} exactly: a nested frame without its own unit scale draws at this one. */
@@ -230,8 +248,9 @@ public final class Canvas {
 	public static Canvas beginAtGuiScale(Frame frame, float pixelsPerGuiUnit) {
 		Canvas canvas = SHARED;
 		if (canvas.depth == 0) {
+			canvas.frames++;
 			canvas.frame = frame;
-			canvas.guiScale = Frame.windowGuiScale();
+			canvas.guiScale = Frame.windowGuiRatio();
 			canvas.text = frame.beginPixels(canvas.guiScale);
 		}
 		float units = Math.max(1.0F, pixelsPerGuiUnit);
@@ -290,8 +309,10 @@ public final class Canvas {
 
 	/**
 	 * Scales everything drawn until the matching {@link #popOffset()} by {@code scale} about the pixel point
-	 * ({@code cx}, {@code cy}) (a window growing into place). Clips pushed meanwhile are scaled with it. Text and
-	 * masks are drawn at their usual resolution and scaled, so this is for brief animations.
+	 * ({@code cx}, {@code cy}) (a window growing into place, a heading drawn larger). Clips pushed meanwhile are scaled with it.
+	 * Masks are drawn at their usual resolution and scaled. Text is too while the zoom changes (an animation); once it holds
+	 * from one frame to the next, text is rasterised for its zoomed size and drawn on whole pixels ({@link TextLine#zoomed}),
+	 * so a zoomed heading is as crisp as any other text.
 	 */
 	public void pushZoom(float scale, float cx, float cy) {
 		save();
@@ -303,23 +324,35 @@ public final class Canvas {
 		frame.pushZoom(scale, cx, cy);
 	}
 
+	/**
+	 * {@link #pushZoom} with text enlarged with everything else, never rasterised for the zoomed size: for a zoom that follows
+	 * something that changes all the time (a waypoint's label sized by its distance), which would otherwise make a font for
+	 * every size it stops at, and whose Minecraft-font text is meant to be its exact size rather than a whole pixel scale.
+	 */
+	public void pushExactZoom(float scale, float cx, float cy) {
+		pushZoom(scale, cx, cy);
+		scaledText++;
+	}
+
 	private void save() {
-		if (3 * offsetDepth + 3 > saved.length) {
+		if (4 * offsetDepth + 4 > saved.length) {
 			saved = Arrays.copyOf(saved, saved.length * 2);
 		}
-		saved[3 * offsetDepth] = zoom;
-		saved[3 * offsetDepth + 1] = moveX;
-		saved[3 * offsetDepth + 2] = moveY;
+		saved[4 * offsetDepth] = zoom;
+		saved[4 * offsetDepth + 1] = moveX;
+		saved[4 * offsetDepth + 2] = moveY;
+		saved[4 * offsetDepth + 3] = scaledText;
 		offsetDepth++;
 	}
 
-	/** Ends the innermost {@link #pushOffset} or {@link #pushZoom}. */
+	/** Ends the innermost {@link #pushOffset}, {@link #pushZoom} or {@link #pushExactZoom}. */
 	public void popOffset() {
 		if (offsetDepth > 0) {
 			offsetDepth--;
-			zoom = saved[3 * offsetDepth];
-			moveX = saved[3 * offsetDepth + 1];
-			moveY = saved[3 * offsetDepth + 2];
+			zoom = saved[4 * offsetDepth];
+			moveX = saved[4 * offsetDepth + 1];
+			moveY = saved[4 * offsetDepth + 2];
+			scaledText = (int) saved[4 * offsetDepth + 3];
 			frame.pop();
 		}
 	}
@@ -341,15 +374,49 @@ public final class Canvas {
 		toGuiInside(Math.round(zoom * x0 + moveX), Math.round(zoom * y0 + moveY), Math.round(zoom * x1 + moveX),
 			Math.round(zoom * y1 + moveY), guiScale, gui);
 		frame.scissor(gui[0], gui[1], gui[2], gui[3], guiScale);
+		if (4 * clips + 4 > cull.length) {
+			cull = Arrays.copyOf(cull, cull.length * 2);
+		}
+		int i = 4 * clips;
+		cull[i] = Math.round(zoom * x0 + moveX);
+		cull[i + 1] = Math.round(zoom * y0 + moveY);
+		cull[i + 2] = Math.round(zoom * x1 + moveX);
+		cull[i + 3] = Math.round(zoom * y1 + moveY);
+		if (clips > 0) {
+			cull[i] = Math.max(cull[i], cull[i - 4]);
+			cull[i + 1] = Math.max(cull[i + 1], cull[i - 3]);
+			cull[i + 2] = Math.min(cull[i + 2], cull[i - 2]);
+			cull[i + 3] = Math.min(cull[i + 3], cull[i - 1]);
+		}
 		clips++;
 	}
 
-	/** The largest whole-GUI-unit rectangle inside a pixel rectangle, into {@code out} (x0, y0, x1, y1; never inverted). */
-	static void toGuiInside(int x0, int y0, int x1, int y1, int guiScale, int[] out) {
-		out[0] = Math.ceilDiv(x0, guiScale);
-		out[1] = Math.ceilDiv(y0, guiScale);
-		out[2] = Math.max(out[0], Math.floorDiv(x1, guiScale));
-		out[3] = Math.max(out[1], Math.floorDiv(y1, guiScale));
+	/**
+	 * Whether a pixel rectangle (in this canvas's space, as {@link #pushClip} takes them) lies wholly outside the innermost
+	 * open clip, so drawing it would show nothing: a long list or grid skips the rows scrolled out of view (the mod grid drew
+	 * all its cards every frame, 6 times what shows). False when no clip is open.
+	 */
+	public boolean culled(int x0, int y0, int x1, int y1) {
+		if (clips == 0) {
+			return false;
+		}
+		int i = 4 * (clips - 1);
+		float sx0 = zoom * x0 + moveX;
+		float sy0 = zoom * y0 + moveY;
+		float sx1 = zoom * x1 + moveX;
+		float sy1 = zoom * y1 + moveY;
+		return sx1 < cull[i] || sx0 > cull[i + 2] || sy1 < cull[i + 1] || sy0 > cull[i + 3];
+	}
+
+	/**
+	 * The largest whole-GUI-unit rectangle inside a pixel rectangle, into {@code out} (x0, y0, x1, y1; never inverted). The GUI
+	 * scale may be a fraction (a half-step window scale); at a whole scale this is an exact integer division, as before.
+	 */
+	static void toGuiInside(int x0, int y0, int x1, int y1, float guiScale, int[] out) {
+		out[0] = (int) Math.ceil(x0 / (double) guiScale);
+		out[1] = (int) Math.ceil(y0 / (double) guiScale);
+		out[2] = Math.max(out[0], (int) Math.floor(x1 / (double) guiScale));
+		out[3] = Math.max(out[1], (int) Math.floor(y1 / (double) guiScale));
 	}
 
 	public void popClip() {
@@ -779,6 +846,23 @@ public final class Canvas {
 		blit(e, x, y, e.width(), e.height(), false, false, tint(Palette.withAlpha(0xFFFFFFFF, alpha)));
 	}
 
+	/**
+	 * A menu block at rest drawn from its cached image ({@link MaskAtlas#block}): one quad for what is otherwise up to three
+	 * rounded gradients and a ring. Only at full opacity (a fading block's layers fade one by one, which one picture can't do).
+	 */
+	public boolean cachedBlock(int x, int y, int w, int h, int r, int b, int band, int ring, int edgeTop, int edgeLow, int fillTop,
+		int fillBottom, int light) {
+		if (opacity < 0.999F || w <= 0 || h <= 0 || (long) w * h > 512L * 512L) {
+			return false;
+		}
+		MaskAtlas.Entry e = MaskAtlas.get().block(w, h, r, b, band, ring, edgeTop, edgeLow, fillTop, fillBottom, light);
+		if (e == null) {
+			return false; // still being made: drawn as before this frame
+		}
+		blit(e, x, y, w, h, false, false, 0xFFFFFFFF);
+		return true;
+	}
+
 	private void blit(MaskAtlas.Entry e, int x, int y, int w, int h, boolean flipX, boolean flipY, int argb) {
 		float u = flipX ? e.u() + e.width() : e.u();
 		float v = flipY ? e.v() + e.height() : e.v();
@@ -807,6 +891,35 @@ public final class Canvas {
 			return;
 		}
 		line.prepare(scale, text);
+		if (scaledText == 0 && crispZoomedText && Math.abs(zoom - 1.0F) > 0.0005F) {
+			TextLine sharp = line.zoomed(scale, zoom, frames, text);
+			if (sharp != null) {
+				zoomedText(line, sharp, x, baselinePx, argb);
+				return;
+			}
+		}
+		draw(line, x, baselinePx, argb);
+	}
+
+	/**
+	 * {@code line} under the open zoom, drawn as {@code sharp} (the same text rasterised for its zoomed size,
+	 * {@link TextLine#zoomed}) with the zoom taken off the pose: on whole window pixels where the zoom puts it, its middle and
+	 * its capitals' middle where the zoomed line's would be.
+	 */
+	private void zoomedText(TextLine line, TextLine sharp, int x, int baselinePx, int argb) {
+		int sx = Math.round(zoom * x + moveX + (zoom * line.widthPx() - sharp.widthPx()) / 2.0F);
+		int sy = Math.round(zoom * baselinePx + moveY + (sharp.preparedCapPx() - zoom * line.preparedCapPx()) / 2.0F);
+		// The canvas maps p to zoom * p + move (window pixels); this place undoes it, so what follows is in window pixels.
+		frame.pushPlace(-moveX / zoom, -moveY / zoom, 1.0F / zoom);
+		try {
+			draw(sharp, sx, sy, argb);
+		} finally {
+			frame.pop();
+		}
+	}
+
+	/** {@link #text(TextLine, int, int, int)} once prepared and tinted: its runs at its draw scale. */
+	private void draw(TextLine line, int x, int baselinePx, int argb) {
 		int s = line.drawScale();
 		float top = (float) baselinePx / s - FlintFonts.BASELINE;
 		TextRun whole = line.whole();

@@ -112,8 +112,10 @@ pub struct AppInfo {
 }
 
 pub fn gateway_url() -> Option<String> {
-    std::env::var("FLINT_AI_GATEWAY_URL")
-        .ok()
+    // The run-time override is for development and measurement builds; a release build uses the address it was built with.
+    crate::channel::dev_overrides_allowed()
+        .then(|| std::env::var("FLINT_AI_GATEWAY_URL").ok())
+        .flatten()
         .or_else(|| option_env!("FLINT_AI_GATEWAY_URL").map(str::to_owned))
         .or_else(|| DEFAULT_AI_GATEWAY.map(str::to_owned))
         .filter(|u| valid_gateway(u))
@@ -142,8 +144,10 @@ pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
         force_onboarding: state.force_onboarding,
         gateway_configured: gateway_url().is_some(),
         discord_url: Some(option_env!("FLINT_DISCORD_URL").filter(|u| u.starts_with("https://")).unwrap_or(DISCORD_INVITE)),
-        qa_start_page: std::env::var_os("FLINT_DATA_DIR")
-            .and(std::env::var("FLINT_QA_PAGE").ok())
+        // Development builds, and measurement builds with isolated data; never a release build.
+        qa_start_page: crate::channel::isolated_overrides_allowed(crate::channel::isolated())
+            .then(|| std::env::var("FLINT_QA_PAGE").ok())
+            .flatten()
             .filter(|p| p.len() <= 64 && p.chars().all(|c| c.is_ascii_alphanumeric() || ":-_".contains(c))),
         perf_run: if cfg!(feature = "perf") && state.qa { std::env::var("FLINT_PERF_RUN").ok() } else { None },
     }
@@ -165,7 +169,9 @@ pub fn perf_write(state: State<'_, AppState>, name: String, json: String) -> Cmd
 }
 
 #[tauri::command]
-pub fn open_external(app: AppHandle, url: String) -> CmdResult<()> {
+pub fn open_external(app: AppHandle, state: State<'_, AppState>, url: String) -> CmdResult<()> {
+    // A Store page carries the creator the player supports (`ref=<code>`; Store contract "Creator referral links").
+    let url = crate::store::referral::tag(&state, &url);
     let parsed = url::Url::parse(&url).map_err(|_| "Invalid link".to_string())?;
     if parsed.scheme() != "https" {
         return Err("Only secure links can be opened".into());
@@ -260,7 +266,7 @@ pub struct Profile {
     /// Heap for this profile in MB. None means the global Settings → Memory value is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
-    /// The profile's icon (profileicon.rs): a Minecraft item on a coloured tile, `{"kind":"item","name":"item/diamond",
+    /// The profile's icon (profileicon.rs): a Minecraft item or a drawn icon on a coloured tile, `{"kind":"item","name":"item/diamond",
     /// "color":"ember"}`, or the player's own picture, `{"kind":"image","file":"<id>-<n>.png"}`. None: the version's picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<Value>,
@@ -289,10 +295,29 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// The heap a launch gets: the profile's own value when it has one, else the global setting,
-/// always kept inside what this computer can spare.
-pub fn launch_memory_mb(profile: &Profile, global: Option<u64>, max: u64) -> u64 {
-    profile.memory_mb.or(global).unwrap_or(4096).clamp(1024, max.max(1024))
+/// The heap a launch gets: the profile's own value when it has one, else the global setting, else `default_mb`,
+/// always kept inside what this computer can spare. A value the player chose (profile or global) is always honoured;
+/// `default_mb` only fills in when they never set one (see [`recommended_default_mb`]).
+pub fn launch_memory_mb(profile: &Profile, global: Option<u64>, default_mb: u64, max: u64) -> u64 {
+    profile.memory_mb.or(global).unwrap_or(default_mb).clamp(1024, max.max(1024))
+}
+
+/// The heap Flint used before the default scaled with the modlist: 4 GB, the official launcher's size.
+pub const DEFAULT_HEAP_MB: u64 = 4096;
+
+/// The default launch heap when the player never chose one: Flint's RAM-aware recommendation
+/// ([`memory_limits`]), raised for large modlists. Every extra jar past a small baseline adds heap pressure, so a
+/// heavy modpack on a flat 4 GB thrashes the garbage collector and the frame rate drops or stutters — the owner's
+/// "bugs out / FPS drops with lots of mods". This lifts the default the way modpack launchers do, in 512 MB steps,
+/// never above a sane ceiling, the computer's own limit (`limits.max_mb`, three quarters of usable RAM) or 1 GB floor.
+/// It is only a default: a profile or global memory the player set is still honoured exactly.
+pub fn recommended_default_mb(mod_count: usize, limits: &MemoryLimits) -> u64 {
+    const BASELINE_MODS: usize = 20; // Flint's own performance set plus a handful; nothing extra below this.
+    const MODS_PER_STEP: usize = 25; // +512 MB of heap for each this-many mods beyond the baseline.
+    const STEP_MB: u64 = 512;
+    const CEILING_MB: u64 = 8192; // plenty for very large packs; `max_mb` caps it further so the OS is never starved.
+    let extra = (mod_count.saturating_sub(BASELINE_MODS) / MODS_PER_STEP) as u64 * STEP_MB;
+    (limits.recommended_mb + extra).min(CEILING_MB).min(limits.max_mb).max(1024)
 }
 
 /// A profile memory override must be a whole number of 256 MB steps between 1 GB and the computer's limit.
@@ -541,6 +566,11 @@ pub async fn profiles_delete(state: State<'_, AppState>, id: String, delete_file
     }
     if state.running.lock().unwrap().contains_key(&id) {
         return Err("Close Minecraft before removing this profile.".into());
+    }
+    // A download or install still writing into it would half-delete the folder (Windows keeps its open files) and then
+    // re-create mods/ in a folder no profile owns.
+    if state.install_cancel.lock().unwrap().contains_key(&id) || state.jobs.active_for(&id) {
+        return Err("Wait for its download to finish (or pause it) before removing this profile.".into());
     }
     let _guard = state.file_lock.lock().await;
     let dir = state.paths.profile_dir(&id);
@@ -1354,13 +1384,31 @@ mod tests {
     #[test]
     fn launch_prefers_the_profile_memory_over_the_global_setting() {
         let mut profile = Profile::default();
-        assert_eq!(launch_memory_mb(&profile, Some(3072), 8192), 3072, "no override uses Settings");
-        assert_eq!(launch_memory_mb(&profile, None, 8192), 4096, "missing setting falls back to 4 GB");
+        assert_eq!(launch_memory_mb(&profile, Some(3072), DEFAULT_HEAP_MB, 8192), 3072, "no override uses Settings");
+        assert_eq!(launch_memory_mb(&profile, None, DEFAULT_HEAP_MB, 8192), 4096, "missing setting falls back to the default");
         profile.memory_mb = Some(6144);
-        assert_eq!(launch_memory_mb(&profile, Some(3072), 8192), 6144);
-        assert_eq!(launch_memory_mb(&profile, Some(3072), 4096), 4096, "never above the computer's limit");
+        assert_eq!(launch_memory_mb(&profile, Some(3072), DEFAULT_HEAP_MB, 8192), 6144);
+        assert_eq!(launch_memory_mb(&profile, Some(3072), DEFAULT_HEAP_MB, 4096), 4096, "never above the computer's limit");
         profile.memory_mb = Some(512);
-        assert_eq!(launch_memory_mb(&profile, Some(3072), 8192), 1024);
+        assert_eq!(launch_memory_mb(&profile, Some(3072), DEFAULT_HEAP_MB, 8192), 1024);
+    }
+
+    #[test]
+    fn the_default_heap_scales_with_the_modlist_but_never_past_the_computer() {
+        // A roomy 16 GB computer.
+        let big = memory_limits(Some(Memory { installed_mb: 16384, usable_mb: 16200 }));
+        assert_eq!(recommended_default_mb(0, &big), big.recommended_mb, "no mods: the plain recommendation");
+        assert_eq!(recommended_default_mb(20, &big), big.recommended_mb, "a handful: still the baseline");
+        assert_eq!(recommended_default_mb(45, &big), big.recommended_mb + 512, "one step past the baseline");
+        assert_eq!(recommended_default_mb(300, &big), 8192.min(big.max_mb), "a huge pack: capped at the ceiling");
+        assert!(recommended_default_mb(1000, &big) <= big.max_mb, "never above the computer's limit");
+        // A small 8 GB computer: the cap, not the modlist, wins.
+        let small = memory_limits(Some(Memory { installed_mb: 8192, usable_mb: 7990 }));
+        assert!(recommended_default_mb(500, &small) <= small.max_mb, "the OS is never starved on a small machine");
+        assert!(recommended_default_mb(500, &small) >= 1024, "always at least 1 GB");
+        // The scaled default is only a fallback; a chosen memory still wins.
+        let profile = Profile { memory_mb: Some(2048), ..Profile::default() };
+        assert_eq!(launch_memory_mb(&profile, None, recommended_default_mb(300, &big), big.max_mb), 2048, "the player's choice is honoured over the scaled default");
     }
 
     #[test]
@@ -1370,9 +1418,9 @@ mod tests {
         assert_eq!(eight, MemoryLimits { total_mb: Some(8192), max_mb: 5632, recommended_mb: 3072, warn_mb: Some(4608) });
         // A 16 GB allocation saved earlier (or on another computer) launches with what this one can spare.
         let mut profile = Profile::default();
-        assert_eq!(launch_memory_mb(&profile, Some(16384), eight.max_mb), 5632);
+        assert_eq!(launch_memory_mb(&profile, Some(16384), DEFAULT_HEAP_MB, eight.max_mb), 5632);
         profile.memory_mb = Some(12288);
-        assert_eq!(launch_memory_mb(&profile, Some(3072), eight.max_mb), 5632);
+        assert_eq!(launch_memory_mb(&profile, Some(3072), DEFAULT_HEAP_MB, eight.max_mb), 5632);
 
         let sixteen = memory_limits(Some(Memory { installed_mb: 16384, usable_mb: 16200 }));
         assert_eq!((sixteen.total_mb, sixteen.max_mb, sixteen.recommended_mb), (Some(16384), 11776, 4096));

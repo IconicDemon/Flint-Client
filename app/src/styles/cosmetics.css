@@ -1,0 +1,1913 @@
+/*
+ * Cosmetics and Store (features/wardrobe/Wardrobe.tsx): the owner's reference structure (a row of tabs across the top,
+ * a collection select and search over a tile grid, YOUR PLAYER on the right, a Store with Home, Partners, kind pages
+ * and an item page) in Flint's own look: theme tokens only, so all six themes and both fonts follow.
+ */
+
+.fc {
+  --wd-card: 148px;
+  --fc-h: clamp(500px, calc(100vh - 168px), 1400px);
+  --fc-glow: color-mix(in srgb, var(--accent) 26%, transparent);
+  --fc-tile-bg: color-mix(in srgb, var(--surface-2) 88%, var(--accent) 3%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: var(--fc-h);
+  min-height: 0;
+}
+
+.store-page:has(> .store-offline) .fc {
+  --fc-h: clamp(420px, calc(100vh - 248px), 1400px);
+}
+
+/* ---------- header: COSMETICS | STORE, the page's title, the daily strip ---------- */
+
+.fc-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.fc-modes {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.fc-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: calc(var(--r-md) - 3px);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-weight: 500;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.fc-mode:hover {
+  color: var(--fg);
+}
+
+.fc-mode.is-active {
+  background: var(--surface-4);
+  color: var(--fg);
+  box-shadow: var(--shadow-1);
+}
+
+.fc-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-head-side {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ---------- the tab row ---------- */
+
+.fc-tabs {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fc-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.fc-tabs-sep {
+  flex-shrink: 0;
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--line-strong, var(--line));
+}
+
+.fc-tab {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 40px;
+  height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-micro) var(--ease);
+}
+
+.fc-tab:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.fc-tab:active {
+  transform: scale(var(--press-scale-icon));
+  transition-duration: var(--t-press);
+}
+
+.fc-tab-label {
+  display: none;
+}
+
+.fc-tab.is-active {
+  padding: 0 16px 0 14px;
+  background: var(--surface-3);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.fc-tab.is-active > svg {
+  color: var(--accent-text);
+}
+
+.fc-tab.is-active .fc-tab-label {
+  display: inline;
+}
+
+/* The count sits inside its tile (top right), never over the tile's edge: the row scrolls, which would clip it. */
+.fc-tab-count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface-4);
+  color: var(--text-2);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 15px;
+  letter-spacing: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
+.fc-tab.is-active .fc-tab-count {
+  position: static;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--selected);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* ---------- the panel ---------- */
+
+.fc-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  animation: fc-in 180ms var(--ease-out) both;
+}
+
+@keyframes fc-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-panel {
+    animation: none;
+  }
+}
+
+.fc-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-bottom: var(--space-3);
+}
+
+.fc-controls-title {
+  flex-shrink: 0;
+  max-width: 30%;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: var(--display-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-select.dropdown-trigger {
+  flex-shrink: 0;
+  width: clamp(180px, 22%, 280px);
+  height: 40px;
+}
+
+.fc-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 140px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-3);
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.fc-search:focus-within {
+  border-color: var(--line-focus);
+}
+
+.fc-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+}
+
+.fc-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.fc-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 4px var(--space-2) var(--space-2);
+  overflow-y: auto;
+}
+
+.fc-loading {
+  display: grid;
+  flex: 1;
+  min-height: 160px;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.fc-back {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--t-micro) var(--ease), border-color var(--t-micro) var(--ease);
+}
+
+.fc-back:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+
+/* ---------- shared: glow, watermark, chips, price ---------- */
+
+.fc-watermark {
+  position: absolute;
+  top: -12%;
+  left: 8%;
+  z-index: 0;
+  width: 78%;
+  aspect-ratio: 1;
+  pointer-events: none;
+  background: var(--fg);
+  opacity: 0.045;
+  transform: rotate(-14deg);
+  -webkit-mask: url("../assets/brand/flint-icon.svg") center / contain no-repeat;
+  mask: url("../assets/brand/flint-icon.svg") center / contain no-repeat;
+}
+
+.fc-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--surface-4) 80%, transparent);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.fc-chip.is-sale,
+.fc-sale {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.fc-chip.is-new {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.fc-chip.is-limited {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.fc-chip.is-test {
+  background: transparent;
+  color: var(--text-3);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.fc-chip.is-discord {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
+  color: var(--fg);
+}
+
+.fc-chip.is-gift {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.fc-merit-icon {
+  flex-shrink: 0;
+  image-rendering: auto;
+}
+
+.fc-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.fc-price.is-none {
+  color: var(--text-3);
+  font-weight: 700;
+}
+
+.fc-price-money {
+  display: inline-flex;
+  gap: 4px;
+  color: var(--text-3);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fc-price-dot {
+  color: var(--text-4, var(--text-3));
+}
+
+.fc-price-merit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.fc-price-merit strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fc-price-was {
+  color: var(--text-3);
+  font-weight: 500;
+  text-decoration-thickness: 1.5px;
+}
+
+.fc-sale {
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fc-price.is-lg {
+  gap: 6px 10px;
+  font-size: 15px;
+}
+
+.fc-price.is-lg .fc-price-merit {
+  gap: 8px;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.fc-price.is-lg .fc-price-merit strong {
+  font-weight: 700;
+}
+
+.fc-price.is-lg .fc-price-money {
+  order: 3;
+  width: 100%;
+  font-size: 14px;
+}
+
+.fc-price.is-lg .fc-price-dot {
+  display: none;
+}
+
+.fc-owned-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------- COSMETICS: owned tiles + YOUR PLAYER ---------- */
+
+.fc-cos {
+  display: grid;
+  flex: 1;
+  /* A slightly tighter YOUR PLAYER column leaves the owned grid room for a clean four across with smaller tiles. */
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 27%, 420px);
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+.fc-cos-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fc-cos-list > .empty-state,
+.fc-cos-list > .wd-outfits,
+.fc-cos-list > * {
+  min-height: 0;
+}
+
+.fc-cos-list > :not(.fc-controls):not(.store-inline-error):not(.fc-gridpanel) {
+  overflow-y: auto;
+}
+
+.fc-gridpanel {
+  --wd-card: 148px;
+  flex: 1;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 4px var(--space-2) var(--space-2);
+  overflow-y: auto;
+}
+
+.fc-gridpanel .wd-grid {
+  gap: 12px;
+}
+
+.fc-tile {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease-out), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.fc-tile:hover {
+  background: var(--surface-3);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+}
+
+.fc-tile.is-selected {
+  border-color: var(--line-focus);
+}
+
+.fc-tile.is-equipped {
+  border-color: var(--accent-line);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.fc-tile-hit {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 10px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The chips and the lock sit in their own row ABOVE the art: never over it. */
+.fc-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.fc-tile-chips {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fc-tile-lock {
+  display: grid;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: var(--r-pill);
+  color: var(--text-4);
+}
+
+.fc-tile-lock.is-open {
+  color: var(--text-3);
+}
+
+.fc-tile.is-equipped .fc-tile-lock {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
+.fc-tile-art {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1 / 1;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: radial-gradient(80% 70% at 50% 45%, rgba(var(--ink-rgb), 0.035), transparent 70%), rgba(var(--bg-rgb), 0.28);
+  container-type: size;
+}
+
+/*
+ * Every item at one size, whatever its kind or source resolution: the art is fitted by its aspect into one fixed box
+ * (--box-w x --box-h of the tile's art area). A cape's front (10 x 16 units) fills the box's height; a square picture fills
+ * the box. No glow, rings or floor shadow behind it.
+ */
+.fc-tile-art,
+.fc-stile-art,
+.fc-banner-art {
+  --box-h: 74cqh;
+  --box-w: min(74cqw, 74cqh);
+}
+
+/* Store tiles: the item is the product, so it fills more of its tile. */
+.fc-stile-art {
+  --box-h: 84cqh;
+  --box-w: min(84cqw, 84cqh);
+}
+
+.fc-tile-art .store-art,
+.fc-stile-art .store-art,
+.fc-banner-art .store-art {
+  z-index: 1;
+  filter: none;
+}
+
+.fc-tile-art .store-art-cape,
+.fc-stile-art .store-art-cape,
+.fc-banner-art .store-art-cape,
+.fc-tile-art .store-art.is-missing,
+.fc-stile-art .store-art.is-missing {
+  --u: min(calc(var(--box-h) / 16), calc(var(--box-w) / 10));
+  position: relative;
+  inset: auto;
+  width: calc(10 * var(--u));
+  height: calc(16 * var(--u));
+}
+
+.fc-tile-art .store-art-thumb,
+.fc-stile-art .store-art-thumb,
+.fc-banner-art .store-art-thumb,
+.fc-tile-art .store-art-whole,
+.fc-stile-art .store-art-whole,
+.fc-banner-art .store-art-whole {
+  position: relative;
+  inset: auto;
+  width: var(--box-w);
+  max-width: none;
+  height: var(--box-h);
+  max-height: none;
+  object-fit: contain;
+}
+
+.fc-new {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  z-index: 3;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--success);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transform: translateX(-50%);
+}
+
+.fc-tile-name,
+.fc-stile-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.fc-tile-name {
+  font-size: 13px;
+}
+
+.fc-tile-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  margin: 0 10px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-4);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease), transform var(--t-micro) var(--ease);
+}
+
+.fc-tile-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-4) 88%, rgb(var(--ink-rgb)));
+}
+
+.fc-tile-btn:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-press);
+}
+
+/* Equip is one neutral click (a grid of accent buttons shouts); Equipped is the settled accent state with a check, so
+   what you wear reads at a glance. On hover the tile lifts and Equip warms to the accent. */
+.fc-tile:hover .fc-tile-btn.is-equip:not(:disabled) {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+}
+
+.fc-tile-btn.is-equip:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  color: var(--accent-ink);
+}
+
+/* One edge rule for tiles: none at rest, a soft line when selected, the accent line when equipped (.fc-tile.is-equipped). */
+.fc-tile.wd-card::after {
+  box-shadow: none;
+}
+
+.fc-tile.wd-card.is-selected::after {
+  box-shadow: inset 0 0 0 1px var(--line-focus);
+}
+
+.fc-tile-btn.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.fc-tile-btn.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.fc-tile-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.fc-player {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: radial-gradient(70% 55% at 50% 42%, rgba(var(--ink-rgb), 0.045), transparent 75%), var(--surface-2);
+}
+
+.fc-player-title {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-4) 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-player-stage {
+  min-height: 260px;
+}
+
+.fc-player .wd-panel {
+  max-height: 42%;
+}
+
+/* ---------- STORE: tiles ---------- */
+
+.fc-store-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fc-store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(230px, 30%, 440px), 1fr));
+  gap: 14px;
+}
+
+.fc-stile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  aspect-ratio: 16 / 11.5;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: radial-gradient(70% 60% at 50% 40%, rgba(var(--ink-rgb), 0.04), transparent 72%), var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.fc-stile:hover,
+.fc-stile:focus-visible {
+  border-color: var(--line-strong);
+  background-color: var(--surface-3);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+}
+
+.fc-stile-chips {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  min-height: 20px;
+  padding: 10px 10px 0;
+}
+
+.fc-stile-art {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  overflow: hidden;
+  container-type: size;
+}
+
+.fc-stile-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0 14px 12px;
+  text-align: left;
+}
+
+.fc-stile-name {
+  order: -1;
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.fc-stile .fc-price {
+  justify-content: flex-start;
+}
+
+.fc-stile.is-compact {
+  aspect-ratio: 16 / 9.5;
+}
+
+.fc-stile.is-compact .fc-stile-name {
+  font-size: 13px;
+}
+
+/* ---------- STORE: Home ---------- */
+
+.fc-home {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 27%, 360px);
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+.fc-home-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.fc-banner {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, var(--surface-2)), var(--surface-2));
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease);
+}
+
+.fc-banner:hover {
+  border-color: var(--line-strong);
+}
+
+.fc-banner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: fc-fade 400ms var(--ease) both;
+}
+
+@keyframes fc-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.fc-banner-title {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 48px 24px 20px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: var(--display-tracking);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+}
+
+.fc-banner-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.fc-banner-dots button {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-4);
+  cursor: pointer;
+  transition: width var(--t-panel) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.fc-banner-dots button[aria-selected="true"] {
+  width: 20px;
+  background: var(--text-2);
+}
+
+.fc-home-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fc-home-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 2px 6px 6px 2px;
+  overflow-y: auto;
+}
+
+.fc-home-scroll .fc-stile {
+  flex-shrink: 0;
+}
+
+.fc-col-row {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--space-3);
+}
+
+.fc-home-hero .fc-col-row {
+  margin-bottom: 0;
+}
+
+.fc-col-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+}
+
+.fc-col-chip:hover {
+  background: var(--surface-4);
+  color: var(--fg);
+}
+
+.fc-col-desc {
+  margin: 0 0 var(--space-3);
+  color: var(--text-2);
+}
+
+/* ---------- STORE: the item page ---------- */
+
+.fc-item {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+  gap: var(--space-5);
+  min-height: 0;
+}
+
+.fc-item-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: radial-gradient(60% 55% at 50% 45%, rgba(var(--ink-rgb), 0.06), transparent 75%), var(--surface-2);
+}
+
+.fc-item-stage-head {
+  justify-content: flex-start !important;
+}
+
+.fc-item-stage-head,
+.fc-item-stage-foot {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.fc-item-stage-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.fc-item-stage-foot .faint {
+  font-size: 12px;
+}
+
+.fc-item-canvas {
+  min-height: 240px;
+}
+
+.fc-item-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-2) 0;
+  overflow-y: auto;
+}
+
+.fc-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fc-item-name {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: var(--display-tracking);
+  line-height: 1.15;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+.fc-byline {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+}
+
+button.fc-byline {
+  cursor: pointer;
+}
+
+button.fc-byline:hover .fc-byline-name {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fc-byline-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.fc-byline-avatar.is-empty {
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fc-item-desc {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--text-2);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.fc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fc-facts li {
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fc-item-spacer {
+  flex: 1;
+  min-height: var(--space-3);
+}
+
+.fc-item-buy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.fc-item-buy > .fc-owned-pill {
+  align-self: flex-start;
+}
+
+.fc-item-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.fc-item-note {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.fc-low {
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.fc-item-balance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.fc-item-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.fc-item-buttons .btn {
+  width: 100%;
+  min-width: 0;
+}
+
+.fc-item-buttons .btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-btn-buy {
+  font-weight: 600;
+}
+
+/* ---------- Partners ---------- */
+
+/* Creator cards four to a row (two in a narrow window); any number of creators scroll. */
+.fc-cr-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .fc-cr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.fc-cr-tile {
+  --creator: var(--accent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fc-tile-bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.fc-cr-tile:hover {
+  border-color: var(--creator);
+  transform: translateY(-2px);
+}
+
+.fc-cr-banner {
+  display: block;
+  aspect-ratio: 16 / 5;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--creator) 55%, var(--surface-2)), var(--surface-3));
+}
+
+.fc-cr-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fc-cr-id {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: -26px;
+  padding: 0 14px;
+}
+
+.fc-cr-avatar {
+  flex-shrink: 0;
+  border: 3px solid var(--surface-2);
+  border-radius: 12px;
+  background: var(--surface-3);
+  object-fit: cover;
+}
+
+.fc-cr-avatar.is-empty {
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.fc-cr-names {
+  display: grid;
+  min-width: 0;
+  padding-top: 30px;
+  padding-bottom: 2px;
+}
+
+.fc-cr-names strong {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-cr-names .faint {
+  font-size: 12px;
+}
+
+.fc-cr-count {
+  padding: 8px 14px 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fc-cr-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 14px 0;
+}
+
+.fc-cr-thumb {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(var(--bg-rgb), 0.35);
+}
+
+.fc-cr-thumb .store-art {
+  z-index: 1;
+}
+
+.fc-cr-tile > .fc-tile-btn {
+  margin: 12px 14px 14px;
+}
+
+.fc-cr-head {
+  --creator: var(--accent);
+  flex-shrink: 0;
+  margin: var(--space-3) 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.fc-store-page[style] .fc-cr-head {
+  border-color: color-mix(in srgb, var(--creator) 45%, var(--line));
+}
+
+.fc-cr-head-banner {
+  height: clamp(110px, 18vh, 190px);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--creator, var(--accent)) 60%, var(--surface-2)), var(--surface-3));
+}
+
+.fc-cr-head-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fc-cr-head-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.fc-cr-head-body > .fc-cr-avatar {
+  margin-top: -36px;
+}
+
+.fc-cr-head-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 10px;
+}
+
+.fc-cr-head-text h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.fc-cr-bio {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--text-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.fc-cr-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fc-cr-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-1);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fc-cr-links button:hover {
+  border-color: var(--creator);
+}
+
+.fc-cr-head-side {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.fc-cr-pill {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--creator) 20%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fc-cr-section h4 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fc-store-page > .fc-back {
+  align-self: flex-start;
+}
+
+.fc-store-page:has(> .fc-cr-head) {
+  overflow-y: auto;
+}
+
+/* ---------- dialogs ---------- */
+
+.fc-buy {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.fc-buy-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.fc-buy-art {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.fc-buy-art .store-art {
+  z-index: 1;
+}
+
+.fc-buy-name {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fc-buy-name strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fc-buy-check {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  animation: fc-pop 220ms var(--ease) both;
+}
+
+@keyframes fc-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.fc-buy-sums {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.fc-buy-sums div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.fc-buy-sums dt {
+  color: var(--text-2);
+}
+
+.fc-buy-sums dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.fc-buy-sums .is-after {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.fc-buy-sums .is-short dd {
+  color: var(--danger);
+}
+
+.fc-buy-sums .is-flash dd {
+  animation: fc-flash 1s var(--ease);
+}
+
+@keyframes fc-flash {
+  30% {
+    color: var(--warning);
+  }
+}
+
+.fc-buy-sure {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.fc-buy-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.fc-buy-msg.is-ok {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.fc-buy-msg.is-bad {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.fc-buy-msg.is-warn {
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.fc-gift {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.fc-gift p {
+  margin: 0;
+}
+
+.fc-gift-list {
+  display: grid;
+  gap: 4px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.fc-gift-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fc-gift-list button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fc-gift-list button:hover {
+  border-color: var(--accent);
+}
+
+/* ---------- window sizes ---------- */
+
+@media (max-width: 1280px) {
+  .fc-cos {
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 34%, 360px);
+  }
+
+  .fc-gridpanel {
+    --wd-card: 132px;
+  }
+
+  .fc-item {
+    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
+    gap: var(--space-4);
+  }
+
+}
+
+@media (max-height: 760px) {
+  .fc {
+    --fc-h: clamp(420px, calc(100vh - 182px), 1400px);
+    gap: var(--space-2);
+  }
+
+  .fc-tab {
+    height: 40px;
+  }
+
+  .fc-panel {
+    padding: var(--space-3);
+  }
+
+  .fc-player-title {
+    padding-top: var(--space-3);
+    font-size: 16px;
+  }
+
+  .fc-item-name {
+    font-size: 22px;
+  }
+
+  .fc-price.is-lg .fc-price-merit {
+    font-size: 24px;
+  }
+}
+
+@media (min-width: 2200px) {
+  .fc-gridpanel {
+    --wd-card: 176px;
+  }
+
+  .fc-tab {
+    height: 56px;
+    min-width: 60px;
+  }
+
+  .fc-title {
+    font-size: 30px;
+  }
+}
+
+.fc-cr-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+
+.fc-cr-tools .fc-controls-title {
+  max-width: 34%;
+  font-size: 18px;
+}
+
+/* ---------- Store grids drawn a few rows at a time ---------- */
+
+.fc-store-vgrid > .wd-grid {
+  gap: 14px;
+}
+
+.fc-store-vgrid .wd-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.fc-store-vgrid .fc-stile {
+  flex: 1;
+}
+
+/* ---------- Partners: coming soon ---------- */
+
+.fc-soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  margin: clamp(16px, 6vh, 72px) auto 24px;
+  text-align: center;
+}
+
+.fc-soon-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 64px);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.fc-soon-cards i {
+  height: 84px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 30%, var(--surface-2)) 0 34%, transparent 34%),
+    var(--surface-2);
+  opacity: 0.9;
+}
+
+.fc-soon-cards i:nth-child(2) {
+  transform: translateY(-8px);
+}
+
+.fc-soon-cards i:nth-child(3) {
+  transform: translateY(-4px);
+  opacity: 0.7;
+}
+
+.fc-soon-cards i:nth-child(4) {
+  opacity: 0.5;
+}
+
+.fc-soon-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.fc-soon h3 {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font-size: 22px;
+}
+
+.fc-soon p {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+/* ---------- Skin Changer: Upload ---------- */
+
+.wd-upload {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.wd-upload-art {
+  display: grid;
+  flex-shrink: 0;
+  width: 96px;
+  height: 160px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: rgba(var(--bg-rgb), 0.35);
+}
+
+.wd-upload-art .wd-skin-front {
+  width: 64px;
+  height: 128px;
+  image-rendering: pixelated;
+}
+
+.wd-upload-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wd-upload-name {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Emotes: the wheel beside the owned emotes' grid (picked there, then placed on the wheel); the grid scrolls. */
+.fc-cos-list.is-emotes {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: var(--space-4);
+}
+
+.fc-cos-list.is-emotes > .wd-wheel-card {
+  grid-row: 1 / -1;
+  align-self: start;
+  overflow: visible;
+}
+
+.fc-cos-list.is-emotes > :not(.wd-wheel-card) {
+  grid-column: 2;
+}
+
+.fc-cos-list.is-emotes > .fc-gridpanel {
+  grid-row: 3;
+}
+
+@media (max-width: 1240px) {
+  .fc-cos-list.is-emotes > .wd-wheel-card .wd-wheel {
+    --r: 84px;
+    --slot: 48px;
+  }
+}

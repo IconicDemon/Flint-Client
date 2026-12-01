@@ -32,7 +32,8 @@ class CatalogTest {
 	void theTabsAndCategoriesAreTheReferences() {
 		assertEquals(List.of("General", "Performance", "Cosmetic", "Graphics", "Social"), catalog.pages().stream().map(Catalog.Page::name).toList());
 		// The reference's 94, less Voice and Emotes (other companies' services), and Music Player.
-		assertEquals(93, catalog.mods().stream().filter(m -> !m.extra()).count());
+		// Plus Streamer Mode and Visual Polish, Flint's own.
+		assertEquals(95, catalog.mods().stream().filter(m -> !m.extra()).count());
 		assertEquals(catalog.mods().size(), catalog.mods().stream().map(Catalog.Mod::key).distinct().count());
 		assertEquals("Animations", catalog.mods().stream().filter(m -> !m.extra()).findFirst().orElseThrow().name());
 		// Sorted by the reference's key: "Custom Crosshair" comes before "Cull Logs" (crosshair < culllogs).
@@ -53,8 +54,8 @@ class CatalogTest {
 			music.module());
 		assertTrue(music.in(Catalog.Category.HUD));
 		assertTrue(music.in(Catalog.Category.NEW));
-		assertEquals(List.of("Mod", "General", "Display", "Colors", "Motion", "Controls", "Style"),
-			music.sections().stream().map(Catalog.Section::title).toList().subList(0, 7));
+		assertEquals(List.of("Mod", "Theme", "Show", "On the Card", "Size", "Colors", "Animation", "Keys", "More in Flint · Style"),
+			music.sections().stream().map(Catalog.Section::title).toList().subList(0, 9));
 		// Whatever a line runs, it stays last there (1.8.9 lists only its mods, Music Player among them).
 		Catalog only = catalog.on(new Catalog.Engine() {
 			@Override
@@ -179,7 +180,8 @@ class CatalogTest {
 		}
 		for (ModuleDescriptor module : ModuleRegistry.all()) {
 			for (SettingDescriptor<?> field : com.flintclient.client.control.model.Appearance.FIELDS) {
-				assertEquals(Catalog.panelLook(module) ? 1 : 0, looks.getOrDefault(module.id() + "/" + field.id(), 0), module.id() + " " + field.id());
+				int expected = Catalog.panelLook(module) && !Catalog.ownColors(module, field) ? 1 : 0;
+				assertEquals(expected, looks.getOrDefault(module.id() + "/" + field.id(), 0), module.id() + " " + field.id());
 			}
 		}
 		for (SettingDescriptor<?> field : com.flintclient.client.control.model.Appearance.FIELDS) {

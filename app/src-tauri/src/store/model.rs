@@ -209,28 +209,15 @@ pub async fn model_bytes(state: &AppState, uuid: &str, cosmetic_id: &str, part: 
     .await
 }
 
-/// A file of a 3D cosmetic this account owns, as the Store last listed it: from the shared cache when its SHA-256
-/// still matches, otherwise downloaded (without the Store session) and checked against the Store's SHA-256 and size.
-/// Pictures (texture, thumbnail) come back as data URLs; geometry and animation as their JSON text, once it parses.
+/// A file of a 3D cosmetic this account owns, or one the Store lists in its catalog (a locked item looked at in the wardrobe),
+/// as the Store last listed it: from the shared cache when its SHA-256 still matches, otherwise downloaded (without the Store
+/// session) and checked against the Store's SHA-256 and size ([`model_bytes`]). Pictures (texture, thumbnail) come back as
+/// data URLs; geometry and animation as their JSON text, once it parses.
 pub async fn model_file(state: &AppState, uuid: &str, cosmetic_id: &str, part: &str) -> CmdResult<String> {
-    let part = Part::parse(part).ok_or("That isn't part of a cosmetic.")?;
-    let cached = load_cache(state, uuid).ok_or("Flint has no Store inventory for this account yet.")?;
-    let owned = cached.inventory.owned.iter().find(|o| o.cosmetic_id == cosmetic_id).ok_or("This account doesn't own that item.")?;
-    let asset = owned.asset.as_ref().ok_or("This item has no files.")?;
-    let file = asset.model.as_ref().and_then(|m| part.of(m)).ok_or("This item doesn't have that file.")?;
-    let expected = file.bytes.unwrap_or(0) as usize;
-    let bytes = verified_download(state, &file.url, file.cdn_url.as_deref(), &file.sha256, part.max() as usize, |bytes| {
-        if bytes.len() != expected {
-            return Err("This item's file isn't the size the Flint Store listed, so Flint didn't use it.".into());
-        }
-        match part {
-            Part::Texture | Part::Thumbnail => image_type(bytes, part).map(|_| ()).ok_or_else(|| "This item's picture isn't a PNG or WebP image.".to_owned()),
-            Part::Geometry | Part::Animation => serde_json::from_slice::<Value>(bytes).map(|_| ()).map_err(|_| "This item's model file isn't one Flint can read.".to_owned()),
-        }
-    })
-    .await?;
-    Ok(match part {
-        Part::Texture | Part::Thumbnail => format!("data:{};base64,{}", image_type(&bytes, part).unwrap_or("image/png"), STANDARD.encode(&bytes)),
+    let kind = Part::parse(part).ok_or("That isn't part of a cosmetic.")?;
+    let bytes = model_bytes(state, uuid, cosmetic_id, part).await?;
+    Ok(match kind {
+        Part::Texture | Part::Thumbnail => format!("data:{};base64,{}", image_type(&bytes, kind).unwrap_or("image/png"), STANDARD.encode(&bytes)),
         Part::Geometry | Part::Animation => String::from_utf8(bytes).map_err(|_| "This item's model file isn't one Flint can read.".to_owned())?,
     })
 }

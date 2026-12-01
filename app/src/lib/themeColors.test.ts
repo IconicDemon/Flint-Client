@@ -21,6 +21,7 @@ const SKIP_FILES = new Set(["styles/tokens.css", "lib/settings.tsx", "lib/color.
 /** file → colours that stay as they are, and why. */
 const ALLOWED: Record<string, { values: string[]; why: string }[]> = {
   "features/pages/ConnectedAccounts.tsx": [{ values: ["#5865f2"], why: "Discord's brand blurple" }],
+  "styles/daily.css": [{ values: ["#e3b23c", "#241703"], why: "the Merit coin's gold (its art) and the ink on it: day 7, the weekly bonus, as in game" }],
   "styles/components.css": [{ values: ["#5865f2", "#4752c4", "#3c45a5", "#7983f5"], why: "Discord's brand button" }],
   "styles/pages.css": [
     { values: ["#5865f2"], why: "Discord's brand button" },
@@ -37,10 +38,15 @@ const ALLOWED: Record<string, { values: string[]; why: string }[]> = {
     { values: ["rgba(241,100,54,0.12)", "rgba(241,100,54,0.32)", "#f58a62", "#b8461e"], why: "the CurseForge source tag (brand; the deeper orange reads on Ice Cream)" },
     {
       values: [
-        "#ff9a4d", "#d9561c", "#ffd36b", "#e09b1d", "#ff6b6b", "#b8203a", "#ff9ccf", "#d9468f", "#b593ff", "#6c3fd9",
-        "#74b6ff", "#2f64d6", "#6fe3d3", "#1f9a8f", "#7ee39a", "#2a9c55", "#9aa6b8", "#4b5566", "#3a3f4b", "#14161b",
+        "#ffa04a", "#e0481c", "#ffd27a", "#c22a3a", "#ffd76a", "#e8920f", "#fff0a8", "#d9661a", "#ff6a6f", "#b8173d",
+        "#ffa08a", "#7d0f4a", "#ff9fd0", "#d23f8e", "#ffc8c0", "#9b2fb0", "#b796ff", "#6236d8", "#e2a8ff", "#3a2fb8",
+        "#6fb4ff", "#2a5ad6", "#8ee6ff", "#2b2fa8", "#6fe6d2", "#17908a", "#b8ffd8", "#116a86", "#7fe89b", "#1f9452",
+        "#d6ff8f", "#0f6f5c", "#a3aec0", "#485264", "#d0dbe8", "#2f3747", "#3c4250", "#121419", "#5a5470", "#08090c",
+        "#5ef0c0", "#5b3be0", "#b6ff9a", "#7a2fd0", "#ffc36a", "#e0336f", "#ffe39a", "#8a2bb8", "#5fe0ff", "#1b5fd0",
+        "#b0fff0", "#1a3a9a", "#ff7ad9", "#3a2a9a", "#ffb0e8", "#1a1a5a", "#cfe9ff", "#6f95d8", "#ffffff", "#4a6fc0",
+        "#ffb03a", "#8a1020", "#ffe07a", "#3a0610",
       ],
-      why: "profile tile colours the player picks",
+      why: "profile tile colours the player picks (four stops each)",
     },
     { values: ["#f00", "#ff0", "#0f0", "#0ff", "#00f", "#f0f"], why: "the colour picker's hue strip" },
   ],

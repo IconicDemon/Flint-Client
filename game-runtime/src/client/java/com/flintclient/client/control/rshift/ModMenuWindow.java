@@ -54,6 +54,9 @@ final class ModMenuWindow extends Node implements Host {
 	private final List<Parts.Tab> tabs = new ArrayList<>();
 	private final Parts.Square close;
 	private final Parts.ProfilePill profile;
+	/** Recap's library, beside the profile. */
+	/** Recap's library button (none in a release built without Recap). */
+	private final Parts.@Nullable RecapButton recap;
 	private final ModsPage mods;
 	private final ColorPicker picker;
 	private final ListPicker lists;
@@ -90,6 +93,7 @@ final class ModMenuWindow extends Node implements Host {
 		tabs.add(add(new Parts.Tab("Theme", Glyph.PALETTE, () -> place == Place.THEME, () -> show(Place.THEME, 0))));
 		close = add(new Parts.Square(Glyph.CLOSE, "Close", screen::closeRequested).closer());
 		profile = add(new Parts.ProfilePill(() -> show(Place.PROFILES, 0)));
+		recap = !com.flintclient.client.FlintFeatures.RECAP ? null : add(new Parts.RecapButton(com.flintclient.client.control.recap.Recaps::recording, () -> screen.openOver(new RecapLibraryScreen(screen))));
 		mods = add(new ModsPage(this));
 		// The pickers go last, so they draw over every page.
 		picker = add(new ColorPicker());
@@ -139,6 +143,11 @@ final class ModMenuWindow extends Node implements Host {
 
 	Place place() {
 		return place;
+	}
+
+	/** A character typed with nothing focused: on the Mods tab's grid it starts the search ({@link ModsPage#typeToSearch}). */
+	boolean typeToSearch(int codepoint) {
+		return place == Place.MODS && mods.typeToSearch(codepoint);
 	}
 
 	/** A settings tab's note: how much of it Flint has. */
@@ -262,6 +271,11 @@ final class ModMenuWindow extends Node implements Host {
 		boolean closeOnTabs = at - gap + d(12) <= closeX;
 		close.setBounds(closeOnTabs ? closeX : winX + winW - pw - d(12) - d(48), closeOnTabs ? tabsY + (d(TABS) - d(48)) / 2
 			: titleY + (d(TITLE) - d(48)) / 2, d(48), d(48));
+		// Recap's library: left of the profile, or of Close when Close came up to the title row.
+		float recapRight = closeOnTabs ? profile.x() - d(12) : close.x() - d(12);
+		if (recap != null) {
+			recap.setBounds(recapRight - d(TITLE), titleY, d(TITLE), d(TITLE));
+		}
 		mods.setBounds(winX, winY, winW, winH);
 		if (page != null) {
 			page.setBounds(winX, winY, winW, winH);
@@ -307,11 +321,8 @@ final class ModMenuWindow extends Node implements Host {
 		MenuStyle.text(c, date, textX, cy, MenuStyle.TEXT);
 		MenuStyle.text(c, time, textX + date.width(c) + d(12), cy, MenuStyle.TEXT);
 		if (screen.live()) {
-			// Over a live game the window is frosted glass, and the game and the HUD stay sharp around it.
+			// Over a live game the window is glass over the (evenly blurred, when the blur is on) game.
 			MenuStyle.glass(c, winX, winY, winW, winH, MenuStyle.radius(), MenuStyle.seeThrough());
-			if (screen.frosted()) {
-				frost(c);
-			}
 			outlineCovered(c);
 		} else {
 			MenuStyle.block(c, winX, winY, winW, winH, MenuStyle.radius(), 0, 0);
@@ -326,21 +337,6 @@ final class ModMenuWindow extends Node implements Host {
 	private int colorsVersion = -1;
 	/** Where a HUD mod's rectangle is read into (GUI units: x, y, w, h). */
 	private final float[] hudRect = new float[4];
-
-	/**
-	 * Keeps the menu blur to the window (Frame#clipBlur): its rectangle as two overlapping ones inset at the corners, so the blur
-	 * follows the rounding closely enough that no blurred corner shows outside it.
-	 */
-	private void frost(Canvas c) {
-		int x0 = c.px(winX);
-		int y0 = c.px(winY);
-		int x1 = c.px(winX + winW);
-		int y1 = c.px(winY + winH);
-		int inset = Math.round(c.px(MenuStyle.radius()) * 0.3F);
-		com.flintclient.client.platform.Frame.clipBlurTo(x0 + inset, y0, x1 - inset, y1);
-		com.flintclient.client.platform.Frame.clipBlurTo(x0, y0 + inset, x1, y1 - inset);
-		// Only the window: the top row's blocks are see-through over the sharp game (more rectangles left the clipped blur unreliable).
-	}
 
 	/** Each HUD mod on screen that the window covers, as a faint outline on the glass, so the player knows it is there. */
 	private void outlineCovered(Canvas c) {

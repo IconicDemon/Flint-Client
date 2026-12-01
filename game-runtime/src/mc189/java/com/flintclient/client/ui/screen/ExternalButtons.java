@@ -94,13 +94,26 @@ public final class ExternalButtons {
 					continue;
 				}
 				String words = clean(button.message);
-				String name = mod != null ? clean(mod.getMetadata().getName()) : words;
+				// Owner round 6 (167): never Essential's controls or a raw "<...>" stand-in, and only a mod's real icon (no
+				// icon-less placeholder boxes).
+				if (button.getClass().getName().startsWith("gg.essential.") || words.startsWith("<") && words.endsWith(">")
+					|| mod != null && "essential".equals(mod.getMetadata().getId())) {
+					continue;
+				}
+				if (mod == null) {
+					continue;
+				}
+				Icon icon = icon(mod);
+				if (icon == null) {
+					continue;
+				}
+				String name = clean(mod.getMetadata().getName());
 				if (name.isEmpty()) {
 					continue;
 				}
 				int n = seen.merge(name, 1, Integer::sum);
 				String shown = n == 1 || words.isEmpty() ? name : name + " (" + words + ")";
-				out.add(new Entry(shown, mod == null ? null : icon(mod), () -> {
+				out.add(new Entry(shown, icon, () -> {
 					if (button.active) {
 						access.flint$buttonClicked(button);
 					}

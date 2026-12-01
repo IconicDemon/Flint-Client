@@ -63,6 +63,15 @@ public final class Ids {
 	private static boolean asked;
 	private static long askAgainAt;
 
+	/** Every kind of particle's id ({@code minecraft:enchanted_hit}). */
+	public static List<String> particles() {
+		List<String> out = new ArrayList<>();
+		for (Identifier id : BuiltInRegistries.PARTICLE_TYPE.keySet()) {
+			out.add(id.toString());
+		}
+		return out;
+	}
+
 	/**
 	 * One of item {@code id} to draw, made once and kept; null while the game can't make item stacks (26.x before a world's
 	 * data is loaded), or for an id this version doesn't have. Render thread.

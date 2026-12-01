@@ -24,12 +24,15 @@ use tauri::AppHandle;
 /// whole and decides after (game-runtime `PlayerInfoMixin`): a Flint cape's wearer shows only the Flint cape, anyone else the
 /// Capes mod's, so it never hides a Flint cape.
 ///
+/// Not listed since Flint 1.0.5: Essential (`essential`, `essential-container`). It changes the cape in
+/// `AbstractClientPlayer.getSkin` (1.19.x: `getCloakTextureLocation`); the game wraps that whole too and keeps the Flint cape on
+/// its wearers, and leaves Essential's item out where a Flint item is shown (game-runtime `cosmetics/platform/FlintFirst`).
+///
 /// Not listed, as the Flint cape still shows with them: mods that only animate or restyle the skin's own cape (Wavey Capes,
 /// Legacy WaveyCapes, Elytra Physics, Cloth Cloaks, Cape Tweaks, the transparent-cape and jitter fixes), and mods that
 /// change the textures Minecraft downloads, which Flint's cape goes on top of (skin overrides, CustomSkinLoader,
 /// StraySkins, Fabric Tailor, Cape Command).
 pub const CAPE_MODS: &[(&str, &[&str])] = &[
-    ("Essential", &["essential", "essential-container"]),
     ("Cape Provider", &["cape-provider"]),
     ("Better Capes", &["bettercapes"]),
     ("Cosmetica", &["cosmetica", "cosmetica-core"]),
@@ -151,12 +154,12 @@ mod tests {
     #[test]
     fn a_cape_mod_is_found_by_its_id_what_it_provides_or_a_jar_bundled_in_it() {
         let jar = |id: &str| ModJar { id: id.into(), ..Default::default() };
-        assert_eq!(cape_mods_in(&[jar("essential-container")]), ["Essential"], "Essential's mods-folder jar");
+        assert!(cape_mods_in(&[jar("essential-container"), jar("essential")]).is_empty(), "Flint wins over Essential");
         assert_eq!(cape_mods_in(&[ModJar { provides: vec!["minecraftcapes".into()], ..jar("minecraftcapes-fork") }]), ["MinecraftCapes"]);
         assert_eq!(cape_mods_in(&[ModJar { nested: vec!["cosmetica-core".into()], ..jar("some-pack") }]), ["Cosmetica"]);
         // Several, in the list's order, each once (two jars of the same mod, or two mods of one name).
         let several = [jar("minecraftcapes"), jar("essential"), jar("cosmetica"), jar("cosmetica-core"), jar("capesmod"), jar("ep-custom-capes")];
-        assert_eq!(cape_mods_in(&several), ["Essential", "Cosmetica", "MinecraftCapes", "Custom Capes"]);
+        assert_eq!(cape_mods_in(&several), ["Cosmetica", "MinecraftCapes", "Custom Capes"]);
         assert!(cape_mods_in(&[jar("capes"), jar("fabric-language-kotlin")]).is_empty(), "the Capes mod gives way to a Flint cape");
         assert!(cape_mods_in(&[jar("capes-addon"), jar("essentials"), jar("sodium")]).is_empty(), "ids match whole");
     }
@@ -174,6 +177,7 @@ mod tests {
         crate::data::save_profiles(&state, &file).unwrap();
         let mods = |p: &Profile| state.paths.profile_dir(&p.id).join("mods");
         test_jar(&mods(&old), "essential.jar", r#"{"id":"essential-container","jars":[{"file":"essential-loader.jar"}]}"#);
+        test_jar(&mods(&old), "mcc.jar", r#"{"id":"minecraftcapes"}"#);
         test_jar(&mods(&recent), "cosmetica.jar", r#"{"id":"cosmetica"}"#);
         test_jar(&mods(&recent), "mcc.jar", r#"{"id":"minecraftcapes"}"#);
         test_jar(&mods(&chosen), "cosmetica.jar", r#"{"id":"cosmetica"}"#);
@@ -184,7 +188,7 @@ mod tests {
 
         let found = conflicts(&state);
         let rows: Vec<(&str, Vec<&str>)> = found.iter().map(|c| (c.profile_name.as_str(), c.mods.iter().map(String::as_str).collect())).collect();
-        assert_eq!(rows, [("Survival", vec!["Cosmetica"]), ("PvP", vec!["Cosmetica", "MinecraftCapes"]), ("Old SMP", vec!["Essential"])]);
+        assert_eq!(rows, [("Survival", vec!["Cosmetica"]), ("PvP", vec!["Cosmetica", "MinecraftCapes"]), ("Old SMP", vec!["MinecraftCapes"])]);
     }
 
     #[test]

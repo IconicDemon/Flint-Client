@@ -19,7 +19,7 @@ class HudText {
 
 	/** The text per style ({@link HudThemeId#ordinal()}). */
 	private final String[] text;
-	private final TextLine[] lines = new TextLine[SURFACES * HudFaces.COUNT];
+	private final TextLine[] lines = new TextLine[SURFACES * HudFaces.TOTAL];
 
 	/** The same text in every style. */
 	HudText(String text) {
@@ -33,7 +33,7 @@ class HudText {
 
 	/** The line to draw in face {@code faceIndex} on {@code surface}. */
 	final TextLine line(int surface, int faceIndex) {
-		int slot = surface * HudFaces.COUNT + faceIndex;
+		int slot = surface * HudFaces.TOTAL + faceIndex;
 		TextLine line = lines[slot];
 		if (line == null) {
 			String value = text[HudFaces.theme(faceIndex).ordinal()];

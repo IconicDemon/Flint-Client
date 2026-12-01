@@ -22,6 +22,12 @@ import org.lwjgl.opengl.GL11;
  */
 public final class Frame {
 	private static final Frame SHARED = new Frame();
+	/**
+	 * While on ({@code control.rshift.MenuRehearsal}: a Flint screen painted out of sight so its first real opening finds
+	 * everything made), nothing reaches the screen and OpenGL's state is left alone: quads, text, clips, the game's own drawing
+	 * and blur are skipped; the transforms are this frame's own arithmetic, as always.
+	 */
+	private static boolean silent;
 	private static final float SOLID_RADIUS = 8;
 
 	private final float[] saved = new float[6 * 32];
@@ -69,6 +75,16 @@ public final class Frame {
 	private Frame() {
 	}
 
+	/** Switches the silent mode ({@link #silent}) on or off. Render thread. */
+	public static void silent(boolean on) {
+		silent = on;
+	}
+
+	/** Whether nothing reaches the screen now (a rehearsal, {@link #silent(boolean)}). */
+	public static boolean silent() {
+		return silent;
+	}
+
 	/** The frame Flint's screens draw into (one shared object). */
 	public static Frame get() {
 		return SHARED;
@@ -97,13 +113,21 @@ public final class Frame {
 	// ---------- the window ----------
 
 	private static int scaleFor;
+	private static float ratioFor;
+	private static int unitsWide;
+	private static int unitsHigh;
 	private static int scaleWidth = -1;
 	private static int scaleHeight = -1;
 	private static int scaleOption = -1;
 	private static boolean scaleUnicode;
 
-	/** Pixels per GUI unit of the game window now (1.8.9's GUI scale, as its {@code Window} works it out). */
-	public static int windowGuiScale() {
+	/** Drops the cached GUI scale (the GUI Scale module changed it), so the next ask works it out again. */
+	public static void scaleChanged() {
+		scaleWidth = -1;
+	}
+
+	/** Works the window's GUI scale and size out again when the window, the GUI scale option or the font changed. */
+	private static void refreshScale() {
 		Minecraft mc = Minecraft.getInstance();
 		boolean unicode = mc.isUnicode();
 		if (mc.width != scaleWidth || mc.height != scaleHeight || mc.options.guiScale != scaleOption || unicode != scaleUnicode) {
@@ -111,9 +135,45 @@ public final class Frame {
 			scaleHeight = mc.height;
 			scaleOption = mc.options.guiScale;
 			scaleUnicode = unicode;
-			scaleFor = Math.max(1, new net.minecraft.client.render.Window(mc).getScale());
+			net.minecraft.client.render.Window window = new net.minecraft.client.render.Window(mc);
+			scaleFor = Math.max(1, window.getScale());
+			unitsWide = Math.max(1, window.getWidth());
+			unitsHigh = Math.max(1, window.getHeight());
+			// The exact scale the GUI's projection uses (pixels over the exact GUI width): the whole scale at Minecraft's own
+			// scales, the half step at the GUI Scale module's 1.5, 2.5 and 3.5.
+			double exact = window.getScaledWidth() > 0 ? mc.width / window.getScaledWidth() : scaleFor;
+			ratioFor = Math.abs(exact - scaleFor) < 1e-4 ? scaleFor : (float) Math.max(1.0, exact);
 		}
+	}
+
+	/**
+	 * Pixels per GUI unit of the game window now, as a whole number (1.8.9's GUI scale, as its {@code Window} works it out; at a
+	 * half-step GUI scale the whole scale above it, as on the newer lines).
+	 */
+	public static int windowGuiScale() {
+		refreshScale();
 		return scaleFor;
+	}
+
+	/**
+	 * Window pixels per GUI unit now, exactly: the whole scale at Minecraft's own scales, the fraction at a half-step GUI scale
+	 * (the GUI Scale module's 1.5, 2.5, 3.5), so Flint draws on whole window pixels at any scale.
+	 */
+	public static float windowGuiRatio() {
+		refreshScale();
+		return ratioFor;
+	}
+
+	/** The window's width in GUI units, as 1.8.9's {@code Window} rounds it (what screens and the HUD are laid out in). */
+	public static int windowGuiWidth() {
+		refreshScale();
+		return unitsWide;
+	}
+
+	/** The window's height in GUI units, as 1.8.9's {@code Window} rounds it. */
+	public static int windowGuiHeight() {
+		refreshScale();
+		return unitsHigh;
 	}
 
 	/** The text engine for measuring outside a frame (layout). */
@@ -124,9 +184,21 @@ public final class Frame {
 	// ---------- the frame ----------
 
 	/** Sets up drawing in window pixels over whatever is on screen; pair with {@link #endPixels}. Returns the text engine. */
-	public TextEngine beginPixels(int guiScale) {
+	public TextEngine beginPixels(float guiScale) {
 		Minecraft mc = Minecraft.getInstance();
 		windowHeight = mc.height;
+		if (silent) {
+			depth = 0;
+			m00 = 1;
+			m01 = 0;
+			m10 = 0;
+			m11 = 1;
+			moveX = 0;
+			moveY = 0;
+			clipDepth = 0;
+			text = TextEngine.of(mc.textRenderer);
+			return text;
+		}
 		GlStateManager.matrixMode(GL11.GL_PROJECTION);
 		GlStateManager.pushMatrix();
 		GlStateManager.loadIdentity();
@@ -161,6 +233,10 @@ public final class Frame {
 
 	/** Draws what is queued and gives Minecraft its projection and state back. */
 	public void endPixels() {
+		if (silent) {
+			clipDepth = 0;
+			return;
+		}
 		flush();
 		if (clipDepth > 0) {
 			clipDepth = 0;
@@ -277,11 +353,11 @@ public final class Frame {
 
 	/** The screen's size in GUI units. */
 	public int guiWidth() {
-		return (int) Math.ceil(Minecraft.getInstance().width / (double) windowGuiScale());
+		return windowGuiWidth();
 	}
 
 	public int guiHeight() {
-		return (int) Math.ceil(Minecraft.getInstance().height / (double) windowGuiScale());
+		return windowGuiHeight();
 	}
 
 	/**
@@ -289,6 +365,9 @@ public final class Frame {
 	 * this frame's transform, so the game draws in the frame's coordinates. Pair with {@link #popGame}.
 	 */
 	public void pushGame() {
+		if (silent) {
+			return;
+		}
 		flush();
 		glMatrix.clear();
 		glMatrix.put(m00).put(m10).put(0).put(0);
@@ -302,6 +381,9 @@ public final class Frame {
 
 	/** Back to the frame's own drawing after {@link #pushGame}, with its state as the batch expects it. */
 	public void popGame() {
+		if (silent) {
+			return;
+		}
 		GlStateManager.popMatrix();
 		GlStateManager.disableLighting();
 		GlStateManager.disableDepthTest();
@@ -316,12 +398,15 @@ public final class Frame {
 	// ---------- clipping ----------
 
 	/** Clips what follows to a rectangle in whole GUI units of the pixel space, until {@link #endScissor} (nested clips intersect). */
-	public void scissor(int x0, int y0, int x1, int y1, int guiScale) {
+	public void scissor(int x0, int y0, int x1, int y1, float guiScale) {
+		if (silent) {
+			return;
+		}
 		flush();
-		int px0 = x0 * guiScale;
-		int py0 = y0 * guiScale;
-		int px1 = x1 * guiScale;
-		int py1 = y1 * guiScale;
+		int px0 = Math.round(x0 * guiScale);
+		int py0 = Math.round(y0 * guiScale);
+		int px1 = Math.round(x1 * guiScale);
+		int py1 = Math.round(y1 * guiScale);
 		if (clipDepth > 0) {
 			int p = (clipDepth - 1) * 4;
 			px0 = Math.max(px0, clips[p]);
@@ -341,6 +426,9 @@ public final class Frame {
 	}
 
 	public void endScissor() {
+		if (silent) {
+			return;
+		}
 		flush();
 		clipDepth = Math.max(0, clipDepth - 1);
 		applyClip();
@@ -496,7 +584,7 @@ public final class Frame {
 
 	/** A rectangle running from {@code top} to {@code bottom}. */
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
-		if (x1 <= x0 || y1 <= y0) {
+		if (silent || x1 <= x0 || y1 <= y0) {
 			return;
 		}
 		solid();
@@ -508,11 +596,17 @@ public final class Frame {
 	 * {@code argb}; a negative {@code sw} or {@code sh} mirrors it.
 	 */
 	public void blit(Texture texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int texW, int texH, int argb) {
+		if (silent) {
+			return;
+		}
 		quad(use(texture.glId, x, y, x + w, y + h), x, y, x + w, y + h, u / texW, v / texH, (u + sw) / texW, (v + sh) / texH, argb, argb);
 	}
 
 	/** A region of one of the game's own textures ({@code id}, UVs 0..1), for engine code here (players' faces). */
 	public void blitGame(Identifier id, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, int argb) {
+		if (silent) {
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		net.minecraft.client.render.texture.Texture t = mc.getTextureManager().get(id);
 		if (t == null) {
@@ -529,7 +623,11 @@ public final class Frame {
 	/** A run of text with its top-left at ({@code x}, {@code y}) font units, {@code k} pixels per font unit, without a shadow. */
 	public void text(TextRun run, float x, float y, int k, int argb) {
 		String s = run.text;
-		if (s.isEmpty() || (argb >>> 24) == 0) {
+		if (silent || s.isEmpty() || (argb >>> 24) == 0) {
+			return;
+		}
+		if (run.face != null) {
+			trueTypeText(run, x, y, k, argb);
 			return;
 		}
 		TextRenderer font = text.font;
@@ -569,13 +667,36 @@ public final class Frame {
 	}
 
 	/**
+	 * A TrueType run ({@link TrueTypeText}) with its top left at ({@code x}, {@code y}) GUI units, {@code k} pixels per unit:
+	 * each glyph's ink a quad from its page, the pen on the baseline 7 units down (as Minecraft places TrueType glyphs), every
+	 * glyph on whole pixels so it stays crisp.
+	 */
+	private void trueTypeText(TextRun run, float x, float y, int k, int argb) {
+		FontRef face = run.face;
+		float px = (float) k / face.oversample;
+		float pen = x * k;
+		float baseline = (y + com.flintclient.client.render.FlintFonts.BASELINE) * k;
+		TrueTypeText.Glyph[] glyphs = run.glyphs();
+		for (TrueTypeText.Glyph g : glyphs) {
+			if (g.glId >= 0) {
+				float x0 = Math.round(pen + g.left * px);
+				float y0 = Math.round(baseline + g.top * px);
+				float x1 = x0 + g.width * px;
+				float y1 = y0 + g.height * px;
+				quad(use(g.glId, x0, y0, x1, y1), x0, y0, x1, y1, g.u0, g.v0, g.u1, g.v1, argb, argb);
+			}
+			pen += g.advance * px;
+		}
+	}
+
+	/**
 	 * {@code s} in Minecraft's font as Minecraft draws it, top left at ({@code x}, {@code y}) under the transform (GUI units in a
 	 * HUD module), with Minecraft's shadow (the colour at a quarter, one unit down and right) when {@code shadow}: as batched
 	 * quads, or Minecraft's own renderer for what they can't draw (formatting codes, a character off the ASCII page, the
 	 * Unicode font).
 	 */
 	public void gameText(String s, float x, float y, int argb, boolean shadow) {
-		if (s.isEmpty() || (argb >>> 24) == 0) {
+		if (silent || s.isEmpty() || (argb >>> 24) == 0) {
 			return;
 		}
 		TextRenderer font = Minecraft.getInstance().textRenderer;
@@ -652,6 +773,10 @@ public final class Frame {
 	 * asked for right after, {@link #clipBlur}, keeps it to the window's rectangles: the frosted panel over the live game).
 	 */
 	public boolean blurBehind() {
+		if (silent) {
+			// What it would say, with nothing blurred: a rehearsal's backdrop picks its colours as the real opening does.
+			return com.flintclient.legacy.ui.MenuBlur189.on();
+		}
 		if (!com.flintclient.legacy.ui.MenuBlur189.on() || com.flintclient.legacy.ui.MenuBlur189.blurredThisFrame()) {
 			return false;
 		}
@@ -663,14 +788,14 @@ public final class Frame {
 
 	/** Keeps the blur {@link #blurBehind} was just granted to the rectangles {@link #clipBlurTo} adds (none yet: nothing). */
 	public static void clipBlur() {
-		if (pendingBlur == -1) {
+		if (!silent && pendingBlur == -1) {
 			pendingBlur = 0;
 		}
 	}
 
 	/** Adds a rectangle (window pixels from the top left) to this frame's clipped blur; empty ones are left out. */
 	public static void clipBlurTo(int x0, int y0, int x1, int y1) {
-		if (pendingBlur < 0 || pendingBlur >= BLUR_CLIPS || x1 <= x0 || y1 <= y0) {
+		if (silent || pendingBlur < 0 || pendingBlur >= BLUR_CLIPS || x1 <= x0 || y1 <= y0) {
 			return;
 		}
 		int at = 4 * pendingBlur++;
@@ -682,6 +807,9 @@ public final class Frame {
 
 	/** Drops a blur that was asked for (the screen that asked it closed before it ran). */
 	public static void clipBlurOff() {
+		if (silent) {
+			return;
+		}
 		pendingBlur = -2;
 	}
 

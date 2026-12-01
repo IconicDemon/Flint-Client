@@ -102,10 +102,13 @@ public final class Bridges {
 		}
 	}
 
-	/** Window: the GUI scale as the whole number it always is (1.21.1 keeps it as a double; the rules call getGuiScale this). */
+	/**
+	 * Window: the GUI scale as a whole number (1.21.1 keeps it as a double; the rules call getGuiScale this). At a half-step GUI
+	 * scale the window holds the fraction; the whole step above it is reported, as 26.x's window does.
+	 */
 	public interface WindowScale {
 		default int guiScaleInt() {
-			return (int) ((com.mojang.blaze3d.platform.Window) (Object) this).getGuiScale();
+			return (int) Math.ceil(((com.mojang.blaze3d.platform.Window) (Object) this).getGuiScale());
 		}
 	}
 

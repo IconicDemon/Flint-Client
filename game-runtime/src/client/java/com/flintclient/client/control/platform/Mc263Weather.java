@@ -30,7 +30,7 @@ public final class Mc263Weather {
 		try {
 			return switch (weather()) {
 				case 1 -> 0;
-				case 2, 3 -> 1;
+				case 2, 3, 4 -> Mods.state(WEATHER).integer(VisualMods.WeatherChanger.RAIN) / 100F;
 				default -> vanilla;
 			};
 		} catch (RuntimeException | LinkageError e) {
@@ -43,14 +43,29 @@ public final class Mc263Weather {
 	public static float thunder(float vanilla) {
 		try {
 			return switch (weather()) {
-				case 1, 2 -> 0;
-				case 3 -> 1;
+				case 1, 2, 4 -> 0;
+				case 3 -> Mods.state(WEATHER).integer(VisualMods.WeatherChanger.THUNDER) / 100F;
 				default -> vanilla;
 			};
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			return vanilla;
 		}
+	}
+
+	/** Weather Changer's Snow mode: snow falls everywhere it would rain (and in dry biomes too), never rain. */
+	public static boolean snowing() {
+		try {
+			return weather() == 4;
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+			return false;
+		}
+	}
+
+	/** What falls at a spot as you see it: snow in Snow mode, else {@code vanilla} (the biome's own). */
+	public static net.minecraft.world.level.biome.Biome.Precipitation precipitation(net.minecraft.world.level.biome.Biome.Precipitation vanilla) {
+		return snowing() ? net.minecraft.world.level.biome.Biome.Precipitation.SNOW : vanilla;
 	}
 
 	/** A rain or snow column's color (ARGB, white with the column's alpha): tinted to the chosen color. */

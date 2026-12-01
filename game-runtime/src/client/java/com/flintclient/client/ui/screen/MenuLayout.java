@@ -48,6 +48,8 @@ final class MenuLayout {
 	/** The menu choice (Flint or Vanilla), top-left. */
 	MenuToggle menuSwitch;
 	List<IconButton> topIcons = List.of();
+	/** How many of {@link #topIcons}, the last ones, stay at the row's right end (Library and Utilities, or Utilities). */
+	int topTail = 1;
 	List<ServerSlot> slots = List.of();
 	@Nullable NewsCard news;
 	@Nullable RewardsCard rewards;
@@ -158,6 +160,7 @@ final class MenuLayout {
 		in.footerDescent = FlintFonts.SMALL.size * 0.3F;
 		in.buttons = column.size();
 		in.icons = topIcons.size();
+		in.tailIcons = topTail;
 		in.slots = slots.size();
 		in.news = news != null;
 		in.rewards = rewards != null;

@@ -1,11 +1,113 @@
 [
   {
+    "version": "1.0.5",
+    "date": "2026-12-01",
+    "page_url": "https://flintclient.com/releases/1.0.5/",
+    "title": "A new look, Vulkan, dozens of new mod features and the Flint Store",
+    "summary": "The biggest Flint update so far: a calmer, cleaner launcher, the Flint Store in game and in the launcher, Minecraft’s own font in a sharper Right Shift menu, dozens of new mod features on every version from 1.8.9 to 26.3, Vulkan by default on 26.3 and 26.2, and a long list of fixes.",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.5.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.5 update."
+    },
+    "points": [
+      "A new launcher look: calmer buttons, fewer boxes, the Poppins typeface, your own accent colour, and soft sounds only on the actions that matter.",
+      "The Flint Store, in game and in the launcher: Home, Partners with their own storefronts, and a page for every kind of cosmetic. Buy with Merits in two clicks, or gift any item to a friend.",
+      "Cosmetics show what you own with clear Equipped and Locked states, one-click Equip and sharp HD previews, and every cosmetic animates smoothly in HD.",
+      "Right Shift uses Minecraft’s own font, finds mods even with a typo, and lets you start typing straight away.",
+      "Dozens of new mod features: new HUD modules, Hypixel stats and chat tools, combat visuals, particles, snow weather and the real moon.",
+      "Minecraft 26.3 and 26.2 start on Vulkan for higher, steadier FPS, and Flint switches to OpenGL by itself when a shader mod is installed."
+    ],
+    "sections": [
+      {
+        "heading": "Launcher",
+        "points": [
+          "Redesigned Store, Cosmetics and owned items: bigger art, the name first, clear Owned, Equipped and Locked states, and a preview when you hover.",
+          "Choose your own accent colour in Settings > Appearance, and the launcher is fully translated into all 17 languages.",
+          "Playtime on every profile, plus a Playtime view with streaks and your last 14 days; a Screenshots tab for each profile.",
+          "A status chip tells you when you’re offline, sign-in is down, or you’ve been signed out.",
+          "Clearer crash help: Flint names the mods a crash points at and explains Windows crash codes in plain words. Share a cleaned-up log link in one click, with personal details removed.",
+          "Smart Repair finds and fixes what's broken in a profile.",
+          "Pick the Fabric loader version in Edit profile.",
+          "68 new profile icons and smoother gradients; a modpack's icon becomes its profile icon.",
+          "Mods installed from the in-game Library apply after a restart, with a Restart now button."
+        ]
+      },
+      {
+        "heading": "Store and cosmetics",
+        "points": [
+          "Four items to a row, every picture centred, and the Store opens instantly with no reloading.",
+          "Partners: creators' storefronts with their banner, links and cosmetics.",
+          "Cards that are only sold for money open the Flint Store website.",
+          "Upload your own skin in the Skin Changer, as a 64x64 or 64x32 PNG.",
+          "Daily Rewards redesigned: a seven-day track, a bigger bonus on day 7, and your streak, in game and in the launcher.",
+          "Animated HD capes use far less memory, and cape previews in the in-game Cosmetics and Store are as sharp as in the world."
+        ]
+      },
+      {
+        "heading": "Right Shift and menus",
+        "points": [
+          "The Right Shift menu and every Flint screen use Minecraft’s own font, for a true vanilla feel.",
+          "Smarter mod search: the best matches come first, typos are forgiven, and you can start typing straight away.",
+          "A new Esc menu with Flint’s own look; your mods’ pause buttons show in place beside it, and the original pause screen is one click away.",
+          "A new menu wallpaper every time you start the game, crisp at every resolution.",
+          "Right Shift: Library, Store, Cosmetics, Social and Waypoints in one row.",
+          "Main menu: Partnered Servers and Store, a Library button and a Screenshots button at the top right.",
+          "The grid icon next to your name opens Mod Menu when it's installed.",
+          "Essential's buttons stay on the original screens, out of Flint's menus.",
+          "Ice Cream keeps your wallpaper and the world behind its light panels."
+        ]
+      },
+      {
+        "heading": "New mod features",
+        "points": [
+          "HUD: Analog Clock, Battery, Block Above, Chunk Counter, Custom Text, Shape, Entity Counter, Ender Chest tracker, Player Head, Weather, Lyrics, and Inventory HUD on 1.8.9.",
+          "Hypixel: player stats on nametags and the tab list with your own Hypixel API key, kept on your PC; chat cleanup; optional, rate-limited auto messages.",
+          "Chat: timestamp styles, session markers, shortcuts, and hiding repeated heads.",
+          "Combat visuals: damage tint by damage type including the mace, crosshair styles for allies and enemies, an elytra indicator, new hitbox options, glint speed and enchantment level numbers.",
+          "Particles: amount, size, tint and fade for each particle type, plus new animation options.",
+          "World: Snow weather mode, rain and thunder strength, a running clock, moon phases including tonight’s real moon, and time keys.",
+          "Menu blur fade, gradient and exclusions; colour saturation and menu blur on more versions; scrollable tooltips; toggle sprint fly boost; action bar and hotbar layout controls.",
+          "Resource pack features: an opt-in set for connected textures, custom entity models, animated textures and custom item textures."
+        ]
+      },
+      {
+        "heading": "Performance and graphics",
+        "points": [
+          "Minecraft 26.3 and 26.2 start on Vulkan by default; Flint uses OpenGL by itself while a shader mod is installed, and your own Graphics API choice is always kept.",
+          "Visual Polish: fixed a magnified, misaligned world on Auto; gentler, halo-free sharpening; anti-aliasing off by default; resolution changes smoothly and never while you turn.",
+          "Smooth screen sharing also works in borderless fullscreen, for steadier Discord and OBS streams.",
+          "Fixed a black world on 1.21.10 and misaligned entities on 1.21.1 and 1.19.x."
+        ]
+      },
+      {
+        "heading": "Fixes",
+        "points": [
+          "Combo counter, hit marker and reach count again on 1.8 PvP servers that run newer versions.",
+          "Toggle Sprint stays on when you move between lobby and game.",
+          "Cosmetics: emotes, outfits, equipping just before Play, and animated capes in every grid.",
+          "1.8.9 zoom, Freelook, Tier Tagger, chat stacking, Streamer Mode, nametags, hitboxes and the team compass.",
+          "Store: prices in every currency, the daily reward rollover, and working offline.",
+          "Fullscreen Resolution follows Minecraft's own logic: borderless at your screen's resolution, real fullscreen at the one you pick, and the mouse always lines up.",
+          "The Discord card on the main menu disappears once you've joined.",
+          "The Join our Discord card's player stays in its card at every menu size."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.4",
     "date": "2026-11-12",
     "page_url": "https://flintclient.com/releases/1.0.4/",
     "title": "Install mods in game, Cosmetics v2, new themes and CurseForge",
     "summary": "Find and install mods, resource packs and shaders from inside the game, with no restart. Cosmetics get a new look with wings, hats, auras, pets, shields, gloves and emotes, six new themes arrive, and CurseForge, Minecraft 1.19, real-time Friends and smooth screen sharing join in.",
-    "image": { "url": "https://flintclient.com/releases/covers/1.0.4.webp", "width": 1920, "height": 1080, "alt": "Flint Client 1.0.4 update." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.4.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.4 update."
+    },
     "points": [
       "The Library in game: press Right Shift, open Library, and install mods, resource packs and shaders from Modrinth or CurseForge. Small mods work at once; for others, Flint prepares a fresh game in the background and switches you over in seconds, back in the same world, settings kept.",
       "Cosmetics v2: capes, wings, hats, auras, pets, shields, gloves and emotes, in a new wardrobe in the launcher and in game, with outfits, an emote wheel and a Skin Changer.",
@@ -118,7 +220,12 @@
     "page_url": "https://flintclient.com/releases/1.0.3/",
     "title": "Real elytra wings, smooth motion blur and instant cape changes",
     "summary": "Your Flint cape now covers Minecraft's own elytra wings, Motion Blur is rebuilt to be smooth and safe with shader packs, cape changes show the moment you pick them, and every part of the main menu can be made bigger or smaller. Esc and E always work right after the Right Shift menu, and Daily Rewards has a cleaner screen.",
-    "image": { "url": "https://flintclient.com/releases/covers/1.0.3.webp", "width": 1920, "height": 1080, "alt": "Flint Client 1.0.3 update." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.3.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.3 update."
+    },
     "points": [
       "Cape design on elytra now uses Minecraft's own elytra: the same shape, size and wing movement as vanilla wings, with your Flint cape's artwork on them, still or animated, on every version with elytras. The Flint Store previews show the same wings.",
       "Changing capes is instant: the cape you pick shows at once in the launcher and in game, the last one you click wins, and the Minecraft cape no longer flashes in between. If the Store turns a change down, your last cape comes back with a message.",
@@ -227,7 +334,12 @@
     "page_url": "https://flintclient.com/releases/1.0.2/",
     "title": "Your cape on your elytra, and smoother capes",
     "summary": "Your Flint Store cape now covers your elytra wings, animated with it, as the Flint Store previews it. Change what you wear from the Right Shift menu without leaving your server, Wavy Capes moves like a real cloak, and Flint tells you when another cape mod can hide your cape.",
-    "image": { "url": "https://flintclient.com/releases/covers/1.0.2.webp", "width": 1920, "height": 1080, "alt": "Flint Client 1.0.2 update." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.2.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.2 update."
+    },
     "points": [
       "Cape design on elytra: wear an elytra and your Flint Store cape becomes your wings, its design outside and its lining inside, and an animated cape plays on the wings in step with the cape. Other Flint players see it too; turn it off in Right Shift, Settings, Cosmetics",
       "Right Shift menu: Cosmetics takes the place of Resource Packs. Pick a cape and it changes in game right away, without leaving the world or the server; other Flint players see it within a minute. Resource packs stay in MC Settings",
@@ -243,7 +355,12 @@
     "page_url": "https://flintclient.com/releases/1.0.1/",
     "title": "First public release",
     "summary": "The first general release: Flint Friends and Flint capes inside Minecraft on every version, a redesigned Store page, a smaller and faster launcher, and fixes for the bugs players told us about.",
-    "image": { "url": "https://flintclient.com/releases/covers/1.0.1.webp", "width": 1920, "height": 1080, "alt": "Flint Client 1.0.1, first public release." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.1.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.1, first public release."
+    },
     "points": [
       "Flint Friends inside Minecraft on every version, 1.8.9 included: chat, answer requests, pin friends and send gifts from the title screen, with a short note when a friend comes online or messages you",
       "A Cosmetics window in Minecraft shows the Flint Store capes on your account and lets you wear them",
@@ -327,7 +444,12 @@
     "page_url": "https://flintclient.com/releases/0.9.1/",
     "title": "Friends",
     "summary": "Add your friends, see who's online and chat in Flint, now in 17 languages, plus profiles from other launchers, Update all and a calmer Music Player.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.9.1.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.9.1, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.9.1.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.9.1, pre-release build."
+    },
     "points": [
       "Friends: add Flint players by their Minecraft name, accept or decline requests, pin your favourites and chat. Only players who use Flint can be added",
       "Set yourself Online, Busy, Away or Invisible, and get a note with a soft sound when a friend comes online, a request arrives or a message comes in (each can be turned off)",
@@ -350,7 +472,12 @@
     "page_url": "https://flintclient.com/releases/0.5.5/",
     "title": "Your profiles, your icons",
     "summary": "Your profiles in the sidebar with icons of their own, any tile color, UHC Overlay items as rows of their own, and a TNT timer that stays above the TNT.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.5.5.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.5.5, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.5.5.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.5.5, pre-release build."
+    },
     "points": [
       "Your profiles in the sidebar: open the arrow on the Profiles button to see up to five, pinned ones first, then the ones you play most",
       "Give a profile a sidebar icon: over 100 Minecraft items in groups, with a search, on a tile of any color you pick, or your own picture",
@@ -368,7 +495,12 @@
     "page_url": "https://flintclient.com/releases/0.5.3/",
     "title": "Any color, any item",
     "summary": "A full color picker for every color setting, UHC Overlay for any item, and the new Flint menu on every version.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.5.3.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.5.3, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.5.3.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.5.3, pre-release build."
+    },
     "points": [
       "Pick any color: a color square, a hue bar, your recent colors and a hex box, everywhere a mod has a color",
       "UHC Overlay: search any item of your Minecraft version, add it and choose how big it shows on the ground",
@@ -385,7 +517,12 @@
     "page_url": "https://flintclient.com/releases/0.5.2/",
     "title": "A cleaner right-click",
     "summary": "Right-clicking in Flint no longer opens the browser menu.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.5.2.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.5.2, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.5.2.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.5.2, pre-release build."
+    },
     "points": [
       "No more Back, Refresh, Save as and Print menu on right-click, anywhere in Flint",
       "Copy and paste in text boxes with Ctrl+C and Ctrl+V"
@@ -397,7 +534,12 @@
     "page_url": "https://flintclient.com/releases/0.5.1/",
     "title": "Flint on Windows",
     "summary": "The first Flint build for Windows, plus artwork for every version.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.5.1.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.5.1, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.5.1.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.5.1, pre-release build."
+    },
     "points": [
       "Flint Client now runs on Windows 10 and 11",
       "Each Minecraft version has its own artwork in the version picker, Home and Profiles",
@@ -411,7 +553,12 @@
     "page_url": "https://flintclient.com/releases/0.5.0/",
     "title": "Flint for Minecraft 26.3",
     "summary": "The first public Flint for Minecraft 26.3.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.5.0.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.5.0, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.5.0.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.5.0, pre-release build."
+    },
     "points": [
       "Quick Play: pin up to five servers from Multiplayer to the main menu",
       "Flint updates itself: an Update button appears when a new version is out",
@@ -425,7 +572,12 @@
     "page_url": "https://flintclient.com/releases/0.4.0/",
     "title": "Flint, now inside Minecraft",
     "summary": "Flint's own menu, now in Minecraft 26.3.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.4.0.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.4.0, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.4.0.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.4.0, pre-release build."
+    },
     "points": [
       "A Flint main menu inside Minecraft 26.3 with Fabric",
       "Discord Rich Presence for games launched from Flint",
@@ -439,7 +591,12 @@
     "page_url": "https://flintclient.com/releases/0.3.0/",
     "title": "A calmer, more complete Flint",
     "summary": "Home, Profiles and Skins rebuilt around real account and profile data.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.3.0.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.3.0, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.3.0.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.3.0, pre-release build."
+    },
     "points": [
       "Home, Profiles and Skins rebuilt around real account and profile data",
       "Library talks to Modrinth with a live catalog, dependencies and a performance preset",
@@ -453,7 +610,12 @@
     "page_url": "https://flintclient.com/releases/0.2.0/",
     "title": "A new Flint",
     "summary": "Guided first-run setup with Microsoft sign-in.",
-    "image": { "url": "https://flintclient.com/releases/covers/0.2.0.webp", "width": 1920, "height": 1080, "alt": "Flint Client 0.2.0, pre-release build." },
+    "image": {
+      "url": "https://flintclient.com/releases/covers/0.2.0.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 0.2.0, pre-release build."
+    },
     "points": [
       "Guided first-run setup with Microsoft sign-in",
       "Profiles with real Minecraft and Fabric installs",

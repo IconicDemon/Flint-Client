@@ -3,6 +3,8 @@ package com.flintclient.client.render;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -129,5 +131,26 @@ class TextLineTest {
 		assertTrue(glyphs.lookups > afterBuild, "a narrower width is a new copy");
 		assertTrue(fitted.text().length() < shown.length());
 		assertSame(line, line.fitted(2, engine, 170), "a line that fits is drawn whole");
+	}
+	@Test
+	void zoomedTextWaitsForTheZoomToSettle() {
+		TextEngine engine = TextEngine.of(new Font(new CountingFont()));
+		TextLine line = new TextLine(FlintFonts.LABEL, "Daily");
+		assertNull(line.zoomed(2, 1.25F, 1, engine), "a new zoom: still enlarged");
+		assertNull(line.zoomed(2, 1.25F, 1, engine), "the same frame again: still enlarged");
+		TextLine sharp = line.zoomed(2, 1.25F, 2, engine);
+		assertNotNull(sharp, "held to the next frame: rasterised for 2.5 pixels per unit");
+		assertEquals(25, sharp.widthPx(), "5 glyphs of 5 pixels at one pixel per unit (a fractional scale's own size)");
+		assertSame(sharp, line.zoomed(2, 1.25F, 3, engine), "kept while it holds");
+		assertNull(line.zoomed(2, 1.3F, 4, engine), "a zoom that moves (an animation): enlarged again");
+		assertNull(line.zoomed(2, 1.35F, 5, engine));
+	}
+
+	@Test
+	void zoomedMinecraftFontKeepsAWholeScaleNoWiderThanItsRoom() {
+		assertEquals(3, TextLine.zoomedPixelScale(2, 1.5F), "exactly 3");
+		assertEquals(2, TextLine.zoomedPixelScale(2, 1.25F), "3 would be a fifth wider than 2.5: the one below");
+		assertEquals(4, TextLine.zoomedPixelScale(3, 1.25F), "4 is under a tenth wider than 3.75");
+		assertEquals(1, TextLine.zoomedPixelScale(1, 0.5F), "never under 1");
 	}
 }

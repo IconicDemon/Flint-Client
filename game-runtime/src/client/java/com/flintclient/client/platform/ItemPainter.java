@@ -65,6 +65,9 @@ public final class ItemPainter {
 	 * and count ({@code count}: the count text, null for the game's own, shown above 1).
 	 */
 	public static void item(Frame frame, Object stack, int x, int y, int size, @Nullable String count, boolean decorations) {
+		if (Frame.silent()) {
+			return;
+		}
 		GuiGraphicsExtractor graphics = frame.graphics();
 		Matrix3x2fStack pose = graphics.pose();
 		pose.pushMatrix();
@@ -79,6 +82,9 @@ public final class ItemPainter {
 
 	/** An item at its own 16-unit size at ({@code x}, {@code y}), without decorations, as the game's HUD draws one. */
 	public static void item(Frame frame, Object stack, int x, int y) {
+		if (Frame.silent()) {
+			return;
+		}
 		frame.graphics().item((ItemStack) stack, x, y);
 	}
 
@@ -91,16 +97,25 @@ public final class ItemPainter {
 
 	/** A GUI sprite (an effect icon, a heart) {@code size} square, tinted by {@code argb} (alpha fades it). */
 	public static void sprite(Frame frame, Object sprite, int x, int y, int size, int argb) {
+		if (Frame.silent()) {
+			return;
+		}
 		frame.graphics().blitSprite(RenderPipelines.GUI_TEXTURED, (Identifier) sprite, x, y, size, size, argb);
 	}
 
 	/** A whole texture the game holds (a pack's icon) drawn into the {@code w × h} box. */
 	public static void texture(Frame frame, Object texture, int x, int y, int w, int h) {
+		if (Frame.silent()) {
+			return;
+		}
 		frame.graphics().blit(RenderPipelines.GUI_TEXTURED, (Identifier) texture, x, y, 0.0F, 0.0F, w, h, w, h);
 	}
 
 	/** You, as the inventory draws you, in the {@code w × h} box; false with no player. */
 	public static boolean player(Frame frame, int x, int y, int w, int h, boolean head) {
+		if (Frame.silent()) {
+			return true;
+		}
 		return Mc263HudExtras.drawPlayer(frame.graphics(), x, y, w, h, head);
 	}
 
@@ -118,6 +133,9 @@ public final class ItemPainter {
 
 	/** {@code text} in Minecraft's font with its top left at ({@code x}, {@code y}), with Minecraft's shadow when {@code shadow}. */
 	public static void text(Frame frame, String text, int x, int y, int argb, boolean shadow) {
+		if (Frame.silent()) {
+			return;
+		}
 		frame.graphics().text(Minecraft.getInstance().font, text, x, y, argb, shadow);
 	}
 }

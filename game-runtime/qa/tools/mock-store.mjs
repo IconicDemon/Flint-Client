@@ -4,15 +4,15 @@
 // animation}}}}}, Cache-Control: public, max-age=60) and serves the cape texture itself.
 //
 // usage: node qa/tools/mock-store.mjs [--port 8787] [--cape FILE.png] [--only UUID] [--revoke-after SECONDS] [--bad-hash]
-//        [--handoff GAME_DIR] [--equip-after SECONDS] [--animated standard|hd|long|region|region-fast] [--bad-strip]
+//        [--handoff GAME_DIR] [--equip-after SECONDS] [--animated standard|hd|long|region|region-fast] [--bad-strip] [--files DIR]
 //        [--region-cape SCALE] [--asset FILE.json] [--switch SECONDS] [--switch-after SECONDS] [--slow-ms MS]
-//        [--preview SCALE] [--cdn] [--cdn-fail] [--asset-cache DIR]
+//        [--preview SCALE] [--cdn] [--cdn-fail] [--asset-cache DIR] [--full-poster]
 //
 // - Listens on 127.0.0.1 only. Point the game at it with -Dflint.store.baseUrl=http://127.0.0.1:8787 (for QA tours:
 //   FLINTQA_JVM="-Dflint.store.baseUrl=http://127.0.0.1:8787" node qa/run_qa_windows.mjs ...). A Store on loopback may be
 //   asked about offline-mode ids too, so QA's offline identity gets its cape.
 // - --cape: the texture (64x32, or a whole multiple); without it, a bright test cape is made here.
-// - --only: only that player wears it (default: everyone asked about).
+// - --only: only that player wears it (UUID,UUID… for only those; default: everyone asked about).
 // - --revoke-after: from that many seconds after the first lookup, nobody wears anything (an unequip or a refund); with
 //   --handoff, the file is rewritten with a new equipRevision then, as the launcher does when the player takes a cape off.
 // - --bad-hash: the answer names a hash that isn't the file's (the game must refuse the texture).
@@ -24,7 +24,9 @@
 //   on the front, PNG strips of floor(2048 / height) frames, the poster frame 0 at the top left of a 64x32-per-unit texture.
 //   standard: 10 frames at 16 px per unit (352x272); hd: 8 frames at 32 (704x544, poster halved); long: 120 frames of 100 ms at
 //   16 (more than one cape's frame budget: the game keeps them at 8). --bad-strip serves a strip that isn't its hash (the game
-//   must keep the poster).
+//   must keep the poster). hd-detail: 40 frames of 80 ms at 32 px per unit with detail one pixel wide (rings and a grid on
+//   the front, which a cape kept at 16 px per unit blurs). --full-poster: the poster at the animation's own scale (2048x1024
+//   for 32), not halved to 16.
 // - --animated region / region-fast, --region-cape SCALE: the websites' region-coloured cape (Store scripts/e2e-cape-elytra.mjs,
 //   regionPixel): front quadrants red, yellow, green, blue with a transparent 2x2 hole at front columns 2-3, rows 5-6; the
 //   lining magenta, cyan, orange, purple; every frame turns the hues 45 degrees. region: its 8 frames and durations at 16 px per
@@ -59,12 +61,14 @@ const option = (name, fallback) => {
 	return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const port = Number(option("--port", "8787"));
-const only = option("--only", null)?.toLowerCase();
+const only = option("--only", null)?.toLowerCase().split(",");
 const revokeAfter = Number(option("--revoke-after", "0"));
 const badHash = args.includes("--bad-hash");
 const handoffDir = option("--handoff", null);
 const assetCache = option("--asset-cache", null);
 const previewScale = Number(option("--preview", "0"));
+// --files DIR: /test-capes/animated/NAME.png is DIR/NAME.png too (the strips qa/tools/mock-link.mjs --strip-dir wrote).
+const filesDir = option("--files", null);
 const cdn = args.includes("--cdn");
 const cdnFail = args.includes("--cdn-fail");
 /** A file's descriptor with its cdn_url beside its url (--cdn): this server's /cdn/ copy. */
@@ -170,7 +174,26 @@ function regionFrame(i, n, scale) {
 	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px.set(regionPixel(x / scale, y / scale, i), (y * w + x) * 4);
 	return px;
 }
+/* ---------- an HD cape with detail finer than a unit (--animated hd-detail): rings and a grid one pixel wide at 32 px per unit ---------- */
+function detailFrame(i, n, scale) {
+	const w = 22 * scale, h = 17 * scale, px = new Uint8Array(w * h * 4), cx = 6 * scale, cy = 9 * scale;
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const ux = Math.floor(x / scale), uy = Math.floor(y / scale);
+		let c;
+		if (uy === 0) c = ux >= 1 && ux <= 20 ? [70, 70, 70, 255] : [0, 0, 0, 0];
+		else if (ux === 0 || ux === 11 || ux >= 21) c = [90, 90, 90, 255];
+		else if (ux >= 12) c = [...hsl(220 + (i * 90) / n, 0.5, 0.3), 255];
+		else {
+			const d = Math.hypot(x - cx, y - cy);
+			c = Math.floor(d + i * 4) % 4 === 0 ? [15, 15, 25, 255] : x % 8 === 0 || y % 8 === 0 ? [245, 245, 245, 255]
+				: [...hsl(300 + d * 1.5 + (i * 360) / n, 0.85, 0.55), 255];
+		}
+		px.set(c, (y * w + x) * 4);
+	}
+	return px;
+}
 const ANIMATIONS = {
+	"hd-detail": { scale: 32, durations: Array(40).fill(80), frame: detailFrame },
 	region: { scale: 16, durations: [120, 60, 180, 90, 150, 240, 75, 105], frame: regionFrame },
 	'region-fast': { scale: 16, durations: Array.from({ length: 120 }, (_, i) => (i % 3 === 0 ? 34 : 33)), frame: regionFrame },
 	standard: { scale: 16, durations: [40, 80, 120, 60, 260, 50, 90, 150, 70, 110] },
@@ -178,13 +201,24 @@ const ANIMATIONS = {
 	long: { scale: 16, durations: Array(120).fill(100) },
 };
 const animatedName = option("--animated", null);
+// --webp ENCODER (with --animated): each strip also as the Store's lossless WebP copy (animation.webp, Backend 8150), made with
+// the Store's own encoder (Backend scripts/release/webp-lossless.mjs, given by path): the same pixels, a smaller file.
+const webpEncoder = option("--webp", null);
+const webpLib = webpEncoder ? await import("file:///" + path.resolve(webpEncoder).replace(/\\/g, "/")) : null;
+const webpStrips = [], webpPreviewStrips = [];
+function webpCopy(w, h, px, count, into) {
+	const file = Buffer.from(webpLib.encodeWebpLossless(w, h, px, { frameHeight: h / count }));
+	const hash = crypto.createHash("sha256").update(file).digest("hex");
+	files.set(`/test-capes/animated/${hash}.webp`, file);
+	into.push(withCdn({ path: `animated/${hash}.webp`, sha256: hash, bytes: file.length, frames: count, url: `http://127.0.0.1:${port}/test-capes/animated/${hash}.webp` }));
+}
 const badStrip = args.includes("--bad-strip");
 const files = new Map(); // path on this server -> PNG bytes
 let animation = null;
 let animatedPoster = null;
 if (animatedName) {
 	const spec = ANIMATIONS[animatedName];
-	if (!spec) throw new Error("--animated standard|hd|long|region|region-fast");
+	if (!spec) throw new Error("--animated standard|hd|hd-detail|long|region|region-fast");
 	const { scale, durations } = spec, n = durations.length, w = 22 * scale, h = 17 * scale, per = framesPerStrip(h);
 	const strips = [];
 	for (let first = 0; first < n; first += per) {
@@ -193,6 +227,7 @@ if (animatedName) {
 		const strip = encodePng(w, h * count, px), hash = crypto.createHash("sha256").update(strip).digest("hex");
 		files.set(`/test-capes/animated/${hash}.png`, badStrip && first > 0 ? Buffer.concat([strip.subarray(0, strip.length - 1), Buffer.from([0])]) : strip);
 		strips.push(withCdn({ path: `animated/${hash}.png`, sha256: hash, bytes: strip.length, frames: count, url: `http://127.0.0.1:${port}/test-capes/animated/${hash}.png` }));
+		if (webpLib) webpCopy(w, h * count, px, count, webpStrips);
 	}
 	let preview;
 	if (previewScale) {
@@ -203,11 +238,12 @@ if (animatedName) {
 			const strip = encodePng(pw, ph * count, px), hash = crypto.createHash("sha256").update(strip).digest("hex");
 			files.set(`/test-capes/animated/${hash}.png`, strip);
 			pstrips.push(withCdn({ path: `animated/${hash}.png`, sha256: hash, bytes: strip.length, frames: count, url: `http://127.0.0.1:${port}/test-capes/animated/${hash}.png` }));
+			if (webpLib) webpCopy(pw, ph * count, px, count, webpPreviewStrips);
 		}
 		preview = { scale: previewScale, width: pw, height: ph, frames_per_strip: pper, strips: pstrips };
 		console.log(`preview at ${previewScale}: ${pstrips.map((s) => s.sha256.slice(0, 12) + " " + s.bytes + " B").join(", ")}; full: ${strips.map((s) => s.sha256.slice(0, 12) + " " + s.bytes + " B").join(", ")}`);
 	}
-	const s = Math.min(scale, 16), step = scale / s, pw = 64 * s, ph = 32 * s, frame0 = (spec.frame ?? syntheticFrame)(0, n, scale), poster = new Uint8Array(pw * ph * 4);
+	const s = args.includes("--full-poster") ? scale : Math.min(scale, 16), step = scale / s, pw = 64 * s, ph = 32 * s, frame0 = (spec.frame ?? syntheticFrame)(0, n, scale), poster = new Uint8Array(pw * ph * 4);
 	for (let y = 0; y < 17 * s; y++) for (let x = 0; x < 22 * s; x++) {
 		const o = (y * step * w + x * step) * 4;
 		poster.set(frame0.subarray(o, o + 4), (y * pw + x) * 4);
@@ -215,7 +251,12 @@ if (animatedName) {
 	animatedPoster = encodePng(pw, ph, poster);
 	animation = { v: 1, layout: "cape-atlas-22x17", width: w, height: h, scale, frame_count: n, durations_ms: durations,
 		duration_ms: durations.reduce((a, d) => a + d, 0), frames_per_strip: per, strips,
-			source: { format: "webp", sha256: crypto.createHash("sha256").update(animatedName).digest("hex"), bytes: 4096 }, ...(preview ? { preview } : {}) };
+			source: { format: "webp", sha256: crypto.createHash("sha256").update(animatedName).digest("hex"), bytes: 4096 }, ...(preview ? { preview } : {}),
+		...(webpLib ? { webp: { strips: webpStrips, ...(preview ? { preview: { strips: webpPreviewStrips } } : {}) } } : {}) };
+	if (webpLib) {
+		const sum = (l) => l.reduce((a, x) => a + x.bytes, 0);
+		console.log(`webp copies: ${sum(webpStrips)} B for ${sum(strips)} B of PNG strips (${Math.round(100 - 100 * sum(webpStrips) / sum(strips))}% smaller)`);
+	}
 }
 
 const capeFile = option("--cape", null);
@@ -304,8 +345,8 @@ http.createServer((req, res) => {
 		const uuids = (url.searchParams.get("uuids") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => UUID.test(s)).slice(0, 100);
 		const players = {};
 		for (const id of uuids) {
-			if (revoked || !equipped || (only && id !== only)) continue;
-			if (realAsset) { players[id] = { cape: { cosmetic_id: "11111111-2222-4333-8444-555555555556", kind: "cape", asset: realAsset } }; continue; }
+			if (revoked || !equipped || (only && !only.includes(id))) continue;
+			if (realAsset) { players[id] = { ...(modelsDir && (!modelsFor || modelsFor.includes(id)) ? models : {}), cape: { cosmetic_id: "11111111-2222-4333-8444-555555555556", kind: "cape", asset: realAsset } }; continue; }
 			if (wornB) { players[id] = { cape: { cosmetic_id: "11111111-2222-4333-8444-555555555557", kind: "cape", asset: {
 				id: "6f9619ff-8b86-4d01-b42d-00cf4fc96500", version: 1, path: "/test-capes/qa-cape-b.png", sha256: sha256B, width: 64, height: 32,
 				url: `http://127.0.0.1:${port}/test-capes/qa-cape-b.png` } } }; continue; }
@@ -338,10 +379,17 @@ http.createServer((req, res) => {
 		console.log(`${new Date().toISOString()} texture B (${pngB.length} bytes)${slowMs ? `, answered in ${slowMs} ms` : ""}`);
 		return void setTimeout(() => send(200, pngB, { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable" }), slowMs);
 	}
+	const fromDir = filesDir && req.method === "GET" && /^\/test-capes\/animated\/[0-9a-f]{64}\.png$/.test(url.pathname)
+		? path.join(filesDir, url.pathname.slice("/test-capes/animated/".length)) : null;
+	if (fromDir && fs.existsSync(fromDir)) {
+		const strip = fs.readFileSync(fromDir);
+		console.log(`${new Date().toISOString()} strip (files) ${url.pathname.slice(-40)} (${strip.length} bytes)`);
+		return send(200, strip, { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable" });
+	}
 	if (req.method === "GET" && files.has(url.pathname)) {
 		const strip = files.get(url.pathname);
 		console.log(`${new Date().toISOString()} ${url.pathname.startsWith("/test-models/") ? "model file" : "strip"} ${url.pathname.slice(-40)} (${strip.length} bytes)`);
-		return send(200, strip, { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable" });
+		return send(200, strip, { "Content-Type": url.pathname.endsWith(".webp") ? "image/webp" : "image/png", "Cache-Control": "public, max-age=31536000, immutable" });
 	}
 	console.log(`${new Date().toISOString()} 404 ${req.method} ${url.pathname}`);
 	send(404, JSON.stringify({ error: "not_found" }), { "Content-Type": "application/json" });

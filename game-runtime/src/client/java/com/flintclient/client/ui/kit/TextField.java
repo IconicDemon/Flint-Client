@@ -126,6 +126,15 @@ public class TextField extends Node {
 		return state.text();
 	}
 
+	/** Stars in place of the text (an API key): drawn, read out and copied as hidden; typing and pasting work as usual. */
+	private boolean masked;
+
+	public TextField masked(boolean on) {
+		masked = on;
+		measuredVersion = -1;
+		return this;
+	}
+
 	/** Replaces the text without telling the listener (the model changed elsewhere). */
 	public void setText(String value) {
 		state.set(value);
@@ -167,7 +176,7 @@ public class TextField extends Node {
 	@Override
 	public String narration() {
 		String name = hasName() ? accessibleName() : placeholder.text();
-		String value = state.isEmpty() ? "empty" : state.text();
+		String value = state.isEmpty() ? "empty" : masked ? "hidden" : state.text();
 		return withReason(name + ", edit box, " + value);
 	}
 
@@ -276,13 +285,15 @@ public class TextField extends Node {
 		if (event.isSelectAll()) {
 			state.selectAll();
 		} else if (event.isCopy()) {
-			if (state.hasSelection()) {
+			if (state.hasSelection() && !masked) {
 				Services.setClipboard(state.selected());
 			}
 		} else if (event.isCut()) {
 			String cut = state.cut();
 			if (!cut.isEmpty()) {
-				Services.setClipboard(cut);
+				if (!masked) {
+					Services.setClipboard(cut);
+				}
 				text = cut;
 			}
 		} else if (event.isPaste()) {
@@ -336,7 +347,7 @@ public class TextField extends Node {
 		}
 		measuredVersion = state.version();
 		measuredScale = c.scale();
-		String value = state.text();
+		String value = masked ? "*".repeat(state.text().length()) : state.text();
 		text.set(value);
 		textPx = c.width(text);
 		caretPx = prefixWidth(c, value, state.caret());

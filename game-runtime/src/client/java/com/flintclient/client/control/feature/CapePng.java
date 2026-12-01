@@ -32,6 +32,50 @@ public final class CapePng {
 	private CapePng() {
 	}
 
+	/**
+	 * {@code image} box-downscaled by the smallest power of two that brings it within {@code maxWidth × maxHeight} (alpha
+	 * weighted: a transparent pixel adds no colour), or {@code image} itself when it already fits. An HD cape (2048×1024, 32 px
+	 * per unit) comes out at 1024×512, the size the game draws capes at: never refused for being large. Pure; any thread (call
+	 * it off the render thread).
+	 */
+	public static Image fit(Image image, int maxWidth, int maxHeight) {
+		int k = 1;
+		while (image.width() / k > maxWidth || image.height() / k > maxHeight) {
+			k *= 2;
+		}
+		if (k == 1) {
+			return image;
+		}
+		int w = Math.max(1, image.width() / k);
+		int h = Math.max(1, image.height() / k);
+		int[] src = image.argb();
+		int[] out = new int[w * h];
+		int n = k * k;
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				long a = 0;
+				long r = 0;
+				long g = 0;
+				long b = 0;
+				for (int dy = 0; dy < k; dy++) {
+					int row = (y * k + dy) * image.width() + x * k;
+					for (int dx = 0; dx < k; dx++) {
+						int p = src[row + dx];
+						int pa = p >>> 24;
+						a += pa;
+						r += (long) (p >>> 16 & 0xFF) * pa;
+						g += (long) (p >>> 8 & 0xFF) * pa;
+						b += (long) (p & 0xFF) * pa;
+					}
+				}
+				int oa = (int) ((a + n / 2) / n);
+				out[y * w + x] = oa == 0 || a == 0 ? 0
+					: oa << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+			}
+		}
+		return new Image(w, h, out);
+	}
+
 	/** Decodes {@code png}, refusing an image wider than {@code maxWidth} or taller than {@code maxHeight}. */
 	public static Image decode(byte[] png, int maxWidth, int maxHeight) throws Refused {
 		if (png.length < SIGNATURE.length + 12 + 13 + 12) {

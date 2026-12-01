@@ -39,6 +39,7 @@ public final class FlintCredits {
 			new Entry("Nunito Sans", "SIL Open Font License 1.1", "The Nunito Project Authors", "OFL-NunitoSans.txt"),
 			new Entry("Inter", "SIL Open Font License 1.1", "The Inter Project Authors", "OFL-Inter.txt"),
 			new Entry("Outfit", "SIL Open Font License 1.1", "The Outfit Project Authors", "OFL-Outfit.txt"),
+			new Entry("Grenze Gotisch", "SIL Open Font License 1.1", "The Grenze Gotisch Project Authors", "OFL-1.1-GrenzeGotisch.txt"),
 			new Entry("Font Awesome Free 6.5.2", "SIL Open Font License 1.1", "Fonticons, Inc.", "OFL-1.1-FontAwesome-Free-6.5.2.txt"),
 			new Entry("Lucide", "ISC License", "Lucide Icons and Contributors", "ISC-Lucide.txt"))),
 		new Section("Features adapted from", List.of(

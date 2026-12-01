@@ -30,6 +30,15 @@ public final class Ids {
 		return out;
 	}
 
+	/** Every kind of particle's id, from its 1.8.9 name ({@code minecraft:magicCrit}). */
+	public static List<String> particles() {
+		List<String> out = new ArrayList<>();
+		for (net.minecraft.entity.particle.ParticleType type : net.minecraft.entity.particle.ParticleType.values()) {
+			out.add("minecraft:" + type.getKey());
+		}
+		return out;
+	}
+
 	/** Every item but air: its id and its name as the game shows it, in registry order. */
 	public static Map<String, String> items() {
 		Map<String, String> out = new LinkedHashMap<>();

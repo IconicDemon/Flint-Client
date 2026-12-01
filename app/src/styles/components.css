@@ -7,13 +7,15 @@
   height: 38px;
   padding: 0 16px;
   border-radius: var(--r-sm);
-  font-weight: 550;
+  font-weight: 500;
   font-size: 14px;
+  line-height: 1;
   white-space: nowrap;
   transition:
     background var(--t-micro) var(--ease),
     color var(--t-micro) var(--ease),
     border-color var(--t-micro) var(--ease),
+    box-shadow var(--t-fast) var(--ease),
     transform var(--t-micro) var(--ease),
     opacity var(--t-micro) var(--ease);
 }
@@ -61,29 +63,28 @@
   border-radius: var(--r-md);
 }
 
+/* Button hierarchy: primary (the one accent action), secondary (a quiet filled surface), ghost (text only), danger.
+   Flat fills, one subtle lift for primary; every size shares the same weight and radius rule. */
 .btn-primary {
   background: var(--accent-fill);
   color: var(--accent-ink);
+  font-weight: 600;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 1px 2px rgba(0, 0, 0, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-fill-hover);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
-    0 6px 16px rgba(var(--accent-rgb), 0.18),
-    0 2px 4px rgba(0, 0, 0, 0.3);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(var(--accent-rgb), 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 .btn-primary:active:not(:disabled) {
   background: var(--accent-fill-press);
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.22),
-    0 1px 1px rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
 .btn-primary:not(:disabled) svg:last-child:not(:first-child) {
@@ -97,11 +98,12 @@
 .btn-secondary {
   background: var(--surface-3);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .btn-secondary:hover:not(:disabled) {
   background: var(--surface-4);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .btn-ghost {
@@ -116,7 +118,7 @@
 .btn-danger {
   background: var(--danger-soft);
   color: var(--danger);
-  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.28);
+  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.2);
 }
 
 .btn-danger:hover:not(:disabled) {
@@ -389,7 +391,7 @@
   border-radius: 6px;
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   transition:
     background var(--t-micro) var(--ease),
     color var(--t-micro) var(--ease),
@@ -640,7 +642,7 @@
 
 .field label {
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -768,7 +770,7 @@
   padding: 0 14px;
   border-radius: var(--r-sm);
   color: var(--text-2);
-  font-weight: 550;
+  font-weight: 500;
   transition:
     background var(--t-micro) var(--ease),
     color var(--t-micro) var(--ease),
@@ -1333,7 +1335,7 @@
   box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   transition:
     background var(--t-micro) var(--ease),
     color var(--t-micro) var(--ease),

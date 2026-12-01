@@ -11,11 +11,9 @@ import org.jspecify.annotations.Nullable;
  * was setting up, and the game never reached its title screen. This class touches nothing of Minecraft's.
  */
 public final class ModuleAvailability {
-	private static final String NO_POST_PASSES = "Needs the GPU post-processing passes Minecraft added in 1.21.5; 1.21.1 doesn't have them";
 	private static final String NO_DEBUG_ENTRIES = "Works on the configurable F3 screen Minecraft added in 1.21.9; 1.21.1's F3 screen is fixed";
 
 	private static final Map<String, String> UNAVAILABLE = Map.ofEntries(
-		Map.entry("color_saturation", NO_POST_PASSES),
 		Map.entry("custom_f3", NO_DEBUG_ENTRIES));
 
 	private ModuleAvailability() {

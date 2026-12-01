@@ -32,7 +32,7 @@ pub fn on_ornithe(game_version: &str) -> bool {
 
 /// Libraries that Ornithe mods list as required on Modrinth but that are published as plain Fabric builds, for no
 /// particular Minecraft version: they hold no Minecraft code, so any build runs on Ornithe's Fabric Loader. Fabric Language
-/// Kotlin is required by Polyfrost's Ornithe mods (OneConfig, PolySprint, Chatting, VanillaHUD, EvergreenHUD…) and lists
+/// Kotlin is required by several Ornithe mods (config libraries, HUD and chat mods) and lists
 /// no 1.8.9 at all. (Modrinth project id, slug.)
 pub const SHARED_LIBRARIES: &[(&str, &str)] = &[("Ha28R6CL", "fabric-language-kotlin")];
 

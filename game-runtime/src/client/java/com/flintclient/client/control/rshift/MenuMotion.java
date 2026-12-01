@@ -4,12 +4,13 @@ import com.flintclient.client.control.ControlState;
 import com.flintclient.client.ui.kit.Kit;
 
 /**
- * Opening and closing: in over 180 ms (a fade and a small rise), out over 120 ms (a fade and a slight drop), both on
- * an ease-out curve so they start at once. With Flint's Animations off (or reduced motion followed) it is instant. A close can be turned round half-way and carries on from how it looks.
+ * Opening and closing: in over 220 ms (a fade and a small rise) on a long ease-out (quintic: most of the way in the first
+ * 80 ms, then a soft settle, so it feels instant yet calm), out over 120 ms (a fade and a slight drop) on a cubic ease-out;
+ * both start moving at once. With Flint's Animations off (or reduced motion followed) it is instant. A close can be turned round half-way and carries on from how it looks.
  * Pure arithmetic, no allocation.
  */
 final class MenuMotion {
-	private static final float OPEN_SECONDS = 0.18F;
+	private static final float OPEN_SECONDS = 0.22F;
 	private static final float CLOSE_SECONDS = 0.12F;
 
 	/** 0 closed … 1 open, linear in time. */
@@ -21,6 +22,12 @@ final class MenuMotion {
 		if (instant()) {
 			t = 1;
 		}
+	}
+
+	/** Open and finished at once (a screen readied out of sight is painted as it looks once open). */
+	void settle() {
+		opening = true;
+		t = 1;
 	}
 
 	void close() {
@@ -48,7 +55,7 @@ final class MenuMotion {
 
 	/** How open it looks, 0..1 (each direction runs the ease-out on its own progress). */
 	float shown() {
-		return opening ? easeOut(t) : 1 - easeOut(1 - t);
+		return opening ? easeOutQuint(t) : 1 - easeOut(1 - t);
 	}
 
 	/** Layout units the window sits below its place: rising in, dropping slightly out. */
@@ -83,6 +90,12 @@ final class MenuMotion {
 				}
 			}
 		}
+	}
+
+	/** The opening curve: 1 - (1 - x)^5. */
+	static float easeOutQuint(float x) {
+		float u = 1 - Math.clamp(x, 0, 1);
+		return 1 - u * u * u * u * u;
 	}
 
 	private static float easeOut(float x) {

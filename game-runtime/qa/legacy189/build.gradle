@@ -21,19 +21,34 @@ loom {
 	customMinecraftMetadata = "https://piston-meta.mojang.com/v1/packages/d546f1707a3f2b7d034eece5ea2e311eda875787/1.8.9.json"
 }
 
+def runtimeClasses = file("../../build/mc-${project.minecraft_version}/classes/java/main")
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	mappings ploceus.featherMappings(project.feather_build)
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	// The QA hooks the tour calls (com.flintclient.legacy.ui.QaHooks and QaBehave189, com.flintclient.legacy.pov.PovQa189) are
+	// part of this jar, not the shipped runtime: they compile against the 1.8.9 runtime's classes, so build that first
+	// (./gradlew -p legacy189 build). Same package names, so they load beside the runtime as before.
+	compileOnly files(runtimeClasses)
+}
+
+tasks.named("compileJava") {
+	doFirst {
+		if (!runtimeClasses.isDirectory()) {
+			throw new GradleException("Build the 1.8.9 runtime first (./gradlew -p legacy189 build): its classes are missing at ${runtimeClasses}")
+		}
+	}
 }
 
 tasks.withType(JavaCompile).configureEach {
 	it.options.encoding = "UTF-8"
-	it.options.release = 8
+	// Java 21, as the 1.8.9 runtime it compiles against (its QA hooks use Java 21 code); the game runs on Java 21.
+	it.options.release = 21
 	it.options.compilerArgs += ["-Xlint:-options"]
 }
 
 java {
-	sourceCompatibility = JavaVersion.VERSION_1_8
-	targetCompatibility = JavaVersion.VERSION_1_8
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
 }

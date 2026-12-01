@@ -37,7 +37,7 @@ export function LanguagePicker() {
 
   const choose = (value: LanguageSetting) => {
     if (value === settings.language) return;
-    sound.play("tap");
+    sound.play("toggle");
     update({ language: value });
   };
 

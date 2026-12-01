@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatDuration, quotaLabel, type Quota } from "../../lib/aiQuota";
 import { api, errorText, type LibraryHit, type PlanItem, type Profile } from "../../lib/api";
-import { QuotaExhausted, suggestMods, type AssistItem, type AssistResult, type AssistStage } from "../../lib/assist";
+import { QuotaExhausted, suggestMods, takeAiDraft, type AssistItem, type AssistResult, type AssistStage } from "../../lib/assist";
 import { goalLabel, markMissing, selectPlan } from "../../lib/assistPlan";
 import { bytes, list } from "../../lib/format";
 import { formatLocale, useT, type MessageKey, type Translate } from "../../lib/i18n";
@@ -75,7 +75,7 @@ export default function FlintAI({
   /** performance.now() when `quota.resetInMs` was measured, so the countdown never depends on the system clock. */
   const quotaAt = useRef(0);
   const [, setTick] = useState(0);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(() => takeAiDraft() ?? "");
   const [stage, setStage] = useState<AssistStage | null>(null);
   const [done, setDone] = useState<AssistStage[]>([]);
   const [result, setResult] = useState<AssistResult | null>(null);
@@ -167,7 +167,6 @@ export default function FlintAI({
     setAlternatives(null);
     setDone([]);
     setStage(ai ? "connecting" : "matching");
-    sound.play("tap");
     try {
       const r = await suggestMods({ profileId: profile.id }, text, {
         aiEnabled: ai,
@@ -186,7 +185,7 @@ export default function FlintAI({
       applyQuota(r.quota);
       setResult(r);
       setPicked(Object.fromEntries(r.plan.items.filter((i) => i.source !== "dependency").map((i) => [i.projectId, i.source !== "optional"])));
-      sound.play(r.groups.length ? "success" : "tap");
+      if (r.groups.length) sound.play("success");
       if (!r.groups.length) void findAlternatives(text, r.searchKind);
     } catch (e) {
       if (requestRef.current !== requestId) return;
@@ -481,9 +480,10 @@ export default function FlintAI({
           {groups.length > 0 && (
             <footer className="fa-foot">
               <span className="faint">{chosen.length ? t("ai.foot.summary", { count: chosen.length, size: bytes(size) }) : t("ai.foot.nothing")}</span>
-              {live.state === "blocked" && <span className="fa-warn">{t(live.reason === "iris" ? "library.install.runningIris" : "library.install.runningMods")}</span>}
-              {live.state === "live" && chosen.length > 0 && <span className="fa-live">{t("ai.foot.live")}</span>}
-              <Button variant="primary" icon="download" loading={installing} disabled={!chosen.length || live.state === "blocked"} onClick={() => void install()}>
+              {live.state === "live" && chosen.length > 0 && (
+                <span className="fa-live">{live.nextStart ? t(live.nextStart === "iris" ? "library.install.nextStartIris" : "library.install.nextStartMods") : t("ai.foot.live")}</span>
+              )}
+              <Button variant="primary" icon="download" loading={installing} disabled={!chosen.length} onClick={() => void install()}>
                 {t("ai.foot.install", { profile: profile.name })}
               </Button>
             </footer>

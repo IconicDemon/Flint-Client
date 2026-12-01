@@ -18,6 +18,8 @@ public final class NewsCard extends FlintButton {
 	private final TextLine heading;
 	private final TextLine title;
 	private final TextLine summary;
+	/** The summary's second line (owner round 5: two lines, wrapped at a word, the second shortened if it must be). */
+	private final TextLine summary2;
 	private String fullTitle = "";
 	private String fullSummary = "";
 	private int fittedFor = -1;
@@ -30,6 +32,7 @@ public final class NewsCard extends FlintButton {
 		this.fullSummary = note.title().isEmpty() ? summary : note.title();
 		this.title = new TextLine(FlintFonts.STRONG, fullTitle);
 		this.summary = new TextLine(FlintFonts.SMALL, fullSummary);
+		this.summary2 = new TextLine(FlintFonts.SMALL, "");
 	}
 
 	@Override
@@ -47,12 +50,41 @@ public final class NewsCard extends FlintButton {
 		if (fittedFor != w * 31 + Float.floatToIntBits(c.unitScale())) {
 			fittedFor = w * 31 + Float.floatToIntBits(c.unitScale());
 			fit(c, title, fullTitle, inner);
-			fit(c, summary, fullSummary, inner);
+			String rest = wrap(c, summary, fullSummary, inner);
+			fit(c, summary2, rest, inner);
 		}
 		int left = x + c.px(PAD_X);
 		c.text(heading, left, y + c.px(8.6F), Palette.ACCENT_TEXT);
 		c.text(title, left, y + c.px(16.6F), Palette.TEXT);
-		c.text(summary, left, y + c.px(24.4F), Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover));
+		int ink = Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover);
+		c.text(summary, left, y + c.px(24.4F), ink);
+		if (!summary2.text().isEmpty()) {
+			c.text(summary2, left, y + c.px(31.6F), ink);
+		}
+	}
+
+	/** Puts on {@code line} as many of {@code full}'s words as fit {@code maxPx} (at least the first) and returns the rest. */
+	private static String wrap(Canvas c, TextLine line, String full, int maxPx) {
+		line.set(full);
+		if (c.width(line) <= maxPx) {
+			return "";
+		}
+		String[] words = full.split(" ");
+		StringBuilder fits = new StringBuilder(words[0]);
+		int used = 1;
+		for (int i = 1; i < words.length; i++) {
+			line.set(fits + " " + words[i]);
+			if (c.width(line) > maxPx) {
+				break;
+			}
+			fits.append(' ').append(words[i]);
+			used = i + 1;
+		}
+		line.set(fits.toString());
+		if (c.width(line) > maxPx) {
+			fit(c, line, fits.toString(), maxPx);
+		}
+		return String.join(" ", java.util.Arrays.copyOfRange(words, used, words.length));
 	}
 
 	/** Shortens text that doesn't fit with an ellipsis, so long titles never overflow the card. */

@@ -542,7 +542,8 @@ final class MoreViews {
 				int[] size = mode == PLACEHOLDER ? null : HudData.sidebarCached();
 				if (size != null) {
 					real = true;
-					w = size[0] + 4;
+					// What really draws: a server's logo after negative spacing is far wider than Minecraft's measured column.
+					w = (size.length >= 4 ? Math.max(size[0], size[3]) - Math.min(0, size[2]) : size[0]) + 4;
 					h = Math.min(size[1], 15) * 9 + 10;
 				} else {
 					w = 92;

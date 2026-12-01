@@ -113,6 +113,22 @@ class PreparationsTest {
 	}
 
 	@Test
+	void doneOnlyOnceItsJobHasRun() {
+		Preparations<String, Made> prepared = new Preparations<>();
+		Queue workers = new Queue();
+		Task task = new Task(false);
+		assertTrue(prepared.switchTo(2));
+		assertTrue(!prepared.has("label_2") && !prepared.done("label_2"), "nothing prepared yet");
+		prepared.start("label_2", task, workers);
+		assertTrue(prepared.has("label_2") && !prepared.done("label_2"), "queued, not run");
+		workers.runAll();
+		assertTrue(prepared.done("label_2"), "made");
+		assertSame(task.only(), prepared.take("label_2"));
+		assertTrue(!prepared.has("label_2") && !prepared.done("label_2"), "taken");
+		prepared.shutdown();
+	}
+
+	@Test
 	void aFinishedResultIsHandedOverOnceAndBelongsToTheTaker() {
 		Preparations<String, Made> prepared = new Preparations<>();
 		Queue workers = new Queue();

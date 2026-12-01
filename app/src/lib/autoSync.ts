@@ -2,6 +2,7 @@
 // src-tauri/src/gamesettings/autosync; nothing here decides what is synced.
 import type { AutoSyncOverview, AutoSyncStatus, AutoSyncSwitchId } from "./api";
 import { currentLocale, formatLocale, t, translator, type MessageKey } from "./i18n.ts";
+import { relativeFormat } from "./intlCache.ts";
 
 /** The "waiting" line in English, as en.json has it (the tests compare with it); the page shows it in the interface language. */
 export const WAITING_TEXT = translator("en", {})("settings.sync.waiting");
@@ -125,7 +126,7 @@ export function since(seconds: number, now = Date.now() / 1000): string {
   if (diff < 90) return t("settings.sync.justNow");
   const english = currentLocale() === "en";
   const ago = (value: number, unit: Intl.RelativeTimeFormatUnit) =>
-    new Intl.RelativeTimeFormat(formatLocale(), { numeric: "auto", style: "short" }).format(-value, unit);
+    relativeFormat(formatLocale(), { numeric: "auto", style: "short" }).format(-value, unit);
   if (diff < 3600) return english ? `${Math.round(diff / 60)} min ago` : ago(Math.round(diff / 60), "minute");
   if (diff < 86400) return english ? `${Math.round(diff / 3600)} h ago` : ago(Math.round(diff / 3600), "hour");
   return english ? `${Math.round(diff / 86400)} d ago` : ago(Math.round(diff / 86400), "day");

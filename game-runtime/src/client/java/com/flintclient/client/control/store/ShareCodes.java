@@ -50,9 +50,9 @@ public final class ShareCodes {
 	}
 
 	static JsonObject payload(Layout layout) {
-		JsonObject full = LayoutCodec.toJson(layout);
+		JsonObject full = LayoutCodec.withoutSecrets(LayoutCodec.toJson(layout));
 		full.remove("id");
-		JsonObject fresh = LayoutCodec.toJson(new Layout("fresh", layout.name()));
+		JsonObject fresh = LayoutCodec.withoutSecrets(LayoutCodec.toJson(new Layout("fresh", layout.name())));
 		JsonObject changed = difference(full, fresh);
 		// The reader needs these to know what it is reading.
 		changed.add(JsonStore.SCHEMA_KEY, full.get(JsonStore.SCHEMA_KEY));

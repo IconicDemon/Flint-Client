@@ -152,6 +152,89 @@ public final class Mc263HudData {
 		return level == null ? 0 : level.getChunkSource().getLoadedChunksCount();
 	}
 
+	/** 0 clear, 1 rain, 2 thunder (HudData's CLEAR, RAIN, THUNDER), or -1 outside a world. */
+	public static int weather() {
+		ClientLevel level = Minecraft.getInstance().level;
+		if (level == null) {
+			return -1;
+		}
+		return level.isThundering() ? 2 : level.isRaining() ? 1 : 0;
+	}
+
+	/** How many entities the game holds, or -1 outside a world. */
+	public static int entityCount() {
+		ClientLevel level = Minecraft.getInstance().level;
+		return level == null ? -1 : level.getEntityCount();
+	}
+
+	private static final Object[] ENDER = new Object[27];
+	private static boolean enderKnown;
+	private static int enderConnection;
+	private static long enderReadAt;
+
+	/**
+	 * The ender chest's slots as last seen open on this connection (read again four times a second while it is open), into
+	 * {@code out}; false until it has been opened. Leaving the server forgets them.
+	 */
+	public static boolean enderChest(Object[] out) {
+		Minecraft mc = Minecraft.getInstance();
+		Object connection = mc.getConnection();
+		int id = connection == null ? 0 : System.identityHashCode(connection);
+		if (id != enderConnection) {
+			enderConnection = id;
+			enderKnown = false;
+			java.util.Arrays.fill(ENDER, null);
+		}
+		if (connection != null && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen chest
+			&& enderTitle(chest.getTitle())) {
+			long now = System.nanoTime();
+			if (!enderKnown || now - enderReadAt > 250_000_000L) {
+				enderReadAt = now;
+				net.minecraft.world.Container items = chest.getMenu().getContainer();
+				for (int i = 0; i < ENDER.length; i++) {
+					ENDER[i] = i < items.getContainerSize() ? items.getItem(i).copy() : null;
+				}
+				enderKnown = true;
+			}
+		}
+		if (!enderKnown) {
+			return false;
+		}
+		System.arraycopy(ENDER, 0, out, 0, Math.min(out.length, ENDER.length));
+		return true;
+	}
+
+	/** Whether a chest screen's title is the ender chest's (the game's own key, or a server's plain text of it in your language). */
+	private static boolean enderTitle(Component title) {
+		if (title.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents key) {
+			return "container.enderchest".equals(key.getKey());
+		}
+		return title.getString().equals(net.minecraft.client.resources.language.I18n.get("container.enderchest"));
+	}
+
+	private static final net.minecraft.core.BlockPos.MutableBlockPos ABOVE = new net.minecraft.core.BlockPos.MutableBlockPos();
+
+	/** Free blocks over the player's head up to the first block with a collision shape within {@code range}, or -1 for none. */
+	public static int blocksAbove(int range) {
+		Minecraft mc = Minecraft.getInstance();
+		ClientLevel level = mc.level;
+		LocalPlayer player = mc.player;
+		if (level == null || player == null) {
+			return -1;
+		}
+		int x = net.minecraft.util.Mth.floor(player.getX());
+		int z = net.minecraft.util.Mth.floor(player.getZ());
+		// The first block whose bottom is at or above the top of the head.
+		int head = net.minecraft.util.Mth.floor(player.getY() + player.getBbHeight() - 1.0E-4) + 1;
+		for (int i = 0; i < range; i++) {
+			ABOVE.set(x, head + i, z);
+			if (!level.getBlockState(ABOVE).getCollisionShape(level, ABOVE).isEmpty()) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
 	/** {@link #OVERWORLD}, {@link #NETHER} or {@link #OTHER} (also outside a world). */
 	public static int dimension() {
 		ClientLevel level = Minecraft.getInstance().level;
@@ -232,15 +315,53 @@ public final class Mc263HudData {
 		int lines = Math.min(shown.size(), 15);
 		Font font = minecraft.font;
 		NumberFormat format = objective.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT);
-		int widest = font.width(objective.getDisplayName());
+		Component title = objective.getDisplayName();
+		int titleWidth = font.width(title);
+		int widest = titleWidth;
 		int spacer = font.width(": ");
+		Component[] names = new Component[lines];
+		Component[] scores = new Component[lines];
 		for (int i = 0; i < lines; i++) {
 			PlayerScoreEntry entry = shown.get(i);
-			Component name = PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(entry.owner()), entry.ownerName());
-			int scoreWidth = font.width(entry.formatValue(format));
-			widest = Math.max(widest, font.width(name) + (scoreWidth > 0 ? spacer + scoreWidth : 0));
+			names[i] = PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(entry.owner()), entry.ownerName());
+			scores[i] = entry.formatValue(format);
+			int scoreWidth = font.width(scores[i]);
+			widest = Math.max(widest, font.width(names[i]) + (scoreWidth > 0 ? spacer + scoreWidth : 0));
 		}
-		return new int[] {widest, lines};
+		// Where the glyphs really draw, from the left of the text column (as Minecraft lays them out: the title centred, names
+		// from the left, scores against the right): a server's logo after negative spacing reaches far outside the column.
+		float[] extent = new float[2];
+		float left = 0;
+		float right = widest;
+		drawnExtent(font, title, extent);
+		left = Math.min(left, widest / 2 - titleWidth / 2 + extent[0]);
+		right = Math.max(right, widest / 2 - titleWidth / 2 + extent[1]);
+		for (int i = 0; i < lines; i++) {
+			drawnExtent(font, names[i], extent);
+			left = Math.min(left, extent[0]);
+			right = Math.max(right, extent[1]);
+			int scoreWidth = font.width(scores[i]);
+			if (scoreWidth != 0) {
+				drawnExtent(font, scores[i], extent);
+				left = Math.min(left, widest - scoreWidth + extent[0]);
+				right = Math.max(right, widest - scoreWidth + extent[1]);
+			}
+		}
+		return new int[] {widest, lines, (int) Math.floor(left), (int) Math.ceil(right)};
+	}
+
+	/** Where {@code text}'s glyphs draw from its pen start (units), into {@code out}: {@link VanillaAreas#drawnExtent}. */
+	private static void drawnExtent(Font font, Component text, float[] out) {
+		float[][] advances = {new float[32]};
+		int[] count = {0};
+		text.getVisualOrderText().accept((index, style, codePoint) -> {
+			if (count[0] == advances[0].length) {
+				advances[0] = java.util.Arrays.copyOf(advances[0], count[0] * 2);
+			}
+			advances[0][count[0]++] = font.width(net.minecraft.util.FormattedCharSequence.codepoint(codePoint, style));
+			return true;
+		});
+		com.flintclient.client.control.hud.VanillaAreas.drawnExtent(advances[0], count[0], out, 0);
 	}
 
 	private static long sidebarReadAt;

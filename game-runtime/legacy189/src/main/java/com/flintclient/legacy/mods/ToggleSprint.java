@@ -5,6 +5,7 @@ import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.PlayerMods;
 import com.flintclient.legacy.module.HudBackend;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.living.player.LocalClientPlayerEntity;
 import net.minecraft.client.options.KeyBinding;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -23,6 +24,23 @@ public final class ToggleSprint extends HudBackend {
 	@Override
 	protected void onDisable() {
 		Features.MOVEMENT.reset();
+		flyBoost(false, 1);
+	}
+
+	/**
+	 * Fly boost: the flying speed times the amount while {@code boost}, the game's own (or the server's) again after
+	 * ({@code feature/FlyBoost}, as on every line).
+	 */
+	private static void flyBoost(boolean boost, float amount) {
+		LocalClientPlayerEntity player = Minecraft.getInstance().player;
+		if (player == null) {
+			Features.FLY_BOOST.forget();
+			return;
+		}
+		float speed = Features.FLY_BOOST.speed(player.abilities.getFlySpeed(), boost, amount);
+		if (!Float.isNaN(speed)) {
+			player.abilities.setFlySpeed(speed);
+		}
 	}
 
 	/** Whether Flint holds {@code key} down now (from KeyBinding.isPressed). */
@@ -43,6 +61,9 @@ public final class ToggleSprint extends HudBackend {
 		// press counts only when it starts in the game.
 		Features.MOVEMENT.tick(held(mc.options.sprintKey), held(mc.options.sneakKey), s.bool(PlayerMods.ToggleSprint.SPRINT),
 			s.bool(PlayerMods.ToggleSprint.SNEAK), mc.screen == null);
+		LocalClientPlayerEntity player = mc.player;
+		flyBoost(player != null && s.bool(PlayerMods.ToggleSprint.FLY_BOOST) && player.abilities.flying && player.isSprinting(),
+			s.decimal(PlayerMods.ToggleSprint.FLY_BOOST_AMOUNT));
 	}
 
 	/**

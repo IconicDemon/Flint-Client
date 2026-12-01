@@ -14,5 +14,8 @@ skip control/hud/render/HudFormatTest.java
 include control/editor/**
 # Motion Blur's shared rules.
 include control/fx/NmbTimingTest.java
+include control/fx/VisualPolishTest.java
 # It compares against ui.Motion, which reads Minecraft's clock.
 skip control/model/OpenStateTest.java
+# POV: the clip timeline and world sidecar formats (written and read the same on every line).
+include clips/pov/**

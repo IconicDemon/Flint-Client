@@ -58,6 +58,9 @@ test("a downloaded update waits while Minecraft is starting or running", () => {
 });
 
 test("outside the desktop app nothing checks or installs", async () => {
+  // Outside Tauri there's nothing to check and nothing a retry would fix, so a quiet check reports "settled" (true) and
+  // the start-up retry loop never spins; the state stays idle.
+  assert.equal(await checkForUpdates(false), true);
   await checkForUpdates(true);
   await installAndRestart(false);
   assert.deepEqual(updateState(), { phase: "idle" });

@@ -53,8 +53,10 @@ abstract class FirstPersonItemMixin {
 		// Totem: a held totem at its own size. Shield Status: a held shield in its tint.
 		float totem = Mc263MoreMods.handScale(stack);
 		boolean shapes = Mc263ViewModel.shapes();
+		// Animations' 1.7 / 1.8 PvP: the old place and blocking pose.
+		boolean legacy = com.flintclient.client.control.platform.Mc263LegacyHands.wants(hand, stack);
 		int tint = Mc263LookMods.beginHeld(stack);
-		if (!shapes && totem == 1) {
+		if (!shapes && !legacy && totem == 1) {
 			try {
 				original.call(renderer, entity, stack, context, left, pose, buffers, level, light, overlay, seed);
 			} finally {
@@ -64,6 +66,9 @@ abstract class FirstPersonItemMixin {
 		}
 		pose.pushPose();
 		try {
+			if (legacy) {
+				com.flintclient.client.control.platform.Mc263LegacyHands.apply(pose, hand, stack);
+			}
 			if (shapes) {
 				Mc263ViewModel.shape(pose, hand);
 			}
@@ -82,5 +87,11 @@ abstract class FirstPersonItemMixin {
 		target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lcom/mojang/math/Quaternion;)V"))
 	private boolean flint$eatTurn(PoseStack pose, com.mojang.math.Quaternion rotation) {
 		return com.flintclient.client.control.platform.Mc263ViewModel.eatRotation();
+	}
+
+	/** Animations' 1.8 sword blocking: no swing is drawn while the sword is held up (1.7 block-hitting keeps it). */
+	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "renderArmWithItem", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+	private float flint$legacyAttack(float attack, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) InteractionHand hand) {
+		return com.flintclient.client.control.platform.Mc263LegacyHands.attack(hand, attack);
 	}
 }

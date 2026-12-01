@@ -130,7 +130,7 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	/** ...and each message line's (drawn from a lambda), fading in with a new message. */
 	@WrapOperation(method = "lambda$extractRenderState$1", require = 0, at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ARGB;black(F)I"))
 	private static int flint$lineBackground(float alpha, Operation<Integer> original, @Local(argsOnly = true) GuiMessage.Line line) {
-		return Mc263Chat.background(original.call(alpha * Mc263Chat.fade(line)));
+		return com.flintclient.client.control.platform.Mc263ChatShot.lineBackground(Mc263Chat.background(original.call(alpha * Mc263Chat.fade(line))), line);
 	}
 
 	/** Chat Heads: a line moved right by Offset non-player text gets that much more background. */
@@ -159,5 +159,28 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	@Inject(method = "logChatMessage", at = @At("RETURN"))
 	private void flint$logEnd(CallbackInfo callback) {
 		com.flintclient.client.control.platform.Mc263ChatHeads.insideLog(false);
+	}
+
+	/** Chat peek: while its key is held, the HUD draws chat as the open chat does (every recent line, no fading). */
+	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V", at = @At("HEAD"), argsOnly = true)
+	private ChatComponent.DisplayMode flint$peek(ChatComponent.DisplayMode mode) {
+		return mode == ChatComponent.DisplayMode.BACKGROUND && Mc263Chat.peeking() ? ChatComponent.DisplayMode.FOREGROUND : mode;
+	}
+
+	/** Chat peek: no pointer over the peeked chat (the mouse is the camera's while playing). */
+	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private int flint$peekMouseX(int x) {
+		return Mc263Chat.peeking() ? -10_000 : x;
+	}
+
+	@ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+	private int flint$peekMouseY(int y) {
+		return Mc263Chat.peeking() ? -10_000 : y;
+	}
+
+	/** Chat peek: while its key is held, the HUD chat shows the peek's count of the newest lines. */
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "getLinesPerPage", at = @At("RETURN"))
+	private int flint$peekLines(int lines) {
+		return Mc263Chat.peekLines(lines);
 	}
 }

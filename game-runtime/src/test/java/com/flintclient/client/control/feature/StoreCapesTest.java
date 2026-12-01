@@ -648,6 +648,23 @@ class StoreCapesTest {
 	}
 
 	@Test
+	void aReleasedPickStaysUntilTheNextAnswerWhichThenStands(@TempDir Path cache) {
+		CapeChoices.clear();
+		Game game = wearing(cache);
+		game.run(4);
+		String ember = game.capes.texture(STEVE);
+		long serial = CapeChoices.choose(STEVE, SHA_B, image(PNG_B));
+		game.tick();
+		String picked = game.capes.texture(STEVE);
+		assertNotEquals(ember, picked, "the launcher's equip, on at once");
+		CapeChoices.released(STEVE, serial);
+		game.tick();
+		assertEquals(picked, game.capes.texture(STEVE), "released: kept until the Store answers again");
+		game.run(2);
+		assertEquals(ember, game.capes.texture(STEVE), "the next answer is the truth (here the Store still says Ember: rolled back)");
+	}
+
+	@Test
 	void pickingBThenAEachShowsAtOnceAndTheLatestWins(@TempDir Path cache) {
 		CapeChoices.clear();
 		Game game = wearing(cache);

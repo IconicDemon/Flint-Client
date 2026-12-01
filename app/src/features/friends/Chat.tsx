@@ -1,9 +1,26 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../../lib/api";
 import { privateParts, looksPrivate } from "../../lib/credentials";
 import { formatLocale, useT } from "../../lib/i18n";
+import { dateFormat } from "../../lib/intlCache";
 import { useSettings } from "../../lib/settings";
-import { chatItems, COUNTER_FROM, isPending, MAX_MESSAGE, mergeMessages, unsent, type ChatMessage, type Friend, type Me, type PendingMessage } from "../../lib/social";
+import {
+  CHAT_WINDOW_STEP,
+  chatItems,
+  COUNTER_FROM,
+  isPending,
+  MAX_MESSAGE,
+  mergeMessages,
+  sameChatRow,
+  unsent,
+  WINDOW_TOP,
+  windowStart,
+  type ChatItem,
+  type ChatMessage,
+  type Friend,
+  type Me,
+  type PendingMessage,
+} from "../../lib/social";
 import { Button, IconButton, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Modal, Tooltip } from "../../ui/overlays";
@@ -12,7 +29,7 @@ import { useFriends } from "./FriendsProvider";
 
 const PAGE = 50;
 
-const timeText = (ms: number) => new Date(ms).toLocaleTimeString(formatLocale(), { hour: "numeric", minute: "2-digit" });
+const timeText = (ms: number) => dateFormat(formatLocale(), { hour: "numeric", minute: "2-digit" }).format(ms);
 
 /** One conversation: its header, the messages (older ones load on scrolling up) and the composer. */
 export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: Me; onGift: () => void; onPin: () => void }) {
@@ -20,24 +37,44 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
   const { motionOk } = useSettings();
   const statusText = useStatusText();
   const { snapshot, pending, confirmed, send, retry, discard } = useFriends();
-  const conversation = snapshot.conversations[friend.uuid];
+  // The snapshot carries the focused chat in full (social.rs); while it briefly doesn't (the window hidden, a focus on
+  // its way), the last copy stays on screen.
+  const current = snapshot.conversations[friend.uuid];
+  const kept = useRef(current);
+  if (current) kept.current = current;
+  const conversation = current ?? kept.current;
   const [older, setOlder] = useState<ChatMessage[]>([]);
   const [complete, setComplete] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
+  // What the backend has for this chat is here: its snapshot is focused on it (a focus publishes at once), or it came
+  // with an earlier snapshot. A focus that never answers doesn't hold the chat up for long.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaited(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const arrived = waited || snapshot.focus === friend.uuid || !!conversation;
+  // The first page on its way: the "say hi" start shows only once it's known there is nothing to show.
+  const [fetched, setFetched] = useState(false);
+  const fetching = !conversation?.loaded && !fetched;
+  // The first rendered row: a long chat renders only its newest rows until scrolled up (lib/social windowStart).
+  const [firstKey, setFirstKey] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
   const restore = useRef<number | null>(null);
 
-  // The latest page, when the backend has none for this friend yet (a restart, or a chat never opened).
+  // The latest page, when the backend has none for this friend yet (a restart, or a chat never opened). Once per chat.
+  const asked = useRef(false);
   useEffect(() => {
-    if (conversation?.loaded) return;
+    if (!arrived || asked.current || conversation?.loaded) return;
+    asked.current = true;
     void api
       .socialHistory(friend.uuid, null, PAGE)
       .then((page) => page.length < PAGE && setComplete(true))
-      .catch(() => {});
-    // Once per chat.
-  }, [friend.uuid]);
+      .catch(() => {})
+      .finally(() => setFetched(true));
+  }, [arrived, conversation?.loaded, friend.uuid]);
 
   const messages = useMemo(
     () => mergeMessages(older, conversation?.messages ?? [], confirmed.filter((m) => m.to === friend.uuid)),
@@ -47,17 +84,26 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
   const typing = snapshot.typing?.includes(friend.uuid) ?? false;
   // "Typing…" for them: at most every 3 s (the backend sends it only while live).
   const typedAt = useRef(0);
-  const typed = () => {
+  const typed = useCallback(() => {
     const now = Date.now();
     if (now - typedAt.current < 3000) return;
     typedAt.current = now;
     void api.socialTyping(friend.uuid).catch(() => {});
-  };
+  }, [friend.uuid]);
   const items = useMemo(() => chatItems([...messages, ...mine], me.uuid), [messages, mine, me.uuid]);
+  const start = windowStart(items, firstKey);
+  const shown = useMemo(() => (start > 0 ? items.slice(start) : items), [items, start]);
+  // The window stays where it starts once the chat has rows: new messages add below, nothing above moves.
+  useEffect(() => {
+    if (firstKey === null && items.length > 0) setFirstKey(items[start].key);
+  }, [firstKey, items, start]);
   const fewMessages = conversation?.loaded && messages.length < PAGE;
 
   // Read: what they sent, while this chat is in front of the player.
-  const lastTheirs = [...messages].reverse().find((m) => m.from === friend.uuid);
+  const lastTheirs = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].from === friend.uuid) return messages[i];
+    return undefined;
+  }, [messages, friend.uuid]);
   useEffect(() => {
     if (!lastTheirs || (lastTheirs.read && friend.unread === 0)) return;
     const mark = () => {
@@ -68,7 +114,7 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
     return () => window.removeEventListener("focus", mark);
   }, [lastTheirs, friend.uuid, friend.unread]);
 
-  // Stays at the newest message unless the player scrolled up; after older ones load, stays where it was.
+  // Stays at the newest message unless the player scrolled up; after older ones show, stays where it was.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -76,9 +122,9 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
       el.scrollTop = el.scrollHeight - restore.current;
       restore.current = null;
     } else if (pinnedToBottom.current) {
-      el.scrollTo({ top: el.scrollHeight, behavior: items.length > 0 && motionOk && el.scrollTop > 0 ? "smooth" : "auto" });
+      el.scrollTo({ top: el.scrollHeight, behavior: shown.length > 0 && motionOk && el.scrollTop > 0 ? "smooth" : "auto" });
     }
-  }, [items, motionOk]);
+  }, [shown, motionOk]);
 
   const loadOlder = async () => {
     const first = messages[0];
@@ -90,6 +136,7 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
       const el = scroller.current;
       if (el) restore.current = el.scrollHeight - el.scrollTop;
       setOlder((list) => mergeMessages(page, list));
+      setFirstKey(WINDOW_TOP);
     } catch {
       // Tried again on the next scroll.
     } finally {
@@ -101,16 +148,28 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
     const el = scroller.current;
     if (!el) return;
     pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (el.scrollTop < 120) void loadOlder();
+    if (start > 0) {
+      // Rows already here first, a screen ahead of reaching them (a few at a time: no hitch); then the server's older pages.
+      if (el.scrollTop >= 600) return;
+      restore.current = el.scrollHeight - el.scrollTop;
+      setFirstKey(items[Math.max(0, start - CHAT_WINDOW_STEP)].key);
+    } else if (el.scrollTop < 120) void loadOlder();
   };
 
-  const toggle = (key: string) =>
-    setRevealed((set) => {
-      const next = new Set(set);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggle = useCallback(
+    (key: string) =>
+      setRevealed((set) => {
+        const next = new Set(set);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }),
+    [],
+  );
+
+  const stickToBottom = useCallback(() => {
+    pinnedToBottom.current = true;
+  }, []);
 
   const playing = friend.inGame && friend.status !== "offline";
   return (
@@ -131,59 +190,32 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
 
       <div ref={scroller} className="chat-scroll scroll" onScroll={onScroll} role="log" aria-live="polite" aria-label={t("friends.chat.label", { name: friend.name })}>
         {items.length === 0 ? (
-          <div className="chat-start">
-            <FriendHead uuid={friend.uuid} name={friend.name} size={56} />
-            <strong>{t("friends.chat.startTitle", { name: friend.name })}</strong>
-            <span className="faint">{t("friends.chat.startBody")}</span>
-          </div>
+          fetching ? (
+            <div className="chat-loading">
+              <Spinner size={16} />
+            </div>
+          ) : (
+            <div className="chat-start">
+              <FriendHead uuid={friend.uuid} name={friend.name} size={56} />
+              <strong>{t("friends.chat.startTitle", { name: friend.name })}</strong>
+              <span className="faint">{t("friends.chat.startBody")}</span>
+            </div>
+          )
         ) : (
           <>
-            {(complete || fewMessages) && <p className="chat-beginning faint">{t("friends.chat.beginning", { name: friend.name })}</p>}
+            {start === 0 && (complete || fewMessages) && <p className="chat-beginning faint">{t("friends.chat.beginning", { name: friend.name })}</p>}
             {loadingOlder && (
               <div className="chat-older">
                 <Spinner size={14} />
               </div>
             )}
-            {items.map((item) => {
-              if (item.type === "day") return <DaySeparator key={item.key} at={item.at} />;
-              const message = item.message;
-              const pendingOne = isPending(message);
-              const hidden = message.sensitive && !revealed.has(item.key);
-              const at = message.at ?? Date.now();
-              return (
-                <div key={item.key} className={`msg ${item.mine ? "is-mine" : "is-theirs"} ${item.first ? "is-first" : ""} ${item.last ? "is-last" : ""}`}>
-                  {message.sensitive ? (
-                    <button type="button" className={`bubble is-private ${hidden ? "is-hidden" : ""}`} aria-label={hidden ? t("friends.chat.show") : t("friends.chat.hide")} onClick={() => toggle(item.key)}>
-                      <span className="bubble-text">{message.body}</span>
-                      {hidden && (
-                        <span className="bubble-veil">
-                          <Icon name="lock" size={12} />
-                          {t("friends.chat.clickToShow")}
-                        </span>
-                      )}
-                    </button>
-                  ) : (
-                    <div className={`bubble ${pendingOne && !(message as PendingMessage).failed ? "is-sending" : ""}`}>
-                      <span className="bubble-text">{message.body}</span>
-                    </div>
-                  )}
-                  {pendingOne && (message as PendingMessage).failed ? (
-                    <span className="msg-meta is-failed">
-                      {t("friends.chat.notSent")} ·{" "}
-                      <button type="button" onClick={() => retry((message as PendingMessage).key)}>
-                        {t("friends.chat.retry")}
-                      </button>{" "}
-                      ·{" "}
-                      <button type="button" onClick={() => discard((message as PendingMessage).key)}>
-                        {t("friends.chat.discard")}
-                      </button>
-                    </span>
-                  ) : (
-                    item.last && <span className="msg-meta">{pendingOne ? t("friends.chat.sending") : timeText(at)}</span>
-                  )}
-                </div>
-              );
-            })}
+            {shown.map((item) =>
+              item.type === "day" ? (
+                <DaySeparator key={item.key} at={item.at} />
+              ) : (
+                <MessageRow key={item.key} item={item} hidden={item.message.sensitive && !revealed.has(item.key)} onToggle={toggle} onRetry={retry} onDiscard={discard} />
+              ),
+            )}
           </>
         )}
       </div>
@@ -191,12 +223,59 @@ export function ChatPanel({ friend, me, onGift, onPin }: { friend: Friend; me: M
       <div className={`chat-typing faint ${typing ? "is-on" : ""}`} aria-live="polite">
         {typing ? t("friends.chat.typing", { name: friend.name }) : ""}
       </div>
-      <Composer friend={friend} onSend={(body, sensitive) => send(friend.uuid, body, sensitive)} onSent={() => (pinnedToBottom.current = true)} onTyping={typed} />
+      <Composer uuid={friend.uuid} name={friend.name} onSend={send} onSent={stickToBottom} onTyping={typed} />
     </>
   );
 }
 
-function DaySeparator({ at }: { at: number }) {
+type RowProps = { item: Extract<ChatItem, { type: "message" }>; hidden: boolean; onToggle: (key: string) => void; onRetry: (key: string) => void; onDiscard: (key: string) => void };
+
+/** One message. Memoized: a push (a new message, typing, a friend's status) re-renders only rows whose look changed. */
+const MessageRow = memo(
+  function MessageRow({ item, hidden, onToggle, onRetry, onDiscard }: RowProps) {
+    const t = useT();
+    const message = item.message;
+    const pendingOne = isPending(message);
+    const failed = pendingOne && (message as PendingMessage).failed;
+    const at = message.at ?? Date.now();
+    return (
+      <div className={`msg ${item.mine ? "is-mine" : "is-theirs"} ${item.first ? "is-first" : ""} ${item.last ? "is-last" : ""}`}>
+        {message.sensitive ? (
+          <button type="button" className={`bubble is-private ${hidden ? "is-hidden" : ""}`} aria-label={hidden ? t("friends.chat.show") : t("friends.chat.hide")} onClick={() => onToggle(item.key)}>
+            <span className="bubble-text">{message.body}</span>
+            {hidden && (
+              <span className="bubble-veil">
+                <Icon name="lock" size={12} />
+                {t("friends.chat.clickToShow")}
+              </span>
+            )}
+          </button>
+        ) : (
+          <div className={`bubble ${pendingOne && !failed ? "is-sending" : ""}`}>
+            <span className="bubble-text">{message.body}</span>
+          </div>
+        )}
+        {failed ? (
+          <span className="msg-meta is-failed">
+            {t("friends.chat.notSent")} ·{" "}
+            <button type="button" onClick={() => onRetry((message as PendingMessage).key)}>
+              {t("friends.chat.retry")}
+            </button>{" "}
+            ·{" "}
+            <button type="button" onClick={() => onDiscard((message as PendingMessage).key)}>
+              {t("friends.chat.discard")}
+            </button>
+          </span>
+        ) : (
+          item.last && <span className="msg-meta">{pendingOne ? t("friends.chat.sending") : timeText(at)}</span>
+        )}
+      </div>
+    );
+  },
+  (a, b) => a.hidden === b.hidden && a.onToggle === b.onToggle && a.onRetry === b.onRetry && a.onDiscard === b.onDiscard && sameChatRow(a.item, b.item),
+);
+
+const DaySeparator = memo(function DaySeparator({ at }: { at: number }) {
   const t = useT();
   const day = new Date(at);
   const today = new Date();
@@ -212,10 +291,10 @@ function DaySeparator({ at }: { at: number }) {
       <span>{label}</span>
     </div>
   );
-}
+});
 
 /** The message box: Enter sends, Shift+Enter starts a new line; anything that looks private is asked about first. */
-function Composer({ friend, onSend, onSent, onTyping }: { friend: Friend; onSend: (body: string, sensitive: boolean) => void; onSent: () => void; onTyping: () => void }) {
+const Composer = memo(function Composer({ uuid, name, onSend, onSent, onTyping }: { uuid: string; name: string; onSend: (to: string, body: string, sensitive: boolean) => void; onSent: () => void; onTyping: () => void }) {
   const t = useT();
   const [draft, setDraft] = useState("");
   const [check, setCheck] = useState<string | null>(null);
@@ -231,10 +310,10 @@ function Composer({ friend, onSend, onSent, onTyping }: { friend: Friend; onSend
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, [draft]);
 
-  useEffect(() => box.current?.focus({ preventScroll: true }), [friend.uuid]);
+  useEffect(() => box.current?.focus({ preventScroll: true }), [uuid]);
 
   const go = (body: string, sensitive: boolean) => {
-    onSend(body, sensitive);
+    onSend(uuid, body, sensitive);
     onSent();
     setDraft("");
     box.current?.focus({ preventScroll: true });
@@ -255,8 +334,8 @@ function Composer({ friend, onSend, onSent, onTyping }: { friend: Friend; onSend
           ref={box}
           rows={1}
           value={draft}
-          placeholder={t("friends.chat.placeholder", { name: friend.name })}
-          aria-label={t("friends.chat.placeholder", { name: friend.name })}
+          placeholder={t("friends.chat.placeholder", { name })}
+          aria-label={t("friends.chat.placeholder", { name })}
           onChange={(e) => {
             setDraft(e.target.value);
             if (e.target.value.trim()) onTyping();
@@ -322,4 +401,4 @@ function Composer({ friend, onSend, onSent, onTyping }: { friend: Friend; onSend
       </Modal>
     </>
   );
-}
+});

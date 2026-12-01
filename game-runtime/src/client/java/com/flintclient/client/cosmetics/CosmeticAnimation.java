@@ -139,6 +139,20 @@ public record CosmeticAnimation(Map<String, Clip> clips) {
 		return clips.get(name.toLowerCase(Locale.ROOT));
 	}
 
+	/**
+	 * The first clip that actually moves the model (in the manifest's order), or null when none does. For an animated preview
+	 * (a pet in the Store) whose loop isn't named {@code idle}: it plays its real animation rather than standing dead-still
+	 * (owner round 7). Not used for a worn cosmetic in the world, which plays only the clip for what the wearer is doing.
+	 */
+	public @Nullable Clip firstMoving() {
+		for (Clip c : clips.values()) {
+			if (!c.tracks().isEmpty()) {
+				return c;
+			}
+		}
+		return null;
+	}
+
 	/** Reads {@code bytes} (UTF-8 JSON), refusing anything past the limits; {@code maxSeconds}: the longest clip allowed. */
 	public static CosmeticAnimation parse(byte[] bytes, double maxSeconds) throws Refused {
 		if (bytes.length > CosmeticLimits.MAX_ANIMATION_BYTES) {

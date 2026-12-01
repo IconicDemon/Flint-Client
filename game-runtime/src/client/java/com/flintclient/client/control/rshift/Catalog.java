@@ -300,7 +300,8 @@ public final class Catalog {
 		GameOptions.IDLE_MINUTES, GameOptions.IDLE_SECONDS, GameOptions.SMOOTH_SHARING, GameOptions.BORDERLESS_FULLSCREEN, GameOptions.HUD_SCALE_STEP, GameOptions.MENU_SIZE, GameOptions.MENU_TRANSPARENCY,
 		GameOptions.MENU_BLUR,
 		GameOptions.MENU_SOUND, GameOptions.FLINT_BADGE, GameOptions.SHARE_PRESENCE, GameOptions.STORE_CAPES, GameOptions.CAPE_ELYTRA,
-		GameOptions.VANILLA_MAIN_MENU);
+		GameOptions.VANILLA_MAIN_MENU, GameOptions.VANILLA_PAUSE, GameOptions.WATERMARK, GameOptions.FRIEND_MESSAGE_NOTICES, GameOptions.FRIEND_NOTICES,
+		GameOptions.QUICK_LOADING_SCREEN);
 
 	/** Parses and resolves a catalog; an unknown module, setting or icon is an error (the test reads the shipped file). */
 	static Catalog read(Reader reader) {
@@ -460,7 +461,7 @@ public final class Catalog {
 			if (panelLook(module)) {
 				List<Row> lookRows = new ArrayList<>();
 				for (SettingDescriptor<?> field : Appearance.FIELDS) {
-					if (!looks.contains(module.id() + "/" + field.id())) {
+					if (!looks.contains(module.id() + "/" + field.id()) && !ownColors(module, field)) {
 						lookRows.add(new Row(titleCase(field.label()), kindOf(field), module, field, false, true));
 					}
 				}
@@ -625,6 +626,16 @@ public final class Catalog {
 	/** Whether {@code module} is drawn in the HUD look ({@link Appearance}): a HUD module that doesn't set its own look. */
 	public static boolean panelLook(ModuleDescriptor module) {
 		return module.hud() && module.boxStyle() == null && !module.drawnByMinecraft() && module.status().usable();
+	}
+
+	/**
+	 * A HUD look field a module's page leaves out because the module's own settings say it more plainly: Music Player's Accent and
+	 * Text choices stand for the look's accent and text colours (their "HUD style" follows the look, so a colour set in the HUD
+	 * editor still shows), and it has no label.
+	 */
+	static boolean ownColors(ModuleDescriptor module, SettingDescriptor<?> field) {
+		return module.id().equals(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID)
+			&& (field == Appearance.TEXT_COLOR || field == Appearance.ACCENT_COLOR || field == Appearance.SHOW_LABEL);
 	}
 
 	/** {@code mod} with none of its rows bound to Flint. */

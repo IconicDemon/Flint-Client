@@ -1,0 +1,652 @@
+package com.flintclient.client.control.rshift;
+
+import static com.flintclient.client.control.rshift.MenuStyle.d;
+
+import com.flintclient.client.FlintLog;
+import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.rshift.MenuStyle.Label;
+import com.flintclient.client.control.rshift.MenuStyle.Type;
+import com.flintclient.client.platform.Faces;
+import com.flintclient.client.platform.MenuHost;
+import com.flintclient.client.platform.PauseHost;
+import com.flintclient.client.render.Canvas;
+import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
+import com.flintclient.client.ui.Motion;
+import com.flintclient.client.ui.kit.KitScreen;
+import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.Pressable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Flint's pause screen, shown in place of Minecraft's pause menu (Esc in a world) while the player keeps it (the default; the
+ * switch at the top right goes to Minecraft's own, whose Flint switch comes back: {@code PauseHost}). The live world behind it,
+ * blurred as the menu blurs it and dimmed, with a faint rise of the theme's accent from the bottom; in the middle Flint's mark and FLINT
+ * CLIENT over Back to Game, Flint Settings (the Right Shift menu), STORE (the accent), Options and Save and Quit to Title
+ * (Disconnect on a server); at the top right the player and Mod Menu, Library, Social, Server List, Partnered Servers and the switch;
+ * at the bottom right Advancements, Statistics, Open to LAN (single player, as Minecraft offers it) and Minecraft Folder.
+ *
+ * <p>Minecraft's own buttons are pressed on Minecraft's own pause menu, laid out out of sight ({@code PauseHost}): Back to
+ * Game, Options, Advancements, Statistics, Open to LAN and Save and Quit behave exactly as Minecraft's (their confirmations, other
+ * mods' hooks), and the screens they open come back here. Other mods' pause buttons (Flashback, Replay Mod, ...) are read from
+ * it too and shown here as themselves, beside this column where they sat by Minecraft's. Same screen on every Minecraft line.
+ * Render thread.
+ */
+public final class FlintPauseScreen extends KitScreen {
+	private final Object vanilla;
+	private final MenuMotion motion = new MenuMotion();
+	private boolean framed;
+	private boolean failed;
+
+	/** Over Minecraft's pause menu {@code vanilla} (laid out out of sight: {@code PauseHost.prepare}), whose buttons it presses. */
+	public FlintPauseScreen(Object vanilla) {
+		super("Game Menu", 320, 200);
+		this.vanilla = vanilla;
+	}
+
+	/** Readied out of sight (MenuRehearsal): drawn as it looks once open. */
+	void rehearsed() {
+		motion.settle();
+		framed = true;
+	}
+
+	// ---------- the actions ----------
+
+	private void vanillaPress(String key) {
+		try {
+			if (!PauseHost.press(vanilla, key) && key.equals(PauseHost.BACK)) {
+				hostShow(null);
+			}
+		} catch (RuntimeException | LinkageError e) {
+			broken(e);
+		}
+	}
+
+	private void open(Object screen) {
+		hostShow(screen);
+	}
+
+	private void toVanilla() {
+		PauseHost.remember(true);
+		hostShow(PauseHost.vanillaScreen());
+	}
+
+	private void broken(Throwable error) {
+		if (!failed) {
+			failed = true;
+			PauseHost.fail(error);
+			try {
+				hostShow(PauseHost.vanillaScreen());
+			} catch (RuntimeException | LinkageError e) {
+				FlintLog.LOGGER.warn("Flint: couldn't show Minecraft's pause menu", e);
+			}
+		}
+	}
+
+	private String vanillaWords(String key, String fallback) {
+		try {
+			String words = PauseHost.label(vanilla, key);
+			if (words == null || words.isBlank()) {
+				return fallback;
+			}
+			// "Options..." reads as a button here without its dots.
+			return words.replace("…", "").replaceAll("\\.+$", "").trim();
+		} catch (RuntimeException | LinkageError e) {
+			return fallback;
+		}
+	}
+
+	private boolean usable(String key) {
+		try {
+			return PauseHost.usable(vanilla, key);
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
+	}
+
+	// ---------- the screen ----------
+
+	@Override
+	protected void build(Node root) {
+		try {
+			root.add(new Page());
+		} catch (RuntimeException | LinkageError e) {
+			broken(e);
+		}
+	}
+
+	@Override
+	protected void layoutContent(float width, float height) {
+		Node root = root();
+		for (int i = 0; i < root.childCount(); i++) {
+			root.child(i).setBounds(0, 0, width, height);
+		}
+	}
+
+	@Override
+	protected int computeUiScale(int windowW, int windowH) {
+		return MenuStyle.apply(windowW, windowH);
+	}
+
+	@Override
+	protected float tooltipScale() {
+		return MenuStyle.tooltipScale();
+	}
+
+	@Override
+	protected TooltipLook tooltipLook() {
+		return MenuStyle.tooltipLook();
+	}
+
+	@Override
+	protected int minecraftFontScale() {
+		return MenuStyle.pixelScale();
+	}
+
+	/** As Minecraft's pause menu: single player stops while it is open. */
+	@Override
+	protected boolean pausesGame() {
+		return true;
+	}
+
+	@Override
+	protected void shown() {
+		super.shown();
+		if (!framed) {
+			motion.open();
+		}
+	}
+
+	@Override
+	protected void initialFocus(boolean keyboard) {
+	}
+
+	/** Escape goes back to the game, as on Minecraft's pause menu. */
+	@Override
+	protected void onEscape() {
+		vanillaPress(PauseHost.BACK);
+	}
+
+	@Override
+	protected void closeRequested() {
+		vanillaPress(PauseHost.BACK);
+	}
+
+	/** The live world, blurred where the menu blurs, dimmed, the accent rising faintly from the bottom. */
+	@Override
+	protected void paintBackdrop(Canvas c) {
+		try {
+			boolean first = !framed;
+			framed = true;
+			MenuStyle.applyTheme(ControlState.settings().menuTheme());
+			motion.advance(first ? 0 : Motion.frameSeconds());
+			float shown = motion.shown();
+			setOpacity(shown);
+			setContentShift(motion.offset(MenuStyle.r(10), MenuStyle.r(6)));
+			if (!hostInWorld()) {
+				hostPaintMenuBackdrop(c);
+				c.frame().nextLayer();
+			}
+			if (MenuHost.menuBlurOn()) {
+				c.frame().blurBehind();
+			}
+			float previous = c.opacity();
+			c.setOpacity(previous * shown);
+			int pw = c.px(hostGuiWidth());
+			int ph = c.px(hostGuiHeight());
+			c.fill(0, 0, pw, ph, MenuStyle.SCRIM);
+			// Every theme shows the world the same (owner round 5: no cream veil in a light theme); FLINT CLIENT reads in light ink.
+			// A soft fall from the top, and the theme's accent rising faintly from the bottom edge: the middle stays the calm centre.
+			c.gradient(0, 0, pw, ph / 3, Palette.withAlpha(0xFF000000, 0.25F), 0x00000000);
+			c.gradient(0, ph * 2 / 3, pw, ph, 0x00000000, Palette.withAlpha(MenuStyle.ACCENT, 0.07F));
+			c.setOpacity(previous);
+		} catch (RuntimeException | LinkageError e) {
+			broken(e);
+		}
+	}
+
+	@Override
+	protected void paint(com.flintclient.client.platform.Frame frame) {
+		if (failed) {
+			com.flintclient.client.ui.FlintFrame.end();
+			return;
+		}
+		try {
+			super.paint(frame);
+		} catch (RuntimeException | LinkageError e) {
+			com.flintclient.client.ui.FlintFrame.end();
+			broken(e);
+		}
+	}
+
+	/** Everything on the screen, laid out over the whole of it. */
+	private final class Page extends Node {
+		private static final float BUTTON_W = 330;
+		private static final float BUTTON_H = 52;
+		private static final float GAP = 12;
+		private static final float MARK = 58;
+		private static final float EDGE = 36;
+		private static final float SQUARE = 48;
+
+		private final Label wordmark = new Label(Type.WORDMARK, "FLINT CLIENT");
+		private final Label wordmarkLarge = new Label(Type.ESC_WORDMARK, "FLINT CLIENT");
+		/** The column a little larger (owner round 5: about 13 %) where the window has room for it; today's size where it hasn't. */
+		static final float GROW = 1.13F;
+		private float grow = GROW;
+
+		/** {@code v} design units at this column's size. */
+		private float g(float v) {
+			return d(v * grow);
+		}
+		private final List<Big> buttons = new ArrayList<>();
+		private final PlayerChip player;
+		private final List<IconTile> icons = new ArrayList<>();
+		private final List<SmallChip> chips = new ArrayList<>();
+		private float chipsWidth = -1;
+
+		Page() {
+			boolean server = PauseHost.onServer();
+			buttons.add(add(new Big(vanillaWords(PauseHost.BACK, "Back to Game"), Glyph.CHEVRON_LEFT, false, () -> vanillaPress(PauseHost.BACK))));
+			buttons.add(add(new Big("Flint Settings", Glyph.SLIDERS, false, () -> MenuHost.openWindow(FlintPauseScreen.this))));
+			buttons.add(add(new Big("STORE", Glyph.STORE, true, () -> com.flintclient.client.ui.FlintScreens.openStore(FlintPauseScreen.this))));
+			buttons.add(add(new Big(vanillaWords(PauseHost.OPTIONS, "Options"), Glyph.GEAR, false, () -> vanillaPress(PauseHost.OPTIONS))));
+			buttons.add(add(new Big(vanillaWords(PauseHost.QUIT, server ? "Disconnect" : "Save and Quit to Title"), server ? Glyph.LEAVE : Glyph.FLOPPY,
+				false, () -> vanillaPress(PauseHost.QUIT))));
+
+			player = add(new PlayerChip());
+			// Owner round 5: Store and Cosmetics left this row (STORE is the big button); Flint's mod menu and the Library came in.
+			// The grid opens Mod Menu's own list of mods when Mod Menu is installed (owner round 6), else Flint's mods page.
+			icons.add(add(new IconTile(Glyph.GRID, "Mod Menu", () -> {
+				Object mods = null;
+				try {
+					mods = PauseHost.modMenuScreen(FlintPauseScreen.this);
+				} catch (RuntimeException | LinkageError e) {
+					FlintLog.LOGGER.warn("Flint: couldn't open Mod Menu's list of mods", e);
+				}
+				if (mods != null) {
+					open(mods);
+					return;
+				}
+				ModMenuScreen.showMods();
+				MenuHost.openWindow(FlintPauseScreen.this);
+			})));
+			if (MenuHost.libraryOffered()) {
+				icons.add(add(new IconTile(Glyph.BOOK_OPEN, "Library", () -> open(new FlintLibraryScreen(FlintPauseScreen.this)))));
+			}
+			icons.add(add(new IconTile(Glyph.COMMENTS, "Social", () -> open(FlintFriendsScreen.friends(FlintPauseScreen.this)))));
+			icons.add(add(new IconTile(Glyph.SERVER, "Server List", () -> open(PauseHost.serverList(FlintPauseScreen.this)))));
+			icons.add(add(new IconTile(Glyph.STAR, "Partnered Servers", () -> open(new FlintDiscoverScreen(FlintPauseScreen.this)))));
+			icons.add(add(new IconTile(Glyph.TOGGLE_ON, "Original Pause Screen", FlintPauseScreen.this::toVanilla)));
+
+			if (usable(PauseHost.ADVANCEMENTS)) {
+				chips.add(add(new SmallChip(vanillaWords(PauseHost.ADVANCEMENTS, "Advancements"), () -> vanillaPress(PauseHost.ADVANCEMENTS))));
+			}
+			if (usable(PauseHost.STATS)) {
+				chips.add(add(new SmallChip(vanillaWords(PauseHost.STATS, "Statistics"), () -> vanillaPress(PauseHost.STATS))));
+			}
+			// Newer Minecraft keeps Open to LAN (and the world's rules) behind World Options.
+			if (usable(PauseHost.WORLD) && !usable(PauseHost.LAN)) {
+				chips.add(add(new SmallChip(vanillaWords(PauseHost.WORLD, "World Options"), () -> vanillaPress(PauseHost.WORLD))));
+			}
+			if (usable(PauseHost.LAN)) {
+				chips.add(add(new SmallChip(vanillaWords(PauseHost.LAN, "Open to LAN"), () -> vanillaPress(PauseHost.LAN))));
+			}
+			chips.add(add(new SmallChip("Screenshots", () -> MenuHost.openFolder("screenshots"))));
+			chips.add(add(new SmallChip("Game Folder", MenuHost::openGameFolder)));
+
+			// Other mods' pause buttons (Flashback, Replay Mod, ...): their real widgets from Minecraft's pause menu laid out out of
+			// sight, shown on this screen as themselves (their own look, icon, tooltip and state), where they sat by Minecraft's
+			// column; a click presses the real one.
+			try {
+				for (Object button : PauseHost.modButtons(vanilla)) {
+					guests.add(button);
+					guestHome.add(com.flintclient.client.compat.McCompat.widgetBox(button));
+				}
+				vanillaColumn = PauseHost.columnBox(vanilla);
+				layer = PauseHost.layer(vanilla);
+				if (layer != null) {
+					FlintLog.LOGGER.info("Flint: pause screen shows Replay Mod's controls as themselves");
+				}
+			} catch (RuntimeException | LinkageError e) {
+				FlintLog.LOGGER.warn("Flint: couldn't read other mods' pause buttons", e);
+				guests.clear();
+				guestHome.clear();
+			}
+			if (!guests.isEmpty()) {
+				FlintLog.LOGGER.info("Flint: pause screen shows {} other mods' button(s) as themselves", guests.size());
+			}
+			FlintPauseScreen.this.hostSetGuests(guests, button -> PauseHost.pressButton(vanilla, button));
+		}
+
+		private float columnHeight() {
+			return g(MARK) + g(40) + buttons.size() * g(BUTTON_H) + (buttons.size() - 1) * g(GAP);
+		}
+
+		/** The buttons' width: the design's, or more when a label needs it (Minecraft's font keeps whole pixels on a small window). */
+		private float buttonW = -1;
+
+		@Override
+		protected void layout() {
+			float cx = x + w / 2;
+			// The top bar: the icons from the right edge, then the player (left out when the window is too narrow for it).
+			float right = x + w - d(EDGE);
+			float iy = y + d(EDGE);
+			for (int i = icons.size() - 1; i >= 0; i--) {
+				icons.get(i).setBounds(right - d(SQUARE), iy, d(SQUARE), d(SQUARE));
+				right -= d(SQUARE) + d(10);
+			}
+			player.setBounds(right - d(PlayerChip.W), iy, d(PlayerChip.W), d(SQUARE));
+			player.setVisible(right - d(PlayerChip.W) >= x + d(EDGE));
+			float chipsTop = layoutChips();
+			// The column: centred on the screen, kept between the top bar and the chips (never over either).
+			float bandTop = iy + d(SQUARE) + d(16);
+			float bandBottom = chipsTop - d(16);
+			// Larger where it fits between the top bar and the chips and across the window (with room for other mods' icons), with
+			// a row under it for Replay Mod's controls when they are there; if even today's size has no room for that row, the
+			// controls go beside the column instead.
+			// With Replay Mod's row under it, the column shrinks a little further on a small window rather than run into the chips.
+			float wasGrow = grow;
+			float reserve = 0;
+			layerBeside = false;
+			float[] sizes = layer != null ? new float[] {GROW, 1.0F, 0.92F, 0.85F, 0.78F} : new float[] {GROW, 1.0F};
+			for (float size : sizes) {
+				grow = size;
+				reserve = layer != null ? g(BUTTON_H) + g(GAP) : 0;
+				boolean wide = size <= 1.0F || g(BUTTON_W) + 4 * g(BUTTON_H + GAP) <= w;
+				if (wide && columnHeight() + reserve <= bandBottom - bandTop) {
+					break;
+				}
+			}
+			bandBottom -= reserve;
+			if (grow != wasGrow) {
+				buttonW = -1;
+			}
+			for (Big button : buttons) {
+				button.large = grow > 1.0F;
+			}
+			float colH = columnHeight();
+			float top = Math.max(bandTop, Math.min(y + (h - colH) / 2, bandBottom - colH));
+			float bw = Math.max(g(BUTTON_W), buttonW);
+			float by = top + g(MARK) + g(40);
+			for (Big button : buttons) {
+				button.setBounds(cx - bw / 2, by, bw, g(BUTTON_H));
+				by += g(BUTTON_H) + g(GAP);
+			}
+			placeGuests(cx - bw / 2, cx + bw / 2);
+		}
+
+		private final List<Object> guests = new ArrayList<>();
+		/** Each guest's box on Minecraft's pause menu (GUI units: x, y, width, height), and that menu's button column. */
+		private final List<int[]> guestHome = new ArrayList<>();
+		private int @org.jspecify.annotations.Nullable [] vanillaColumn;
+		/** Another mod's own layer over Minecraft's pause menu (Replay Mod's controls), or null. */
+		private @org.jspecify.annotations.Nullable Object layer;
+		/** No room under the column at this size: the layer goes right of it, level with its last row. */
+		private boolean layerBeside;
+
+		/**
+		 * Puts the other mods' widgets by this column as they sat by Minecraft's, made to belong: each is scaled so a 20-unit
+		 * widget is exactly this column's row height (as it is beside Minecraft's 20-unit buttons), its Minecraft row
+		 * (24 units apart) maps to this column's row and it is centred on it, the column's own gap from the column, several in one
+		 * row side by side. One right of Minecraft's column goes right of this one, one left goes left; one that sat over it goes
+		 * right, in its row. None leaves the screen.
+		 */
+		private void placeGuests(float left, float right) {
+			int[] v = vanillaColumn;
+			if (v == null) {
+				return;
+			}
+			float k = uiScale() * (float) hostScaledWidth() / Math.max(1, hostWindowWidth());
+			int rows = buttons.size();
+			float rowH = g(BUTTON_H) * k;
+			float gap = g(GAP) * k;
+			float scale = rowH / 20.0F;
+			if (layer != null) {
+				// Replay Mod's controls, at our row height: the layer is drawn as if the GUI scale made its 20-unit buttons our row's
+				// pixels (its layout, drawing and clipping agree that way). It lays them out 4 units under Minecraft's Save and Quit,
+				// centred, so that (hidden) button is moved, in those units, to put them a column gap under this column, centred (or,
+				// with no room there, right of the column, level with its last row).
+				Big last = buttons.get(rows - 1);
+				float px = uiScale();
+				// Replay Mod's clipping reads the GUI scale as a whole number, so the scale is the whole number nearest our row.
+				double layerScale = Math.max(1, Math.round(g(BUTTON_H) * px / 20.0));
+				float gapPx = g(GAP) * px;
+				float centerPx;
+				float topPx;
+				if (layerBeside) {
+					centerPx = right * px + gapPx + (float) (100 * layerScale);
+					topPx = last.y() * px;
+				} else {
+					centerPx = (left + right) / 2 * px;
+					topPx = (last.y() + g(BUTTON_H)) * px + gapPx;
+				}
+				PauseHost.anchorLayer(vanilla, (int) Math.round(centerPx / layerScale), (int) Math.round(topPx / layerScale - 4),
+					(int) Math.ceil(hostWindowWidth() / layerScale), (int) Math.ceil(hostWindowHeight() / layerScale));
+				int real = Math.max(1, hostGuiScale());
+				FlintPauseScreen.this.hostLayerAnchor(Math.round(centerPx / real), Math.round(topPx / real));
+				FlintPauseScreen.this.hostSetLayer(layer, layerScale);
+			}
+			if (guests.isEmpty()) {
+				return;
+			}
+			// Owner round 6 (159-163): exactly one widget per row of this column, in Minecraft's order (top to bottom, then left to
+			// right, as they sat on its pause menu), each side on its own: right of Minecraft's column goes right of this one, left
+			// goes left. They start at the row the first one sat by (moved up when they wouldn't fit below it); more widgets than
+			// rows continue in a second column beside the first, from the top row. A column's widgets line up on their inner edge,
+			// and a widget is never taller than a row.
+			int guiW = hostGuiWidth();
+			StringBuilder where = new StringBuilder();
+			List<Integer> rightSide = new ArrayList<>();
+			List<Integer> leftSide = new ArrayList<>();
+			for (int i = 0; i < guests.size(); i++) {
+				int[] home = guestHome.get(i);
+				(home[0] + home[2] <= v[0] ? leftSide : rightSide).add(i);
+			}
+			for (List<Integer> side : List.of(rightSide, leftSide)) {
+				if (side.isEmpty()) {
+					continue;
+				}
+				boolean onLeft = side == leftSide;
+				side.sort((a, b) -> {
+					int[] ha = guestHome.get(a);
+					int[] hb = guestHome.get(b);
+					int byRow = Integer.compare(ha[1] + ha[3] / 2, hb[1] + hb[3] / 2);
+					return byRow != 0 ? byRow : onLeft ? Integer.compare(hb[0], ha[0]) : Integer.compare(ha[0], hb[0]);
+				});
+				int[] first = guestHome.get(side.get(0));
+				int firstRow = Math.clamp(Math.round((first[1] + first[3] / 2.0F - v[1] - 10) / 24.0F), 0, rows - 1);
+				int start = side.size() >= rows ? 0 : Math.min(firstRow, rows - side.size());
+				float edge = onLeft ? left * k - gap : right * k + gap;
+				float columnWidth = 0;
+				for (int n = 0; n < side.size(); n++) {
+					int i = side.get(n);
+					int[] home = guestHome.get(i);
+					float s = Math.min(scale, rowH / Math.max(1, home[3]));
+					float gw = home[2] * s;
+					float gh = home[3] * s;
+					int row = n < rows ? start + n : (n - rows) % rows;
+					if (n > 0 && n % rows == 0) {
+						// The next column, beside the last one.
+						edge += onLeft ? -(columnWidth + gap) : columnWidth + gap;
+						columnWidth = 0;
+					}
+					columnWidth = Math.max(columnWidth, gw);
+					float tx = onLeft ? edge - gw : edge;
+					tx = Math.clamp(tx, 2, Math.max(2, guiW - gw - 2));
+					Big b = buttons.get(row);
+					float ty = (b.y() + g(BUTTON_H) / 2) * k - gh / 2;
+					FlintPauseScreen.this.hostPlaceGuest(i, tx, ty, s);
+					where.append(' ').append(Math.round(tx)).append(',').append(Math.round(ty)).append(" row ").append(row).append(" x").append(s);
+				}
+			}
+			if (!where.toString().equals(lastPlaced)) {
+				lastPlaced = where.toString();
+				FlintLog.LOGGER.info("Flint: other mods' pause buttons at{} (row {} GUI units)", lastPlaced, rowH);
+			}
+		}
+
+		private String lastPlaced = "";
+
+		/** The chips from the bottom right, right to left, a row higher when one is full; returns the top of the highest row. */
+		private float layoutChips() {
+			float left = x + d(EDGE);
+			float right = x + w - d(EDGE);
+			float rowY = y + h - d(EDGE) - d(SmallChip.H);
+			float at = right;
+			boolean rowEmpty = true;
+			for (int i = chips.size() - 1; i >= 0; i--) {
+				SmallChip chip = chips.get(i);
+				float cw = Math.min(chip.measured > 0 ? chip.measured : d(130), right - left);
+				if (!rowEmpty && at - cw < left) {
+					rowY -= d(SmallChip.H) + d(8);
+					at = right;
+				}
+				chip.setBounds(at - cw, rowY, cw, d(SmallChip.H));
+				at -= cw + d(10);
+				rowEmpty = false;
+			}
+			return rowY;
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			// The chips are as wide as their words, the buttons as their longest label needs (measured here, laid out again when
+			// the font or the size changes them).
+			float total = 0;
+			for (SmallChip chip : chips) {
+				chip.measured = chip.label.width(c) + d(18) * 2;
+				total += chip.measured;
+			}
+			float widest = 0;
+			for (Big button : buttons) {
+				widest = Math.max(widest, button.needed(c));
+			}
+			if (Math.abs(total - chipsWidth) > 0.01F || Math.abs(widest - buttonW) > 0.01F) {
+				chipsWidth = total;
+				buttonW = widest;
+				layout();
+			}
+			// Flint's mark and FLINT CLIENT, centred over the buttons.
+			float cy = buttons.get(0).y() - g(40) - g(MARK) / 2;
+			int markH = Math.max(1, c.px(g(MARK)));
+			Label wordmark = grow > 1.0F ? wordmarkLarge : this.wordmark;
+			float markW = com.flintclient.client.render.MaskAtlas.markWidth(markH) / (float) c.scale();
+			float wordW = wordmark.width(c);
+			float rowW = markW + g(18) + wordW;
+			float left = x + (w - rowW) / 2;
+			c.mark(c.px(left), c.px(cy) - markH / 2, markH, 1.0F);
+			MenuStyle.text(c, wordmark, left + markW + g(18), cy, MenuStyle.theme().look().light() ? 0xFFF7F4EF : MenuStyle.TEXT);
+		}
+	}
+
+	/** A wide button with an icon before its label: Back to Game, Flint Settings, STORE (primary: the accent), Options, Quit. */
+	private static final class Big extends Pressable {
+		private final Label normal;
+		private final Label larger;
+		private final Glyph icon;
+		private final boolean primary;
+		/** Drawn at the larger column size ({@link Page#GROW}). */
+		boolean large;
+
+		Big(String text, Glyph icon, boolean primary, Runnable action) {
+			super(action);
+			this.normal = new Label(Type.HUB_BUTTON, text);
+			this.larger = new Label(Type.ESC_BUTTON, text);
+			this.icon = icon;
+			this.primary = primary;
+			name(primary ? text.charAt(0) + text.substring(1).toLowerCase(Locale.ROOT) : text);
+		}
+
+		/** The width its icon and label need with room either side. */
+		float needed(Canvas c) {
+			float k = large ? Page.GROW : 1.0F;
+			return d(18 * k) + d(12 * k) + label().width(c) + d(28 * k) * 2;
+		}
+
+		private Label label() {
+			return large ? larger : normal;
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			float rad = MenuStyle.radius();
+			// Under the pointer it lifts 2 px over a soft shadow (the hover eases with the kit's motion), and settles when pressed.
+			float lift = d(2) * hover * (1 - press);
+			float top = y - lift;
+			if (hover > 0.01F) {
+				MenuStyle.box(c, x + d(1), y + d(2), w - d(2), h, rad, Palette.withAlpha(0xFF000000, 0.28F * hover));
+			}
+			if (primary) {
+				MenuStyle.button(c, x, top, w, h, true, hover, press);
+			} else {
+				MenuStyle.block(c, x, top, w, h, rad, hover, 0);
+				MenuStyle.pressed(c, x, top, w, h, rad, press);
+			}
+			int ink = primary ? MenuStyle.ON_ACCENT : MenuStyle.ROW_TEXT;
+			float k = large ? Page.GROW : 1.0F;
+			Label label = label();
+			float iconSize = d(18 * k);
+			float total = iconSize + d(12 * k) + label.width(c);
+			float left = x + (w - total) / 2;
+			icon.draw(c, left + iconSize / 2, top + h / 2, iconSize, primary ? ink : Palette.lerp(ink, MenuStyle.ACCENT, hover * 0.85F));
+			MenuStyle.text(c, label, left + iconSize + d(12 * k), top + h / 2, ink);
+			MenuStyle.focusRing(c, x, top, w, h, rad, focus);
+		}
+	}
+
+	/** One of the small chips at the bottom right (Advancements, Statistics, Open to LAN, Minecraft Folder). */
+	private static final class SmallChip extends Pressable {
+		static final float H = 34;
+		final Label label;
+		float measured;
+
+		SmallChip(String text, Runnable action) {
+			super(action);
+			this.label = new Label(Type.CHIP, text);
+			name(text);
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			float rad = MenuStyle.radius();
+			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
+			MenuStyle.pressed(c, x, y, w, h, rad, press);
+			int ink = Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, Math.max(hover, focus) * 0.8F + 0.25F);
+			MenuStyle.centered(c, label, x + w / 2, y + h / 2 + d(0.75F), ink, w - d(12));
+			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
+		}
+	}
+
+	/** The player the game plays as: their face and name, on a block as tall as the icons beside it. */
+	private static final class PlayerChip extends Node {
+		static final float W = 220;
+		private final Label name = new Label(Type.PILL, "");
+
+		PlayerChip() {
+			name("Playing as " + Faces.ownName());
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			name.set(Faces.ownName().toUpperCase(Locale.ROOT));
+			float rad = MenuStyle.radius();
+			MenuStyle.block(c, x, y, w, h, rad, 0, 0);
+			// Skin pixels stay sharp only at whole multiples of the 8-pixel face.
+			int avatar = Math.max(8, Math.round(c.px(d(30)) / 8.0F) * 8);
+			int ax = c.px(x + d(10));
+			int ay = c.px(y + h / 2) - avatar / 2;
+			Faces.own(c.frame(), ax, ay, avatar);
+			float textX = (ax + avatar) / (float) c.scale() + d(12);
+			TextLine line = name.line();
+			c.text(line, c.px(textX), c.baselineFor(line, c.px(y + h / 2)), MenuStyle.TEXT, c.px(x + w - d(12) - textX));
+		}
+	}
+
+	/** For other code that wants to know whether a screen object is Flint's pause screen. */
+	public static boolean is(@Nullable Object screen) {
+		return screen instanceof FlintPauseScreen;
+	}
+}

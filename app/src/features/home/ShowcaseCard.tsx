@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { useT } from "../../lib/i18n";
 import { liveSlides, nextIndex, rotation, type Slide } from "../../lib/showcase";
 import { knownPicture, openSlide, slidePicture, useShowcase } from "../../lib/showcaseFeed";
-import { sound } from "../../lib/sound";
 import { onWindowMinimized } from "../../lib/windowFocus";
 import { Icon } from "../../ui/Icon";
 
@@ -82,7 +81,6 @@ export function ShowcaseCard({ active }: { active: boolean }) {
   if (!current) return null;
 
   const open = (slide: Slide) => {
-    sound.play("tap");
     void openSlide(slide);
   };
 

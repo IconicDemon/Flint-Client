@@ -198,3 +198,45 @@ export function chatItems(messages: (ChatMessage | PendingMessage)[], me: string
 }
 
 export { isPending };
+
+/** The chat renders the newest `CHAT_WINDOW` rows; scrolling up reveals `CHAT_WINDOW_STEP` more at a time. */
+export const CHAT_WINDOW = 80;
+export const CHAT_WINDOW_STEP = 30;
+/** `firstKey` for "everything from the top" (after an older page loads). */
+export const WINDOW_TOP = "\0top";
+
+/**
+ * Where the rendered rows start. `firstKey` is the row the window was pinned to (null: not yet): it stays put as new
+ * messages arrive below and older ones load above, so nothing on screen moves; there are always at least `size` rows
+ * when the chat has them.
+ */
+export function windowStart(items: { key: string }[], firstKey: string | null, size = CHAT_WINDOW): number {
+  const newest = Math.max(0, items.length - size);
+  if (firstKey === WINDOW_TOP) return 0;
+  const at = firstKey === null ? -1 : items.findIndex((item) => item.key === firstKey);
+  return at < 0 ? newest : Math.min(at, newest);
+}
+
+/** Same look, same row: a chat row re-renders only when what it shows changed. */
+export function sameChatRow(a: ChatItem, b: ChatItem): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  if (a.type === "day" || b.type === "day") return a.type === "day" && b.type === "day" && dayOf(a.at) === dayOf(b.at);
+  const x = a.message;
+  const y = b.message;
+  return (
+    a.mine === b.mine &&
+    a.first === b.first &&
+    a.last === b.last &&
+    x.body === y.body &&
+    x.sensitive === y.sensitive &&
+    x.at === y.at &&
+    isPending(x) === isPending(y) &&
+    (!isPending(x) || x.failed === (y as PendingMessage).failed)
+  );
+}
+
+/** Same look, same row: a friend in the list re-renders only when what it shows changed. */
+export function sameFriend(a: Friend, b: Friend): boolean {
+  return a === b || (a.uuid === b.uuid && a.name === b.name && a.status === b.status && a.inGame === b.inGame && a.lastSeen === b.lastSeen && a.pinned === b.pinned && a.unread === b.unread);
+}

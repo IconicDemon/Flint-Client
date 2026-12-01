@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
  */
 class ModulesTest {
 	private static Modules modules;
+	/** Render and camera tweaks 1.8.9 got in round 13. */
+	private static final List<String> R13_RENDER = Arrays.asList("fov_changer", "overlay", "weather_changer", "damage_tint", "fog_customizer", "camera", "particle_changer", "snaplook", "auto_perspective", "autohide_hud", "chunk_borders", "hitbox", "titles", "boss_bar", "2d_items");
 
 	@BeforeAll
 	static void make() {
@@ -46,8 +48,55 @@ class ModulesTest {
 		expected.add(com.flintclient.client.control.model.mods.HudMods.TntCountdown.ID);
 		expected.add(com.flintclient.client.control.model.mods.MoreMods.Subtitles.ID);
 		expected.add(com.flintclient.client.control.model.mods.VisualMods.ViewModel.ID);
+		expected.add(com.flintclient.client.control.model.mods.StreamerMods.StreamerMode.ID);
+		expected.add(com.flintclient.client.control.model.mods.VisualMods.VisualPolish.ID);
+		if (com.flintclient.client.FlintFeatures.RECAP) {
+			expected.add(com.flintclient.client.control.model.mods.ClipMods.Recap.ID);
+		}
+		// GUI Scale (half steps): GuiScale189 scales, this backend gives it its card (round 13: it had none, so 1.8.9 hid it).
+		expected.add(com.flintclient.client.control.model.mods.VisualMods.GuiScale.ID);
+		expected.add("auto_text");
+		expected.add("backups");
+		expected.add("cull_logs");
+		expected.add("death_info");
+		expected.add("item_despawn");
+		expected.add("reconnect");
+		expected.add("better_sounds");
+		expected.add("menu_blur");
+		expected.add("drop_prevention");
+		expected.add("discord");
+		expected.add("scrollable_tooltips");
+		expected.add("player_model");
+		expected.add("pack_display");
+		expected.add("item_info");
+		expected.add("damage_indicator");
+		expected.add("jump_reset");
+		expected.add("block_indicator");
+		expected.add("horse_stats");
+		expected.add("potion_counter");
+		expected.add("playtime");
+		expected.add("tps");
+		expected.add("stopwatch");
+		expected.add("momentum");
+		expected.add("mousestrokes");
+		expected.add("server_address");
+		expected.add("height_limit");
+		expected.add("memory_usage");
+		expected.add("view_angles");
+		expected.add("3d_skins");
+		expected.add("wavy_capes");
+		expected.add("glint");
+		expected.add("chat");
+		expected.add("tab_editor");
+		expected.add("color_saturation");
+		expected.add("time_changer");
+		expected.add("hypixel");
+		expected.addAll(R13_RENDER);
+		// The small HUD modules of 1.0.5.
+		expected.addAll(Arrays.asList("battery", "custom_text", "chunk_counter", "entity_counter", "weather_display", "block_above", "hud_shape",
+			"analog_clock", "ender_chest", "player_head", "inventory", "lyrics"));
 		assertEquals(expected, ids);
-		assertEquals(29, modules.all().size());
+		assertEquals((com.flintclient.client.FlintFeatures.RECAP ? 81 : 80) + R13_RENDER.size(), modules.all().size());
 		assertEquals(modules.byId("fps"), modules.byId("fps"));
 		assertEquals("animations", modules.byId("hitcolor").id, "an old 1.8.9 id still finds its mod");
 	}
@@ -71,6 +120,17 @@ class ModulesTest {
 			assertFalse(m.name.isEmpty());
 		}
 		assertEquals("Custom Crosshair", modules.crosshair.name, "the catalog's card name");
+	}
+
+	/** Each mod's picture name is its card's (the shared menu draws {@code textures/mods/<card key>.png}), and the file ships. */
+	@Test
+	void eachPictureIsItsCardsAndExists() {
+		for (Module m : modules.all()) {
+			Catalog.Mod card = Catalog.get().modFor(m.id);
+			assertNotNull(card, m.id + " has a card");
+			assertEquals(card.key(), m.picture, m.id + "'s picture is its card's");
+			assertNotNull(ModulesTest.class.getResource("/assets/flintclient/textures/mods/" + m.picture + ".png"), m.picture + ".png ships");
+		}
 	}
 
 	@Test

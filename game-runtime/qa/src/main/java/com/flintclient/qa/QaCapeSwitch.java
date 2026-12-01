@@ -55,6 +55,11 @@ public final class QaCapeSwitch {
 		}
 		frames++;
 		String id = cape(player.getSkin());
+		if (id.equals("unknown")) {
+			// A remapped Minecraft (1.21.x, 1.19.x): its skin's methods aren't these names at run time. Flint's Store capes say
+			// what the cape layer gets for this player instead.
+			id = flintCape(player.getUUID());
+		}
 		boolean flint = id.contains("store-capes/");
 		if (flint) {
 			if (seenFlint && pendingGap > 0) {
@@ -83,6 +88,21 @@ public final class QaCapeSwitch {
 			}
 		}
 		return "unknown";
+	}
+
+	/** The Store cape Flint hands out for {@code player} now (the texture's name), or "none". */
+	private static String flintCape(java.util.UUID player) {
+		try {
+			Object capes = Class.forName("com.flintclient.client.control.feature.StoreCapes").getMethod("shared").invoke(null);
+			Object texture = capes == null ? null : capes.getClass().getMethod("texture", java.util.UUID.class).invoke(capes, player);
+			if (texture == null) {
+				return "none";
+			}
+			Object id = texture.getClass().getMethod("id").invoke(texture);
+			return "store-capes:" + id;
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			return "unknown";
+		}
 	}
 
 	public static String end(String name) throws Exception {

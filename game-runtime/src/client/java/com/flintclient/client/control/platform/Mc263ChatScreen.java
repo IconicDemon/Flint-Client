@@ -2,6 +2,7 @@ package com.flintclient.client.control.platform;
 
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.control.feature.ChatCalculator;
+import com.flintclient.client.control.feature.ChatDrafts;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.UtilityMods;
@@ -51,6 +52,10 @@ public final class Mc263ChatScreen {
 	private static int searchRight;
 	/** The function or constant name the calculator would finish with Tab, or "". */
 	private static String completion = "";
+	/** Keep unsent text: what was typed and not sent, for the next time chat opens. */
+	private static final ChatDrafts DRAFTS = new ChatDrafts();
+	/** The open chat's text box (null: chat isn't open), read when it closes. */
+	private static @Nullable EditBox openInput;
 
 	private Mc263ChatScreen() {
 	}
@@ -65,9 +70,11 @@ public final class Mc263ChatScreen {
 		search = null;
 		tabsDrawn = 0;
 		hinting = false;
+		openInput = input;
 		if (!on()) {
 			return;
 		}
+		restoreDraft(input);
 		try {
 			Font font = Minecraft.getInstance().font;
 			EditBox box = new EditBox(font, width - SEARCH_WIDTH - 2, height - 14 - ROW_HEIGHT - 1, SEARCH_WIDTH - 4, ROW_HEIGHT,
@@ -86,6 +93,11 @@ public final class Mc263ChatScreen {
 
 	/** The chat screen closed: a search ends with it (the tab stays). */
 	public static void closed() {
+		EditBox input = openInput;
+		openInput = null;
+		if (input != null) {
+			keepDraft(input.getValue());
+		}
 		search = null;
 		searchFocused = false;
 		completion = "";
@@ -235,18 +247,78 @@ public final class Mc263ChatScreen {
 					}
 				}
 			}
-			return copy(event);
+			return Mc263ChatShot.click(event) || copy(event);
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			return false;
 		}
 	}
 
+	private static boolean draftsOn() {
+		return on() && Mods.state(CHAT).bool(UtilityMods.Chat.DRAFTS);
+	}
+
+	/** Chat opened: the text left in it last time, when it opened empty (T) or as a command ("/") and that text was one. */
+	private static void restoreDraft(EditBox input) {
+		try {
+			if (!draftsOn()) {
+				DRAFTS.clear();
+				return;
+			}
+			String text = DRAFTS.restore(input.getValue());
+			if (text != null) {
+				input.setValue(text);
+			}
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+		}
+	}
+
+	/** Chat closed with {@code text} in its box: kept for next time (unless it was just sent). */
+	private static void keepDraft(String text) {
+		try {
+			if (draftsOn()) {
+				DRAFTS.closed(text, Util.getMillis());
+			}
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+		}
+	}
+
+	/**
+	 * Escape pressed in the game, outside chat: true when it is the second Escape right after the one that closed chat with
+	 * text kept. That text is then discarded, a popup says so, and the key opens nothing.
+	 */
+	public static boolean secondEscape() {
+		try {
+			if (!draftsOn() || DRAFTS.draft().isEmpty() || !Mc263Features.keyHeld("key.keyboard.escape")
+				|| !DRAFTS.secondEscape(Util.getMillis())) {
+				return false;
+			}
+			Mc263NoticeToast.show("Unsent chat text cleared");
+			return true;
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+			return false;
+		}
+	}
+
+	/** The pointer's GUI coordinate {@code value} as the chat screen draws with it: off chat while a message's picture is taken. */
+	public static int pointer(int value) {
+		return Mc263ChatShot.busy() ? -10_000 : value;
+	}
+
+	/** For the QA tours: the text kept, what the open chat's box holds, and whether chat is peeked open or a picture is under way. */
+	public static String qaProbe() {
+		EditBox input = openInput;
+		return "draft='" + DRAFTS.draft() + "' input='" + (input == null ? "-" : input.getValue()) + "' peeking=" + Mc263Chat.peeking()
+			+ " lines=" + com.flintclient.client.compat.McCompat.hud().getChat().getLinesPerPage() + " shot=" + Mc263ChatShot.busy();
+	}
+
 	/** Copy on click: the message under the pointer to the clipboard. */
 	private static boolean copy(MouseButtonEvent event) {
 		int mode = Mods.state(CHAT).option(UtilityMods.Chat.COPY);
-		// SDL numbers mouse buttons from 1: 3 is the right button.
-		if (mode == 0 || event.button() != 3 || mode == 1 && !event.hasControlDown()) {
+		if (mode == 0 || event.button() != InputConstants.MOUSE_BUTTON_RIGHT || mode == 1 && !event.hasControlDown()) {
 			return false;
 		}
 		GuiMessage message = Mc263Chat.messageAt(event.x(), event.y());
@@ -267,6 +339,9 @@ public final class Mc263ChatScreen {
 		try {
 			ModuleState chat = Mods.state(CHAT);
 			EditBox box = search;
+			if (event.isEscape() && !searchFocused) {
+				DRAFTS.escape(Util.getMillis());
+			}
 			if (searchFocused && box != null) {
 				if (event.isEscape() || event.isConfirmation()) {
 					leaveSearch(input);
@@ -282,6 +357,9 @@ public final class Mc263ChatScreen {
 				focusSearch(input);
 				return true;
 			}
+			if (event.isConfirmation() && event.hasShiftDown() && chat.bool(UtilityMods.Chat.SHIFT_ENTER) && sendAndStay(input)) {
+				return true;
+			}
 			if (tabsShown() && is(chat.text(UtilityMods.Chat.TAB_KEY), event)) {
 				Mc263Chat.selectTab(Mc263Chat.tab() + 1);
 				return true;
@@ -295,6 +373,23 @@ public final class Mc263ChatScreen {
 			GUARD.fail(e);
 			return false;
 		}
+	}
+
+	/**
+	 * Shift+Enter: the line is sent as Enter sends it (history, commands, the calculator), and chat stays open with an empty
+	 * box for the next one. False (Enter goes on as usual) when there is nothing to send.
+	 */
+	private static boolean sendAndStay(EditBox input) {
+		String line = input.getValue();
+		if (line.isBlank() || !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen screen)) {
+			return false;
+		}
+		screen.handleChatInput(line, true);
+		if (Minecraft.getInstance().gui.screen() == screen) {
+			input.setValue("");
+			com.flintclient.client.compat.McCompat.hud().getChat().resetChatScroll();
+		}
+		return true;
 	}
 
 	/** Whether {@code event} is the key saved as {@code name} ("key.keyboard.f"). */
@@ -346,7 +441,33 @@ public final class Mc263ChatScreen {
 	private static boolean hinting;
 
 	/** A line sent from chat: a sum is worked out and shown in your chat instead of being sent. True when it was. */
+	/** The last line Chat Shortcuts changed, as typed and as sent (render thread). */
+	private static @org.jspecify.annotations.Nullable String typed;
+	private static @org.jspecify.annotations.Nullable String expanded;
+
+	/** Chat Shortcuts: the message as it is sent, its shortcuts grown into their text (as typed when none apply or Chat is off). */
+	public static String shortcuts(String line) {
+		if (line == null || !on()) {
+			return line;
+		}
+		try {
+			String sent = com.flintclient.client.control.feature.ChatShortcuts.expand(line, Mods.state(CHAT).text(UtilityMods.Chat.SHORTCUTS));
+			if (!sent.equals(line)) {
+				// Keep unsent text compares the box with what was sent: that is the line as typed.
+				typed = line;
+				expanded = sent;
+			}
+			return sent;
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+			return line;
+		}
+	}
+
 	public static boolean submit(String line, boolean toHistory) {
+		DRAFTS.sent(typed != null && line.equals(expanded) ? typed : line);
+		typed = null;
+		expanded = null;
 		String text = line.strip();
 		if (!on() || !Mods.state(CHAT).bool(UtilityMods.Chat.CALC) || !ChatCalculator.isSum(text)) {
 			return false;

@@ -97,6 +97,8 @@ export function isEquipped(inventory: StoreInventory | null | undefined, item: S
 /** How an item came to the account, as an icon on its card: a Discord reward, a gift, or nothing to say. */
 export type ItemSource = "discord" | "gift" | "creator" | "event" | null;
 export function itemSource(item: StoreItem): ItemSource {
+  // A creator's own cosmetic is simply theirs: no badge.
+  if (item.ownCreation) return null;
   const via = item.obtainedVia ?? "";
   if (via.startsWith("discord_") || item.source === "reward") return "discord";
   if (item.gift || via === "admin_gift") return "gift";
@@ -119,6 +121,35 @@ export function wheelWith(wheel: readonly (string | null)[], place: number, id: 
   const next = wheelOf({ emotes: [...wheel] } as StoreInventory);
   if (place >= 0 && place < EMOTE_SLOTS) next[place] = id;
   return next;
+}
+
+export type WheelEdit = (wheel: (string | null)[]) => (string | null)[];
+
+/**
+ * Wheel saves one at a time, each edit made on the wheel as last asked for (not the Store's last answer): quick edits
+ * add up instead of undoing each other, and edits made while a save is out are sent together once it is back. The
+ * promise an edit answers settles when the wheel it is in has been sent (and nothing newer is waiting).
+ */
+export function createWheelSaver(current: () => (string | null)[], send: (wheel: (string | null)[]) => Promise<void>) {
+  let wanted: (string | null)[] | null = null;
+  let running: Promise<void> | null = null;
+  const drain = async () => {
+    while (wanted) {
+      const wheel = wanted;
+      try {
+        await send(wheel);
+      } catch {
+        // The sender says why; the next edit starts from what was asked.
+      }
+      if (wanted === wheel) wanted = null;
+    }
+    running = null;
+  };
+  return (edit: WheelEdit): Promise<void> => {
+    wanted = edit(wanted ?? current());
+    if (!running) running = drain();
+    return running;
+  };
 }
 
 /** The first empty place, else the selected one. */

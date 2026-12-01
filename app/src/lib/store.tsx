@@ -71,10 +71,13 @@ export function StoreProvider({ info, children }: { info: AppInfo; children: Rea
   // "Running" must never outlast the game. Merged by sequence number as above.
   const refreshStates = useCallback(async () => {
     const live = await api.profileStates();
-    setStates((prev) => ({
-      ...prev,
-      ...Object.fromEntries(Object.entries(live).map(([id, fetched]) => [id, prev[id] && seqOf(prev[id]) > seqOf(fetched) ? prev[id] : fetched])),
-    }));
+    setStates((prev) => {
+      const next = Object.entries(live).map(([id, fetched]) => [id, prev[id] && seqOf(prev[id]) > seqOf(fetched) ? prev[id] : fetched] as const);
+      // Nothing new (the usual answer, on every return to the window and every 5 s while a game runs): the same object,
+      // so nothing that reads the states renders again.
+      if (next.every(([id, state]) => prev[id] === state || JSON.stringify(prev[id]) === JSON.stringify(state))) return prev;
+      return { ...prev, ...Object.fromEntries(next) };
+    });
   }, []);
 
   // When Flint comes back to the front.
@@ -105,7 +108,7 @@ export function StoreProvider({ info, children }: { info: AppInfo; children: Rea
     const offState = subscribe<ProfileState>("profile-state", (state) => {
       setStates((prev) => (prev[state.profileId] && seqOf(prev[state.profileId]) > seqOf(state) ? prev : { ...prev, [state.profileId]: state }));
       if (state.state === "ready" || state.state === "running") {
-        void api.profiles().then((r) => setProfiles(r.profiles));
+        void api.profiles().then((r) => setProfiles(r.profiles)).catch(() => {});
       }
     });
     const offJobs = subscribe<Job>("job", (job) => {
@@ -203,8 +206,14 @@ export function StoreProvider({ info, children }: { info: AppInfo; children: Rea
 
   const switchAccount = useCallback(async (uuid: string) => {
     setActiveUuid(uuid);
-    await api.setActiveAccount(uuid);
-  }, []);
+    try {
+      await api.setActiveAccount(uuid);
+    } catch {
+      // Refused (that account was signed out meanwhile, e.g. from a game): show the accounts as they really are instead of
+      // a wrong active one. Every caller fires and forgets, so nothing else would handle the error.
+      await reloadAccounts().catch(() => {});
+    }
+  }, [reloadAccounts]);
 
   const value = useMemo<Store>(() => {
     const activeAccount = accounts.find((a) => a.uuid === activeUuid) ?? null;

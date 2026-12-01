@@ -8,14 +8,17 @@
 //!   declare (a mod added by hand) and, for packs, by name.
 //! - An install is the Library's own: planned with its dependencies (`resolve`), every file downloaded and checked
 //!   (`install_batch_as`), recorded in the profile's manifest, shown as a job in the launcher. While the game runs, packs go
-//!   in live and are NOT turned on (the player turns them on in Minecraft's or Iris' screen); a mod goes in as a new file.
-//!   Fabric can't load a mod into a running game (its mixins, access wideners, resources and entrypoints are fixed when the
-//!   game starts), so Instant Swap (`swap.rs`) has a game with the new mods take over when the Library closes.
+//!   in live and are NOT turned on (the player turns them on in Minecraft's or Iris' screen); a mod goes in as a new file and
+//!   applies at the next start (owner, 1.0.5: no second game, no swap). Fabric can't load a mod into a running game (its
+//!   mixins, access wideners, resources and entrypoints are fixed when the game starts). The Library offers Restart now
+//!   (`swap.rs`), once a session in a pop-up and then in its header.
 //! - Removing a pack while the game runs is live (`remove_items`). A mod the running game has loaded is never touched
-//!   (Windows keeps it locked, and the game uses it): it's marked in [`PENDING`], left out of the game Instant Swap starts,
-//!   and deleted once the old game has ended (or before the next launch).
+//!   (Windows keeps it locked, and the game uses it): it's marked in [`PENDING`] and deleted once the game has ended (or
+//!   before the next launch). A mod added while this game runs ([`added_names`]) was never loaded by it, so it goes at once.
 //! - Pictures: an icon by its address from a search, only from Modrinth's and CurseForge's picture hosts, at most 1 MB,
-//!   without redirects; a WebP comes back as a small PNG (the game reads PNG and JPEG). Kept for the session, a few at most.
+//!   without redirects; a WebP comes back as a small PNG (the game reads PNG and JPEG). A search's icons are fetched as its
+//!   hits go to the game, six at a time and in order (the game draws the first ones first), and kept in memory for the
+//!   session and on disk (`cache/library-art`, the least recently used going past 600).
 
 use super::*;
 use std::collections::VecDeque;
@@ -33,6 +36,37 @@ const MAX_ART: usize = 1024 * 1024;
 const ART_SIZE: u32 = 96;
 const ART_KEPT: usize = 160;
 const PAGE: u32 = 24;
+
+/// The mods put into each profile while its game runs (from the in-game Library or the launcher's): that game hasn't loaded
+/// them, so they apply at its next start, and taking one out again deletes it at once. Forgotten when the game ends.
+fn added() -> &'static Mutex<HashMap<String, HashSet<String>>> {
+    static ADDED: OnceLock<Mutex<HashMap<String, HashSet<String>>>> = OnceLock::new();
+    ADDED.get_or_init(Default::default)
+}
+
+/// A mod file just went into the profile while its game runs.
+pub fn note_added(profile_id: &str, file_name: &str) {
+    added().lock().unwrap().entry(profile_id.to_owned()).or_default().insert(file_name.to_owned());
+}
+
+/// The mods put in while the profile's game runs (they apply at its next start).
+pub fn added_names(profile_id: &str) -> HashSet<String> {
+    added().lock().unwrap().get(profile_id).cloned().unwrap_or_default()
+}
+
+fn forget_added(profile_id: &str, file_name: Option<&str>) {
+    let mut all = added().lock().unwrap();
+    match file_name {
+        Some(name) => {
+            if let Some(set) = all.get_mut(profile_id) {
+                set.remove(name);
+            }
+        }
+        None => {
+            all.remove(profile_id);
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -70,8 +104,24 @@ fn key(text: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 struct Have {
     file_name: String,
+    /// Waiting to be removed at the next start.
     pending: bool,
+    /// Put in while the game runs: it applies at the next start.
+    added: bool,
     enabled: bool,
+}
+
+impl Have {
+    /// What the game's card says: "removed" or "added" (both apply after a restart), else "installed".
+    fn state(&self) -> &'static str {
+        if self.pending {
+            "removed"
+        } else if self.added {
+            "added"
+        } else {
+            "installed"
+        }
+    }
 }
 
 /// What the profile has of each kind, by every name a hit may be matched with.
@@ -80,6 +130,7 @@ struct Present {
     by: HashMap<String, Have>,
     counts: HashMap<&'static str, usize>,
     pending: usize,
+    added: usize,
 }
 
 impl Present {
@@ -113,6 +164,7 @@ pub fn pending_names(state: &AppState, profile_id: &str) -> HashSet<String> {
 fn present(state: &AppState, profile_id: &str) -> CmdResult<Present> {
     let listed = list_content(state, profile_id)?;
     let pending = pending_names(state, profile_id);
+    let added = if livepacks::running(state, profile_id) { added_names(profile_id) } else { HashSet::new() };
     let jars: HashMap<String, crate::perfcore::ModJar> = crate::perfcore::scan_mods(&state.paths.profile_dir(profile_id).join("mods")).into_iter().map(|j| (j.file.clone(), j)).collect();
     let manifest = load(state, profile_id);
     let mut out = Present::default();
@@ -121,9 +173,16 @@ fn present(state: &AppState, profile_id: &str) -> CmdResult<Present> {
         out.counts.insert(kind, items.len());
         for item in items {
             let file = item["fileName"].as_str().unwrap_or_default().to_owned();
-            let have = Have { pending: kind == "mod" && pending.contains(&file), enabled: item["enabled"].as_bool() != Some(false), file_name: file.clone() };
+            let have = Have {
+                pending: kind == "mod" && pending.contains(&file),
+                added: kind == "mod" && added.contains(&file),
+                enabled: item["enabled"].as_bool() != Some(false),
+                file_name: file.clone(),
+            };
             if have.pending {
                 out.pending += 1;
+            } else if have.added {
+                out.added += 1;
             }
             let mut names: Vec<String> = Vec::new();
             if let Some(id) = item["projectId"].as_str().filter(|s| !s.is_empty()) {
@@ -149,7 +208,7 @@ fn present(state: &AppState, profile_id: &str) -> CmdResult<Present> {
 }
 
 /// The profile as the in-game Library's header shows it: how many mods, resource packs and shader packs it has, which can
-/// be added, and how many mods leave at the next start.
+/// be added, and how many mod changes wait for the next start (`restartChanges`: mods added or taken out while it runs).
 pub async fn view(state: &AppState, profile_id: &str) -> CmdResult<Value> {
     let profile = find_profile(state, profile_id)?;
     // Files added by hand are named by Modrinth once (hashes are kept), so they count as installed in searches.
@@ -157,14 +216,27 @@ pub async fn view(state: &AppState, profile_id: &str) -> CmdResult<Value> {
     let have = present(state, profile_id)?;
     let listed = list_content(state, profile_id)?;
     let iris = listed["irisInstalled"].as_bool() == Some(true);
-    // What "Your mods" lists: every mod, resource pack and shader pack, with its name, version and icon.
+    // What "Your mods" lists: every mod, resource pack and shader pack, with its name, version and icon; a mod added or
+    // taken out while the game runs says it applies after a restart.
+    let added = if livepacks::running(state, profile_id) { added_names(profile_id) } else { HashSet::new() };
     let mut items = Vec::new();
     for (field, kind) in [("mods", "mod"), ("resourcepacks", "resourcepack"), ("shaders", "shader")] {
         for item in listed[field].as_array().into_iter().flatten() {
-            if item["pendingRemoval"] == true || items.len() >= 600 {
+            if items.len() >= 600 {
                 continue;
             }
+            let file = item["fileName"].as_str().unwrap_or_default();
+            let pending = if kind != "mod" {
+                Value::Null
+            } else if item["pendingRemoval"] == true {
+                json!("removed")
+            } else if added.contains(file) {
+                json!("added")
+            } else {
+                Value::Null
+            };
             items.push(json!({
+                "pending": pending,
                 "kind": kind,
                 "fileName": item["fileName"],
                 "title": text(&item["title"], 60),
@@ -174,6 +246,8 @@ pub async fn view(state: &AppState, profile_id: &str) -> CmdResult<Value> {
             }));
         }
     }
+    // What waits for a restart comes first, where the player looks after adding or taking out a mod.
+    items.sort_by_key(|i| i["pending"].is_null());
     Ok(json!({
         "items": items,
         "gameVersion": profile.game_version,
@@ -183,6 +257,7 @@ pub async fn view(state: &AppState, profile_id: &str) -> CmdResult<Value> {
         "resourcepacks": have.counts.get("resourcepack").copied().unwrap_or(0),
         "shaders": have.counts.get("shader").copied().unwrap_or(0),
         "pendingRemoval": have.pending,
+        "restartChanges": have.pending + have.added,
         "iris": iris,
     }))
 }
@@ -213,6 +288,7 @@ pub async fn search(state: &AppState, profile_id: &str, source: &str, kind: &str
     if params.offset == 0 {
         rank(&mut hits, query);
     }
+    prefetch(art_dir(state), hits.iter().filter_map(|h| h["icon"].as_str().map(str::to_owned)).collect());
     Ok(json!({
         "hits": hits,
         "total": answer["total"].as_u64().unwrap_or(0).min(10_000),
@@ -277,7 +353,7 @@ fn trim_hit(hit: &Value, kind: &str, have: &Present) -> Option<Value> {
         "description": text(&hit["description"], 200),
         "downloads": hit["downloads"].as_u64().unwrap_or(0),
         "icon": hit["iconUrl"].as_str().filter(|u| art_url(u)),
-        "installed": installed.map(|h| json!({ "fileName": h.file_name, "pending": h.pending, "enabled": h.enabled })),
+        "installed": installed.map(|h| json!({ "fileName": h.file_name, "pending": h.pending, "state": h.state(), "enabled": h.enabled })),
     }))
 }
 
@@ -344,38 +420,26 @@ pub async fn install(app: &AppHandle, state: &AppState, profile_id: &str, kind: 
     state.jobs.finish(app, &job, &outcome);
     let outcome = outcome?;
     let files: Vec<Value> = outcome["files"].as_array().cloned().unwrap_or_default();
-    // A mod added while the game runs: Instant Swap prepares a game with it at once (now, not when the Library closes), which
-    // takes over when the Library closes. A resource pack or shader pack never swaps: its file is in the folder, ready in
-    // Minecraft's Resource Packs screen or Iris's Shader Packs screen (a mod it needs, such as Iris, comes in at the next start).
-    let swap = swaps_for(kind) && livepacks::running(state, profile_id) && files.iter().any(|f| f["kind"] == "mod");
-    if swap {
-        crate::swap::changed(app, profile_id, &title);
-    }
+    // A mod added while the game runs applies at its next start (`restart`: the game offers Restart now). Nothing starts for
+    // it now. A resource pack or shader pack is in its folder at once, ready in Minecraft's Resource Packs screen or Iris's
+    // Shader Packs screen (a mod it needs, such as Iris, comes in at the next start).
+    let restart = restarts_for(kind) && livepacks::running(state, profile_id) && files.iter().any(|f| f["kind"] == "mod");
     let file = files.iter().find(|f| f["kind"] == kind && f["projectId"].as_str().is_some_and(|p| p == id || !curseforge::is_ref(id))).or(files.iter().find(|f| f["kind"] == kind));
     Ok(json!({
         "fileName": file.map(|f| f["fileName"].clone()),
         "added": files.iter().map(|f| f["title"].clone()).collect::<Vec<_>>(),
-        "swap": swap,
-        // The mods put in, the libraries first: the game tries to load them live (HotLoader) before it swaps.
-        "modFiles": mod_files(&files, file.and_then(|f| f["fileName"].as_str())),
+        "restart": restart,
     }))
 }
 
-/// The mod files an install put in, the project's own last (a mod loads after the libraries it needs).
-fn mod_files(files: &[Value], own: Option<&str>) -> Vec<String> {
-    let mut names: Vec<String> = files.iter().filter(|f| f["kind"] == "mod").filter_map(|f| f["fileName"].as_str()).filter(|n| plain_name(n)).map(str::to_owned).collect();
-    names.sort_by_key(|n| Some(n.as_str()) == own);
-    names
-}
-
-/// Whether installing this kind in the in-game Library may start an Instant Swap: only a mod does.
-pub fn swaps_for(kind: &str) -> bool {
+/// Whether installing this kind in the in-game Library waits for a restart: only a mod does, never a pack or a shader.
+pub fn restarts_for(kind: &str) -> bool {
     kind == "mod"
 }
 
-/// Takes `file_name` out of the profile. A mod while its game runs is marked to go at the next start instead; `keep` takes
-/// that mark back.
-pub async fn remove(app: &AppHandle, state: &AppState, profile_id: &str, kind: &str, file_name: &str, keep: bool, also: bool) -> CmdResult<Value> {
+/// Takes `file_name` out of the profile. A mod its running game has loaded is marked to go at the next start instead
+/// (`restart`); one put in while that game runs was never loaded and goes at once. `keep` takes the mark back.
+pub async fn remove(state: &AppState, profile_id: &str, kind: &str, file_name: &str, keep: bool, also: bool) -> CmdResult<Value> {
     find_profile(state, profile_id)?;
     if !KINDS.contains(&kind) || !plain_name(file_name) {
         return Err("bad request".into());
@@ -404,27 +468,41 @@ pub async fn remove(app: &AppHandle, state: &AppState, profile_id: &str, kind: &
         for file in &files {
             pending.retain(|p| !(p.kind == kind && &p.file_name == file));
         }
+        let mut restart = false;
         if !keep {
             let dir = kind_dir(state, profile_id, kind, None)?;
             if !dir.join(file_name).exists() && !dir.join(format!("{file_name}{DISABLED}")).exists() {
                 return Err("That mod isn't in this profile any more.".into());
             }
-            for file in &files {
-                pending.push(PendingRemoval { kind: kind.into(), file_name: file.clone() });
+            // Put in while this game runs: it never loaded them, so they go now. The rest go at the next start.
+            let (now, later): (Vec<String>, Vec<String>) = files.iter().cloned().partition(|f| fresh_mod(profile_id, f));
+            if !now.is_empty() {
+                let refs: Vec<ContentRef> = now.iter().map(|file| ContentRef { kind: kind.into(), file_name: file.clone(), world: None }).collect();
+                remove_fresh_mods(state, profile_id, &refs)?;
+                for file in &now {
+                    forget_added(profile_id, Some(file));
+                }
+            }
+            restart = !later.is_empty();
+            for file in later {
+                pending.push(PendingRemoval { kind: kind.into(), file_name: file });
             }
         }
         write_pending(state, profile_id, &pending)?;
         drop(_guard);
-        // Instant Swap prepares a game without them, which takes over when the Library closes.
-        crate::swap::changed(app, profile_id, file_name.trim_end_matches(".jar"));
-        return Ok(json!({ "removed": true, "swap": true, "files": files }));
+        return Ok(json!({ "removed": true, "restart": restart, "files": files }));
     }
     if keep {
         return Err("bad request".into());
     }
     let refs: Vec<ContentRef> = files.iter().map(|file| ContentRef { kind: kind.into(), file_name: file.clone(), world: None }).collect();
     remove_items(state, profile_id, &refs)?;
-    Ok(json!({ "removed": true, "swap": false, "files": files }))
+    Ok(json!({ "removed": true, "restart": false, "files": files }))
+}
+
+/// Whether `file` went into the profile while its game runs (that game never loaded it).
+fn fresh_mod(profile_id: &str, file: &str) -> bool {
+    added().lock().unwrap().get(profile_id).is_some_and(|set| set.contains(file))
 }
 
 /// The mods in `mods` that would be left without something they require once `file` goes, directly or through
@@ -458,6 +536,8 @@ pub async fn settle_pending(state: &AppState, profile_id: &str) {
     if livepacks::running(state, profile_id) {
         return;
     }
+    // The mods put in while it ran are simply the profile's mods now.
+    forget_added(profile_id, None);
     let pending = read_pending(state, profile_id);
     if pending.is_empty() {
         return;
@@ -480,11 +560,48 @@ pub async fn settle_pending(state: &AppState, profile_id: &str) {
 
 // ---------- icons ----------
 
+/// How many icons are fetched from the picture hosts at once. Tokio's semaphore hands its permits out in the order they were
+/// asked for, so a page of hits comes in a few rounds, the first screen first.
+const ART_AT_ONCE: usize = 6;
+/// The icons kept on disk (`cache/library-art`), so a search seen before shows its icons at once; past this many the least
+/// recently used go, down to [`ART_ON_DISK_KEPT`].
+const ART_ON_DISK: usize = 600;
+const ART_ON_DISK_KEPT: usize = 480;
+
 type Kept = Mutex<VecDeque<(String, &'static str, Vec<u8>)>>;
+type Picture = (&'static str, Vec<u8>);
 
 fn kept() -> &'static Kept {
     static KEPT: OnceLock<Kept> = OnceLock::new();
     KEPT.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+fn remembered(url: &str) -> Option<Picture> {
+    kept().lock().unwrap().iter().find(|(u, _, _)| u == url).map(|(_, k, b)| (*k, b.clone()))
+}
+
+fn remember(url: &str, kind: &'static str, bytes: &[u8]) {
+    let mut list = kept().lock().unwrap();
+    if list.iter().any(|(u, _, _)| u == url) {
+        return;
+    }
+    list.push_back((url.to_owned(), kind, bytes.to_vec()));
+    while list.len() > ART_KEPT {
+        list.pop_front();
+    }
+}
+
+fn art_permits() -> &'static tokio::sync::Semaphore {
+    static PERMITS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    PERMITS.get_or_init(|| tokio::sync::Semaphore::new(ART_AT_ONCE))
+}
+
+type Fetching = Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>;
+
+/// One fetch per icon at a time: the game asking for an icon the search's prefetch is already getting waits for it.
+fn fetching() -> &'static Fetching {
+    static FETCHING: OnceLock<Fetching> = OnceLock::new();
+    FETCHING.get_or_init(Default::default)
 }
 
 fn art_client() -> &'static reqwest::Client {
@@ -500,31 +617,146 @@ fn art_client() -> &'static reqwest::Client {
     })
 }
 
+/// Where the Library's icons are kept on disk.
+pub fn art_dir(state: &AppState) -> PathBuf {
+    state.paths.cache().join("library-art")
+}
+
+/// An icon's bytes from its picture host (checked by [`art_url`] before).
+async fn download_art(url: String) -> Result<Vec<u8>, String> {
+    let failed = || "Flint couldn't get this picture.".to_owned();
+    let response = art_client().get(&url).timeout(Duration::from_secs(15)).send().await.map_err(|_| failed())?;
+    if !response.status().is_success() {
+        return Err(failed());
+    }
+    crate::store::read_capped(response, MAX_ART).await.map_err(|_| failed())
+}
+
 /// The picture at `url` (a search hit's icon) for the game: `{"type": "png"|"jpeg", "data": base64}`.
-pub async fn art(url: &str) -> CmdResult<Value> {
+pub async fn art(state: &AppState, url: &str) -> CmdResult<Value> {
     use base64::Engine;
     if !art_url(url) {
         return Err("bad request".into());
     }
-    let hit = kept().lock().unwrap().iter().find(|(u, _, _)| u == url).map(|(_, k, b)| (*k, b.clone()));
-    let (kind, bytes) = match hit {
-        Some(found) => found,
-        None => {
-            let response = art_client().get(url).timeout(Duration::from_secs(15)).send().await.map_err(|_| "Flint couldn't get this picture.".to_owned())?;
-            if !response.status().is_success() {
-                return Err("Flint couldn't get this picture.".into());
-            }
-            let bytes = crate::store::read_capped(response, MAX_ART).await.map_err(|_| "Flint couldn't get this picture.".to_owned())?;
-            let (kind, bytes) = tokio::task::spawn_blocking(move || for_game(bytes)).await.ok().flatten().ok_or("unsupported picture")?;
-            let mut list = kept().lock().unwrap();
-            list.push_back((url.to_owned(), kind, bytes.clone()));
-            while list.len() > ART_KEPT {
-                list.pop_front();
-            }
-            (kind, bytes)
-        }
-    };
+    let (kind, bytes) = icon(Some(art_dir(state)), url.to_owned(), download_art).await?;
     Ok(json!({ "type": kind, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }))
+}
+
+/// An icon: kept in memory, else on disk, else fetched (at most [`ART_AT_ONCE`] at a time), made fit for the game and kept.
+async fn icon<F, Fut>(dir: Option<PathBuf>, url: String, fetch: F) -> Result<Picture, String>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    if let Some(found) = remembered(&url) {
+        return Ok(found);
+    }
+    let lock = fetching().lock().unwrap().entry(url.clone()).or_default().clone();
+    let guard = lock.lock().await;
+    let result = async {
+        if let Some(found) = remembered(&url) {
+            return Ok(found);
+        }
+        if let Some(dir) = dir.clone() {
+            let key = url.clone();
+            if let Some((kind, bytes)) = tokio::task::spawn_blocking(move || from_disk(&dir, &key)).await.ok().flatten() {
+                remember(&url, kind, &bytes);
+                return Ok((kind, bytes));
+            }
+        }
+        let raw = {
+            let _permit = art_permits().acquire().await.map_err(|_| "Flint couldn't get this picture.".to_owned())?;
+            fetch(url.clone()).await?
+        };
+        let (kind, bytes) = tokio::task::spawn_blocking(move || for_game(raw)).await.ok().flatten().ok_or("unsupported picture")?;
+        remember(&url, kind, &bytes);
+        if let Some(dir) = dir {
+            let (key, copy) = (url.clone(), bytes.clone());
+            let _ = tokio::task::spawn_blocking(move || to_disk(&dir, &key, kind, &copy)).await;
+        }
+        Ok((kind, bytes))
+    }
+    .await;
+    fetching().lock().unwrap().remove(&url);
+    drop(guard);
+    result
+}
+
+/// An icon's file: its address hashed, with its kind.
+fn disk_name(url: &str, kind: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{}.{}", hex::encode(Sha256::digest(url.as_bytes())), if kind == "png" { "png" } else { "jpg" })
+}
+
+/// An icon kept on disk, when it is still a PNG or JPEG (its use noted, for the least recently used to go first).
+fn from_disk(dir: &Path, url: &str) -> Option<Picture> {
+    ["png", "jpeg"].into_iter().find_map(|kind| {
+        let path = dir.join(disk_name(url, kind));
+        let bytes = std::fs::read(&path).ok()?;
+        let wanted = if kind == "png" { "image/png" } else { "image/jpeg" };
+        if crate::partners::media::content_type(&bytes) != Some(wanted) {
+            let _ = std::fs::remove_file(&path);
+            return None;
+        }
+        if let Ok(file) = std::fs::File::options().write(true).open(&path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+        Some((kind, bytes))
+    })
+}
+
+/// Keeps an icon on disk (written whole, then named), and keeps the folder to [`ART_ON_DISK`] icons.
+fn to_disk(dir: &Path, url: &str, kind: &str, bytes: &[u8]) {
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let name = disk_name(url, kind);
+    let part = dir.join(format!("{name}.part"));
+    if std::fs::write(&part, bytes).is_err() || std::fs::rename(&part, dir.join(&name)).is_err() {
+        let _ = std::fs::remove_file(&part);
+        return;
+    }
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = read
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+        .collect();
+    if files.len() <= ART_ON_DISK {
+        return;
+    }
+    files.sort();
+    for (_, path) in files.iter().take(files.len() - ART_ON_DISK_KEPT) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Bumped by each search: an older search's prefetch stops starting icons.
+static PREFETCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A page of hits' icons, fetched in the background as the hits go to the game, in their order (what the game draws first
+/// comes first), so they are at hand, or on their way, when the game asks.
+fn prefetch(dir: PathBuf, urls: Vec<String>) {
+    if urls.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(prefetch_with(dir, urls, download_art));
+}
+
+async fn prefetch_with<F, Fut>(dir: PathBuf, urls: Vec<String>, fetch: F)
+where
+    F: Fn(String) -> Fut + Clone,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    use futures_util::StreamExt;
+    use std::sync::atomic::Ordering;
+    let mine = PREFETCH.fetch_add(1, Ordering::SeqCst) + 1;
+    futures_util::stream::iter(urls)
+        .take_while(|_| std::future::ready(PREFETCH.load(Ordering::SeqCst) == mine))
+        .map(|url| icon(Some(dir.clone()), url, fetch.clone()))
+        .buffer_unordered(ART_AT_ONCE)
+        .for_each(|_| std::future::ready(()))
+        .await;
 }
 
 /// A PNG or JPEG as it is; a WebP as a small PNG; anything else (GIF, SVG) isn't for the game.
@@ -563,22 +795,33 @@ mod tests {
     }
 
     #[test]
-    fn the_libraries_come_before_the_mod_that_needs_them() {
-        let files = vec![
-            json!({ "kind": "mod", "fileName": "armour.jar" }),
-            json!({ "kind": "mod", "fileName": "cloth.jar" }),
-            json!({ "kind": "resourcepack", "fileName": "pack.zip" }),
-            json!({ "kind": "mod", "fileName": "../evil.jar" }),
-        ];
-        assert_eq!(mod_files(&files, Some("armour.jar")), ["cloth.jar", "armour.jar"]);
+    fn only_a_mod_install_waits_for_a_restart_never_a_pack_or_a_shader() {
+        assert!(restarts_for("mod"));
+        for kind in ["resourcepack", "shader", "shaderpack", "datapack"] {
+            assert!(!restarts_for(kind), "{kind}");
+        }
     }
 
     #[test]
-    fn only_a_mod_install_swaps_never_a_pack_or_a_shader() {
-        assert!(swaps_for("mod"));
-        for kind in ["resourcepack", "shader", "shaderpack", "datapack"] {
-            assert!(!swaps_for(kind), "{kind}");
-        }
+    fn a_mod_put_in_while_the_game_runs_is_known_until_it_ends() {
+        let profile = format!("added-{}", random_hex(4));
+        note_added(&profile, "appleskin.jar");
+        note_added(&profile, "cloth.jar");
+        assert!(fresh_mod(&profile, "appleskin.jar"));
+        assert!(!fresh_mod(&profile, "sodium.jar"), "a mod the game started with was loaded by it");
+        forget_added(&profile, Some("appleskin.jar"));
+        assert_eq!(added_names(&profile), HashSet::from(["cloth.jar".to_owned()]));
+        forget_added(&profile, None);
+        assert!(added_names(&profile).is_empty(), "the game ended: they are the profile's mods now");
+    }
+
+    #[test]
+    fn a_card_says_whether_its_mod_waits_for_a_restart() {
+        let have = |pending, added| Have { file_name: "x.jar".into(), pending, added, enabled: true };
+        assert_eq!(have(false, false).state(), "installed");
+        assert_eq!(have(false, true).state(), "added");
+        assert_eq!(have(true, false).state(), "removed");
+        assert_eq!(have(true, true).state(), "removed", "taken out again: it goes at the next start");
     }
 
     #[test]
@@ -599,8 +842,8 @@ mod tests {
         assert_eq!(key("Ferrite-Core"), "ferritecore");
         assert_eq!(key("dynamic_fps"), key("dynamic-fps"));
         let mut have = Present::default();
-        have.by.insert("mod|k|appleskin".into(), Have { file_name: "appleskin.jar".into(), pending: false, enabled: true });
-        have.by.insert("resourcepack|t|faithful32x".into(), Have { file_name: "Faithful 32x.zip".into(), pending: false, enabled: true });
+        have.by.insert("mod|k|appleskin".into(), Have { file_name: "appleskin.jar".into(), pending: false, added: false, enabled: true });
+        have.by.insert("resourcepack|t|faithful32x".into(), Have { file_name: "Faithful 32x.zip".into(), pending: false, added: false, enabled: true });
         assert!(have.find("mod", "cf:248787", "appleskin", "AppleSkin").is_some(), "the CurseForge AppleSkin is the jar added by hand");
         assert!(have.find("mod", "abc", "zoomify", "AppleSkin").is_none(), "a mod is never matched by its title");
         assert!(have.find("resourcepack", "x", "faithful-32x", "Faithful 32x").is_some());
@@ -641,5 +884,126 @@ mod tests {
         assert!(plain("Sodium 0.9.jar"));
         assert!(!plain("../flint.jar"));
         assert!(!plain(".flint-content.json"));
+    }
+
+    fn art_temp(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("flint-library-art-{name}-{nanos}"))
+    }
+
+    fn png(n: usize) -> Vec<u8> {
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        bytes.extend_from_slice(format!("icon {n}").as_bytes());
+        bytes
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_page_of_icons_comes_six_at_a_time_first_ones_first_and_stays_on_disk() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let dir = art_temp("page");
+        let urls: Vec<String> = (0..24).map(|i| format!("https://cdn.modrinth.com/data/test-page-{i}/icon.png")).collect();
+        let started = Arc::new(Mutex::new(Vec::new()));
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let fetch = {
+            let (started, now, most) = (started.clone(), now.clone(), most.clone());
+            move |url: String| {
+                let (started, now, most) = (started.clone(), now.clone(), most.clone());
+                async move {
+                    let n = url.split("test-page-").nth(1).unwrap().split('/').next().unwrap().parse::<usize>().unwrap();
+                    started.lock().unwrap().push(n);
+                    most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    Ok(png(n))
+                }
+            }
+        };
+        let began = std::time::Instant::now();
+        prefetch_with(dir.clone(), urls.clone(), fetch).await;
+        let took = began.elapsed();
+        let order = started.lock().unwrap().clone();
+        assert_eq!(order.len(), 24, "every icon fetched once");
+        assert_eq!(most.load(Ordering::SeqCst), ART_AT_ONCE, "six at a time, never more");
+        let mut first: Vec<usize> = order[..ART_AT_ONCE].to_vec();
+        first.sort_unstable();
+        assert_eq!(first, (0..ART_AT_ONCE).collect::<Vec<_>>(), "the first screen's icons go first");
+        assert!(took < Duration::from_millis(24 * 60), "fetched together, not one after another ({took:?})");
+        // On disk: the next game (or this one, past the memory's room) has it without asking the picture host.
+        kept().lock().unwrap().retain(|(u, _, _)| u != &urls[3]);
+        let again = icon(Some(dir.clone()), urls[3].clone(), |_| async { Err::<Vec<u8>, String>("offline".into()) }).await;
+        assert_eq!(again, Ok(("png", png(3))));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 24);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_game_asking_for_an_icon_being_fetched_waits_for_it_instead_of_fetching_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let dir = art_temp("once");
+        let url = "https://cdn.modrinth.com/data/test-once/icon.png".to_owned();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let fetch = |calls: Arc<AtomicUsize>| {
+            move |_: String| async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                Ok(png(7))
+            }
+        };
+        let (a, b) = tokio::join!(icon(Some(dir.clone()), url.clone(), fetch(calls.clone())), icon(Some(dir.clone()), url.clone(), fetch(calls.clone())));
+        assert_eq!(a, Ok(("png", png(7))));
+        assert_eq!(b, a);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_disk_keeps_the_most_recently_used_icons() {
+        let dir = art_temp("prune");
+        let url = |i: usize| format!("https://cdn.modrinth.com/data/test-prune-{i}/icon.png");
+        for i in 0..ART_ON_DISK {
+            to_disk(&dir, &url(i), "png", &png(i));
+            let used = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + i as u64);
+            std::fs::File::options().write(true).open(dir.join(disk_name(&url(i), "png"))).unwrap().set_modified(used).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), ART_ON_DISK);
+        to_disk(&dir, &url(ART_ON_DISK), "png", &png(ART_ON_DISK));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), ART_ON_DISK_KEPT, "past the limit, the oldest go");
+        assert_eq!(from_disk(&dir, &url(0)), None, "the least recently used went");
+        assert_eq!(from_disk(&dir, &url(ART_ON_DISK - 1)), Some(("png", png(ART_ON_DISK - 1))));
+        let newest = url(ART_ON_DISK);
+        assert_eq!(from_disk(&dir, &newest), Some(("png", png(ART_ON_DISK))));
+        std::fs::write(dir.join(disk_name(&newest, "png")), b"not a picture").unwrap();
+        assert_eq!(from_disk(&dir, &newest), None, "a damaged file isn't served");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Live (network): a real Modrinth search page's icons through the launcher's own fetch, one after another (as the game
+    /// asked before) and then as a search's prefetch gets them: `cargo test -- --ignored live_library_icons --nocapture`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore]
+    async fn live_library_icons() {
+        let page: Value = art_client().get("https://api.modrinth.com/v2/search?limit=24&query=&facets=%5B%5B%22project_type%3Amod%22%5D%5D").send().await.unwrap().json().await.unwrap();
+        let urls: Vec<String> = page["hits"].as_array().unwrap().iter().filter_map(|h| h["icon_url"].as_str()).filter(|u| art_url(u)).map(str::to_owned).collect();
+        let one_by_one = std::time::Instant::now();
+        for url in &urls {
+            download_art(url.clone()).await.ok();
+        }
+        let one_by_one = one_by_one.elapsed();
+        let dir = art_temp("live");
+        let together = std::time::Instant::now();
+        prefetch_with(dir.clone(), urls.clone(), download_art).await;
+        let together = together.elapsed();
+        let cached = std::time::Instant::now();
+        for url in &urls {
+            kept().lock().unwrap().retain(|(u, _, _)| u != url);
+            icon(Some(dir.clone()), url.clone(), |_| async { Err::<Vec<u8>, String>("offline".into()) }).await.ok();
+        }
+        let cached = cached.elapsed();
+        let on_disk = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
+        println!("{} icons: one by one {one_by_one:?}, six at a time {together:?}, from disk {cached:?} ({on_disk} on disk)", urls.len());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(on_disk > 0);
     }
 }

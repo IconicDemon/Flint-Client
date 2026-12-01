@@ -27,6 +27,54 @@ public final class Services {
 	public static void background(Runnable task) {
 		WORKERS.execute(task);
 	}
+	/**
+	 * Runs {@code task} on Flint's own warm-up thread: one daemon thread at the lowest priority, so work made ahead of use (the
+	 * Right Shift menu's classes, icons, sounds and glyphs, readied when the title screen shows) never takes a core from the
+	 * game's own workers while a world is created, opened or joined right after (on a two-core PC they shared Minecraft's
+	 * worker pool with world generation). It runs when the game leaves a core free; what isn't made by first use is made then.
+	 */
+	/**
+	 * Not on 1.8.9: its mod grid's out-of-sight paint cost one 30 ms frame in a world (QA R21: its text is rasterised glyph by
+	 * glyph as it is measured), more than its first opening saves; 1.8.9 readies the window at the title screen (ModMenuScreen.warmUp).
+	 */
+	public static boolean readyWindowAhead() {
+		return false;
+	}
+
+	/** 1.8.9 readies nothing ahead of a world's first frame ({@code MenuRehearsal.loadingFrame} isn't called there). */
+	public static boolean worldAndPlayer() {
+		return false;
+	}
+
+	/** 1.8.9 rasterises Flint's faces glyph by glyph as they are measured: nothing to prepare. */
+	public static int prepareSomeFonts(java.util.List<FontRef> fonts, int atOnce) {
+		return 0;
+	}
+
+	/** Nothing to make ahead on 1.8.9 (see {@link #prepareSomeFonts}). */
+	public static int makeNextFont(java.util.List<FontRef> fonts) {
+		return 0;
+	}
+
+	/** 1.8.9 has no font sets to make. */
+	public static int fontsMadeUnprepared() {
+		return 0;
+	}
+
+	public static String lastFontMadeUnprepared() {
+		return "";
+	}
+
+	public static void warmUp(Runnable task) {
+		WARM_UP.execute(task);
+	}
+
+	private static final java.util.concurrent.ExecutorService WARM_UP = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+		Thread thread = new Thread(task, "Flint warm-up");
+		thread.setDaemon(true);
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	});
 
 	/** Runs {@code task} on the render thread (from a worker or a network reply), at the game's next chance. */
 	public static void onRenderThread(Runnable task) {

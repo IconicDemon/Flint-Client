@@ -27,13 +27,15 @@ class CapeFramesTest {
 	}
 
 	@Test
-	void framesAreKeptAtTheirScaleUpTo16AndWithinTheCapesBudget() {
+	void framesAreKeptAtTheirScaleUpTo32AndWithinTheCapesBudget() {
 		assertEquals(16, CapeFrames.keptScale(animation(16, 10), CapeFrames.MAX_BYTES), "a standard cape at full size");
-		assertEquals(16, CapeFrames.keptScale(animation(16, 65), CapeFrames.MAX_BYTES), "65 standard frames take 23.7 MiB");
-		assertEquals(8, CapeFrames.keptScale(animation(16, 66), CapeFrames.MAX_BYTES), "66 don't fit 24 MiB: halved");
-		assertEquals(8, CapeFrames.keptScale(animation(16, 120), CapeFrames.MAX_BYTES));
-		assertEquals(16, CapeFrames.keptScale(animation(32, 8), CapeFrames.MAX_BYTES), "HD is drawn at 16 px per unit, like its poster");
-		assertEquals(8, CapeFrames.keptScale(animation(32, 120), CapeFrames.MAX_BYTES));
+		assertEquals(16, CapeFrames.keptScale(animation(16, 120), CapeFrames.MAX_BYTES), "120 standard frames take 44 MiB");
+		assertEquals(32, CapeFrames.keptScale(animation(32, 8), CapeFrames.MAX_BYTES), "HD is kept at its own 32 px per unit, never halved");
+		assertEquals(32, CapeFrames.keptScale(animation(32, 40), CapeFrames.MAX_BYTES), "40 HD frames take 58 MiB");
+		assertEquals(32, CapeFrames.keptScale(animation(32, 65), CapeFrames.MAX_BYTES), "65 HD frames take 95 MiB");
+		assertEquals(16, CapeFrames.keptScale(animation(32, 66), CapeFrames.MAX_BYTES), "66 don't fit 96 MiB: halved");
+		assertEquals(16, CapeFrames.keptScale(animation(32, 120), CapeFrames.MAX_BYTES));
+		assertEquals(8, CapeFrames.keptScale(animation(16, 66), 24 * MIB), "66 standard frames don't fit 24 MiB: halved");
 		assertEquals(4, CapeFrames.keptScale(animation(4, 120), CapeFrames.MAX_BYTES), "never above the animation's own scale");
 		assertEquals(8, CapeFrames.keptScale(animation(8, 2), CapeFrames.MAX_BYTES));
 		assertEquals(4, CapeFrames.keptScale(animation(16, 120), 3 * MIB), "a tighter budget halves again");

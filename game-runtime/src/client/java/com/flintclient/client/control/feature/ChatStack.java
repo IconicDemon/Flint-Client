@@ -49,6 +49,17 @@ public final class ChatStack {
 		}
 	}
 
+	/**
+	 * The last shown message {@code was} went into the chat as {@code now} instead (wrapped after stacking, e.g. a head before
+	 * the line): the next repeat must find and remove {@code now}.
+	 */
+	public void reshown(Object was, Object now) {
+		if (!recent.isEmpty() && recent.get(0).shown == was) {
+			Entry e = recent.get(0);
+			recent.set(0, new Entry(e.plain, now, e.count));
+		}
+	}
+
 	public void clear() {
 		recent.clear();
 		count = 1;

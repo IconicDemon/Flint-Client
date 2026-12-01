@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
  * the look (see {@code MenuStyle}). Version-neutral; immutable.
  *
  * @param look the colours: Flint (Dawn's slate black, white and orange, Flint's own), or one of the launcher's themes
- * @param font Flint's typeface, or Minecraft's own font
+ * @param font every Flint screen's typeface: Flint's own, or Minecraft's own font (the Flint app's font setting)
  */
 public record MenuTheme(Look look, Font font) {
 	/** The launcher's themes, colour for colour (app/src/styles/tokens.css). */
@@ -141,12 +141,15 @@ public record MenuTheme(Look look, Font font) {
 	}
 
 	/**
-	 * The menu's typeface as saved by earlier versions: Flint's own (Nunito Sans) or Minecraft's pixel font. Kept so
-	 * saved settings still read; the menu now always draws in Minecraft's font.
+	 * The typeface saved with the theme by earlier builds (the ids are the Flint app's). Read and written so a saved file keeps
+	 * it, but the game no longer draws in it: inside the game every Flint screen is in Minecraft's own font (control.ThemeSync).
 	 */
 	public enum Font implements Labelled {
+		/** The app's "Flint Default". */
 		DEFAULT("Default"),
-		MINECRAFT("Minecraft");
+		MINECRAFT("Minecraft"),
+		/** The app's "Gothic": Grenze Gotisch, a premium blackletter display face (render.UiFont draws it as one of Flint's own faces). */
+		GOTHIC("Gothic");
 
 		private final String label;
 
@@ -170,6 +173,11 @@ public record MenuTheme(Look look, Font font) {
 				}
 			}
 			return null;
+		}
+
+		/** The font the Flint app names ({@code default}, {@code minecraft}); null for one this game doesn't know (a newer app's). */
+		public static @Nullable Font forLauncher(@Nullable String launcherId) {
+			return launcherId == null ? null : byId(launcherId.trim().toLowerCase(Locale.ROOT));
 		}
 	}
 

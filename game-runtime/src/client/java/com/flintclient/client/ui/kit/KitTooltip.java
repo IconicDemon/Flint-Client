@@ -25,6 +25,8 @@ final class KitTooltip {
 
 	private TextLine @Nullable [] wrapSource;
 	private int wrapWidth = -1;
+	/** The font mode the rows were wrapped in (the font setting, or the screen's own). */
+	private int wrapFont = Integer.MIN_VALUE;
 	private int wrapScale = -1;
 	private final List<TextLine> rows = new ArrayList<>();
 	/** How many of {@link #rows} the first (title) line became. */
@@ -67,12 +69,14 @@ final class KitTooltip {
 
 	/** {@code lines} wrapped to {@code maxPx}: words kept together on a line while they fit, a word too long on a line of its own. */
 	private List<TextLine> wrap(Canvas c, TextLine[] lines, int maxPx) {
-		if (lines == wrapSource && maxPx == wrapWidth && c.scale() == wrapScale) {
+		int font = com.flintclient.client.render.PixelFace.everywhere();
+		if (lines == wrapSource && maxPx == wrapWidth && c.scale() == wrapScale && font == wrapFont) {
 			return rows;
 		}
 		wrapSource = lines;
 		wrapWidth = maxPx;
 		wrapScale = c.scale();
+		wrapFont = font;
 		rows.clear();
 		titleRows = 0;
 		for (int i = 0; i < lines.length; i++) {

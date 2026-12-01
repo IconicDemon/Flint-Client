@@ -15,6 +15,8 @@ public final class McCompat {
 	public static final boolean ITEM_MODEL_GAPS = false;
 	/** Whether this Minecraft has an offhand (1.9 and later), and the items Armor's slots look for that 1.8.9 lacks: shields, tridents, maces. */
 	public static final boolean OFFHAND = false;
+	/** Whether Flint's even frame pacing (FramePacer) replaces this Minecraft's frame cap wait (1.21.11 and older wait on whole milliseconds). */
+	public static final boolean FRAME_PACER = false;
 
 	private McCompat() {
 	}
@@ -102,5 +104,32 @@ public final class McCompat {
 			frame.popGame();
 		}
 		return true;
+	}
+
+	/** Another mod's button drawn by itself (its own look and hover) at ({@code x}, {@code y}), {@code scale} times its size; mouse in its own units. */
+	public static void drawWidgetAt(Object widget, Object graphics, float x, float y, float scale, int mouseX, int mouseY, float partialTick) {
+		int[] box = widgetBox(widget);
+		org.lwjgl.opengl.GL11.glPushMatrix();
+		org.lwjgl.opengl.GL11.glTranslatef(x, y, 0);
+		org.lwjgl.opengl.GL11.glScalef(scale, scale, 1);
+		org.lwjgl.opengl.GL11.glTranslatef(-box[0], -box[1], 0);
+		try {
+			((net.minecraft.client.gui.widget.ButtonWidget) widget).render(net.minecraft.client.Minecraft.getInstance(), mouseX, mouseY);
+		} finally {
+			org.lwjgl.opengl.GL11.glPopMatrix();
+		}
+	}
+
+	/** A button's x, y, width and height in GUI units (1.8.9's buttons are 20 tall; their height isn't readable). */
+	public static int[] widgetBox(Object widget) {
+		net.minecraft.client.gui.widget.ButtonWidget w = (net.minecraft.client.gui.widget.ButtonWidget) widget;
+		return new int[] {w.x, w.y, w.getWidth(), 20};
+	}
+
+	/** Moves a button to ({@code x}, {@code y}) in GUI units, its size kept. */
+	public static void moveWidget(Object widget, int x, int y) {
+		net.minecraft.client.gui.widget.ButtonWidget w = (net.minecraft.client.gui.widget.ButtonWidget) widget;
+		w.x = x;
+		w.y = y;
 	}
 }

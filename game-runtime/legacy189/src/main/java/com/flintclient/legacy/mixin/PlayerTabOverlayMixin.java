@@ -18,13 +18,15 @@ public abstract class PlayerTabOverlayMixin {
 	@Inject(method = "getDisplayName", at = @At("RETURN"), cancellable = true)
 	private void flint$mark(PlayerInfo player, CallbackInfoReturnable<String> callback) {
 		if (Flint.ready() && player.getProfile() != null) {
-			callback.setReturnValue(Marks.mark(player.getProfile().getId(), callback.getReturnValue()));
+			callback.setReturnValue(Flint.modules().hypixel.statsPrefix(player.getProfile().getId(), true)
+				+ Marks.mark(player.getProfile().getId(), callback.getReturnValue()));
 		}
 	}
 
 	/** Every line the list draws: a marked name gets its mark; anything else is drawn as it was. */
 	@Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/TextRenderer;drawWithShadow(Ljava/lang/String;FFI)I"))
 	private int flint$draw(TextRenderer font, String text, float x, float y, int color) {
-		return Marks.draw(font, text, x, y, color, true);
+		// Streamer Mode: names, header and footer with your name and the server's address hidden.
+		return Marks.draw(font, Flint.ready() ? Flint.modules().streamerMode.screen(text) : text, x, y, color, true);
 	}
 }

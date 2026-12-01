@@ -132,13 +132,15 @@ public final class HudEditor {
 	private float guideHFrom;
 	private float guideHTo;
 
+	/** The small type a module's reason is told in (also made ahead with the HUD page: control.rshift.MenuRehearsal). */
+	public static final ScaledFont REASON_FACE = ScaledFont.of(FlintFonts.LABEL, 5.0F);
+
 	public HudEditor(KitScreen screen, @Nullable Object parent, Layout layout) {
 		this.screen = screen;
 		this.parent = parent;
 		this.session = new EditorSession(layout);
-		ScaledFont small = ScaledFont.of(FlintFonts.LABEL, 5.0F);
 		for (int i = 0; i < reasons.length; i++) {
-			reasons[i] = new TextLine(small, "");
+			reasons[i] = new TextLine(REASON_FACE, "");
 		}
 	}
 
@@ -989,7 +991,7 @@ public final class HudEditor {
 			// its outline and why it is empty.
 			if (state == HudScene.OUTLINE && (i == hovered || i == selected || group[i])) {
 				patterns.dashed(c, x0, y0, x1, y1, line, VanillaGuides.dashFor(g), VanillaGuides.gapFor(g), OUTLINE);
-				int font = com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
+				int font = com.flintclient.client.render.UiFont.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 				try {
 					paintReason(c, i, x0, y0, x1, y1, g);
 				} finally {
@@ -1004,8 +1006,8 @@ public final class HudEditor {
 			}
 		}
 		// The hover outline and the selection's marks are drawn by the stage, in the kit's units, over this; the editor's
-		// words are in Minecraft's font, as the rest of the Right Shift menu.
-		int font = com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
+		// words are in the font setting's font, as the rest of the Right Shift menu.
+		int font = com.flintclient.client.render.UiFont.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 		try {
 			paintGuides(c, g);
 		} finally {

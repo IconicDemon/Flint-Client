@@ -1,6 +1,7 @@
 package com.flintclient.legacy.swap;
 
 import com.flintclient.client.module.social.InstantSwap;
+import com.flintclient.legacy.Pylon189;
 import com.sun.jna.Function;
 import com.sun.jna.Pointer;
 import java.awt.Canvas;
@@ -13,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.LWJGLException;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.DisplayMode;
+import org.lwjgl.opengl.PixelFormat;
 
 /**
  * Instant Swap's hidden window on 1.8.9 (LWJGL 2 has no hidden-window flag, and its window shows itself and asks for the front
@@ -27,6 +29,8 @@ public final class SwapWindow189 {
 	private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
 	private static @Nullable Frame frame;
 	private static @Nullable Canvas canvas;
+	/** Enhanced rendering (Pylon): the standby game's SDL window, cloaked, waiting for the takeover. */
+	private static boolean sdlHidden;
 
 	private SwapWindow189() {
 	}
@@ -34,6 +38,10 @@ public final class SwapWindow189 {
 	/** Before Minecraft makes its display: a standby game's goes into a hidden canvas of {@code width} x {@code height}. */
 	public static void beforeCreate(int width, int height) {
 		if (!InstantSwap.standby() || Display.isCreated()) {
+			return;
+		}
+		if (Pylon189.active()) {
+			beforeCreateSdl(width, height);
 			return;
 		}
 		try {
@@ -58,9 +66,35 @@ public final class SwapWindow189 {
 		}
 	}
 
-	/** Whether the display is in the hidden canvas now. */
+	/**
+	 * Enhanced rendering (Pylon's SDL 3 window, no AWT parenting): the standby game's own window is made cloaked (DWMWA_CLOAK: the
+	 * game draws into it, the compositor never puts it on screen) and as a tool window (no taskbar button), in the moment between
+	 * SDL making it hidden and Pylon showing it, and it is shown without taking the front (SDL's activate-when-shown/raised
+	 * hints off). The takeover sizes and places it, gives it its taskbar button back and lets the engine uncloak it, as with the
+	 * canvas.
+	 */
+	private static void beforeCreateSdl(int width, int height) {
+		if (!WINDOWS) {
+			return;
+		}
+		Pylon189.hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
+		Pylon189.hint("SDL_WINDOW_ACTIVATE_WHEN_RAISED", "0");
+		boolean wrapped = Pylon189.onWindowMade(new PixelFormat().withDepthBits(24), h -> {
+			if (h != 0) {
+				Pointer p = new Pointer(h);
+				cloak(p, true);
+				toolWindow(p, true);
+			}
+		});
+		sdlHidden = wrapped;
+		if (wrapped) {
+			LOG.info("Flint: Instant Swap: the standby game's SDL window is made cloaked ({}x{})", width, height);
+		}
+	}
+
+	/** Whether the display is in the hidden canvas (or, on Pylon, the cloaked standby window) now. */
 	public static boolean hidden() {
-		return canvas != null;
+		return canvas != null || sdlHidden;
 	}
 
 	/**
@@ -68,6 +102,21 @@ public final class SwapWindow189 {
 	 * in front. False when it couldn't (it then shows as it is, if it can).
 	 */
 	public static boolean show(int x, int y, int width, int height) {
+		if (sdlHidden) {
+			// Still cloaked: the place and size of the old window, the taskbar button back; the engine uncloaks it.
+			sdlHidden = false;
+			if (width > 0 && height > 0) {
+				resizeSdl(width, height);
+			}
+			Pylon189.position(x, y);
+			Pointer h = hwnd();
+			if (h != null) {
+				toolWindow(h, false);
+			}
+			Pylon189.hint("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "1");
+			Pylon189.hint("SDL_WINDOW_ACTIVATE_WHEN_RAISED", "1");
+			return true;
+		}
 		Canvas c = canvas;
 		Frame f = frame;
 		if (c == null) {
@@ -100,6 +149,10 @@ public final class SwapWindow189 {
 
 	/** While hidden: the canvas and the display take {@code width} x {@code height} (frames are drawn at the final size). */
 	public static void resizeHidden(int width, int height) {
+		if (sdlHidden && width > 0 && height > 0) {
+			resizeSdl(width, height);
+			return;
+		}
 		Canvas c = canvas;
 		if (c == null || width <= 0 || height <= 0) {
 			return;
@@ -112,12 +165,53 @@ public final class SwapWindow189 {
 		}
 	}
 
+	/** Pylon's SDL window takes {@code width} x {@code height} (SDL sizes it; Pylon's {@code setDisplayMode} only notes the size). */
+	private static void resizeSdl(int width, int height) {
+		Pylon189.size(width, height);
+		try {
+			Display.setDisplayMode(new DisplayMode(width, height));
+		} catch (LWJGLException | RuntimeException | LinkageError e) {
+			LOG.debug("Flint: Instant Swap: couldn't note the window's size", e);
+		}
+	}
+
+	/**
+	 * WS_EX_TOOLWINDOW on or off (Windows): no taskbar button while the standby game waits. Off on a shown window, it is hidden and
+	 * shown again without activating (cloaked meanwhile, so nothing is seen) for the taskbar to add its button.
+	 */
+	private static void toolWindow(Pointer h, boolean on) {
+		try {
+			Function get = Function.getFunction("user32", "GetWindowLongPtrW");
+			Function set = Function.getFunction("user32", "SetWindowLongPtrW");
+			long style = get.invokeLong(new Object[] {h, -20});
+			long next = on ? (style | 0x80L) & ~0x40000L : (style & ~0x80L) | 0x40000L;
+			if (next == style) {
+				return;
+			}
+			boolean visible = Function.getFunction("user32", "IsWindowVisible").invokeInt(new Object[] {h}) != 0;
+			if (visible) {
+				Function.getFunction("user32", "ShowWindow").invokeInt(new Object[] {h, 0});
+			}
+			set.invokeLong(new Object[] {h, -20, next});
+			if (visible) {
+				// SW_SHOWNOACTIVATE
+				Function.getFunction("user32", "ShowWindow").invokeInt(new Object[] {h, 4});
+			}
+		} catch (RuntimeException | LinkageError e) {
+			LOG.debug("Flint: Instant Swap: couldn't change the taskbar button", e);
+		}
+	}
+
 	/** DWMWA_CLOAK on the window (Windows): drawn into, never on screen while cloaked. */
 	public static void cloak(boolean on) {
 		Pointer h = hwnd();
 		if (h == null) {
 			return;
 		}
+		cloak(h, on);
+	}
+
+	private static void cloak(Pointer h, boolean on) {
 		try {
 			com.sun.jna.Memory value = new com.sun.jna.Memory(4);
 			value.setInt(0, on ? 1 : 0);
@@ -132,6 +226,10 @@ public final class SwapWindow189 {
 	public static @Nullable Pointer hwnd() {
 		if (!WINDOWS || !Display.isCreated()) {
 			return null;
+		}
+		if (Pylon189.active()) {
+			long handle = Pylon189.hwnd();
+			return handle == 0 ? null : new Pointer(handle);
 		}
 		try {
 			Field impl = Display.class.getDeclaredField("display_impl");

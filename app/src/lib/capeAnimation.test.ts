@@ -82,3 +82,38 @@ test("only manifests the code can play are played", () => {
   assert.equal(isPlayable({ ...standard, strips: [{ frames: 7 }, { frames: 2 }] }), false);
   assert.equal(isPlayable({ ...standard, durationsMs: [0, ...standard.durationsMs.slice(1)], durationMs: 990 }), false);
 });
+
+test("strips load in the order they are played, from the one the wall clock is about to show", async () => {
+  const { playOrder, heldFrame } = await import("./capeAnimation.ts");
+  // hd: frames 0-2 in strip 0 (0..270 ms), 3-5 in strip 1 (270..725), 6-7 in strip 2 (725..905).
+  assert.deepEqual(playOrder(hd, 0, 0), [0, 1, 2]);
+  assert.deepEqual(playOrder(hd, 300, 0), [1, 2, 0]);
+  assert.deepEqual(playOrder(hd, 800, 0), [2, 0, 1]);
+  // With the lead: 600 + 250 = 850 is strip 2's.
+  assert.deepEqual(playOrder(hd, 600), [2, 0, 1]);
+  assert.deepEqual(playOrder(hd, 905 * 1000 + 300, 0), [1, 2, 0]);
+  // Holding: the frame itself when it is in, else the latest one before it (wrapping), else -1.
+  const inSet = (s: Set<number>) => (g: number) => s.has(g);
+  assert.equal(heldFrame(8, 4, inSet(new Set([3, 4, 5]))), 4);
+  assert.equal(heldFrame(8, 7, inSet(new Set([3, 4, 5]))), 5);
+  assert.equal(heldFrame(8, 1, inSet(new Set([3, 4, 5]))), 5, "wraps back past frame 0");
+  assert.equal(heldFrame(8, 1, inSet(new Set())), -1);
+});
+
+test("an HD cape plays the Store's 16 px copy on the stage, never a copy at 8, and strips are PNG or WebP", async () => {
+  const { stagePreviewOf, stripType } = await import("./capeAnimation.ts");
+  const copy = (scale: number): CapeAnimation => {
+    const per = Math.floor(2048 / (17 * scale));
+    const strips = Array.from({ length: Math.ceil(8 / per) }, (_, i) => ({ frames: Math.min(per, 8 - i * per) }));
+    return { ...hd, scale, width: 22 * scale, height: 17 * scale, framesPerStrip: per, strips };
+  };
+  assert.equal(stagePreviewOf({ ...hd, preview: copy(16) })?.scale, 16);
+  assert.equal(stagePreviewOf({ ...hd, preview: copy(8) }), null, "8 px is the cards' only (owner round 8)");
+  assert.equal(stagePreviewOf(hd), null);
+  assert.equal(stagePreviewOf({ ...standard, preview: copy(8) }), null, "a 16 px cape plays its own strips");
+  assert.equal(stagePreviewOf({ ...hd, preview: { ...copy(16), frameCount: 7, durationsMs: hd.durationsMs.slice(0, 7), durationMs: 805, strips: [{ frames: 7 }] } }), null, "every frame or none");
+  const bytes = (...b: (number | string)[]) => new Uint8Array(b.flatMap((x) => (typeof x === "string" ? [...x].map((c) => c.charCodeAt(0)) : [x]))).buffer;
+  assert.equal(stripType(bytes("RIFF", 100, 0, 0, 0, "WEBPVP8L")), "image/webp");
+  assert.equal(stripType(bytes(0x89, "PNG", 13, 10, 26, 10, "IHDR")), "image/png");
+  assert.equal(stripType(bytes("RIFF")), "image/png");
+});

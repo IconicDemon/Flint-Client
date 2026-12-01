@@ -570,6 +570,10 @@ public final class Mc263Minimap {
 		}
 		int flags = (s.bool(Minimap.COORDINATES) ? 1 : 0) | (s.bool(Minimap.BIOME) ? 2 : 0) | (s.bool(Minimap.FACING) ? 4 : 0)
 			| (s.bool(Minimap.OTHER_DIMENSION) ? 8 : 0) | (s.bool(Minimap.TIME) ? 16 : 0);
+		if (com.flintclient.client.control.feature.StreamerMode.hideCoordinates()) {
+			// Streamer Mode: no position under the map (yours, or the other dimension's).
+			flags &= ~(1 | 8);
+		}
 		// A height chosen for the map (Xaero's manual cave mode status): always said, so the map is never mistaken for the surface.
 		int layer = com.flintclient.client.control.feature.ServerRules.fairPlay() ? Minimap.LAYER_AUTO : s.integer(Minimap.LAYER);
 		int bx = Mth.floor(player.getX());

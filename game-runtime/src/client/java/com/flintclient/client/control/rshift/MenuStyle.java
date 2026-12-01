@@ -5,17 +5,20 @@ import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.model.MenuTheme;
 import com.flintclient.client.platform.Clock;
 import com.flintclient.client.render.Canvas;
+import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.FontFace;
 import com.flintclient.client.render.Icon;
 import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.PixelFace;
+import com.flintclient.client.render.ScaledFont;
 import com.flintclient.client.render.TextLine;
+import com.flintclient.client.render.UiFont;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * The Right Shift menu's look, Dawn's: near-black slate blocks with a lit ring, white text, grey for what is off, green for
- * what is on and the theme's accent (Flint's orange) for what is chosen; every word in Minecraft's own font with no shadow.
+ * what is on and the theme's accent (Flint's orange) for what is chosen; every word in the font setting's font, without a shadow.
  * Sizes are kept in the reference's own pixels ("R", from its 3200 × 2000 canvas); {@link #d} takes Dawn's design pixels. The menu is the reference
  * scaled to the window: {@link #apply} picks the factor (window pixels per R) and the interface scale, and {@link #r}
  * turns R into layout units. So the window keeps the reference's proportions at any size, with a floor that keeps
@@ -25,6 +28,16 @@ final class MenuStyle {
 	// ---------- colours (ARGB, sampled from the reference) ----------
 
 	static int SCRIM = 0x8C000000;
+	/** The scrim over this launch's menu wallpaper (no world loaded): light, so the picture reads behind the window. */
+	static int SCRIM_OVER_WALLPAPER = 0x1A000000;
+
+	/**
+	 * The scrim a window draws over what is behind it: over the menu wallpaper (no world loaded and this launch has one) only a
+	 * touch, its own veil already dims it; else {@link #SCRIM}.
+	 */
+	static int scrim(boolean inWorld) {
+		return !inWorld && com.flintclient.client.ui.MenuWallpaper.active() ? SCRIM_OVER_WALLPAPER : SCRIM;
+	}
 	static int WINDOW = 0xFF080808;
 	static int HEADER = 0xFF050505;
 	static int CONTENT_TOP = 0xFF0C0C0C;
@@ -196,6 +209,7 @@ final class MenuStyle {
 	static void applyTheme(MenuTheme t) {
 		// The Flint app's theme, if it changed (and the palette's accent with it).
 		com.flintclient.client.control.ThemeSync.tick();
+		syncFont();
 		if (!applied) {
 			applied = true;
 			theme = t;
@@ -322,7 +336,10 @@ final class MenuStyle {
 		int soft = ink.apply(0.05);
 		int soft2 = ink.apply(0.08);
 
-		SCRIM = light ? 0x66201610 : 0x8C000000;
+		// What is behind a window (the world, the wallpaper) looks the same in every theme: a light look lightens the panels, never
+		// the background (owner round 5: no cream veil).
+		SCRIM = 0x8C000000;
+		SCRIM_OVER_WALLPAPER = 0x1A000000;
 		WINDOW = bg;
 		HEADER = bg;
 		CONTENT_TOP = BG2;
@@ -424,58 +441,64 @@ final class MenuStyle {
 		BLOCK_HOVER_TOP = HOVER_LIGHT;
 	}
 
-	// ---------- type: Minecraft's own font, at Dawn's sizes (design pixels) ----------
+	// ---------- type: the font setting's font, at Dawn's sizes (design pixels) ----------
 
 	/**
-	 * The menu's type: Minecraft's own font, never with a shadow, every size at one pixel scale for the window
-	 * ({@link #pixelScale}) so no label drops a step below the others; only Dawn's 10 px marks (the NEW badge, counts) are a
-	 * step smaller. Its hierarchy comes from colour and placement, as Dawn's.
+	 * The menu's type, in the font setting's font ({@link UiFont}). Minecraft's own font is never drawn with a shadow and every size
+	 * is at one pixel scale for the window ({@link #pixelScale}) so no label drops a step below the others; only Dawn's 10 px
+	 * marks (the NEW badge, counts) are a step smaller. Its hierarchy comes from colour and placement, as Dawn's. Flint's own
+	 * typeface (Nunito Sans) is drawn at Dawn's sizes, in the weight each part had in Flint's menu, and scales with the layout.
 	 */
 	enum Type {
-		WORDMARK(20),
+		WORDMARK(FlintFonts.UI_HEAVY, 20),
+		/** The pause screen's FLINT CLIENT and its buttons at the larger column size (FlintPauseScreen GROW). */
+		ESC_WORDMARK(FlintFonts.UI_HEAVY, 23),
+		ESC_BUTTON(FlintFonts.UI_HEAVY, 18),
 		/** The open tab's name in the header, over the game. */
-		HEADER_TITLE(24),
+		HEADER_TITLE(FlintFonts.UI_HEAVY, 24),
 		/** The date, time, player and profile blocks. */
-		PILL(16),
-		PILL_NOTE(14),
+		PILL(FlintFonts.UI_BOLD, 16),
+		PILL_NOTE(FlintFonts.UI_SEMI, 14),
 		/** The open tab's name: 16, black, upper case. */
-		TAB(16),
+		TAB(FlintFonts.UI_BLACK, 16),
 		/** The opener's big buttons (EDIT FLINT MODS, HUDS). */
-		HUB_BUTTON(16),
+		HUB_BUTTON(FlintFonts.UI_HEAVY, 16),
 		/** A default button's label. */
-		BUTTON(14),
-		CHIP(14),
-		COUNT(10),
-		SEARCH(16),
+		BUTTON(FlintFonts.UI_BOLD, 14),
+		CHIP(FlintFonts.UI_BOLD, 14),
+		COUNT(FlintFonts.UI_SEMI, 10),
+		SEARCH(FlintFonts.UI_SEMI, 16),
 		/** A card's name. */
-		NAME(20),
+		NAME(FlintFonts.UI_SEMI, 20),
 		/** The card's status button. */
-		CARD_BUTTON(14),
+		CARD_BUTTON(FlintFonts.UI_SEMI, 14),
 		/** The NEW badge. */
-		BADGE(10),
-		HINT_KEY(12),
-		HINT(14),
-		EMPTY(18),
-		EMPTY_NOTE(14),
+		BADGE(FlintFonts.UI_BOLD, 10),
+		HINT_KEY(FlintFonts.UI_BOLD, 12),
+		HINT(FlintFonts.UI, 14),
+		EMPTY(FlintFonts.UI_SEMI, 18),
+		EMPTY_NOTE(FlintFonts.UI, 14),
 		// ---------- a module's settings page ----------
 		/** The description beside the page's icon. */
-		SENTENCE(16),
-		PAGE_BUTTON(14),
+		SENTENCE(FlintFonts.UI_SEMI, 16),
+		PAGE_BUTTON(FlintFonts.UI_BOLD, 14),
 		/** A section's title. */
-		SECTION_TITLE(16),
+		SECTION_TITLE(FlintFonts.UI_BLACK, 16),
 		/** A settings page's name, in its title block. */
-		PAGE_TITLE(20),
+		PAGE_TITLE(FlintFonts.UI_HEAVY, 20),
 		/** A row's name. */
-		ROW_LABEL(16),
-		ROW_NOTE(12),
+		ROW_LABEL(FlintFonts.UI_HEAVY, 16),
+		ROW_NOTE(FlintFonts.UI_SEMI, 12),
 		/** A radio button's label (medium buttons). */
-		SEGMENT(14),
+		SEGMENT(FlintFonts.UI_BOLD, 14),
 		/** A select's value and a key bind's key. */
-		VALUE(12),
+		VALUE(FlintFonts.UI_HEAVY, 12),
 		/** A slider's value box. */
-		RANGE(12),
-		CAPTION(12);
+		RANGE(FlintFonts.UI_HEAVY, 12),
+		CAPTION(FlintFonts.UI, 12);
 
+		/** The weight in Flint's own typeface. */
+		private final FlintFonts role;
 		/** The size in R (1.8 per design pixel). */
 		private final float size;
 		/** Dawn's size in design pixels. */
@@ -483,7 +506,8 @@ final class MenuStyle {
 		final float tracking = 0;
 		private FontFace face;
 
-		Type(float designPx) {
+		Type(FlintFonts role, float designPx) {
+			this.role = role;
 			this.size = designPx * 1.8F;
 			this.designPx = designPx;
 		}
@@ -491,8 +515,12 @@ final class MenuStyle {
 		FontFace face() {
 			FontFace current = face;
 			if (current == null) {
-				int s = pixelScale();
-				current = PixelFace.fixed(designPx <= 10 ? Math.max(1, s - 1) : s);
+				if (UiFont.minecraft()) {
+					int s = pixelScale();
+					current = PixelFace.fixed(designPx <= 10 ? Math.max(1, s - 1) : s);
+				} else {
+					current = ScaledFont.of(role, size * units);
+				}
 				face = current;
 			}
 			return current;
@@ -655,6 +683,7 @@ final class MenuStyle {
 	 */
 	static void applyAt(int pxW, int pxH, int s) {
 		float f = fit(pxW, pxH);
+		syncFont();
 		if (f != factor || s != scale || Type.WORDMARK.face == null) {
 			factor = f;
 			scale = s;
@@ -668,6 +697,39 @@ final class MenuStyle {
 	/** The reference's factor for a {@code pxW × pxH} window, times General › Menu size (the window still bounds the menu). */
 	private static float fit(int pxW, int pxH) {
 		return factorFor(pxW, pxH, menuZoom());
+	}
+
+	/**
+	 * The faces the Right Shift window draws its text in for a {@code pxW × pxH} window, as {@link #apply} would choose them,
+	 * without changing the current ones: each type's own size in Flint's typeface (none with Minecraft's font, a bitmap that
+	 * needs nothing made). For the font warm-up ({@link ModMenuScreen#menuFonts}). Pure but for the settings it reads.
+	 */
+	static List<FontFace> facesFor(int pxW, int pxH) {
+		if (UiFont.minecraft()) {
+			return List.of();
+		}
+		float f = fit(pxW, pxH);
+		float u = f / Math.max(1, Math.round(f * 3.2F));
+		List<FontFace> faces = new ArrayList<>();
+		for (Type type : Type.values()) {
+			faces.add(ScaledFont.of(type.role, type.size * u));
+		}
+		return faces;
+	}
+
+	/**
+	 * The fonts every type is drawn in now (the style as the screen shown last applied it), at {@code scale} pixels per unit: what
+	 * that screen's text needs made. None with Minecraft's font. For MenuRehearsal.
+	 */
+	static List<com.flintclient.client.platform.FontRef> fontsAt(int scale) {
+		List<com.flintclient.client.platform.FontRef> fonts = new ArrayList<>();
+		if (UiFont.minecraft()) {
+			return fonts;
+		}
+		for (Type type : Type.values()) {
+			fonts.add(type.face().forScale(scale));
+		}
+		return fonts;
 	}
 
 	/** General › Menu size as a share of the window-fitted size (Medium's before the settings are loaded). */
@@ -702,7 +764,23 @@ final class MenuStyle {
 	 * 720). Parts that hold text (the mods grid's cards) give it that much more room there.
 	 */
 	static float textRoom() {
-		return textRoomFor(factor);
+		// Flint's own typeface scales with the layout, as the reference's text: it needs no more room than it gives.
+		return UiFont.minecraft() ? textRoomFor(factor) : 1;
+	}
+
+	/** The font setting ({@link UiFont#version}) the type was made in. */
+	private static int typeFont = UiFont.version();
+
+	/** A change of the font setting remakes the type (each label then remakes its line) and the looks made from it. */
+	private static void syncFont() {
+		int now = UiFont.version();
+		if (now != typeFont) {
+			typeFont = now;
+			for (Type type : Type.values()) {
+				type.face = null;
+			}
+			version++;
+		}
 	}
 
 	/** {@link #textRoom} at factor {@code f}. Pure. */
@@ -764,6 +842,16 @@ final class MenuStyle {
 		int b = Math.max(1, c.px(d(1.25F)));
 		int edgeTop = Palette.lerp(Palette.lerp(RING_LIGHT, HOVER_LIGHT, 0.35F), Palette.lerp(HOVER_LIGHT, ACCENT, 0.35F), hover);
 		int edgeLow = Palette.lerp(RING_DARK, Palette.lerp(RING_LIGHT, ACCENT, 0.25F), hover);
+		if (active <= 0.001F && (hover <= 0.001F || hover >= 0.999F)) {
+			// At rest (not mid-hover, not pressed): one cached picture of the same pixels instead of about 21 draws a block.
+			int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
+			boolean see = seeThroughOn && seeThrough < 0.999F;
+			if (c.cachedBlock(x0, y0, pw, ph, rp, b, band, see ? Palette.lerp(edgeTop, edgeLow, 0.4F) : 0, edgeTop, edgeLow,
+				see ? Palette.withAlpha(BG2, seeThrough) : BG2, see ? Palette.withAlpha(BG, seeThrough) : BG,
+				Palette.withAlpha(TEXT, 0.035F + 0.045F * hover))) {
+				return;
+			}
+		}
 		if (seeThroughOn && seeThrough < 0.999F) {
 			// Over a live game: the fill see-through (General › Menu transparency), the edge an outline so it doesn't show through.
 			c.ring(x0, y0, pw, ph, rp, b, Palette.lerp(edgeTop, edgeLow, 0.4F));

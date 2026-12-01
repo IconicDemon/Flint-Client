@@ -1,6 +1,6 @@
 [package]
 name = "flint-app"
-version = "1.0.4"
+version = "1.0.5"
 description = "The Flint Client desktop application"
 authors = ["Flint Client"]
 license = "GPL-3.0-only"
@@ -17,6 +17,10 @@ tauri-build = { version = "2", features = [] }
 brotli = { version = "9", default-features = false, features = ["std"] }
 sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# build.rs bakes the launch-signing key (obfuscated) from FLINT_ATTEST_SK / the dev key file (base64 PKCS#8 DER).
+base64 = "0.22"
+# build.rs refuses to bake a key whose public half isn't the game runtime's (Integrity.java PUBLIC_KEY_B64).
+rsa = "0.9"
 
 [dependencies]
 # Tauri's default features but `dynamic-acl` (adding permissions while the app runs, which Flint never does): without it

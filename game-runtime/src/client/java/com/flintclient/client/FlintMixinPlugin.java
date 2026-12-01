@@ -45,7 +45,14 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		return true;
+		// A release built without Recap (FlintFeatures.RECAP) merges none of its hooks: no capture, no POV recorder, no cost.
+		if (!FlintFeatures.RECAP && FlintFeatures.recapMixin(mixinClassName)) {
+			return false;
+		}
+		// Anti-tamper: on an unverified launch (enforcement on) none of Flint's hooks are merged into Minecraft, so a copy
+		// run from another launcher gets none of Flint's features — a clean stand-down with nothing left half-wired to throw.
+		// The verdict is computed once in FlintPreLaunch before any Minecraft class loads; here it is only read.
+		return com.flintclient.client.integrity.Integrity.active();
 	}
 
 	@Override

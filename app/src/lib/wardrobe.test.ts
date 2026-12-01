@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildModel, frameDurations, parseGeometry } from "./bedrockModel.ts";
-import { CATEGORIES, KIND_SLOT, STORE_SLOTS, categoryOf, categorySlot, kindOf, slotOf } from "./cosmeticTypes.ts";
+import { CATEGORIES, KIND_CATEGORIES, KIND_SLOT, STORE_SLOTS, categoryOf, categorySlot, kindOf, slotOf } from "./cosmeticTypes.ts";
 import type { StoreInventory, StoreItem } from "./storeSync.ts";
 import {
   NO_FILTER,
   categoryInfo,
+  createWheelSaver,
   isAnimated,
   isEquipped,
   itemSource,
@@ -38,13 +39,14 @@ test("kinds: every slot has one kind, older names read as today's, unknown kinds
   assert.equal(slotOf({ kind: "jetpack", slot: "boots" }), null);
   assert.equal(categoryOf({ kind: "back" }), "wings");
   assert.equal(categoryOf({ kind: "jetpack" }), "more");
-  assert.equal(categoryOf({ kind: "bodywear" }), "more", "bodywear is out of this release");
+  assert.equal(categoryOf({ kind: "bodywear" }), "more", "Flint has no bodywear");
+  assert.deepEqual(KIND_CATEGORIES, ["capes", "wings", "headwear", "auras", "pets", "shields", "gloves", "emotes"], "Owned cosmetics: a tab per kind");
   assert.equal(categorySlot("pets"), "pet");
   assert.equal(categorySlot("emotes"), null);
-  // The owner's order: the sidebar ends with outfits, the skin changer and badges (More only when needed).
+  // The owner's order: the kinds (everything the account can still get), Owned cosmetics, then outfits, the skin changer and badges (More only when needed).
   assert.deepEqual(
     CATEGORIES.map((c) => c.id),
-    ["capes", "wings", "headwear", "auras", "pets", "shields", "gloves", "emotes", "bodywear", "outfits", "skins", "badges", "more"],
+    ["capes", "wings", "headwear", "auras", "pets", "shields", "gloves", "emotes", "owned", "outfits", "skins", "badges", "more"],
   );
 });
 
@@ -78,6 +80,46 @@ test("the grid: one category, searched, filtered and sorted", () => {
   assert.equal(isAnimated(item("e", "emote", "Wave", { asset: { id: "x", version: 1, model: { animation: { bytes: 10 } } } })), false, "an emote's animation is the emote");
 });
 
+test("quick wheel edits add up and go out one save at a time", async () => {
+  const store: (string | null)[] = Array(8).fill(null);
+  const sent: (string | null)[][] = [];
+  const releases: (() => void)[] = [];
+  const save = createWheelSaver(
+    () => [...store],
+    (wheel) =>
+      new Promise<void>((resolve) => {
+        sent.push(wheel);
+        releases.push(() => {
+          store.splice(0, 8, ...wheel);
+          resolve();
+        });
+      }),
+  );
+  const a = save((w) => wheelWith(w, 0, "a"));
+  const b = save((w) => wheelWith(w, 1, "b"));
+  const c = save((w) => wheelWith(w, 2, "c"));
+  assert.equal(sent.length, 1, "one save out at a time");
+  releases[0]();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sent.length, 2, "the edits made meanwhile go out together");
+  assert.deepEqual(sent[1].slice(0, 3), ["a", "b", "c"], "no edit undoes another");
+  releases[1]();
+  await Promise.all([a, b, c]);
+  assert.deepEqual(store.slice(0, 3), ["a", "b", "c"]);
+  // A failed save: the next edit starts from the Store's wheel again once nothing is waiting.
+  const seen: (string | null)[][] = [];
+  const failing = createWheelSaver(
+    () => ["x", null, null, null, null, null, null, null],
+    async (w) => {
+      seen.push(w);
+      throw new Error("no");
+    },
+  );
+  await failing((w) => wheelWith(w, 1, "y"));
+  await failing((w) => wheelWith(w, 2, "z"));
+  assert.deepEqual(seen[1].slice(0, 3), ["x", null, "z"]);
+});
+
 test("equipped, sources and the emote wheel", () => {
   const inv = inventory([item("w", "wings", "W"), item("e", "emote", "E")], { back: "w" }, ["e"]);
   assert.equal(isEquipped(inv, inv.owned[0]), true);
@@ -89,6 +131,12 @@ test("equipped, sources and the emote wheel", () => {
   assert.equal(itemSource(item("a", "cape", "A", { obtainedVia: "discord_booster" })), "discord");
   assert.equal(itemSource(item("a", "cape", "A", { gift: true })), "gift");
   assert.equal(itemSource(item("a", "cape", "A", { obtainedVia: "purchase" })), null);
+  assert.equal(itemSource(item("a", "cape", "A", { obtainedVia: "creator" })), "creator", "another creator's cape keeps its star");
+  assert.equal(
+    itemSource(item("a", "cape", "A", { obtainedVia: "creator", source: "creator", ownCreation: true, gift: true, giftFrom: "Owner" })),
+    null,
+    "a creator's own cape shows no badge, not even a gift the owner sent by hand",
+  );
 });
 
 test("outfits: saved from what is worn, put on slot by slot, missing items skipped", () => {

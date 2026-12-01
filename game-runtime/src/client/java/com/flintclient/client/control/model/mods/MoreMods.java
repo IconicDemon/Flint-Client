@@ -301,11 +301,106 @@ public final class MoreMods {
 			"Hides \"joined the lobby\" messages", false);
 		public static final BoolSetting OOF = new BoolSetting("oofModEnabled", "Oof sound", "A sound when you get a kill", false);
 		public static final IntSetting OOF_VOLUME = new IntSetting("volume", "Volume", null, 10, 0, 30, 1, "");
+		// Good luck at a game's start, the mirror of Auto GG / Anti GG.
+		public static final BoolSetting AUTO_GL = new BoolSetting("autoGlEnabled", "Auto GL", "Wishes everyone luck as a game starts (once a game)", false);
+		public static final TextSetting GL_TEXT = new TextSetting("glString", "GL text", "Sent to all chat", "glhf", 64);
+		public static final BoolSetting ANTI_GL = new BoolSetting("antiGlEnabled", "Anti GL", "Hides other players' good luck messages", false);
+		// Welcome back, AFK reply, chat channel swap.
+		public static final BoolSetting AUTO_WB = new BoolSetting("autoWbEnabled", "Auto welcome back",
+			"Greets a guild member or friend who comes online (once per player every 10 minutes)", false);
+		public static final TextSetting WB_TEXT = new TextSetting("wbString", "Welcome back text", "Guild members get it in guild chat, friends "
+			+ "as a private message", "wb", 64);
+		public static final BoolSetting AFK_REPLY = new BoolSetting("afkReplyEnabled", "Auto AFK reply",
+			"Answers private messages while you haven't moved (once per player every 5 minutes)", false);
+		public static final IntSetting AFK_MINUTES = new IntSetting("afkMinutes", "Away after", "How long without moving counts as away", 5, 1,
+			30, 1, " min");
+		public static final TextSetting AFK_TEXT = new TextSetting("afkString", "AFK reply", null, "I'm away right now, I'll answer later.", 100);
+		public static final BoolSetting CHAT_SWAP = new BoolSetting("chatSwapEnabled", "Back to all chat",
+			"Switches you to all chat when your party ends or you leave it", false);
+		public static final BoolSetting PM_SOUND = new BoolSetting("pmSoundEnabled", "Private message sound", "A ding when someone messages you", false);
+		// Guild and broadcasts: auto messages, all off by default.
+		public static final BoolSetting GUILD_WELCOME = new BoolSetting("guildWelcomeEnabled", "Guild welcomer",
+			"Welcomes new guild members in guild chat", false);
+		public static final BoolSetting SHARE_ACHIEVEMENTS = new BoolSetting("shareAchievements", "Share achievements",
+			"Tells your guild when you unlock an achievement", false);
+		public static final BoolSetting SHARE_LEVEL_UP = new BoolSetting("shareLevelUp", "Share level ups",
+			"Tells your guild when your network level goes up", false);
+		public static final BoolSetting THANK_WATCHDOG = new BoolSetting("thankWatchdog", "Thank Watchdog",
+			"Says thanks when Hypixel's ban report shows (at most once an hour)", false);
+		// Chat clean-up: every switch off keeps today's chat.
+		public static final BoolSetting HIDE_ADS = new BoolSetting("hideAds", "Player ads", "Players' links and join-my-party, visit or guild invites", false);
+		public static final BoolSetting HIDE_BEDWARS_ADS = new BoolSetting("hideBedwarsAds", "BedWars party ads",
+			"\"need 2 for bw\" style lobby ads", false);
+		public static final BoolSetting HIDE_TIPS = new BoolSetting("hideGameTips", "Game tips", "Tip lines from the server", false);
+		public static final BoolSetting HIDE_ANNOUNCEMENTS = new BoolSetting("hideAnnouncements", "Announcements",
+			"Network-wide announcement lines and voting reminders", false);
+		public static final BoolSetting HIDE_KARMA = new BoolSetting("hideKarma", "Karma", "\"+N Karma!\"", false);
+		public static final BoolSetting HIDE_TIP_REPLIES = new BoolSetting("hideTipReplies", "Tip replies",
+			"What the server answers to tipping (also Auto Tip's)", false);
+		public static final BoolSetting HIDE_STATS_LINKS = new BoolSetting("hideStatsLinks", "Stats links",
+			"\"Click to view the stats of your game\" lines", false);
+		public static final BoolSetting HIDE_REWARDS = new BoolSetting("hideEarned", "Coins and experience", "\"+25 coins!\", \"+N experience\" "
+			+ "and token lines", false);
+		public static final BoolSetting HIDE_SPAM_CURSE = new BoolSetting("hideSpamCurse", "Curse of spam", "The spam curse's lines", false);
+		public static final BoolSetting HIDE_DISCORD_WARNING = new BoolSetting("hideDiscordWarning", "Discord link warning",
+			"The \"be mindful of Discord links\" notice", false);
+		public static final BoolSetting HIDE_ONLINE_STATUS = new BoolSetting("hideOnlineStatus", "Online status reminder",
+			"\"Your online status is set to ...\" reminders", false);
+		public static final BoolSetting GUILD_MESSAGES = new BoolSetting("guildMessages", "Show guild connections",
+			"Guild members joining and leaving, in chat", true);
+		public static final BoolSetting HIDE_REPLAY = new BoolSetting("hideReplay", "Replay recorded", "\"This game has been recorded\" lines",
+			false);
+		public static final BoolSetting HIDE_SEASONAL = new BoolSetting("hideSeasonal", "Seasonal events", "Event gifts, silver and event experience "
+			+ "lines", false);
+		public static final BoolSetting HIDE_SOUL_WELL = new BoolSetting("hideSoulWell", "Soul well", "Other players' soul well finds", false);
+		public static final BoolSetting HIDE_TICKET_MACHINE = new BoolSetting("hideTicketMachine", "Ticket machine",
+			"Other players' ticket machine finds", false);
+		public static final BoolSetting HIDE_HOT_POTATO = new BoolSetting("hideHotPotato", "Hot potato", "Lobby hot potato lines", false);
+		public static final BoolSetting HIDE_HYPE = new BoolSetting("hideHypeLimit", "Hype limit", "\"You have reached your Hype limit\"", false);
+		public static final BoolSetting HIDE_FISHING = new BoolSetting("hideLobbyFishing", "Lobby fishing", "Lobby fishing catches", false);
+		public static final BoolSetting HIDE_QUESTS = new BoolSetting("hideQuests", "Quests", "Quest started and completed lines", false);
+		public static final BoolSetting HIDE_GIFTS = new BoolSetting("hideGifts", "Rank gifts", "\"gifted N ranks\" lines", false);
+		public static final BoolSetting HIDE_SHOUTS = new BoolSetting("hideShouts", "Shouts", "[SHOUT] lines in games", false);
+		public static final BoolSetting HIDE_SKYBLOCK_WELCOME = new BoolSetting("hideSkyblockWelcome", "SkyBlock welcome",
+			"\"Welcome to Hypixel SkyBlock!\"", false);
+		public static final BoolSetting HIDE_GUILD_MOTD = new BoolSetting("hideGuildMotd", "Guild message of the day",
+			"The guild's message when you join", false);
+		public static final BoolSetting STATS = new BoolSetting("playerStats", "Player stats",
+			"Players' Hypixel level and game stars before their names (needs your API key)", false);
+		public static final TextSetting API_KEY = new TextSetting("apiKey", "Hypixel API key",
+			"Get yours at developer.hypixel.net (sign in, create a personal key) and paste it here", "", 64).secret();
+		public static final BoolSetting STATS_NAMETAGS = new BoolSetting("statsNametags", "On nametags", true);
+		public static final BoolSetting STATS_TAB = new BoolSetting("statsTab", "In the player list", true);
+		public static final BoolSetting STATS_LEVEL = new BoolSetting("statsLevel", "Network level", true);
+		public static final BoolSetting STATS_BEDWARS = new BoolSetting("statsBedwars", "BedWars stars", true);
+		public static final BoolSetting STATS_SKYWARS = new BoolSetting("statsSkywars", "SkyWars level", false);
+		public static final BoolSetting STATS_DUELS = new BoolSetting("statsDuels", "Duels division", false);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Hypixel", "Handy automations for Hypixel")
-			.keywords("hypixel", "auto gg", "tip", "friend", "lobby").icon(IconId.GAUGE).category(Category.UTILITY)
+			.keywords("hypixel", "auto gg", "tip", "friend", "lobby", "auto gl", "afk", "welcome back", "chat cleaner", "guild")
+			.icon(IconId.GAUGE).category(Category.UTILITY)
 			.section("Auto Friend", AUTO_FRIEND, FRIEND_MESSAGES).section("Auto Tip", AUTO_TIP, TIP_INTERVAL).section("Auto GG", AUTO_GG, GG_DELAY, GG_TEXT)
-			.section("Anti GG", ANTI_GG).section("Anti Lobby Join", ANTI_LOBBY_JOIN).section("Oof Mod", OOF, OOF_VOLUME).needs(Requirement.WORLD)
-			.note("Only acts on Hypixel (hypixel.net). Level Head needs a Hypixel API key, so Flint doesn't offer it.").build();
+			.section("Anti GG", ANTI_GG).section("Auto GL", AUTO_GL, GL_TEXT, ANTI_GL).section("Anti Lobby Join", ANTI_LOBBY_JOIN)
+			.section("Oof Mod", OOF, OOF_VOLUME)
+			.section("Messages", AUTO_WB, WB_TEXT, AFK_REPLY, AFK_MINUTES, AFK_TEXT, CHAT_SWAP, PM_SOUND)
+			.section("Guild", GUILD_WELCOME, SHARE_ACHIEVEMENTS, SHARE_LEVEL_UP, THANK_WATCHDOG)
+			.section("Player Stats", STATS, API_KEY, STATS_NAMETAGS, STATS_TAB, STATS_LEVEL, STATS_BEDWARS, STATS_SKYWARS, STATS_DUELS)
+			.section("Chat Cleanup", HIDE_ADS, HIDE_BEDWARS_ADS, HIDE_TIPS, HIDE_ANNOUNCEMENTS, HIDE_KARMA, HIDE_TIP_REPLIES, HIDE_STATS_LINKS,
+				HIDE_REWARDS, HIDE_SPAM_CURSE, HIDE_DISCORD_WARNING, HIDE_ONLINE_STATUS, GUILD_MESSAGES, HIDE_REPLAY, HIDE_SEASONAL, HIDE_SOUL_WELL,
+				HIDE_TICKET_MACHINE, HIDE_HOT_POTATO, HIDE_HYPE, HIDE_FISHING, HIDE_QUESTS, HIDE_GIFTS, HIDE_SHOUTS, HIDE_SKYBLOCK_WELCOME,
+				HIDE_GUILD_MOTD)
+			.needs(Requirement.WORLD)
+			.note("Only acts on Hypixel (hypixel.net). Every automatic message is off until you turn it on, and each is spaced out so it never "
+				+ "floods chat. Player stats need your own Hypixel API key: get one at developer.hypixel.net and paste it in Player Stats. It "
+				+ "stays on this computer (shared or exported profiles leave it out) and goes only to api.hypixel.net; each player is looked "
+				+ "up at most every 10 minutes.").build();
+
+		/** The chat clean-up switches, in {@link com.flintclient.client.control.feature.HypixelAssist.Cleanup} order. */
+		public static BoolSetting[] cleanupSwitches() {
+			return new BoolSetting[] {HIDE_ADS, HIDE_BEDWARS_ADS, HIDE_TIPS, HIDE_ANNOUNCEMENTS, HIDE_KARMA, HIDE_TIP_REPLIES, HIDE_STATS_LINKS,
+				HIDE_REWARDS, HIDE_SPAM_CURSE, HIDE_DISCORD_WARNING, HIDE_ONLINE_STATUS, HIDE_REPLAY, HIDE_SEASONAL, HIDE_SOUL_WELL,
+				HIDE_TICKET_MACHINE, HIDE_HOT_POTATO, HIDE_HYPE, HIDE_FISHING, HIDE_QUESTS, HIDE_GIFTS, HIDE_SHOUTS, HIDE_SKYBLOCK_WELCOME,
+				HIDE_GUILD_MOTD};
+		}
 	}
 
 	public static final class Discord {

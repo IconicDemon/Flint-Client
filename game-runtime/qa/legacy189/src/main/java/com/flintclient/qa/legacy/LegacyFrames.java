@@ -34,6 +34,7 @@ public final class LegacyFrames {
 
 	public static void frame() {
 		frames++;
+		QaCapeSwitch.frame();
 		if (!recording) {
 			return;
 		}

@@ -1,3 +1,8 @@
+// The packed runtime jars' layout, shared with the app (src/runtime.rs unpacks with the same code).
+#[path = "src/runtime_pack.rs"]
+#[allow(dead_code)]
+mod runtime_pack;
+
 fn main() {
     println!("cargo:rerun-if-env-changed=FLINT_AI_GATEWAY_URL");
     println!("cargo:rerun-if-env-changed=FLINT_DISCORD_URL");
@@ -10,9 +15,108 @@ fn main() {
     // Which services a build talks to (src/channel.rs): production, or Flint's staging project and staging Store.
     println!("cargo:rerun-if-env-changed=FLINT_CHANNEL");
     println!("cargo:rerun-if-env-changed=FLINT_STORE_URL");
+    println!("cargo:rerun-if-env-changed=FLINT_ATTEST_SK");
     check_channel();
     embed_game_runtime();
+    embed_attest_key();
     tauri_build::build()
+}
+
+/// XOR pad (also in src/integrity.rs) so the baked launch-signing key isn't a plain literal in the binary. This is
+/// obfuscation, not encryption: a determined reverse-engineer can recover the key; it defeats a `strings` grep and casual
+/// extraction. The real guarantee is that a foreign launcher has no key at all — see src/integrity.rs and Integrity.java.
+const ATTEST_PAD: [u8; 32] = [
+    0x9e, 0x3b, 0x7a, 0xd1, 0x42, 0xf0, 0x18, 0xcc, 0x6b, 0xa5, 0x2d, 0x84, 0x57, 0xe9, 0x10, 0x3f,
+    0xc2, 0x76, 0x4d, 0xbb, 0x91, 0x08, 0xef, 0x5a, 0x33, 0xd7, 0x6e, 0x1c, 0xa0, 0x49, 0x82, 0xf5,
+];
+
+/// The development signing key, for local builds that don't set `FLINT_ATTEST_SK`. Machine-specific, absent on CI/elsewhere.
+const DEV_ATTEST_KEY_FILE: &str = r"C:\Users\dchau\FlintQA\.integrity-keys\attest-dev-sk.pkcs8.b64";
+
+/// Bakes the launcher's launch-signing key into the binary (obfuscated) so a shipped launcher signs genuine launches with
+/// no environment set on the player's PC. The key comes from `FLINT_ATTEST_SK` (base64 PKCS#8 DER) in the build environment
+/// — a release build sets it to the production key; a local build falls back to the development key file when present. The
+/// private key never reaches the repo: only its XOR-obfuscated bytes land in `OUT_DIR`, and the public half is already in
+/// the game runtime. With no key at all the baked slice is empty and the launcher signs nothing, so with enforcement on
+/// such an unofficial build runs with Flint's features off (intended — only real Flint builds carry the key).
+///
+/// Release safety (a mismatch would turn Flint off for every real player, with nothing visibly wrong in the launcher):
+/// - the baked key's public half must equal the public key the game runtime verifies with (`PUBLIC_KEY_B64` in
+///   Integrity.java, read from this repo) — otherwise the build stops here;
+/// - a release-profile build (`cargo build --release`, `tauri build`) with no key at all stops too, unless
+///   `FLINT_ATTEST_ALLOW_UNSIGNED=1` says that is intended (an unofficial build that will run with Flint off).
+fn embed_attest_key() {
+    use base64::Engine;
+    println!("cargo:rerun-if-changed={DEV_ATTEST_KEY_FILE}");
+    println!("cargo:rerun-if-env-changed=FLINT_ATTEST_ALLOW_UNSIGNED");
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let from_env = std::env::var("FLINT_ATTEST_SK").ok().filter(|v| !v.trim().is_empty());
+    let source = if from_env.is_some() { "FLINT_ATTEST_SK" } else { DEV_ATTEST_KEY_FILE };
+    let b64 = from_env.or_else(|| std::fs::read_to_string(DEV_ATTEST_KEY_FILE).ok());
+    let obf: Vec<u8> = match b64 {
+        Some(b64) => {
+            let der = base64::engine::general_purpose::STANDARD
+                .decode(b64.trim())
+                .expect("FLINT_ATTEST_SK / the dev key must be valid base64 PKCS#8 DER");
+            check_attest_key_matches_runtime(&der, source);
+            der.iter().enumerate().map(|(i, b)| b ^ ATTEST_PAD[i % ATTEST_PAD.len()]).collect()
+        }
+        None => {
+            let release = std::env::var("PROFILE").is_ok_and(|p| p == "release");
+            let allowed = std::env::var("FLINT_ATTEST_ALLOW_UNSIGNED").is_ok_and(|v| v.trim() == "1");
+            if release && !allowed {
+                panic!(
+                    "release build without a launch-signing key: set FLINT_ATTEST_SK (base64 PKCS#8 DER of the key whose public \
+                     half is PUBLIC_KEY_B64 in game-runtime/.../integrity/Integrity.java). Without it every launch from this \
+                     launcher is unsigned and the game turns Flint's features off for every player. (Set \
+                     FLINT_ATTEST_ALLOW_UNSIGNED=1 only for an unofficial build that should run with Flint off.)"
+                );
+            }
+            println!("cargo:warning=no launch-signing key (FLINT_ATTEST_SK unset and no dev key file); this build signs no launches, so with enforcement on it runs with Flint's features off");
+            Vec::new()
+        }
+    };
+    std::fs::write(out_dir.join("attest_key.rs"), format!("pub const ATTEST_SK_OBF: &[u8] = &{obf:?};\n"))
+        .expect("write the baked attest key");
+}
+
+/// The game runtime's copy of the launch key's public half (shared by every line, 1.8.9 included).
+const RUNTIME_INTEGRITY_JAVA: &str = "../../game-runtime/src/client/java/com/flintclient/client/integrity/Integrity.java";
+
+/// Stops the build unless the key being baked is the one the game runtime verifies with. Never prints key material.
+fn check_attest_key_matches_runtime(private_der: &[u8], source: &str) {
+    use base64::Engine;
+    use rsa::pkcs8::{DecodePrivateKey, EncodePublicKey};
+    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let java_path = manifest.join(RUNTIME_INTEGRITY_JAVA);
+    println!("cargo:rerun-if-changed={}", java_path.display());
+    let java = std::fs::read_to_string(&java_path).unwrap_or_else(|e| {
+        panic!("can't read the game runtime's launch public key at {} ({e}); refusing to bake an unchecked key", java_path.display())
+    });
+    let runtime_b64 = runtime_public_key_b64(&java)
+        .unwrap_or_else(|| panic!("no PUBLIC_KEY_B64 string in {}; refusing to bake an unchecked key", java_path.display()));
+    let runtime_der = base64::engine::general_purpose::STANDARD
+        .decode(runtime_b64)
+        .expect("Integrity.java PUBLIC_KEY_B64 must be valid base64");
+    let key = rsa::RsaPrivateKey::from_pkcs8_der(private_der)
+        .unwrap_or_else(|_| panic!("the launch-signing key from {source} is not a PKCS#8 RSA private key"));
+    let baked_public = key.to_public_key().to_public_key_der().expect("encode the launch key's public half");
+    if baked_public.as_bytes() != runtime_der.as_slice() {
+        panic!(
+            "the launch-signing key from {source} does NOT match the game runtime's public key (PUBLIC_KEY_B64 in {}). \
+             A launcher built like this would sign launches the game rejects, turning Flint off for every player. Use the \
+             matching key, or rotate both halves together.",
+            java_path.display()
+        );
+    }
+}
+
+/// The `PUBLIC_KEY_B64` value from Integrity.java: its string literals joined (`"..." + "..."` up to the `;`).
+fn runtime_public_key_b64(java: &str) -> Option<String> {
+    let start = java.find("PUBLIC_KEY_B64 =")?;
+    let decl = &java[start..start + java[start..].find(';')?];
+    let joined: String = decl.split('"').skip(1).step_by(2).collect();
+    (!joined.is_empty()).then_some(joined)
 }
 
 /// Flint's production Supabase project and Store, and its staging project: a build never mixes them up.
@@ -89,6 +193,12 @@ const PACK_ORDER: &[&str] = &["26.3", "1.8.9", "26.2", "26.1", "1.21.11", "1.21.
 /// size or without literal context modelling, 5.07 and 5.08 MB), but every line then unpacks about 30% slower (26.3:
 /// 29 -> 40 ms, 1.21.1: 64 -> 83 ms). Reading the skipped lines in 1 MiB pieces instead of std::io::copy's 8 KiB
 /// didn't make it faster either.
+///
+/// Since 1.0.5 round 13 the stream holds each file once (runtime_pack.rs): with nine lines of about 13 MB stored each,
+/// lines further apart than the window (26.3 and 1.21.x, 1.8.9 and 1.19) each carried their own copy of the files they
+/// share. Measured on the round-13 jars (108 MB of files, 44 MB of them distinct): jar after jar packed to 10.65 MB in
+/// the app (9.86 MB in the node experiment), each file once to 7.87 MB in the same experiment, and every line but the first
+/// decodes less to unpack. Quality 10 / 11 would pack that to 7.19 / 6.96 MB (FLINT_PACK_QUALITY, measurements only).
 const PACK_QUALITY: i32 = 9;
 const PACK_WINDOW_BITS: i32 = 25;
 
@@ -121,6 +231,20 @@ fn stored_jar(line: &str, jar: &[u8]) -> Vec<u8> {
     out.finish().expect("write the stored runtime jar").into_inner()
 }
 
+/// Where each file's data sits in a stored jar (start, length): what runtime_pack.rs shares between lines.
+fn file_ranges(line: &str, jar: &[u8]) -> Vec<(usize, usize)> {
+    if jar.is_empty() {
+        return Vec::new();
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(jar)).unwrap_or_else(|e| panic!("the stored {line} runtime jar can't be read: {e}"));
+    (0..archive.len())
+        .filter_map(|i| {
+            let entry = archive.by_index_raw(i).expect("a stored runtime jar entry");
+            (!entry.is_dir()).then(|| (entry.data_start() as usize, entry.compressed_size() as usize))
+        })
+        .collect()
+}
+
 /// Embeds Flint's in-game runtime jars (built by `game-runtime/`, versioned with the app), one per Minecraft line, packed
 /// into one brotli stream (`flint-runtimes.br`) with the list of what is in it (`flint-runtimes.rs`: each line's jar size
 /// and SHA-256, in stream order). The stream is unpacked again here and checked against that list before the app is
@@ -129,11 +253,15 @@ fn embed_game_runtime() {
     use sha2::Digest;
     use std::io::Read;
 
+    println!("cargo:rerun-if-changed=src/runtime_pack.rs");
     assert_eq!(PACK_ORDER.len(), RUNTIME_LINES.len(), "every runtime line is packed once");
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let mut jars = Vec::new();
+    let mut stream = Vec::new();
+    let mut known = std::collections::HashMap::new();
+    let mut own_total = 0usize;
+    let mut stored_jars = Vec::new();
     let mut listing = String::from("&[\n");
     for line in PACK_ORDER {
         let i = RUNTIME_LINES.iter().position(|(l, _)| l == line).expect("every packed line is a runtime line");
@@ -160,16 +288,30 @@ fn embed_game_runtime() {
         let bytes = stored_jar(line, &bytes);
         let sha256: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         listing.push_str(&format!("    ({line:?}, {}, {sha256:?}),\n", bytes.len()));
-        jars.extend_from_slice(&bytes);
+        // Each file's bytes go into the stream once (runtime_pack.rs): a later line copies what an earlier one holds.
+        let files = file_ranges(line, &bytes);
+        let (steps, own) = runtime_pack::split(&bytes, &files, &mut known, own_total, |data| <[u8; 32]>::from(sha2::Sha256::digest(data)));
+        own_total += own.len();
+        runtime_pack::write_part(&mut stream, &steps, &own);
+        stored_jars.push(bytes);
     }
     listing.push(']');
+    assert!(u32::try_from(own_total).is_ok(), "the packed jars' offsets fit in 32 bits");
 
-    let params = brotli::enc::BrotliEncoderParams { quality: PACK_QUALITY, lgwin: PACK_WINDOW_BITS, large_window: true, size_hint: jars.len(), ..Default::default() };
+    // FLINT_PACK_QUALITY: measurements only, ignored by release builds (always PACK_QUALITY).
+    println!("cargo:rerun-if-env-changed=FLINT_PACK_QUALITY");
+    let quality = std::env::var("FLINT_PACK_QUALITY").ok().and_then(|q| q.trim().parse().ok()).filter(|q| (0..=11).contains(q) && std::env::var("PROFILE").is_ok_and(|p| p != "release")).unwrap_or(PACK_QUALITY);
+    let params = brotli::enc::BrotliEncoderParams { quality, lgwin: PACK_WINDOW_BITS, large_window: true, size_hint: stream.len(), ..Default::default() };
     let mut packed = Vec::new();
-    brotli::BrotliCompress(&mut jars.as_slice(), &mut packed, &params).expect("pack the runtime jars");
-    let mut unpacked = Vec::with_capacity(jars.len());
+    brotli::BrotliCompress(&mut stream.as_slice(), &mut packed, &params).expect("pack the runtime jars");
+    let mut unpacked = Vec::with_capacity(stream.len());
     brotli::Decompressor::new(packed.as_slice(), 64 * 1024).read_to_end(&mut unpacked).expect("unpack the runtime jars");
-    assert!(unpacked == jars, "the packed runtime jars unpack to exactly what was packed");
+    assert!(unpacked == stream, "the packed runtime jars unpack to exactly what was packed");
+    // And every line rebuilds to exactly its jar, the way the app unpacks it.
+    for (index, jar) in stored_jars.iter().enumerate() {
+        let rebuilt = runtime_pack::unpack_part(unpacked.as_slice(), index, jar.len()).unwrap_or_else(|e| panic!("the {} runtime jar doesn't unpack: {e}", PACK_ORDER[index]));
+        assert!(&rebuilt == jar, "the {} runtime jar unpacks to exactly what was packed", PACK_ORDER[index]);
+    }
 
     std::fs::write(out_dir.join("flint-runtimes.br"), &packed).expect("write the packed runtime jars");
     std::fs::write(out_dir.join("flint-runtimes.rs"), listing).expect("write the runtime jar listing");

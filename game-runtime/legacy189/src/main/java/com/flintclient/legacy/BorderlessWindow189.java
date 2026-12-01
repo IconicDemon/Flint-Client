@@ -28,6 +28,8 @@ public final class BorderlessWindow189 {
 	private static boolean pending;
 	private static int windowedX = -1;
 	private static int windowedY = -1;
+	/** Flint's switch as last seen each tick (null before the first). */
+	private static Boolean seen;
 
 	private BorderlessWindow189() {
 	}
@@ -72,6 +74,21 @@ public final class BorderlessWindow189 {
 		return false;
 	}
 
+	/**
+	 * Each client tick: whether Flint's switch was changed while Minecraft is fullscreen ({@code fullscreen}) so that the window
+	 * isn't what Minecraft's F11 would make now (the borderless window, or Minecraft's own fullscreen display mode). The first
+	 * call only notes the switch.
+	 */
+	public static boolean switchedWhileFullscreen(boolean fullscreen) {
+		boolean want = wanted();
+		if (seen == null || seen == want) {
+			seen = want;
+			return false;
+		}
+		seen = want;
+		return fullscreen && !pending && want != active;
+	}
+
 	/** Whether the borderless window is up (Minecraft then skips its own fullscreen display mode). */
 	public static boolean active() {
 		return active;
@@ -90,17 +107,38 @@ public final class BorderlessWindow189 {
 			windowedX = Display.getX();
 			windowedY = Display.getY();
 		}
+		int width = bounds[2] - bounds[0];
+		int height = bounds[3] - bounds[1];
+		if (Pylon189.active()) {
+			// Enhanced rendering: Pylon's SDL window. LWJGL 2's undecorated property means nothing to it and its setDisplayMode
+			// only notes a size, so SDL takes the border off and sizes and places the window itself.
+			Pylon189.bordered(false);
+			Pylon189.position(bounds[0], bounds[1]);
+			Pylon189.size(width, height);
+			Display.setDisplayMode(new DisplayMode(width, height));
+			active = true;
+			return;
+		}
 		System.setProperty(UNDECORATED, "true");
 		Display.setLocation(bounds[0], bounds[1]);
-		Display.setDisplayMode(new DisplayMode(bounds[2] - bounds[0] + 1, bounds[3] - bounds[1]));
+		Display.setDisplayMode(new DisplayMode(width, height));
 		Display.setLocation(bounds[0], bounds[1]);
 		active = true;
 	}
 
 	private static void leave() throws LWJGLException {
 		active = false;
-		System.clearProperty(UNDECORATED);
 		DisplayMode mode = Display.getDisplayMode();
+		if (Pylon189.active()) {
+			// Minecraft has just asked for its windowed size (setDisplayMode): SDL gives the window its border and that size back.
+			Pylon189.bordered(true);
+			Pylon189.size(mode.getWidth(), mode.getHeight());
+			if (windowedX != -1 || windowedY != -1) {
+				Pylon189.position(windowedX, windowedY);
+			}
+			return;
+		}
+		System.clearProperty(UNDECORATED);
 		Display.setDisplayMode(new DisplayMode(mode.getWidth(), mode.getHeight()));
 		if (windowedX != -1 || windowedY != -1) {
 			Display.setLocation(windowedX, windowedY);

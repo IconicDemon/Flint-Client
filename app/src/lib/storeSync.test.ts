@@ -7,6 +7,7 @@ import {
   isWorn,
   meritText,
   moneyText,
+  priceText,
   needsRefresh,
   nextPollDelay,
   normalizeStoreCode,
@@ -80,6 +81,12 @@ test("Merit, money, reasons and the age of the copy read as words", () => {
   assert.equal(reasonText("daily_reward"), "Daily reward");
   assert.equal(moneyText(499, "USD"), "$4.99");
   assert.equal(moneyText(null, "USD"), "");
+  assert.equal(moneyText(500, "JPY"), "¥500", "no minor unit in yen");
+  // A locked item's prices: money first, then Merit; either alone; none.
+  assert.equal(priceText({ directPriceMinor: 499, directCurrency: "USD", priceCoins: 1615 }), "$4.99 · 1,615 Merits");
+  assert.equal(priceText({ directPriceMinor: 499, directCurrency: "USD", priceCoins: null }), "$4.99");
+  assert.equal(priceText({ priceCoins: 1 }), "1 Merit");
+  assert.equal(priceText({ directPriceMinor: 499, directCurrency: null, priceCoins: null }), null);
   assert.equal(reasonText("test_grant"), "Test grant");
   assert.equal(storeHost("https://store.flintclient.com"), "store.flintclient.com");
   assert.equal(storeHost("http://localhost:3214"), "localhost:3214");

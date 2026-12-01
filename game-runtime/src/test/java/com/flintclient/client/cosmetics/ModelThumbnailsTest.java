@@ -30,8 +30,8 @@ class ModelThumbnailsTest {
 			assertTrue(filled > size * size / 8 && filled < size * size, "angle " + a + ": " + filled);
 		}
 		assertEquals(0, ModelThumbnails.cell(0));
-		assertEquals(4, ModelThumbnails.cell(90));
+		assertEquals(ModelThumbnails.ANGLES / 4, ModelThumbnails.cell(90));
 		assertEquals(0, ModelThumbnails.cell(-1));
-		assertEquals(12, ModelThumbnails.cell(-90));
+		assertEquals(ModelThumbnails.ANGLES * 3 / 4, ModelThumbnails.cell(-90));
 	}
 }

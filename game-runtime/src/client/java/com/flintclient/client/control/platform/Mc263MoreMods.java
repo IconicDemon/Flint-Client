@@ -34,14 +34,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.entity.state.ItemEntityRenderState;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -96,11 +94,10 @@ public final class Mc263MoreMods {
 	private static boolean resetKeyDown;
 	// Hypixel.
 	private static long nextTip;
-	private static int ggInTicks = -1;
-	private static long lastGg;
+	private static final com.flintclient.client.control.feature.HypixelChat.PendingGg GG = new com.flintclient.client.control.feature.HypixelChat.PendingGg();
 	private static final com.flintclient.client.control.feature.HypixelChat HYPIXEL_CHAT = new com.flintclient.client.control.feature.HypixelChat();
-	private static final Pattern GG_LINE = Pattern.compile("^(?:\\[[^\\]]+\\] )?\\w{1,16}: (?:gg|good game)!*$", Pattern.CASE_INSENSITIVE);
-	private static final String[] GAME_OVER = {"Reward Summary", "1st Killer - ", "Winner: ", "WINNER!", "Winners: ", "1st Place - "};
+	private static final com.flintclient.client.control.feature.HypixelAssist HYPIXEL_ASSIST = new com.flintclient.client.control.feature.HypixelAssist();
+
 	// Discord.
 	private static long nextPresence;
 	private static String lastPresence = "";
@@ -156,7 +153,7 @@ public final class Mc263MoreMods {
 	}
 
 	/** A chat message, or a command when it starts with "/". */
-	private static void send(ClientPacketListener connection, String text) {
+	private static void send(net.minecraft.client.multiplayer.ClientPacketListener connection, String text) {
 		if (text.startsWith("/")) {
 			connection.sendCommand(text.substring(1));
 		} else {
@@ -612,19 +609,42 @@ public final class Mc263MoreMods {
 
 	// ---------- hypixel ----------
 
+	/** QA only ({@code call ...Mc263MoreMods.qaHypixel true}): counts a local test server as Hypixel. */
+	private static boolean qaOnHypixel;
+
+	/** QA only: counts the server you are on as Hypixel ({@code true}) or not. */
+	public static String qaHypixel(Boolean on) {
+		qaOnHypixel = on;
+		return "on Hypixel " + on;
+	}
+
+	/** QA only ({@code call ...Mc263MoreMods.qaHypixelLine Text~with~spaces}): hands a server line ('~' for a space) to the helpers. */
+	public static String qaHypixelLine(String text) {
+		String shown = text.replace('~', ' ');
+		return "'" + shown + "' " + (hideIncoming(Component.literal(shown)) ? "hidden" : "shown");
+	}
+
 	/** Whether you are on Hypixel. */
 	static boolean onHypixel() {
+		if (qaOnHypixel) {
+			return mc().getConnection() != null;
+		}
 		ServerData server = mc().getCurrentServer();
 		return server != null && com.flintclient.client.control.feature.HypixelChat.isHypixel(server.ip);
 	}
 
 	private static void tickHypixel(Minecraft mc) {
 		if (!Mods.on(HYPIXEL) || mc.getConnection() == null || !onHypixel()) {
-			ggInTicks = -1;
+			GG.cancel();
+			HYPIXEL_ASSIST.reset();
 			return;
 		}
 		ModuleState s = Mods.state(HYPIXEL);
 		long now = System.currentTimeMillis();
+		if (mc.player != null) {
+			// The AFK reply's clock: when you last moved or looked around.
+			HYPIXEL_ASSIST.moved(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot(), now);
+		}
 		if (s.bool(Hypixel.AUTO_TIP)) {
 			if (nextTip == 0) {
 				// The first tip a minute after you arrive.
@@ -634,12 +654,13 @@ public final class Mc263MoreMods {
 				nextTip = now + s.integer(Hypixel.TIP_INTERVAL) * 1000L;
 			}
 		}
-		if (ggInTicks > 0 && --ggInTicks == 0) {
-			String text = s.text(Hypixel.GG_TEXT).strip();
-			if (!text.isEmpty()) {
-				send(mc.getConnection(), text);
+		// A world change (sent to a lobby, into the next game) drops a pending GG, so it never lands in the wrong chat.
+		if (GG.tick(mc.level) && s.bool(Hypixel.AUTO_GG)) {
+			// To all chat, so a /chat party or /chat guild setting never takes it.
+			String command = com.flintclient.client.control.feature.HypixelChat.ggCommand(s.text(Hypixel.GG_TEXT));
+			if (command != null) {
+				mc.getConnection().sendCommand(command);
 			}
-			ggInTicks = -1;
 		}
 	}
 
@@ -653,25 +674,21 @@ public final class Mc263MoreMods {
 		}
 		try {
 			ModuleState s = Mods.state(HYPIXEL);
-			String text = ChatFormatting.stripFormatting(message.getString()).strip();
+			String raw = ChatFormatting.stripFormatting(message.getString());
+			String text = raw.strip();
 			if (s.bool(Hypixel.ANTI_LOBBY_JOIN) && (text.endsWith("joined the lobby!") || text.contains("spooked into the lobby") || text.endsWith(
 				"slid into the lobby!"))) {
 				return true;
 			}
-			if (s.bool(Hypixel.ANTI_GG) && GG_LINE.matcher(text).matches()) {
+			if (s.bool(Hypixel.ANTI_GG) && com.flintclient.client.control.feature.HypixelChat.isGgLine(text)) {
 				return true;
 			}
 			if (!s.bool(Hypixel.FRIEND_MESSAGES) && text.startsWith("Friend > ") && (text.endsWith(" joined.") || text.endsWith(" left."))) {
 				return true;
 			}
-			if (s.bool(Hypixel.AUTO_GG) && ggInTicks < 0 && System.currentTimeMillis() - lastGg > 10_000) {
-				for (String marker : GAME_OVER) {
-					if (text.contains(marker)) {
-						ggInTicks = Math.max(1, s.integer(Hypixel.GG_DELAY));
-						lastGg = System.currentTimeMillis();
-						break;
-					}
-				}
+			// Only Hypixel's own summary line: a player typing "Winner: me" doesn't start it.
+			if (s.bool(Hypixel.AUTO_GG) && !GG.pending() && com.flintclient.client.control.feature.HypixelChat.isGameOver(raw)) {
+				GG.start(mc().level, s.integer(Hypixel.GG_DELAY), System.currentTimeMillis());
 			}
 			if (s.bool(Hypixel.AUTO_FRIEND)) {
 				// Only Hypixel's own request line counts (a player's chat line can't start one), at most one accept every 2 s.
@@ -680,9 +697,24 @@ public final class Mc263MoreMods {
 					mc().getConnection().sendCommand("friend accept " + sender);
 				}
 			}
+			// Chat clean-up, Anti GL and the helpers' automatic messages (each spaced out, only on Hypixel's own lines).
+			String myName = mc().player != null ? mc().player.getGameProfile().name() : null;
+			com.flintclient.client.control.feature.HypixelAssist.Outcome assist = HYPIXEL_ASSIST.incoming(raw, s, System.currentTimeMillis(),
+				mc().level, myName);
+			if (mc().getConnection() != null) {
+				for (String command : assist.commands) {
+					mc().getConnection().sendCommand(command);
+				}
+			}
+			if (assist.ding) {
+				Mc263Features.playSound("minecraft:block.note_block.pling", 0.6F);
+			}
+			if (assist.hide) {
+				return true;
+			}
 			if (s.bool(Hypixel.OOF) && mc().player != null) {
 				String me = mc().player.getGameProfile().name();
-				if (text.contains(" by " + me) || text.endsWith(" " + me + ".")) {
+				if (com.flintclient.client.control.feature.HypixelChat.killedByYou(text, me)) {
 					Mc263Features.playSound("minecraft:entity.player.hurt", s.integer(Hypixel.OOF_VOLUME) / 30.0F);
 				}
 			}

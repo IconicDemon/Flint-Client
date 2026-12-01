@@ -8,6 +8,7 @@ import cover101 from "../../assets/news/flint-1.0.1-cover.png";
 import cover102 from "../../assets/news/flint-1.0.2-cover.png";
 import cover103 from "../../assets/news/flint-1.0.3-cover.png";
 import cover104 from "../../assets/news/flint-1.0.4-cover.png";
+import cover105 from "../../assets/news/flint-1.0.5-cover.png";
 import { RELEASE_NOTES } from "../../data/releaseNotes";
 import { api, errorText, type FeedRelease, type Profile, type ProfileState } from "../../lib/api";
 import { useDisplayedCape } from "../../lib/displayedCape";
@@ -15,6 +16,7 @@ import { bytes, relativeTime, shortDate } from "../../lib/format";
 import { useT, type Translate } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
+import { actionFor, mayPause, type LaunchAction } from "../../lib/launchClick";
 import { isBusy, seqOf, stateOf, useStoreSelect } from "../../lib/store";
 import { loaderLabel, platformBlock, versionMeta } from "../../lib/versions";
 import { Badge, Button, IconButton, Progress, Spinner } from "../../ui/controls";
@@ -24,6 +26,7 @@ import type { Navigate } from "../shell/Shell";
 import { useFriends } from "../friends/FriendsProvider";
 import { newsReleases, releasePage } from "../../lib/newsLinks";
 import { FeaturedPartner } from "../partners/FeaturedPartner";
+import { RepairCard, useRepair } from "./RepairCard";
 import { ShowcaseCard } from "./ShowcaseCard";
 import { preloadWallpapers, Wallpaper } from "./Wallpaper";
 
@@ -180,7 +183,11 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
   const [switcher, setSwitcher] = useState(false);
   const [more, setMore] = useState(false);
   const [missing, setMissing] = useState<number | null>(null);
-  const [pending, setPending] = useState<Action | null>(null);
+  const [action, setAction] = useState<LaunchAction | null>(null);
+  const pending = actionFor(action, profile?.id);
+  // Repair (repair.rs): reads why the last start failed and fixes it; its card says what it did.
+  const repair = useRepair();
+  const repairing = !!repair.run && !repair.run.result && !repair.run.error && repair.run.profileId === profile?.id;
   const switchRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const live = store.selectedState ?? stateOf({}, profile);
@@ -221,26 +228,28 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
   }
 
   const run = async (kind: Action["kind"], fn: () => Promise<unknown>) => {
-    setPending({ kind, seq: seqOf(live) });
+    const mine: LaunchAction = { kind, seq: seqOf(live), profileId: profile.id, at: Date.now() };
+    setAction(mine);
     try {
       await fn();
     } catch (e) {
       const message = errorText(e);
       if (message !== "Installation paused.") toast({ tone: "danger", title: t("home.launch.failed"), body: message });
     } finally {
-      setPending(null);
+      // Only clear this click's action: another profile's Play may have started since.
+      setAction((a) => (a === mine ? null : a));
     }
   };
 
   const busy = state.state === "downloading" || state.state === "checking" || state.state === "installing";
   // Only checks and downloads can be paused (also while shown as "Starting", so a launch stuck on a
-  // slow network can be stopped); the install step after them is short and always finishes.
-  const pausable = live.state === "downloading" || live.state === "checking";
+  // slow network can be stopped, but not by a double-click on Play); the install step after them is
+  // short and always finishes.
   const paused = isPaused(state);
   const primary = () => {
     if (blocked) return;
     if (!store.activeAccount) return navigate("settings", "accounts");
-    if (pausable) return void api.cancelInstall(profile.id);
+    if (mayPause(live.state, pending, Date.now())) return void api.cancelInstall(profile.id).catch(() => {});
     // A launch, install step or stop is already in flight: ignore repeated clicks.
     if (pending || busy) return;
     if (state.state === "running") return void run("stop", () => api.stop(profile.id));
@@ -248,7 +257,9 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
       sound.play("launch");
       return void run("launch", () => api.launch(profile.id));
     }
-    return void run("install", () => api.installProfile(profile.id, state.state === "error" && profile.installed));
+    if (repairing) return;
+    if (state.state === "error" && profile.installed) return void repair.start(profile.id);
+    return void run("install", () => api.installProfile(profile.id, false));
   };
 
   let label = t("home.play.play");
@@ -287,12 +298,16 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
     label = t("home.play.stop");
     icon = "stop";
     tone = "is-running";
+  } else if (repairing) {
+    label = t("home.repair.title");
+    icon = null;
+    tone = "is-busy";
   } else if (state.state === "error") {
     label = profile.installed ? t("home.play.repair") : t("common.retry");
     icon = "refresh";
     tone = "is-error";
   }
-  const spinning = !blocked && (state.state === "launching" || state.state === "checking" || state.state === "installing" || (!!pending && !busy && state.state !== "running"));
+  const spinning = repairing || (!blocked && (state.state === "launching" || state.state === "checking" || state.state === "installing" || (!!pending && !busy && state.state !== "running")));
   const v = versionMeta(profile.gameVersion);
   const stateClass = blocked ? "state-blocked" : paused ? "state-paused" : `state-${state.state}`;
 
@@ -352,6 +367,7 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
           </button>
         )}
       </p>
+      {repair.run && repair.run.profileId === profile.id && <RepairCard run={repair.run} profileId={profile.id} navigate={navigate} onClose={repair.close} />}
 
       <Popover anchor={switchRef} open={switcher} onClose={() => setSwitcher(false)} placement="top-start" label={t("home.switcher.label")} className="profile-pop">
         <Menu
@@ -384,7 +400,7 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
             { label: t("home.actions.openProfile"), icon: <Icon name="layers" size={15} />, onSelect: () => navigate("profiles", `${profile.id}:content`) },
             { label: t("home.actions.addContent"), icon: <Icon name="library" size={15} />, onSelect: () => navigate("library", profile.id) },
             ...(profile.installed && !blocked
-              ? [{ label: t("home.actions.repair"), icon: <Icon name="wrench" size={15} />, disabled: isBusy(state) || state.state === "running", onSelect: () => void run("install", () => api.installProfile(profile.id, true)) }]
+              ? [{ label: t("home.play.repair"), icon: <Icon name="wrench" size={15} />, disabled: isBusy(state) || state.state === "running" || repairing, onSelect: () => void repair.start(profile.id) }]
               : []),
             { label: t("home.actions.openFolder"), icon: <Icon name="folder" size={15} />, onSelect: () => void api.revealFolder("profile", profile.id) },
           ]}
@@ -399,7 +415,7 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
  * for): a row's picture without the network. A newer release from the feed shows its cover from flintclient.com
  * (`NewsRelease.cover`); a release with neither, or one whose picture fails to load, has the sparks picture.
  */
-const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104 };
+const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105 };
 
 /** A news row's picture: the release's cover, whole at 16:9 (never cropped), else Flint's own sparks and mark. */
 function NewsArt({ cover }: { cover: string | null | undefined }) {
@@ -484,7 +500,7 @@ function NewsItem({ href, label, art, title, meta, description, flint = false }:
   );
   if (!href) return <article className={`news-item ${kind}`}>{body}</article>;
   return (
-    <button type="button" className={`news-item is-link ${kind}`} title={title} aria-label={label} onClick={() => (sound.play("tap"), void api.openExternal(href))}>
+    <button type="button" className={`news-item is-link ${kind}`} title={title} aria-label={label} onClick={() => void api.openExternal(href)}>
       {body}
     </button>
   );

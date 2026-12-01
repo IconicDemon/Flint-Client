@@ -2,7 +2,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import type { Profile, ProfileState } from "../../lib/api";
 import { CARD_RATIO, computeLayout, dotWindow, HoverIntent, MOVE_MS, RepeatThrottle, swipeSteps, WheelStepper } from "../../lib/carousel";
 import { useT } from "../../lib/i18n";
-import { sound } from "../../lib/sound";
 import { isBusy, stateOf, useStoreSelect } from "../../lib/store";
 import { loaderLabel, platformBlock, versionMeta } from "../../lib/versions";
 import { Badge, IconButton, Spinner } from "../../ui/controls";
@@ -232,7 +231,6 @@ export function ProfileCarousel({
                   // Only the first click of a double-click counts: the second would land on the card it
                   // just centred and selected, and open the profile's content by accident.
                   if (suppressClick.current || !slot.visible || e.detail > 1) return;
-                  sound.play("tap");
                   // Hover moved this card to the centre a moment ago and the pointer hasn't moved since:
                   // the click was aimed at it, even if the slide has put a different card under the
                   // pointer. It selects that card, and never opens it.

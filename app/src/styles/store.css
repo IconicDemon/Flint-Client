@@ -123,7 +123,7 @@
 
 .store-merit-value {
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--fg);
 }
@@ -182,6 +182,19 @@
   flex: 1;
   min-height: 0;
   cursor: grab;
+}
+
+/* The stage before the 3D engine is in: the skin drawn flat where the character stands. */
+.store-stage-flat .store-stage-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.store-stage-flat .wd-skin-front {
+  width: auto;
+  height: 62%;
 }
 
 .store-stage-canvas:active {
@@ -780,6 +793,11 @@ button.store-tile-art {
   transition: transform var(--t-fast) var(--ease);
 }
 
+/* An HD poster has more texels than the tile shows: averaged down (smooth), never every n-th texel (owner round 8). */
+.store-art-cape.is-hd {
+  image-rendering: auto;
+}
+
 button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   transform: translateY(-2px);
 }
@@ -800,6 +818,33 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-art-frames.is-ready {
   opacity: 1;
+}
+
+/* A pet alive in its tile: the thumbnail until the shared renderer's first frame, then the pet over the same box. */
+.store-art-pet {
+  display: block;
+}
+
+.store-art-pet > img,
+.store-art-pet > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.store-art-pet > canvas {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.store-art-pet.is-live > canvas {
+  opacity: 1;
+}
+
+.store-art-pet.is-live > img {
+  visibility: hidden;
 }
 
 .store-art-whole {
@@ -1045,7 +1090,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-order-item {
   overflow: hidden;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--fg);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1146,7 +1191,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   margin: 10px 0 14px;
   font-family: var(--font-display);
   font-size: 26px;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.12em;
   text-align: center;
@@ -1394,3 +1439,103 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   }
 }
 
+
+/* "Support a creator" (Store contract "Creator referral links"): the header button and its popover. */
+.store-support-btn.is-supporting {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.store-support-btn.is-supporting svg {
+  color: var(--accent);
+}
+
+.store-support-pop {
+  width: min(380px, calc(100vw - 32px));
+}
+
+.store-support {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.store-support-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.store-support-head h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.store-support-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.store-support-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.store-support-current {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.store-support-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.store-support-name svg {
+  color: var(--accent);
+}
+
+.store-support-code {
+  margin-right: auto;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.store-support .row-inline {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.store-support .row-inline > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.store-support-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* Settings → Accounts → Link creator account: the code field takes the row (its placeholder was cut off mid-code). */
+.creator-link .row-inline > :first-child {
+  flex: 0 1 320px;
+  min-width: 0;
+}

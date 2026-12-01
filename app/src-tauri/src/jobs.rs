@@ -3,7 +3,7 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use sha1::Sha1;
-use sha2::{Digest, Sha512};
+use sha2::{Digest, Sha256, Sha512};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -174,6 +174,8 @@ impl Jobs {
 pub enum Expected<'a> {
     Sha512(&'a str),
     Sha1(&'a str),
+    /// A hash Flint pins itself (the Recap encoder's Maven artifacts).
+    Sha256(&'a str),
 }
 
 pub struct Fetch<'a> {
@@ -209,53 +211,139 @@ pub fn host_allowed(url: &str, hosts: &[&str]) -> CmdResult<url::Url> {
 }
 
 /// Streams a file to `<target>.flint-part`, verifies its published hash, then moves it into place.
-/// A partial or mismatched file is always removed, so an interrupted download never looks installed.
+/// A mismatched file is always removed, so an interrupted download never looks installed; a dropped connection keeps a
+/// large partial file to be continued (resume.rs). Two jobs downloading the same target take turns (`resume::claim`), so
+/// neither writes into the other's partial file.
 pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fetch: Fetch<'_>, target: &Path) -> CmdResult<u64> {
     let parsed = host_allowed(fetch.url, fetch.allowed_hosts)?;
     let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned();
     let part = part_path(target);
+    let _claim = crate::resume::claim(target).await;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(err("Could not create the folder"))?;
     }
-    let response = state
-        .stream_http
-        .get(parsed)
-        .send()
-        .await
-        .map_err(|e| friendly_network(&e))?
-        .error_for_status()
-        .map_err(|e| format!("Download failed: {e}"))?;
-    let total = response.content_length();
+    let quiet = fetch.quiet;
+    let listed = (fetch.max_bytes < UNLISTED_MAX).then_some(fetch.max_bytes);
+    let show = |done: u64, total: Option<u64>| {
+        if !quiet {
+            state.jobs.update(app, job, false, |j| {
+                j.state = "running".into();
+                j.stage = "Downloading".into();
+                j.file = Some(file_name.clone());
+                j.bytes_done = done;
+                j.bytes_total = total;
+            });
+        }
+    };
+    // A large file with a listed size, from a server that serves ranges: a few ranges at once (resume.rs), hashed once whole.
+    if let Some(size) = listed.filter(|size| *size >= crate::resume::RANGED_MIN) {
+        show(0, Some(size));
+        let done = std::sync::atomic::AtomicU64::new(0);
+        let progress = |n: u64| {
+            let now = done.fetch_add(n, Ordering::Relaxed) + n;
+            if !quiet {
+                state.jobs.update(app, job, true, |j| j.bytes_done = now);
+            }
+        };
+        let stop = || state.jobs.is_cancelled(job).then(|| "Cancelled".to_owned());
+        // Hashed as the ranges are joined, in the one pass the checksum needs.
+        let (mut sha512, mut sha1, mut sha256) = (Sha512::new(), Sha1::new(), Sha256::new());
+        let mut update = |b: &[u8]| match fetch.expected {
+            Expected::Sha512(_) => sha512.update(b),
+            Expected::Sha1(_) => sha1.update(b),
+            Expected::Sha256(_) => sha256.update(b),
+        };
+        let fetched = crate::resume::fetch_ranges(&state.stream_http, parsed.as_str(), &part, size, &progress, &stop, &mut update).await;
+        match fetched {
+            Ok(true) => {
+                let ok = match fetch.expected {
+                    Expected::Sha512(h) => hex::encode(sha512.finalize()).eq_ignore_ascii_case(h),
+                    Expected::Sha1(h) => hex::encode(sha1.finalize()).eq_ignore_ascii_case(h),
+                    Expected::Sha256(h) => hex::encode(sha256.finalize()).eq_ignore_ascii_case(h),
+                };
+                if !ok {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(format!("{file_name} failed its integrity check, so it wasn't installed"));
+                }
+                std::fs::rename(&part, target).map_err(err("Could not finish installing"))?;
+                return Ok(size);
+            }
+            // The server doesn't serve ranges: one stream, below.
+            Ok(false) => {}
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                // Wrong bytes or a cancelled job keep nothing; a dropped connection keeps the ranges to be continued.
+                if e == "Cancelled" || e == "size mismatch" {
+                    crate::resume::discard_ranges(&part);
+                }
+                return Err(if e == "Cancelled" { e } else { format!("Download failed: {e}") });
+            }
+        }
+    }
+    let mut sha512 = Sha512::new();
+    let mut sha1 = Sha1::new();
+    let mut sha256 = Sha256::new();
+    // What an interrupted download of this file left (kept by `clean_partials` and by a failed attempt): continued.
+    let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let mut from = 0;
+    if crate::resume::resumable(have, listed)
+        && crate::resume::seed(&part, have, |b| {
+            sha512.update(b);
+            sha1.update(b);
+            sha256.update(b);
+        })
+        .is_ok()
+    {
+        from = have;
+    } else {
+        (sha512, sha1, sha256) = (Sha512::new(), Sha1::new(), Sha256::new());
+    }
+    let mut request = state.stream_http.get(parsed);
+    if from > 0 {
+        request = request.header(reqwest::header::RANGE, crate::resume::range_from(from));
+    }
+    let response = request.send().await.map_err(|e| friendly_network(&e))?;
+    if from > 0 {
+        let content_range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
+        if !crate::resume::continues(response.status().as_u16(), content_range, from, listed) {
+            // Not continued (the whole file came instead, or something else): from zero.
+            let _ = std::fs::remove_file(&part);
+            (sha512, sha1, sha256, from) = (Sha512::new(), Sha1::new(), Sha256::new(), 0);
+            if response.status() != reqwest::StatusCode::OK {
+                return Err(format!("Download failed: the server didn't continue it ({})", response.status()));
+            }
+        }
+    }
+    let response = response.error_for_status().map_err(|e| format!("Download failed: {e}"))?;
+    let total = response.content_length().map(|rest| rest + from);
     if total.is_some_and(|t| t > fetch.max_bytes) {
         return Err(format!("{file_name} is larger than its source said it would be, so it wasn't installed"));
     }
-    let quiet = fetch.quiet;
-    if !quiet {
-        state.jobs.update(app, job, false, |j| {
-            j.state = "running".into();
-            j.stage = "Downloading".into();
-            j.file = Some(file_name.clone());
-            j.bytes_done = 0;
-            j.bytes_total = total;
-        });
-    }
+    show(from, total);
+    let mut network_failure = false;
     let result: CmdResult<u64> = async {
-        let mut out = std::fs::File::create(&part).map_err(err("Could not write the download"))?;
-        let mut sha512 = Sha512::new();
-        let mut sha1 = Sha1::new();
-        let mut done: u64 = 0;
+        let mut out = if from > 0 {
+            std::fs::OpenOptions::new().append(true).open(&part).map_err(err("Could not write the download"))?
+        } else {
+            std::fs::File::create(&part).map_err(err("Could not write the download"))?
+        };
+        let mut done: u64 = from;
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             if state.jobs.is_cancelled(job) {
                 return Err("Cancelled".into());
             }
-            let chunk = chunk.map_err(|e| friendly_network(&e))?;
+            let chunk = chunk.map_err(|e| {
+                network_failure = true;
+                friendly_network(&e)
+            })?;
             done += chunk.len() as u64;
             if done > fetch.max_bytes {
                 return Err(format!("{file_name} is larger than its source said it would be, so it wasn't installed"));
             }
             sha512.update(&chunk);
             sha1.update(&chunk);
+            sha256.update(&chunk);
             out.write_all(&chunk).map_err(err("Could not write the download"))?;
             if !quiet {
                 state.jobs.update(app, job, true, |j| j.bytes_done = done);
@@ -272,6 +360,7 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
         let ok = match fetch.expected {
             Expected::Sha512(h) => hex::encode(sha512.finalize()).eq_ignore_ascii_case(h),
             Expected::Sha1(h) => hex::encode(sha1.finalize()).eq_ignore_ascii_case(h),
+            Expected::Sha256(h) => hex::encode(sha256.finalize()).eq_ignore_ascii_case(h),
         };
         if !ok {
             return Err(format!("{file_name} failed its integrity check, so it wasn't installed"));
@@ -280,7 +369,9 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
         Ok(done)
     }
     .await;
-    if result.is_err() {
+    // A dropped connection keeps what arrived, to be continued (resume.rs); any other failure keeps nothing.
+    let keep = network_failure && std::fs::metadata(&part).is_ok_and(|m| crate::resume::resumable(m.len(), listed));
+    if result.is_err() && !keep {
         let _ = std::fs::remove_file(&part);
     }
     result
@@ -298,7 +389,16 @@ pub fn is_staging_name(name: &str) -> bool {
     name.strip_suffix(".flint-importing").is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// Removes leftovers from downloads that were interrupted by a crash or forced quit.
+/// A partial download kept for the next try of the same file (resume.rs): large enough to be worth continuing and from
+/// the last three days. The download checks the finished file's hash, so a partial of another file can't get through.
+fn worth_continuing(entry: &std::fs::DirEntry) -> bool {
+    entry.metadata().is_ok_and(|m| {
+        m.len() >= crate::resume::RESUME_MIN && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < Duration::from_secs(3 * 24 * 3600))
+    })
+}
+
+/// Removes leftovers from downloads that were interrupted by a crash or forced quit (a large recent one is kept, to be
+/// continued: `worth_continuing`).
 pub fn clean_partials(root: &Path) {
     let Ok(profiles) = std::fs::read_dir(root.join("profiles")) else { return };
     for profile in profiles.flatten() {
@@ -315,7 +415,7 @@ pub fn clean_partials(root: &Path) {
         for folder in folders {
             if let Ok(entries) = std::fs::read_dir(&folder) {
                 for entry in entries.flatten() {
-                    if entry.file_name().to_string_lossy().ends_with(PART_SUFFIX) {
+                    if entry.file_name().to_string_lossy().ends_with(PART_SUFFIX) && !worth_continuing(&entry) {
                         let _ = std::fs::remove_file(entry.path());
                     }
                 }

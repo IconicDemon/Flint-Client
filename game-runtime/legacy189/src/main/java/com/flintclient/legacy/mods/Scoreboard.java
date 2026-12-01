@@ -110,12 +110,12 @@ public final class Scoreboard extends Module {
 		if (rows.size() > 15) {
 			rows = rows.subList(rows.size() - 15, rows.size());
 		}
-		title = o.getDisplayName();
+		title = com.flintclient.legacy.Flint.modules().streamerMode.screen(o.getDisplayName());
 		widest = font().getWidth(title);
 		// Highest first (Minecraft's list is lowest first and draws it from the bottom up).
 		for (int i = rows.size() - 1; i >= 0; i--) {
 			ScoreboardScore s = rows.get(i);
-			String name = Team.getMemberDisplayName(board.getTeamOfMember(s.getOwner()), s.getOwner());
+			String name = com.flintclient.legacy.Flint.modules().streamerMode.screen(Team.getMemberDisplayName(board.getTeamOfMember(s.getOwner()), s.getOwner()));
 			String score = Integer.toString(s.get());
 			names.add(name);
 			scores.add(score);

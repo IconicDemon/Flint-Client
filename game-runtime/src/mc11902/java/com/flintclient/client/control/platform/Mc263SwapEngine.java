@@ -117,15 +117,6 @@ public final class Mc263SwapEngine implements InstantSwap.Engine {
 	}
 
 	@Override
-	public java.util.concurrent.CompletableFuture<Boolean> loadLive(Path jar) {
-		return com.flintclient.client.hotload.HotLoader.load(jar).thenApply(r -> {
-			FlintClient.LOGGER.info("Flint: {} {}", jar.getFileName(), r.loaded() ? "loaded live (" + r.renderThreadMs() + " ms on the render thread)"
-				: "can't load live (" + r.reason() + "): Instant Swap brings it in");
-			return r.loaded();
-		});
-	}
-
-	@Override
 	public boolean promoted() {
 		if (!System.getProperty("os.name", "").startsWith("Windows")) {
 			return true;
@@ -402,7 +393,12 @@ public final class Mc263SwapEngine implements InstantSwap.Engine {
 		if (world != null) {
 			mc.createWorldOpenFlows().loadLevel(new TitleScreen(), world);
 		} else if (server != null) {
-			ServerData data = new ServerData(server, server, false);
+			// The saved entry when there is one: its resource-pack choice carries over (a fresh entry asks again, on a window
+			// that is still hidden).
+			ServerData data = com.flintclient.client.module.servers.ServerShortcuts.savedServers().get(server);
+			if (data == null) {
+				data = new ServerData(server, server, false);
+			}
 			ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(server), data);
 		}
 	}

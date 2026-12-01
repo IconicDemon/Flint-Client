@@ -236,6 +236,12 @@ public final class MenuHost {
 		return com.flintclient.client.util.FlintInfo.minecraftVersion();
 	}
 
+	/** Minecraft's language ("en_us", "fr_fr"): the wardrobe writes prices the player's way. */
+	public static @Nullable String languageCode() {
+		Minecraft mc = Minecraft.getInstance();
+		return mc == null || mc.options == null ? null : mc.options.languageCode;
+	}
+
 	/** Why the player can't play online now (Minecraft's own reason: a ban, parental controls), or null when they can. */
 	public static @Nullable String multiplayerBlocked() {
 		net.minecraft.network.chat.Component reason = com.flintclient.client.ui.screen.MultiplayerAccess.disabledReason(Minecraft.getInstance());
@@ -275,12 +281,12 @@ public final class MenuHost {
 	// ---------- the in-game Library ----------
 
 	/**
-	 * Whether this game offers the in-game Library (the Right Shift tile, the Utilities row): started by a Flint app that has it,
-	 * on a line with Instant Swap (its swap engine, so a mod added works once the Library closes). A newer Minecraft running a
-	 * line's build keeps that line's answer.
+	 * Whether this game offers the in-game Library (the Right Shift tile, the Utilities row): whenever the Flint app started it
+	 * (the Library is the app's), on every line. A mod added works after a restart; Restart now itself needs the line's restart
+	 * engine ({@code InstantSwap.available}), and without it the Library says to restart from Flint.
 	 */
 	public static boolean libraryOffered() {
-		return com.flintclient.client.module.social.InstantSwap.available();
+		return com.flintclient.client.module.social.LibraryLink.get() != null;
 	}
 
 	/** Minecraft's Resource Packs screen over {@code parent} (Done applies the choice and comes back), or null. */

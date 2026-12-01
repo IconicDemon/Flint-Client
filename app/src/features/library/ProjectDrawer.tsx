@@ -108,13 +108,16 @@ export function ProjectDrawer({
     };
   }, [hit, kind, filterVersion]);
 
+  // onClose kept in a ref: the focus moves to the drawer when it opens on a project, not on every re-render behind it.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!hit) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", onKey);
     panel.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
-  }, [hit, onClose]);
+  }, [hit]);
 
   if (!hit || !kind) return null;
   // A CurseForge pack file may name no loader at all: its manifest decides (Flint refuses one that isn't Fabric).

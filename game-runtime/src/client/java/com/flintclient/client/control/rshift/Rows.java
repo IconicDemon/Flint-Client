@@ -735,16 +735,29 @@ final class Rows {
 		if (setting instanceof ChoiceSetting<?> choice) {
 			return choice(host, a, choice, name);
 		}
+		if (setting == com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ACCENT) {
+			// Music Player's accent: discs (the HUD style's, the album art's, Flint's swatches), the Accent Color row for any other.
+			return new AccentSwatches();
+		}
 		if (setting instanceof OptionSetting option) {
 			String[] labels = option.labels().toArray(new String[0]);
 			if (a instanceof Vanilla) {
 				// Only the choices this Minecraft has (1.8.9's graphics: Fast and Fancy).
 				labels = java.util.Arrays.copyOf(labels, MinecraftOptions.choices(option));
 			}
+			if (setting == com.flintclient.client.control.model.mods.VisualMods.VisualPolish.RENDER_QUALITY) {
+				// Auto shows the scale it draws at now ("Auto 1.5x"), so the player sees it working.
+				return new Segmented(labels, () -> (Integer) a.get(), i -> a.set(i))
+					.live(i -> i == 0 ? com.flintclient.client.control.fx.VisualPolish.autoLabel() : null);
+			}
 			return fits(labels) ? new Segmented(labels, () -> (Integer) a.get(), i -> a.set(i)) : longChoice(host, a, labels, name);
 		}
 		if (setting instanceof KeySetting) {
 			return new KeyBind(() -> (String) a.get(), v -> a.set(v));
+		}
+		if (setting == com.flintclient.client.control.model.mods.ClipMods.Recap.EXPORT_PATH) {
+			// Recap's export folder: pasted, checked and saved by itself; a bad paste is never kept.
+			return new ExportPathField(() -> (String) a.get(), v -> a.set(v));
 		}
 		if (setting instanceof TextSetting text) {
 			return textField(a, text);
@@ -924,6 +937,7 @@ final class Rows {
 				super.paint(c);
 			}
 		};
+		field.masked(text.isSecret());
 		field.setText((String) a.get());
 		field.onChange(a::set);
 		return field;
@@ -1204,7 +1218,16 @@ final class Rows {
 			if (showReset != reset.visible()) {
 				reset.setVisible(showReset);
 			}
-			String text = reason != null ? reason : conflict != null ? conflict : "";
+			String own = reason == null && control instanceof ExportPathField path ? path.note() : null;
+			boolean ownWarns = own != null && ((ExportPathField) control).warning();
+			String text = reason != null ? reason : own != null ? own : conflict != null ? conflict : "";
+			if (!text.equals(note.text()) && (text.isEmpty() || note.text().isEmpty())) {
+				// The row grows or shrinks for its note.
+				invalidate();
+				if (parent() != null) {
+					parent().invalidate();
+				}
+			}
 			note.set(text);
 			dim = MenuStyle.ease(dim, reason != null);
 			float labelLeft = x;
@@ -1231,7 +1254,8 @@ final class Rows {
 				float below = Math.max(r(18), line * 0.6F);
 				MenuStyle.fitted(c, label, labelLeft, cy - above, MenuStyle.NEUTRAL, room);
 				// Why a row is off ("Turn the border on first") is a quiet hint; a shared key is worth a warning.
-				int ink = conflict != null && reason == null ? MenuStyle.WARN_TEXT : Palette.withAlpha(MenuStyle.NEUTRAL, 0.75F);
+				int ink = ownWarns || own == null && conflict != null && reason == null ? MenuStyle.WARN_TEXT
+					: own != null ? MenuStyle.ACCENT : Palette.withAlpha(MenuStyle.NEUTRAL, 0.75F);
 				MenuStyle.fitted(c, note, labelLeft, cy + below, ink, room);
 			}
 			c.setOpacity(opacity);

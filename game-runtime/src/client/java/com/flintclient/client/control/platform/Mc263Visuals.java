@@ -88,6 +88,11 @@ public final class Mc263Visuals {
 		return GUARD.on() && Mods.on(PARTICLES) && Mods.state(PARTICLES).bool(VisualMods.ParticleChanger.ALWAYS_SHARPNESS);
 	}
 
+	/** Whether every hit you land shows critical hit particles. */
+	public static boolean alwaysCrit() {
+		return GUARD.on() && Mods.on(PARTICLES) && Mods.state(PARTICLES).bool(VisualMods.ParticleChanger.ALWAYS_CRIT);
+	}
+
 	// ---------- block outline ----------
 
 	public static boolean outlineOn(BlockOutlineRenderState state) {

@@ -124,7 +124,7 @@ class StoreCosmeticsClientTest {
 			cape(STEVE, EMBER, "deadbeef", 64, 32),
 			cape(STEVE, EMBER, SHA, 64, 64),
 			cape(STEVE, EMBER, SHA, 63, 32),
-			cape(STEVE, EMBER, SHA, 2048, 1024),
+			cape(STEVE, EMBER, SHA, 8192, 4096),
 			cape(STEVE, EMBER, SHA, 64, 32).replace("\"version\":1", "\"version\":0"),
 			cape(STEVE, EMBER, SHA, 64, 32).replace("\"version\":1", "\"version\":1.5"),
 			cape(STEVE, EMBER, SHA, 64, 32).replace(ASSET_ID, "not-a-uuid"),
@@ -193,11 +193,11 @@ class StoreCosmeticsClientTest {
 
 	@Test
 	void onlyCapeSizesTheStoreAllows() {
-		for (int scale : new int[] {1, 2, 4, 8, 16}) {
-			assertTrue(StoreCosmeticsClient.capeSize(64L * scale, 32L * scale));
+		for (int scale : new int[] {1, 2, 4, 8, 16, 32, 64}) {
+			assertTrue(StoreCosmeticsClient.capeSize(64L * scale, 32L * scale), "HD capes up to 4096x2048 too");
 		}
 		assertFalse(StoreCosmeticsClient.capeSize(64 * 3, 32 * 3));
-		assertFalse(StoreCosmeticsClient.capeSize(64 * 32, 32 * 32));
+		assertFalse(StoreCosmeticsClient.capeSize(64 * 128, 32 * 128));
 		assertFalse(StoreCosmeticsClient.capeSize(32, 16));
 	}
 
@@ -262,7 +262,9 @@ class StoreCosmeticsClientTest {
 		}
 		String hd = CapeAnimationTest.manifest(32, AnimatedCapeFixture.HD).toString();
 		Fake fake = new Fake(uri -> json("{\"players\":{" + animated(STEVE, 1024, 512, hd) + "}}"));
-		assertNotNull(client(fake).lookup(List.of(STEVE)).join().capes().get(STEVE).animation(), "an HD poster is halved to 16 px per unit");
+		assertNotNull(client(fake).lookup(List.of(STEVE)).join().capes().get(STEVE).animation(), "an HD poster halved to 16 px per unit");
+		Fake fullHd = new Fake(uri -> json("{\"players\":{" + animated(STEVE, 2048, 1024, hd) + "}}"));
+		assertNotNull(client(fullHd).lookup(List.of(STEVE)).join().capes().get(STEVE).animation(), "an HD poster at its own 32 px per unit");
 		Fake small = new Fake(uri -> json("{\"players\":{" + animated(STEVE, 256, 128, CapeAnimationTest.manifest(4, 100, 100).toString()) + "}}"));
 		assertNotNull(client(small).lookup(List.of(STEVE)).join().capes().get(STEVE).animation());
 	}
@@ -298,7 +300,7 @@ class StoreCosmeticsClientTest {
 		assertInstanceOf(StoreCosmeticsClient.Refused.class, assertThrows(ExecutionException.class, () -> client(fake).download(animation.strips().get(0)).get()).getCause());
 		assertEquals(100_000, fake.caps.get(0), "the strip's own size");
 		assertEquals(animation.strips().get(0).url(), fake.uris.get(0));
-		assertEquals(2 * 1024 * 1024, StoreCosmeticsClient.MAX_ASSET_BYTES, "a poster may take the Store's 2 MiB");
+		assertEquals(16 * 1024 * 1024, StoreCosmeticsClient.MAX_ASSET_BYTES, "a poster may take 16 MiB: a detailed 4096x2048 HD cape");
 	}
 
 	// ---------- Flint's CDN (cdn_url) first, the Store's url when it fails ----------

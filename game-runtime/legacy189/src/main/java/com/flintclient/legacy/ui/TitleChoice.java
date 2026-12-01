@@ -38,6 +38,10 @@ public final class TitleChoice {
 				return screen;
 			}
 		}
+		// Minecraft's pause menu becomes Flint's pause screen while the player keeps it (platform.PauseHost), as on every line.
+		if (screen != null && screen.getClass() == net.minecraft.client.gui.screen.menu.GameMenuScreen.class) {
+			return (Screen) com.flintclient.client.platform.PauseHost.swap(screen);
+		}
 		if (screen instanceof FlintTitleScreen && (FlintTitleScreen.vanillaChosen() || !FlintTitleScreen.fits() || com.flintclient.client.mc.Screen.titleBroken())) {
 			return new TitleScreen();
 		}

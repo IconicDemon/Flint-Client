@@ -29,8 +29,27 @@ public abstract class GameMenuScreenMixin extends Screen {
 	@Unique
 	private static boolean flint$confirmed;
 
+	/** The "Flint Pause Screen" button Flint adds at the top right of Minecraft's pause menu (when the player chose it). */
+	@Unique
+	private static final int FLINT_PAUSE = 31_102_012;
+
+	/** On Minecraft's own pause menu (the player chose it): a small "Flint Pause Screen" button at the top right to go back. */
+	@Inject(method = "init", at = @At("TAIL"))
+	private void flint$addFlintSwitch(CallbackInfo ci) {
+		if (com.flintclient.client.platform.PauseHost.probing() || ((Object) this).getClass() != GameMenuScreen.class) {
+			return;
+		}
+		buttons.add(new ButtonWidget(FLINT_PAUSE, width - 6 - 110, 6, 110, 20, "Flint Pause Screen"));
+	}
+
 	@Inject(method = "buttonClicked", at = @At("HEAD"), cancellable = true)
 	private void flint$confirmLeave(ButtonWidget button, CallbackInfo ci) {
+		if (button.id == FLINT_PAUSE) {
+			ci.cancel();
+			com.flintclient.client.platform.PauseHost.remember(false);
+			Minecraft.getInstance().openScreen(new GameMenuScreen());
+			return;
+		}
 		if (button.id != DISCONNECT || flint$confirmed || !flint$asks()) {
 			return;
 		}

@@ -74,7 +74,11 @@ abstract class FontManagerMixin {
 			providersToClose.add(provider);
 			List<GlyphProvider.Conditional> providers = new java.util.ArrayList<>(2);
 			providers.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
-			GlyphProvider fallback = spec.loadFallback(Minecraft.getInstance().getResourceManager());
+			// The prepared one when there is one (its glyphs already loaded on a worker), else loaded here as before.
+			GlyphProvider fallback = FontPreload.takeFallback(id);
+			if (fallback == null) {
+				fallback = spec.loadFallback(Minecraft.getInstance().getResourceManager());
+			}
 			if (fallback != null) {
 				providersToClose.add(fallback);
 				providers.add(new GlyphProvider.Conditional(fallback, FontOption.Filter.ALWAYS_PASS));

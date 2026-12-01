@@ -182,8 +182,9 @@ public abstract class Module {
 
 	// ---------- on and off ----------
 
+	/** On: the player's choice, unless it threw this session (Faults: off for the session, the saved choice untouched). */
 	public boolean enabled() {
-		return descriptor == null || state().enabled();
+		return descriptor == null || state().enabled() && !com.flintclient.client.control.feature.Faults.off(index);
 	}
 
 	public void setEnabled(boolean on) {

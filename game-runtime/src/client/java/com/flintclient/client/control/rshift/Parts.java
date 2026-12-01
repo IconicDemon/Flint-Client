@@ -203,4 +203,40 @@ final class Parts {
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}
 	}
+
+	/**
+	 * Recap's library button, in the title row beside the profile (Dawn's block, 64 square): Recap's mark, and a small red dot
+	 * in its corner while the last moments are being kept, so the save key's state shows at a glance.
+	 */
+	static final class RecapButton extends Pressable {
+		private final BooleanSupplier recording;
+
+		RecapButton(BooleanSupplier recording, Runnable open) {
+			super(open);
+			this.recording = recording;
+			name("Recap clips");
+			tooltip("Your clips");
+		}
+
+		@Override
+		public String narration() {
+			return accessibleName() + ", button" + (recording.getAsBoolean() ? ", recording" : "");
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			float rad = MenuStyle.radius();
+			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
+			MenuStyle.pressed(c, x, y, w, h, rad, press);
+			MenuStyle.icon(c, com.flintclient.client.render.Icon.RECAP, x + w / 2, y + h / 2, d(30), Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT,
+				0.55F + 0.45F * hover));
+			if (recording.getAsBoolean()) {
+				float dot = d(9);
+				float dx = x + w - d(14) - dot / 2;
+				float dy = y + d(14) - dot / 2;
+				MenuStyle.box(c, dx, dy, dot, dot, dot / 2, 0xFFE5484D);
+			}
+			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
+		}
+	}
 }

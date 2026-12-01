@@ -1,17 +1,45 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, type Profile } from "../../lib/api";
-import { tileColor } from "../../lib/color";
-import { sound } from "../../lib/sound";
+import { api, errorText, type LoaderVersions, type Profile } from "../../lib/api";
+import { TILE_NAMES, tileColor } from "../../lib/color";
+import { GLYPH_GROUPS } from "../../lib/glyphs";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { useStoreSelect } from "../../lib/store";
 import { versionMeta } from "../../lib/versions";
-import { Button, Segmented, Spinner, TextField } from "../../ui/controls";
+import { Badge, Button, Segmented, Spinner, TextField } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Modal, Tooltip, useToast } from "../../ui/overlays";
 import { ColorGraph, rememberColor } from "./ColorGraph";
-import { ItemTile, loadIconCatalog, ProfileIcon, useIconCatalog } from "./ProfileIcon";
+import { GlyphTile, ItemTile, loadIconCatalog, ProfileIcon, useIconCatalog } from "./ProfileIcon";
 
-type Mode = "minecraft" | "picture" | "version";
+type Mode = "icons" | "minecraft" | "picture" | "version";
+
+/** The drawn icons' groups (lib/glyphs.ts), by their English name. */
+const GLYPH_GROUP_NAME: Record<string, MessageKey> = {
+  Power: "workspace.edit.group.power",
+  Battle: "workspace.edit.group.battle",
+  Nature: "workspace.edit.group.nature",
+  Creatures: "workspace.edit.group.creatures",
+  Fun: "workspace.edit.group.fun",
+};
+
+/** The curated tiles, as small swatches above the colour graph (a click picks one by name). */
+function TilePresets({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  const t = useT();
+  return (
+    <div className="ep-presets" role="radiogroup" aria-label={t("workspace.edit.presets")}>
+      {TILE_NAMES.map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={n === value} aria-label={n} title={n.replace(/^w/, (c) => c.toUpperCase())} className={`ep-preset ${n === value ? "is-on" : ""}`} onClick={() => onChange(n)}>
+          <span className={`picon picon-tile tile-${n}`} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What a drawn icon is called: `ice-cream` is "Ice cream". */
+function glyphName(id: string): string {
+  return id.replace(/-/g, " ").replace(/^w/, (c) => c.toUpperCase());
+}
 
 /** The item groups the backend offers (profileicon.rs ICON_GROUPS), by their English name; any other name shows as it comes. */
 const GROUP_NAME: Partial<Record<string, MessageKey>> = {
@@ -51,11 +79,35 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
   const [name, setName] = useState("");
   const [mode, setMode] = useState<Mode>("version");
   const [item, setItem] = useState("item/flint_and_steel");
+  const [glyph, setGlyph] = useState("flame");
   const [color, setColor] = useState("ember");
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  // Fabric profiles: the loader versions this one may use (loader.rs), and the one picked here (applied on Save).
+  const [loaders, setLoaders] = useState<LoaderVersions | null>(null);
+  const [loaderError, setLoaderError] = useState<string | null>(null);
+  const [loader, setLoader] = useState<string | null>(null);
+  const fabricId = profile?.loader === "fabric" ? profile.id : null;
+  useEffect(() => {
+    setLoaders(null);
+    setLoaderError(null);
+    setLoader(null);
+    if (!fabricId) return;
+    let alive = true;
+    api
+      .loaderVersions(fabricId)
+      .then((v) => {
+        if (!alive) return;
+        setLoaders(v);
+        setLoader(v.current);
+      })
+      .catch((e) => alive && setLoaderError(errorText(e)));
+    return () => {
+      alive = false;
+    };
+  }, [fabricId]);
 
   useEffect(() => {
     if (!profile) return;
@@ -64,6 +116,10 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
     if (icon?.kind === "item") {
       setMode("minecraft");
       setItem(icon.name);
+      setColor(icon.color);
+    } else if (icon?.kind === "glyph") {
+      setMode("icons");
+      setGlyph(icon.name);
       setColor(icon.color);
     } else {
       setMode(icon?.kind === "image" ? "picture" : "version");
@@ -74,7 +130,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
   }, [profile]);
 
   // The profile's own item in view when the items show (it may be far down the list).
-  const showing = !!profile && mode === "minecraft" && !!found;
+  const showing = !!profile && (mode === "icons" || (mode === "minecraft" && !!found));
   useEffect(() => {
     if (showing) list.current?.querySelector(".ep-cell.is-on")?.scrollIntoView({ block: "center" });
     // Only when the list appears, not as the player picks.
@@ -87,6 +143,11 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
       .map((g) => ({ ...g, icons: q ? g.icons.filter((n) => itemName(n).toLowerCase().includes(q)) : g.icons }))
       .filter((g) => g.icons.length > 0);
   }, [found, query]);
+
+  const glyphGroups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return GLYPH_GROUPS.map((g) => ({ ...g, icons: q ? g.icons.filter((n) => glyphName(n).toLowerCase().includes(q)) : g.icons })).filter((g) => g.icons.length > 0);
+  }, [query]);
 
   if (!live)
     return (
@@ -106,10 +167,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
     setChoosing(true);
     try {
       const updated = await api.chooseProfileIconPicture(live.id);
-      if (updated) {
-        sound.play("tap");
-        await store.reloadProfiles();
-      }
+      if (updated) await store.reloadProfiles();
     } catch (e) {
       toast({
         tone: "danger",
@@ -126,7 +184,11 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
     setBusy(true);
     try {
       if (name.trim() !== live.name) await api.renameProfile(live.id, name.trim());
-      if (mode === "minecraft" && hasPictures) {
+      if (mode === "icons") {
+        const icon = live.icon;
+        if (icon?.kind !== "glyph" || icon.name !== glyph || icon.color !== color) await api.setProfileIcon(live.id, { kind: "glyph", name: glyph, color });
+        if (color.startsWith("#")) rememberColor(color);
+      } else if (mode === "minecraft" && hasPictures) {
         const icon = live.icon;
         if (icon?.kind !== "item" || icon.name !== item || icon.color !== color)
           await api.setProfileIcon(live.id, {
@@ -138,6 +200,10 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
       } else if (mode === "version" && live.icon) {
         await api.setProfileIcon(live.id, null);
       }
+      if (loader && loaders && loader !== loaders.current) {
+        const switched = await api.setLoader(live.id, loader);
+        if (switched.nextLaunch) toast({ tone: "neutral", title: t("workspace.edit.loaderNextLaunch", { version: switched.version }) });
+      }
       await store.reloadProfiles();
       onClose();
     } catch (e) {
@@ -146,6 +212,8 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
         title: t("workspace.edit.saveFailed"),
         body: errorText(e),
       });
+      // Earlier steps (a rename that moved the folder) may have been saved before this one failed.
+      void store.reloadProfiles().catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -153,7 +221,9 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
 
   // What the profile will look like once saved.
   const preview =
-    mode === "minecraft" && hasPictures ? (
+    mode === "icons" ? (
+      <GlyphTile name={glyph} color={color} size={76} />
+    ) : mode === "minecraft" && hasPictures ? (
       <ItemTile name={item} color={color} size={76} texture={textures[item]} />
     ) : mode === "picture" && live.icon?.kind === "image" ? (
       <ProfileIcon profile={live} size={76} />
@@ -180,7 +250,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
     >
       <div className="edit-profile">
         <div className="ep-head">
-          <span className="ep-preview" key={`${mode}|${item}|${color}|${live.icon?.kind === "image" ? live.icon.file : ""}`}>
+          <span className="ep-preview" key={`${mode}|${mode === "icons" ? glyph : item}|${color}|${live.icon?.kind === "image" ? live.icon.file : ""}`}>
             {preview}
           </span>
           <TextField
@@ -201,6 +271,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
               value={mode}
               onChange={setMode}
               options={[
+                { value: "icons", label: t("workspace.edit.mode.icons") },
                 { value: "minecraft", label: t("workspace.edit.mode.minecraft") },
                 { value: "picture", label: t("workspace.edit.mode.picture") },
                 { value: "version", label: t("workspace.edit.mode.version") },
@@ -208,11 +279,53 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
             />
           </div>
 
+          {mode === "icons" && (
+            <div className="ep-pane ep-minecraft">
+              <div className="ep-tile-color">
+                <span className="ep-label">{t("workspace.edit.tileColor")}</span>
+                <TilePresets value={color} onChange={setColor} />
+                <ColorGraph value={tileColor(color)} onChange={setColor} />
+              </div>
+              <div className="ep-items">
+                <label className="ep-search">
+                  <Icon name="search" size={14} />
+                  <input value={query} placeholder={t("workspace.edit.searchIcons")} aria-label={t("workspace.edit.searchIcons")} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+                </label>
+                <div ref={list} className="ep-groups" role="radiogroup" aria-label={t("workspace.edit.iconPicker")}>
+                  {glyphGroups.map((g) => (
+                    <div key={g.name} className="ep-group">
+                      <span className="ep-label">{t(GLYPH_GROUP_NAME[g.name] ?? "workspace.edit.icon")}</span>
+                      <div className="ep-grid">
+                        {g.icons.map((n, i) => (
+                          <Tooltip key={n} label={glyphName(n)}>
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={n === glyph}
+                              aria-label={glyphName(n)}
+                              className={`ep-cell ${n === glyph ? "is-on" : ""}`}
+                              style={{ "--i": Math.min(i, 16) } as React.CSSProperties}
+                              onClick={() => setGlyph(n)}
+                            >
+                              <GlyphTile name={n} color={color} size={42} />
+                            </button>
+                          </Tooltip>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {glyphGroups.length === 0 && <p className="ep-note">{t("workspace.edit.noIcon", { query: query.trim() })}</p>}
+                </div>
+              </div>
+            </div>
+          )}
+
           {mode === "minecraft" &&
             (hasPictures ? (
               <div className="ep-pane ep-minecraft">
                 <div className="ep-tile-color">
                   <span className="ep-label">{t("workspace.edit.tileColor")}</span>
+                  <TilePresets value={color} onChange={setColor} />
                   <ColorGraph value={tileColor(color)} onChange={setColor} />
                 </div>
                 <div className="ep-items">
@@ -282,7 +395,66 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
             </div>
           )}
         </section>
+
+        {live.loader === "fabric" && <LoaderPicker loaders={loaders} error={loaderError} chosen={loader} onChoose={setLoader} />}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Edit profile → Version: the Fabric loader versions this profile may use, newest first, as the Modrinth App's "Edit
+ * installation" lists them. Versions that Flint's runtime or a mod can't run on are left out (one line says how many and
+ * why); the profile's own version shows even then, with the reason. The recommended one is marked.
+ */
+function LoaderPicker({ loaders, error, chosen, onChoose }: { loaders: LoaderVersions | null; error: string | null; chosen: string | null; onChoose: (v: string) => void }) {
+  const t = useT();
+  const shown = loaders ? loaders.versions.filter((v) => v.allowed || v.current) : [];
+  const hidden = loaders ? loaders.versions.filter((v) => !v.allowed && !v.current) : [];
+  const why = hidden.find((v) => v.reason)?.reason;
+  return (
+    <section className="ep-section ep-loader" aria-label={t("workspace.edit.loader")}>
+      <div className="ep-section-head">
+        <strong>{t("workspace.edit.loader")}</strong>
+        {loaders?.current && <span className="ep-loader-now">{t("workspace.edit.loaderNow", { version: loaders.current })}</span>}
+      </div>
+      {error ? (
+        <p className="ep-note">{error}</p>
+      ) : !loaders ? (
+        <div className="ep-loader-wait">
+          <Spinner size={16} />
+        </div>
+      ) : (
+        <>
+          <div className="ep-loader-list" role="listbox" aria-label={t("workspace.edit.loader")}>
+            {shown.map((v) => {
+              const on = chosen === v.version;
+              return (
+                <button
+                  key={v.version}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  disabled={!v.allowed}
+                  className={`ep-loader-row${on ? " is-on" : ""}${v.current ? " is-current" : ""}`}
+                  onClick={() => onChoose(v.version)}
+                >
+                  <span className="ep-loader-version">{v.version}</span>
+                  <span className="ep-loader-tags">
+                    {v.recommended && <Badge tone="accent">{t("workspace.edit.loaderRecommended")}</Badge>}
+                    {v.current && <Badge>{t("workspace.edit.loaderCurrent")}</Badge>}
+                    {!v.stable && <Badge tone="warning">{t("workspace.edit.loaderBeta")}</Badge>}
+                  </span>
+                  {v.reason && <span className="ep-loader-reason">{v.reason}</span>}
+                  {on && <Icon name="check" size={15} className="ep-loader-check" />}
+                </button>
+              );
+            })}
+          </div>
+          {hidden.length > 0 && <p className="ep-note">{t("workspace.edit.loaderHidden", { count: hidden.length, reason: why ?? "" })}</p>}
+          {loaders.running && <p className="ep-note">{t("workspace.edit.loaderRunning")}</p>}
+        </>
+      )}
+    </section>
   );
 }

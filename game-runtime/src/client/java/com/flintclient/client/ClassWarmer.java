@@ -47,8 +47,12 @@ public final class ClassWarmer {
 		int loaded = 0;
 		for (String name : names) {
 			try {
-				Class.forName(name, false, loader);
+				Class<?> c = Class.forName(name, false, loader);
 				loaded++;
+				// Linked here too (verified, still not initialised: no static code runs), which the render thread otherwise did at
+				// the class's first use inside a screen's first build or paint. A signature naming a mod that isn't installed
+				// fails here harmlessly, after the linking.
+				c.getDeclaredMethods();
 			} catch (Throwable e) {
 				// Left for its first use, which reports it as it always did.
 			}

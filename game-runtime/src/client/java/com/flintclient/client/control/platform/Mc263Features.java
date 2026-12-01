@@ -5,9 +5,12 @@ import com.flintclient.client.control.feature.CombatTracker;
 import com.flintclient.client.control.feature.CooldownDurations;
 import com.flintclient.client.control.feature.Features;
 import com.flintclient.client.control.feature.FogPlan;
+import com.flintclient.client.control.feature.HitConfirm;
 import com.flintclient.client.control.feature.Mods;
+import com.flintclient.client.control.feature.SkyClock;
 import com.flintclient.client.control.feature.Waypoint;
 import com.flintclient.client.control.fx.MotionBlur;
+import com.flintclient.client.control.model.GuiScaleChoice;
 import com.flintclient.client.control.model.KeySetting;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.HudMods;
@@ -66,6 +69,7 @@ public final class Mc263Features {
 	private static final int MENU_BLUR = Mods.index(VisualMods.MenuBlur.ID);
 	private static final int GUI_SCALE = Mods.index(VisualMods.GuiScale.ID);
 	private static final int MOTION_BLUR = Mods.index(VisualMods.MotionBlur.ID);
+	private static final int VISUAL_POLISH = Mods.index(VisualMods.VisualPolish.ID);
 	private static final int KILL_SOUNDS = Mods.index(PlayerMods.KillSounds.ID);
 	private static final int TITLES = Mods.index(UtilityMods.Titles.ID);
 	private static final int WAYPOINTS = Mods.index(UtilityMods.Waypoints.ID);
@@ -75,7 +79,17 @@ public final class Mc263Features {
 	private static final int DEATH_INFO = Mods.index(UtilityMods.DeathInfo.ID);
 
 	private static final HookGuard TICK = guard("feature tick");
-	private static final HookGuard CAMERA = guard("camera");
+	/** The camera hooks; if they fail, an active Freelook ends too, so the camera goes back to the view it had (not left in F5). */
+	private static final HookGuard CAMERA = new HookGuard("camera", (path, error) -> {
+		FlintClient.LOGGER.warn("Flint: the {} hook failed; it's off for this session", path, error);
+		try {
+			if (Features.FREELOOK.active()) {
+				stopFreelook();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			// The view stays as it is.
+		}
+	});
 	private static final HookGuard INPUT = guard("movement input");
 	private static final HookGuard RENDER = guard("render options");
 	private static final HookGuard COMBAT = guard("combat");
@@ -152,7 +166,7 @@ public final class Mc263Features {
 		"LookMods.tick", "LootBeams.tick", "Animations.tick", "Bars.tick", "DarkMode.tick", "Tools.tick", "BetterF3.tick",
 		"SoundFilters.tick", "SoundActivity.tick", "HurtCam.tick", "Zoom.tick", "Crosshair.tick", "ArmorHud.tick", "Toasts.tick",
 		"ScreenshotClipboard.tick", "OriginalHud.tick", "HealthIndicators.tick", "Maps.tick", "ModelFix.tick", "FallingLeaves.tick",
-		"Food.tick", "ChatSafety.tick", "sound.SoundPhysics.tick", "ambient.AmbientSounds.tick", "FriendNotices.tick"};
+		"Food.tick", "ChatSafety.tick", "sound.SoundPhysics.tick", "ambient.AmbientSounds.tick", "FriendNotices.tick", "Streamer.tick"};
 	/** The step that latches Toggle Sprint and Sneak: while it is off, nothing is held for you. */
 	private static final int MOVEMENT_STEP = 1;
 	private static final HookGuard[] TICK_GUARDS = new HookGuard[TICK_STEPS.length];
@@ -237,6 +251,7 @@ public final class Mc263Features {
 			case 44 -> com.flintclient.client.control.platform.sound.SoundPhysics.tick();
 			case 45 -> com.flintclient.client.control.platform.ambient.AmbientSounds.tick();
 			case 46 -> Mc263FriendNotices.tick();
+			case 47 -> Mc263Streamer.tick();
 			default -> {
 			}
 		}
@@ -262,6 +277,7 @@ public final class Mc263Features {
 		if (level != seenLevel) {
 			seenLevel = level;
 			Features.worldChanged(level != null);
+			HITS.reset();
 			Features.waypoints().enter(level == null ? null : worldKey(mc));
 			hideStep = 0;
 			if (Features.FREELOOK.active()) {
@@ -284,9 +300,14 @@ public final class Mc263Features {
 
 	private static void tickMovement() {
 		Minecraft mc = mc();
-		boolean on = Mods.on(SPRINT) && mc.player != null;
-		if (!on) {
+		if (!Mods.on(SPRINT)) {
 			Features.MOVEMENT.tick(false, false, false, false);
+			flyBoost(mc.player, false, 1);
+			return;
+		}
+		if (mc.player == null) {
+			// Between worlds (a server moving you on): the toggles stay as they are; Fly boost forgets the speed it raised.
+			flyBoost(null, false, 1);
 			return;
 		}
 		ModuleState sprint = Mods.state(SPRINT);
@@ -294,6 +315,21 @@ public final class Mc263Features {
 		// closing isn't a tap).
 		Features.MOVEMENT.tick(Mc263ControlPlatform.physicallyDown(mc.options.keySprint), Mc263ControlPlatform.physicallyDown(mc.options.keyShift),
 			sprint.bool(PlayerMods.ToggleSprint.SPRINT), sprint.bool(PlayerMods.ToggleSprint.SNEAK), gameplay());
+		LocalPlayer player = mc.player;
+		flyBoost(player, sprint.bool(PlayerMods.ToggleSprint.FLY_BOOST) && player.getAbilities().flying && player.isSprinting(),
+			sprint.decimal(PlayerMods.ToggleSprint.FLY_BOOST_AMOUNT));
+	}
+
+	/** Toggle Sprint's Fly boost: the flying speed times the amount while {@code boost}, Minecraft's own (or the server's) again after. */
+	private static void flyBoost(@Nullable LocalPlayer player, boolean boost, float amount) {
+		if (player == null) {
+			Features.FLY_BOOST.forget();
+			return;
+		}
+		float speed = Features.FLY_BOOST.speed(player.getAbilities().getFlyingSpeed(), boost, amount);
+		if (!Float.isNaN(speed)) {
+			player.getAbilities().setFlyingSpeed(speed);
+		}
 	}
 
 	/** Momentum's speed: where you are at the end of this tick (only while the module is on). */
@@ -312,6 +348,13 @@ public final class Mc263Features {
 		// Motion blur.
 		ModuleState motion = Mods.state(MOTION_BLUR);
 		MotionBlur.configure(Mods.on(MOTION_BLUR), motion.option(VisualMods.MotionBlur.MODE), motion.integer(VisualMods.MotionBlur.STRENGTH));
+		// Visual Polish: the block atlas filtering its hooks apply (mixin.fx.TerrainSamplerMixin).
+		ModuleState polish = Mods.state(VISUAL_POLISH);
+		com.flintclient.client.control.fx.VisualPolish.configure(Mods.on(VISUAL_POLISH), polish.bool(VisualMods.VisualPolish.SHARP),
+			polish.option(VisualMods.VisualPolish.SHARPNESS), polish.bool(VisualMods.VisualPolish.PACING),
+			polish.bool(VisualMods.VisualPolish.CRISP), polish.bool(VisualMods.VisualPolish.CLARITY),
+			polish.integer(VisualMods.VisualPolish.CLARITY_STRENGTH), polish.bool(VisualMods.VisualPolish.ANTI_ALIASING),
+			polish.option(VisualMods.VisualPolish.RENDER_QUALITY));
 		// Color Saturation: read each tick (five numbers), applied by the grading pass each frame.
 		ModuleState grade = Mods.state(COLOR_GRADE);
 		com.flintclient.client.control.fx.ColorGrade.set(Mods.on(COLOR_GRADE), grade.integer(VisualMods.ColorSaturation.HUE),
@@ -662,19 +705,20 @@ public final class Mc263Features {
 
 	/** The camera's yaw: freelook's own while it is on. */
 	public static float cameraYaw(float vanilla) {
-		return Features.FREELOOK.active() ? Features.FREELOOK.yaw() : vanilla;
+		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.yaw() : vanilla;
 	}
 
 	public static float cameraPitch(float vanilla) {
-		return Features.FREELOOK.active() ? Features.FREELOOK.pitch() : vanilla;
+		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.pitch() : vanilla;
 	}
 
 	/**
 	 * Mouse movement about to turn the player: freelook takes it (returns true: don't turn the player); otherwise
-	 * Zoom slows it through the sensitivity option (Mc263Zoom).
+	 * Zoom slows it through the sensitivity option (Mc263Zoom). Once the camera hooks failed (CAMERA off), freelook no longer
+	 * follows its key, so it never holds the mouse either: the player turns as in vanilla.
 	 */
 	public static boolean freelookTurn(double dx, double dy) {
-		if (!Features.FREELOOK.active()) {
+		if (!CAMERA.on() || !Features.FREELOOK.active()) {
 			return false;
 		}
 		ModuleState state = Mods.state(FREELOOK);
@@ -764,12 +808,81 @@ public final class Mc263Features {
 		if (menu >= 0) {
 			return menu;
 		}
-		return Mods.on(MENU_BLUR) ? Mods.state(MENU_BLUR).integer(VisualMods.MenuBlur.AMOUNT) : vanilla;
+		if (!Mods.on(MENU_BLUR)) {
+			return vanilla;
+		}
+		ModuleState state = Mods.state(MENU_BLUR);
+		int amount = state.integer(VisualMods.MenuBlur.AMOUNT);
+		net.minecraft.client.gui.screens.Screen screen = mc().gui.screen();
+		if (screen == null || amount <= 0) {
+			return amount;
+		}
+		// Never blur: the menus on the list stay sharp (Flint's own too: its pause menu is "pause").
+		if (menuBlurExcluded(screen, state)) {
+			return 0;
+		}
+		// Fade-in: Minecraft's menus only; Flint's own screens have their own entrance (and ask whether the blur is on).
+		if (flintScreen(screen)) {
+			return amount;
+		}
+		float share = com.flintclient.client.control.feature.MenuBlurScreens.fade(state, System.currentTimeMillis(), 0);
+		return share >= 1 ? amount : Math.round(amount * share);
 	}
 
-	/** The GUI scale Minecraft computes the window's scale from: the module's while on (0 = Auto). */
-	public static int guiScale(int vanilla) {
-		return Mods.on(GUI_SCALE) ? Mods.state(GUI_SCALE).option(VisualMods.GuiScale.SCALE) : vanilla;
+	private static boolean flintScreen(net.minecraft.client.gui.screens.Screen screen) {
+		return screen.getClass().getName().startsWith("com.flintclient.");
+	}
+
+	/** Whether Menu Blur's Never blur list names {@code screen} (worked out once per screen and list). */
+	private static boolean menuBlurExcluded(net.minecraft.client.gui.screens.Screen screen, ModuleState state) {
+		int known = com.flintclient.client.control.feature.MenuBlurScreens.known(screen, state);
+		if (known >= 0) {
+			return known == 1;
+		}
+		Component title = screen.getTitle();
+		return com.flintclient.client.control.feature.MenuBlurScreens.remember(screen, state, screen.getClass().getSimpleName(),
+			title == null ? "" : title.getString(), screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>,
+			screen instanceof net.minecraft.client.gui.screens.PauseScreen
+				|| screen.getClass().getSimpleName().equals("FlintPauseScreen"));
+	}
+
+	/** Menu Blur's gradient for {@code screen}, top and bottom colours (ARGB). */
+	private static final int[] GRADIENT = new int[2];
+
+	/**
+	 * Menu Blur's Gradient over the blurred backdrop of one of Minecraft's menus ({@code Screen}'s background, just drawn): its top
+	 * and bottom colours, faded in with the blur, or null when there is none (the mod or its gradient off, no blur for this menu,
+	 * a Flint screen, the Right Shift menu showing).
+	 */
+	public static int @Nullable [] menuBlurGradient(net.minecraft.client.gui.screens.Screen screen) {
+		if (!Mods.on(MENU_BLUR) || com.flintclient.client.control.ControlState.menuBlurOverride() >= 0 || flintScreen(screen)) {
+			return null;
+		}
+		ModuleState state = Mods.state(MENU_BLUR);
+		if (!state.bool(VisualMods.MenuBlur.GRADIENT) || state.integer(VisualMods.MenuBlur.AMOUNT) <= 0 || menuBlurExcluded(screen, state)) {
+			return null;
+		}
+		float share = com.flintclient.client.control.feature.MenuBlurScreens.fade(state, System.currentTimeMillis(), 0);
+		int opacity = state.integer(VisualMods.MenuBlur.GRADIENT_OPACITY);
+		GRADIENT[0] = VisualMods.MenuBlur.gradientColor(state.rgb(VisualMods.MenuBlur.GRADIENT_TOP), opacity, share);
+		GRADIENT[1] = VisualMods.MenuBlur.gradientColor(state.rgb(VisualMods.MenuBlur.GRADIENT_BOTTOM), opacity, share);
+		return (GRADIENT[0] | GRADIENT[1]) >>> 24 == 0 ? null : GRADIENT;
+	}
+
+	/** Whether the GUI Scale module is on (then it decides the window's GUI scale, including the half steps). */
+	public static boolean guiScaleModOn() {
+		return Mods.on(GUI_SCALE);
+	}
+
+	/**
+	 * The scale the module asks to draw the GUI at on a {@code windowW × windowH} window (framebuffer pixels): its chosen step
+	 * (Auto, 1, 1.5, … 5), clamped down to the largest step the window can hold so the GUI never overflows ({@link
+	 * GuiScaleChoice}). A whole number is one of Minecraft's own scales; a half step (1.5, 2.5, 3.5) is applied by the window
+	 * recomputing its GUI size to the fraction.
+	 */
+	public static double guiScaleApplied(int windowW, int windowH) {
+		int index = Mods.state(GUI_SCALE).option(VisualMods.GuiScale.SCALE);
+		return GuiScaleChoice.appliedFor(index, windowW, windowH);
 	}
 
 	/**
@@ -811,16 +924,20 @@ public final class Mc263Features {
 			return vanilla;
 		}
 		ModuleState state = Mods.state(TIME);
-		long timeOfDay;
-		if (state.option(VisualMods.TimeChanger.MODE) == 1) {
-			LocalTime now = LocalTime.now();
-			timeOfDay = Math.floorMod((now.getHour() - 6) * 1000L + now.getMinute() * 1000L / 60, 24000L);
-		} else {
-			timeOfDay = Math.floorMod((state.integer(VisualMods.TimeChanger.HOUR) - 6) * 1000L, 24000L);
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.isSameThread()) {
+			// The time keys, held in game (not while typing in a screen).
+			boolean playing = mc.gui.screen() == null;
+			SKY_CLOCK.keys(playing && keyHeld(state.text(VisualMods.TimeChanger.FORWARD_KEY)),
+				playing && keyHeld(state.text(VisualMods.TimeChanger.BACK_KEY)), System.nanoTime());
 		}
-		// Keep the day (the moon phase) and set only the time of day.
-		return Math.floorDiv(vanilla, 24000L) * 24000L + timeOfDay;
+		long timeOfDay = SkyClock.timeOfDay(state.option(VisualMods.TimeChanger.MODE), state.integer(VisualMods.TimeChanger.HOUR),
+			LocalTime.now(), state.integer(VisualMods.TimeChanger.SPEED), System.currentTimeMillis()) + SKY_CLOCK.offset();
+		return SkyClock.ticks(vanilla, timeOfDay, state.option(VisualMods.TimeChanger.MOON));
 	}
+
+	/** Time Changer's clock: what its time keys added this session. */
+	private static final SkyClock SKY_CLOCK = new SkyClock();
 
 	// ---------- combat ----------
 
@@ -833,9 +950,19 @@ public final class Mc263Features {
 			double distance = Math.sqrt(target.getBoundingBox().distanceToSqr(player.getEyePosition()));
 			Features.COMBAT.swing(target.getId(), distance, Features.nowMs());
 			Mc263OriginalHud.attacked(target, distance);
-			if (Mc263Visuals.alwaysSharpness() && target instanceof LivingEntity && player.getMainHandItem().isEnchanted()) {
-				Minecraft.getInstance().particleEngine.createTrackingEmitter(target, net.minecraft.core.particles.ParticleTypes.ENCHANTED_HIT);
+			// Always sharpness / crits: noted now, shown when the server confirms the hit (never on holograms or stands).
+			int extras = 0;
+			if (target instanceof LivingEntity && !(target instanceof net.minecraft.world.entity.decoration.ArmorStand)) {
+				if (Mc263Visuals.alwaysSharpness() && player.getMainHandItem().isEnchanted()) {
+					extras |= HitConfirm.SHARPNESS;
+				}
+				// A real critical hit already shows its own (the server's) crit particles.
+				boolean realCrit = player.fallDistance > 0 && !player.isInWater() && !player.onClimbable() && !player.isPassenger() && !player.isSprinting();
+				if (Mc263Visuals.alwaysCrit() && !realCrit) {
+					extras |= HitConfirm.CRIT;
+				}
 			}
+			HITS.swung(target.getId(), Features.nowMs(), extras);
 		} catch (RuntimeException | LinkageError e) {
 			COMBAT.fail(e);
 		}
@@ -843,6 +970,7 @@ public final class Mc263Features {
 
 	/** The server's damage event for {@code entity}. */
 	public static void damaged(LivingEntity entity, DamageSource source) {
+		Mc263DamageTint.damaged(entity, source);
 		if (!COMBAT.on()) {
 			return;
 		}
@@ -855,7 +983,20 @@ public final class Mc263Features {
 			if (entity == player) {
 				return;
 			}
-			if (source.getEntity() == player) {
+			// The hurt for the entity you just swung at (servers behind a version bridge leave out who hurt it).
+			int extras = HITS.landed(entity.getId(), Features.nowMs());
+			if ((extras & HitConfirm.SHARPNESS) != 0) {
+				mc.particleEngine.createTrackingEmitter(entity, net.minecraft.core.particles.ParticleTypes.ENCHANTED_HIT);
+				qaSharpBursts++;
+			}
+			if ((extras & HitConfirm.CRIT) != 0) {
+				mc.particleEngine.createTrackingEmitter(entity, net.minecraft.core.particles.ParticleTypes.CRIT);
+				qaCritBursts++;
+			}
+			// Yours: the server says so, or (a version bridge, e.g. a 1.8 PvP server through ViaVersion, says no cause) you just
+			// swung at it.
+			Entity cause = source.getEntity();
+			if (cause == player || cause == null && Features.COMBAT.swungAt(entity.getId(), Features.nowMs())) {
 				Features.COMBAT.landed(entity.getId(), entity instanceof Player, Features.nowMs());
 				lastHitKind.put(entity.getId(), killKind(source.getDirectEntity(), player));
 				if (lastHitKind.size() > 256) {
@@ -881,6 +1022,7 @@ public final class Mc263Features {
 
 	/** An entity event; 3 is a death. */
 	public static void entityEvent(LivingEntity entity, byte id) {
+		Mc263DamageTint.event(entity, id);
 		if (!COMBAT.on() || id != 3) {
 			return;
 		}
@@ -903,6 +1045,15 @@ public final class Mc263Features {
 	private static final int KILL_THROWABLE = 3;
 	/** What dealt your last hit to each entity (by id), until it dies or the map is cleared. */
 	private static final Map<Integer, Integer> lastHitKind = new HashMap<>();
+	/** Always sharpness / crits: your last swing, waiting for the server to confirm it. */
+	private static final HitConfirm HITS = new HitConfirm();
+	private static int qaSharpBursts;
+	private static int qaCritBursts;
+
+	/** QA: how many Always sharpness and Always crits bursts confirmed hits have shown. */
+	public static String qaHitParticles() {
+		return "sharpBursts=" + qaSharpBursts + " critBursts=" + qaCritBursts;
+	}
 
 	/** The kind of kill a hit from {@code direct} (the arrow, the hook, you) would make. */
 	private static int killKind(@Nullable Entity direct, Player player) {
@@ -1017,6 +1168,34 @@ public final class Mc263Features {
 		}
 		char c = text.charAt(0);
 		return !(c >= '' && c <= '') || text.length() > 2;
+	}
+
+	/** {@link #actionBar}'s answers: Minecraft's own action bar, none, or moved and scaled ({@link #ACTION_BAR}). */
+	public static final int ACTION_BAR_VANILLA = 0;
+	public static final int ACTION_BAR_HIDDEN = 1;
+	public static final int ACTION_BAR_MOVED = 2;
+	/** The action bar's scale and its move (GUI units) for {@link #ACTION_BAR_MOVED}. */
+	public static final float[] ACTION_BAR = new float[3];
+
+	/** How Titles draws the action bar now (Minecraft's own while the mod is off or its settings are at their defaults). */
+	public static int actionBar() {
+		if (!Mods.on(TITLES)) {
+			return ACTION_BAR_VANILLA;
+		}
+		ModuleState s = Mods.state(TITLES);
+		if (s.bool(UtilityMods.Titles.ACTION_BAR_HIDE)) {
+			return ACTION_BAR_HIDDEN;
+		}
+		int scale = s.integer(UtilityMods.Titles.ACTION_BAR_SCALE);
+		int x = s.integer(UtilityMods.Titles.ACTION_BAR_X);
+		int y = s.integer(UtilityMods.Titles.ACTION_BAR_Y);
+		if (scale == 100 && x == 0 && y == 0) {
+			return ACTION_BAR_VANILLA;
+		}
+		ACTION_BAR[0] = scale / 100.0F;
+		ACTION_BAR[1] = x;
+		ACTION_BAR[2] = y;
+		return ACTION_BAR_MOVED;
 	}
 
 	/** How far up the title ({@code subtitle} false) or the subtitle moves, in its own scaled units. */

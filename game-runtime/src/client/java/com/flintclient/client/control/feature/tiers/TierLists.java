@@ -143,7 +143,17 @@ public final class TierLists {
 				if (asked == list) {
 					modes = List.copyOf(found);
 				}
-			}).exceptionally(t -> null);
+			}).exceptionally(t -> {
+				if (retryable(t)) {
+					// Failed (a timeout, a rate limit, a server error): asked again in a minute, as a player's tiers are.
+					CompletableFuture.delayedExecutor(RETRY_SECONDS, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
+						if (asked == list) {
+							modesAsked = false;
+						}
+					});
+				}
+				return null;
+			});
 		}
 		return modes;
 	}
@@ -174,9 +184,27 @@ public final class TierLists {
 				if (asked == list && found != null) {
 					TIERS.put(id, Optional.of(kept(found)));
 				}
-			}).exceptionally(t -> null);
+			}).exceptionally(t -> {
+				if (retryable(t)) {
+					// A timeout, a rate limit or a server error (a busy lobby): asked again in a minute, not never.
+					CompletableFuture.delayedExecutor(RETRY_SECONDS, java.util.concurrent.TimeUnit.SECONDS).execute(() -> TIERS.remove(id, Optional.empty()));
+				}
+				return null;
+			});
 			return Optional.empty();
 		});
+	}
+
+	/** How long a failed lookup waits before the player is asked for again. */
+	private static final long RETRY_SECONDS = 60;
+
+	/** Whether a failed lookup is worth asking again: not a 404 (no tiers) or an answer that didn't read. */
+	private static boolean retryable(Throwable t) {
+		Throwable cause = t instanceof java.util.concurrent.CompletionException && t.getCause() != null ? t.getCause() : t;
+		if (cause instanceof com.google.gson.JsonParseException) {
+			return false;
+		}
+		return !(cause instanceof IllegalStateException && "HTTP 404".equals(cause.getMessage()));
 	}
 
 	/** Looks a player up by name (and keeps their tiers); fails for an unknown name or an unusable answer. */

@@ -75,11 +75,13 @@ public final class Mc263Hitbox {
 		if (!on()) {
 			return false;
 		}
-		if (queued < QUEUE) {
-			QUEUED[queued] = entity;
-			QUEUED_TICKS[queued] = partialTicks;
-			queued++;
+		if (queued >= QUEUE) {
+			// Full (a crowd): Minecraft draws this one itself rather than nobody drawing it.
+			return false;
 		}
+		QUEUED[queued] = entity;
+		QUEUED_TICKS[queued] = partialTicks;
+		queued++;
 		return true;
 	}
 
@@ -99,6 +101,9 @@ public final class Mc263Hitbox {
 			}
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
+		} finally {
+			// No entity kept past its frame, even after a failure.
+			java.util.Arrays.fill(QUEUED, 0, n, null);
 		}
 	}
 
@@ -115,11 +120,103 @@ public final class Mc263Hitbox {
 		try {
 			boolean down = playing && Mods.on(HITBOX) && Mc263Features.keyHeld(Mods.state(HITBOX).text(Hitbox.TOGGLE_KEY));
 			if (down && !keyWas) {
-				Minecraft.getInstance().debugEntries.toggleStatus(DebugScreenEntries.ENTITY_HITBOXES);
+				flip();
 			}
 			keyWas = down;
+			syncShown();
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
+		}
+	}
+
+	private static void flip() {
+		Minecraft.getInstance().debugEntries.toggleStatus(DebugScreenEntries.ENTITY_HITBOXES);
+	}
+
+	private static boolean shown() {
+		return Minecraft.getInstance().debugEntries.isCurrentlyEnabled(DebugScreenEntries.ENTITY_HITBOXES);
+	}
+
+	/** The world the shown switch was last matched to, and what the switch and the game said then. */
+	private static @org.jspecify.annotations.Nullable Object shownWorld;
+	private static boolean settingWas;
+	private static boolean stateWas;
+
+	/**
+	 * Hitboxes shown: the card's switch follows Minecraft's (F3+B, the toggle key) and switches it; with Remember toggle, a
+	 * world you join starts the way you left them (Minecraft itself forgets on a restart).
+	 */
+	private static void syncShown() {
+		Minecraft mc = Minecraft.getInstance();
+		if (!Mods.on(HITBOX) || mc.level == null) {
+			shownWorld = null;
+			return;
+		}
+		ModuleState s = Mods.state(HITBOX);
+		boolean now = shown();
+		boolean wanted = s.bool(Hitbox.SHOWN);
+		if (mc.level != shownWorld) {
+			shownWorld = mc.level;
+			if (now != wanted) {
+				if (s.bool(Hitbox.REMEMBER)) {
+					flip();
+					now = wanted;
+				} else {
+					remember(s, now);
+				}
+			}
+		} else if (wanted != settingWas) {
+			if (now != wanted) {
+				flip();
+				now = wanted;
+			}
+		} else if (now != stateWas) {
+			remember(s, now);
+		}
+		settingWas = s.bool(Hitbox.SHOWN);
+		stateWas = now;
+	}
+
+	private static void remember(ModuleState s, boolean now) {
+		if (s.set(Hitbox.SHOWN, now)) {
+			com.flintclient.client.control.ControlState.settings().recordChange(s.id());
+			com.flintclient.client.control.ControlState.saveAll();
+		}
+	}
+
+	/** Draw over entity: everything scaled toward the camera by this (1: left where it is), so it lies in front of the model. */
+	private static double pull = 1;
+	private static Vec3 eye = Vec3.ZERO;
+
+	/**
+	 * {@code p} moved toward the camera by {@link #pull}: the same spot on screen (it stays on the line from the eye), only
+	 * nearer, so the entity's model no longer covers it.
+	 */
+	private static Vec3 at(Vec3 p) {
+		return pull == 1 ? p : eye.add(p.subtract(eye).scale(pull));
+	}
+
+	private static AABB at(AABB b) {
+		if (pull == 1) {
+			return b;
+		}
+		Vec3 lo = at(new Vec3(b.minX, b.minY, b.minZ));
+		Vec3 hi = at(new Vec3(b.maxX, b.maxY, b.maxZ));
+		return new AABB(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+	}
+
+	/** Sets {@link #pull} for a box: brought nearer by its own size, so even its far edges lie in front of the model. */
+	private static void pullFor(AABB box, boolean on) {
+		pull = 1;
+		if (!on) {
+			return;
+		}
+		eye = com.flintclient.client.compat.McCompat.mainCamera().position();
+		Vec3 centre = box.getCenter();
+		double distance = centre.distanceTo(eye);
+		double size = Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize() + box.getZsize() * box.getZsize());
+		if (distance > 1e-3) {
+			pull = Math.max(0.05, (distance - size) / distance);
 		}
 	}
 
@@ -135,6 +232,48 @@ public final class Mc263Hitbox {
 		return Math.round(s.integer(opacity) * 2.55F) << 24 | s.rgb(color);
 	}
 
+	/** A box's twelve edges, solid (as Minecraft draws them) or in dashes of the dash length. */
+	private static void box(AABB box, int color, float width, boolean dashed, ModuleState s) {
+		if (!dashed) {
+			Gizmos.cuboid(at(box), GizmoStyle.stroke(color, width));
+			return;
+		}
+		double dash = Math.max(0.02, s.decimal(Hitbox.DASH_LENGTH));
+		double x0 = box.minX;
+		double y0 = box.minY;
+		double z0 = box.minZ;
+		double x1 = box.maxX;
+		double y1 = box.maxY;
+		double z1 = box.maxZ;
+		for (int i = 0; i < 4; i++) {
+			// The four edges along each axis, at each corner of the other two.
+			double a = (i & 1) == 0 ? y0 : y1;
+			double b = (i & 2) == 0 ? z0 : z1;
+			dashes(x0, a, b, x1, a, b, dash, color, width);
+			double c = (i & 1) == 0 ? x0 : x1;
+			dashes(c, y0, b, c, y1, b, dash, color, width);
+			double d = (i & 2) == 0 ? y0 : y1;
+			dashes(c, d, z0, c, d, z1, dash, color, width);
+		}
+	}
+
+	/** A line from one point to another as dashes {@code dash} long with gaps as long; the last dash ends at the end point. */
+	private static void dashes(double ax, double ay, double az, double bx, double by, double bz, double dash, int color, float width) {
+		double length = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az));
+		if (length < 1e-6) {
+			return;
+		}
+		// Whole dash-and-gap pairs, so both ends of every edge are dashes and the corners read.
+		int n = Math.max(1, (int) Math.round((length + dash) / (2 * dash)));
+		double step = length / (2 * n - 1);
+		for (int k = 0; k < n; k++) {
+			double t0 = 2 * k * step / length;
+			double t1 = Math.min(1, (2 * k + 1) * step / length);
+			Gizmos.line(at(new Vec3(ax + (bx - ax) * t0, ay + (by - ay) * t0, az + (bz - az) * t0)),
+				at(new Vec3(ax + (bx - ax) * t1, ay + (by - ay) * t1, az + (bz - az) * t1)), color, width);
+		}
+	}
+
 	private static void drawOne(Entity entity, float partialTicks, ModuleState s) {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
@@ -144,8 +283,19 @@ public final class Mc263Hitbox {
 		if (s.bool(Hitbox.SKIP_FIREWORKS) && entity instanceof FireworkRocketEntity) {
 			return;
 		}
+		if (s.bool(Hitbox.HIDE_F1) && com.flintclient.client.compat.McCompat.hud().isHidden()) {
+			return;
+		}
 		Hitbox.Group group = Mc263World.groupOf(entity);
 		if (!s.bool(group.enabled())) {
+			return;
+		}
+		boolean aimed = mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == entity;
+		if (s.bool(group.onlyTargeted()) && !aimed) {
+			return;
+		}
+		int show = s.option(Hitbox.SHOW);
+		if (show == 2 || show == 1 && !aimed) {
 			return;
 		}
 		double distance = player.distanceTo(entity);
@@ -161,11 +311,12 @@ public final class Mc263Hitbox {
 		if (s.bool(Hitbox.ONLY_HITTABLE) && !inReach) {
 			return;
 		}
-		float width = distance > s.decimal(Hitbox.DISTANCE_2) ? s.decimal(Hitbox.WIDTH_2) : s.decimal(Hitbox.WIDTH);
+		float kindWidth = s.decimal(group.width());
+		float width = kindWidth > 0 ? kindWidth : distance > s.decimal(Hitbox.DISTANCE_2) ? s.decimal(Hitbox.WIDTH_2) : s.decimal(Hitbox.WIDTH);
 		int color;
 		if (s.bool(Hitbox.DAMAGED) && entity instanceof LivingEntity living && living.hurtTime != 0) {
 			color = argb(s, Hitbox.DAMAGED_COLOR, Hitbox.DAMAGED_OPACITY);
-		} else if (s.bool(Hitbox.TARGET) && mc.hitResult instanceof EntityHitResult hit && hit.getEntity() == entity) {
+		} else if (s.bool(Hitbox.TARGET) && aimed) {
 			color = argb(s, Hitbox.TARGET_COLOR, Hitbox.TARGET_OPACITY);
 		} else if (s.bool(Hitbox.HITTABLE) && inReach) {
 			color = Math.round(s.integer(Hitbox.MAIN_OPACITY) * 2.55F) << 24 | s.rgb(Hitbox.HITTABLE_COLOR);
@@ -173,38 +324,45 @@ public final class Mc263Hitbox {
 			int own = s.rgb(group.color());
 			color = Math.round(s.integer(Hitbox.MAIN_OPACITY) * 2.55F) << 24 | (own == 0xFFFFFF ? s.rgb(Hitbox.MAIN_COLOR) : own);
 		}
-		if (s.bool(Hitbox.OUTLINE)) {
-			Gizmos.cuboid(box, GizmoStyle.stroke(argb(s, Hitbox.OUTLINE_COLOR, Hitbox.OUTLINE_OPACITY), width * s.decimal(Hitbox.OUTLINE_SIZE)));
+		pullFor(box, s.bool(Hitbox.DRAW_OVER));
+		if (s.bool(Hitbox.FILL) && s.integer(Hitbox.FILL_OPACITY) > 0) {
+			Gizmos.cuboid(at(box), GizmoStyle.fill(argb(s, Hitbox.FILL_COLOR, Hitbox.FILL_OPACITY)));
 		}
-		Gizmos.cuboid(box, GizmoStyle.stroke(color, width));
-		Gizmos.point(current, color, 2.0F);
+		boolean dashed = s.bool(Hitbox.DASHED);
+		if (s.bool(Hitbox.OUTLINE)) {
+			box(box, argb(s, Hitbox.OUTLINE_COLOR, Hitbox.OUTLINE_OPACITY), width * s.decimal(Hitbox.OUTLINE_SIZE), dashed, s);
+		}
+		box(box, color, width, dashed, s);
+		Gizmos.point(at(current), color, 2.0F);
 		Entity vehicle = entity.getVehicle();
 		if (vehicle != null) {
 			float half = Math.min(vehicle.getBbWidth(), entity.getBbWidth()) / 2.0F;
 			Vec3 seat = vehicle.getPassengerRidingPosition(entity).add(offset);
-			Gizmos.cuboid(new AABB(seat.x - half, seat.y, seat.z - half, seat.x + half, seat.y + 0.0625, seat.z + half), GizmoStyle.stroke(SEAT, width));
+			Gizmos.cuboid(at(new AABB(seat.x - half, seat.y, seat.z - half, seat.x + half, seat.y + 0.0625, seat.z + half)), GizmoStyle.stroke(SEAT, width));
 		}
 		if (entity instanceof LivingEntity && s.bool(Hitbox.EYE_LEVEL)) {
 			double eye = box.minY + entity.getEyeHeight();
-			Gizmos.cuboid(new AABB(box.minX, eye - 0.01F, box.minZ, box.maxX, eye + 0.01F, box.maxZ),
-				GizmoStyle.stroke(argb(s, Hitbox.EYE_COLOR, Hitbox.EYE_OPACITY), width));
+			Gizmos.cuboid(at(new AABB(box.minX, eye - 0.01F, box.minZ, box.maxX, eye + 0.01F, box.maxZ)),
+				GizmoStyle.stroke(argb(s, Hitbox.EYE_COLOR, Hitbox.EYE_OPACITY), s.decimal(Hitbox.EYE_WIDTH) > 0 ? s.decimal(Hitbox.EYE_WIDTH) : width));
 		}
 		if (entity instanceof EnderDragon dragon) {
 			for (Entity part : dragon.getSubEntities()) {
 				Vec3 partOffset = part.getPosition(partialTicks).subtract(part.position());
-				Gizmos.cuboid(part.getBoundingBox().move(partOffset), GizmoStyle.stroke(DRAGON_PART));
+				Gizmos.cuboid(at(part.getBoundingBox().move(partOffset)), GizmoStyle.stroke(DRAGON_PART));
 			}
 		}
 		if (s.bool(Hitbox.LOOK)) {
 			Vec3 eyes = current.add(0.0, entity.getEyeHeight(), 0.0);
 			Vec3 end = eyes.add(entity.getViewVector(partialTicks).scale(2.0));
 			int look = argb(s, Hitbox.LOOK_COLOR, Hitbox.LOOK_OPACITY);
+			float lookWidth = s.decimal(Hitbox.LOOK_WIDTH) > 0 ? s.decimal(Hitbox.LOOK_WIDTH) : width;
 			if (s.bool(Hitbox.LOOK_LINE)) {
-				Gizmos.line(eyes, end, look, width);
+				Gizmos.line(at(eyes), at(end), look, lookWidth);
 			} else {
-				Gizmos.arrow(eyes, end, look, width);
+				Gizmos.arrow(at(eyes), at(end), look, lookWidth);
 			}
 		}
+		pull = 1;
 		drawn++;
 	}
 }

@@ -447,6 +447,9 @@ public final class Mc263Overlay {
 	}
 
 	private static void drawTint(GuiGraphicsExtractor g, ModuleState state, LocalPlayer player) {
+		if (!state.bool(PlayerMods.DamageTint.VIGNETTE)) {
+			return;
+		}
 		float below = state.integer(PlayerMods.DamageTint.BELOW) * 2.0F;
 		float health = player.getHealth();
 		float strength = health < below ? 1 - health / below : 0;
@@ -667,14 +670,14 @@ public final class Mc263Overlay {
 		}
 	}
 
-	/** "N/A" for an unknown latency, else the milliseconds, with "ms" after when asked. */
+	/** "N/A" for an unknown latency (or a 0 or 1 ms a server sends for everyone), else the milliseconds, with "ms" after when asked. */
 	static String pingText(ModuleState state, int latency) {
-		return latency < 0 ? "N/A" : state.bool(UtilityMods.TabEditor.PING_MS) ? latency + "ms" : Integer.toString(latency);
+		return !UtilityMods.TabEditor.pingKnown(latency) ? "N/A" : state.bool(UtilityMods.TabEditor.PING_MS) ? latency + "ms" : Integer.toString(latency);
 	}
 
 	/** Ping View's colours: good under 50 ms, ok under 100, bad under 200, terrible from there, unknown when not known. */
 	static int pingColor(ModuleState state, int latency) {
-		RgbSetting color = latency < 0 ? UtilityMods.TabEditor.PING_UNKNOWN : latency < 50 ? UtilityMods.TabEditor.PING_GOOD
+		RgbSetting color = !UtilityMods.TabEditor.pingKnown(latency) ? UtilityMods.TabEditor.PING_UNKNOWN : latency < 50 ? UtilityMods.TabEditor.PING_GOOD
 			: latency < 100 ? UtilityMods.TabEditor.PING_OK : latency < 200 ? UtilityMods.TabEditor.PING_BAD : UtilityMods.TabEditor.PING_TERRIBLE;
 		return 0xFF000000 | state.rgb(color);
 	}
@@ -737,11 +740,22 @@ public final class Mc263Overlay {
 	public static void scoreboardBegin(GuiGraphicsExtractor g) {
 		g.pose().pushMatrix();
 		int[] size = Mods.on(SCORE) ? Mc263HudData.sidebarCached() : null;
-		if (size == null || !com.flintclient.client.control.hud.render.HudRenderer.lastRect(UtilityMods.Scoreboard.ID, PLACED)) {
+		moved = false;
+		// Never moved in the HUD editor: Minecraft's own spot, exactly as vanilla draws it.
+		if (size == null || Mods.state(SCORE).placement().equals(Mods.state(SCORE).descriptor().defaultPlacement())
+			|| !com.flintclient.client.control.hud.render.HudRenderer.lastRect(UtilityMods.Scoreboard.ID, PLACED)) {
 			return;
 		}
-		moveOnto(g, com.flintclient.client.control.hud.VanillaAreas.sidebar(g.guiWidth(), g.guiHeight(), size[0], size[1]));
+		// Moved: what really draws (a server's logo after negative spacing reaches far outside the column Minecraft measures) is
+		// mapped onto the module's rectangle, and the background widened to it, so the whole logo and every line show.
+		moved = true;
+		movedSize = size;
+		moveOnto(g, com.flintclient.client.control.hud.VanillaAreas.sidebar(g.guiWidth(), g.guiHeight(), size[0], size[1], size[2], size[3]));
 	}
+
+	/** Whether this sidebar draw is moved onto the module's placement, with its measured {@code {widest, lines, left, right}}. */
+	private static boolean moved;
+	private static int[] movedSize;
 
 	/** Maps {@code vanilla} (Minecraft's own rectangle, GUI units) onto {@link #PLACED}, scaled to its width. */
 	private static void moveOnto(GuiGraphicsExtractor g, com.flintclient.client.control.hud.HudRect vanilla) {
@@ -765,6 +779,13 @@ public final class Mc263Overlay {
 			return;
 		}
 		ModuleState state = Mods.state(SCORE);
+		int[] size = movedSize;
+		if (moved && size != null) {
+			// The box under all that really draws (the same rectangle the sidebar was mapped by).
+			int column = g.guiWidth() - size[0] - 3;
+			x0 = Math.min(x0, column + Math.min(0, size[2]) - 2);
+			x1 = Math.max(x1, column + Math.max(size[0], size[3]) + 2);
+		}
 		int rgb = state.rgb(title ? UtilityMods.Scoreboard.TITLE_BACKGROUND : UtilityMods.Scoreboard.BACKGROUND_COLOR);
 		// A Transparent title background draws nothing.
 		if (!com.flintclient.client.control.model.RgbSetting.isClear(rgb)) {
@@ -828,15 +849,15 @@ public final class Mc263Overlay {
 	 * server's team prefix and suffix (a rank, a colour) stay ({@link #masked}).
 	 */
 	public static Component nameTag(Entity entity, Component name) {
-		if (!NAMES.on() || !Mods.on(NICK) || !(entity instanceof Player player)) {
+		if (!NAMES.on() || !(entity instanceof Player player)) {
 			return name;
 		}
 		try {
-			ModuleState state = Mods.state(NICK);
 			if (entity == mc().player) {
-				return state.bool(UtilityMods.NickHider.HIDE_NICK) ? masked(name, player.getGameProfile().name(), state.text(UtilityMods.NickHider.FAKE_NICK)) : name;
+				String alias = selfAlias();
+				return alias != null ? masked(name, player.getGameProfile().name(), alias) : name;
 			}
-			return state.bool(UtilityMods.NickHider.HIDE_OTHERS) ? masked(name, player.getGameProfile().name(), "Player") : name;
+			return hideOthers() ? masked(name, player.getGameProfile().name(), "Player") : name;
 		} catch (RuntimeException | LinkageError e) {
 			NAMES.fail(e);
 			return name;
@@ -845,19 +866,108 @@ public final class Mc263Overlay {
 
 	/** A player list name, as {@link #nameTag}. */
 	public static Component tabName(PlayerInfo info, Component name) {
-		if (!NAMES.on() || !Mods.on(NICK)) {
+		if (!NAMES.on()) {
 			return name;
 		}
 		try {
-			ModuleState state = Mods.state(NICK);
 			if (info.getProfile().id().equals(me())) {
-				return state.bool(UtilityMods.NickHider.HIDE_NICK) ? masked(name, info.getProfile().name(), state.text(UtilityMods.NickHider.FAKE_NICK)) : name;
+				String alias = selfAlias();
+				return alias != null ? masked(name, info.getProfile().name(), alias) : name;
 			}
-			return state.bool(UtilityMods.NickHider.HIDE_OTHERS) ? masked(name, info.getProfile().name(), "Player") : name;
+			return hideOthers() ? masked(name, info.getProfile().name(), "Player") : name;
 		} catch (RuntimeException | LinkageError e) {
 			NAMES.fail(e);
 			return name;
 		}
+	}
+
+	/** What your own name shows as: Streamer Mode's name first, then Nick Hider's fake nick; null when it isn't hidden. */
+	private static @Nullable String selfAlias() {
+		if (com.flintclient.client.control.feature.StreamerMode.hideName()) {
+			return com.flintclient.client.control.feature.StreamerMode.shownName();
+		}
+		return Mods.on(NICK) && Mods.state(NICK).bool(UtilityMods.NickHider.HIDE_NICK) ? Mods.state(NICK).text(UtilityMods.NickHider.FAKE_NICK) : null;
+	}
+
+	private static boolean hideOthers() {
+		return Mods.on(NICK) && Mods.state(NICK).bool(UtilityMods.NickHider.HIDE_OTHERS);
+	}
+
+	// ---------- streamer mode: text on screen (tab header and footer, scoreboard) ----------
+
+	private static final java.util.Map<Component, Component> SCREEN_TEXT = new java.util.HashMap<>();
+
+	/**
+	 * Text the server shows on your screen (the tab list's header and footer, the scoreboard's title and lines) as Streamer Mode
+	 * shows it: your name and the server's address hidden. Unchanged (the same object) when Streamer Mode is off or nothing
+	 * matches; a changed line is remembered by its text, so a scoreboard redrawn every frame isn't worked out again.
+	 */
+	public static @Nullable Component screenText(@Nullable Component text) {
+		if (text == null || !NAMES.on() || !com.flintclient.client.control.feature.StreamerMode.on()) {
+			return text;
+		}
+		try {
+			boolean server = com.flintclient.client.control.feature.StreamerMode.hideServer();
+			String alias = com.flintclient.client.control.feature.StreamerMode.hideName()
+				? com.flintclient.client.control.feature.StreamerMode.shownName() : null;
+			if (!server && alias == null) {
+				return text;
+			}
+			// What a line becomes depends on the settings and the server: a change of either starts over.
+			long revision = com.flintclient.client.control.ControlState.layout().revision();
+			Object current = mc().getCurrentServer();
+			if (revision != screenRevision || current != screenServer) {
+				SCREEN_TEXT.clear();
+				screenRevision = revision;
+				screenServer = current;
+			}
+			String plain = text.getString();
+			// By the whole component (its colours too): an animated title or footer whose text stays while its colours change, or
+			// two lines with the same words in other colours, each get their own result.
+			Component known = SCREEN_TEXT.get(text);
+			if (known != null) {
+				return known == EMPTY_MARK ? text : known;
+			}
+			Component shown = streamerMasked(text, plain, alias, false);
+			if (SCREEN_TEXT.size() > 256) {
+				SCREEN_TEXT.clear();
+			}
+			SCREEN_TEXT.put(text, shown == text ? EMPTY_MARK : shown);
+			return shown;
+		} catch (RuntimeException | LinkageError e) {
+			NAMES.fail(e);
+			return text;
+		}
+	}
+
+	/** Marks a remembered line that needed no change. */
+	private static final Component EMPTY_MARK = Component.literal("");
+
+	private static long screenRevision = -1;
+	private static @Nullable Object screenServer;
+
+	/**
+	 * {@code text} with your name ({@code alias}, when hidden) and addresses hidden, piece by piece so colours stay; the whole text
+	 * plain when an address spans pieces (a hidden address never shows).
+	 */
+	private static Component streamerMasked(Component text, String plain, @Nullable String alias, boolean chat) {
+		LocalPlayer player = mc().player;
+		java.util.Map<String, String> names = alias != null && player != null ? java.util.Map.of(player.getGameProfile().name(), alias)
+			: java.util.Map.of();
+		String server = Mc263GameData.serverAddress();
+		String wanted = com.flintclient.client.control.feature.StreamerMode.mask(com.flintclient.client.control.feature.NameMask.apply(plain, names),
+			server, chat);
+		if (wanted.equals(plain)) {
+			return text;
+		}
+		net.minecraft.network.chat.MutableComponent out = Component.empty();
+		text.visit((style, piece) -> {
+			String masked = com.flintclient.client.control.feature.StreamerMode.mask(com.flintclient.client.control.feature.NameMask.apply(piece, names),
+				server, chat);
+			out.append(Component.literal(masked).withStyle(style));
+			return java.util.Optional.empty();
+		}, net.minecraft.network.chat.Style.EMPTY);
+		return out.getString().equals(wanted) ? out : Component.literal(wanted).withStyle(text.getStyle());
 	}
 
 	/**
@@ -883,18 +993,30 @@ public final class Mc263Overlay {
 	 * Only what you see changes: the message, its signature and reporting are untouched.
 	 */
 	public static Component chatLine(Component line) {
-		if (!NAMES.on() || !Mods.on(NICK)) {
+		if (!NAMES.on()) {
+			return line;
+		}
+		if (com.flintclient.client.control.feature.StreamerMode.hideServer() || com.flintclient.client.control.feature.StreamerMode.maskChat()) {
+			// Streamer Mode: the server's address, IPs and emails (as they arrive; what is sent and signed is untouched).
+			try {
+				line = streamerMasked(line, line.getString(), null, true);
+			} catch (RuntimeException | LinkageError e) {
+				NAMES.fail(e);
+				return line;
+			}
+		}
+		String alias = selfAlias();
+		if (alias == null && !hideOthers()) {
 			return line;
 		}
 		try {
-			ModuleState state = Mods.state(NICK);
 			java.util.Map<String, String> names = new java.util.HashMap<>();
 			Minecraft mc = mc();
 			LocalPlayer player = mc.player;
-			if (player != null && state.bool(UtilityMods.NickHider.HIDE_NICK)) {
-				names.put(player.getGameProfile().name(), state.text(UtilityMods.NickHider.FAKE_NICK));
+			if (player != null && alias != null) {
+				names.put(player.getGameProfile().name(), alias);
 			}
-			if (state.bool(UtilityMods.NickHider.HIDE_OTHERS) && mc.getConnection() != null) {
+			if (hideOthers() && mc.getConnection() != null) {
 				for (PlayerInfo info : mc.getConnection().getOnlinePlayers()) {
 					if (!info.getProfile().id().equals(me())) {
 						names.putIfAbsent(info.getProfile().name(), "Player");

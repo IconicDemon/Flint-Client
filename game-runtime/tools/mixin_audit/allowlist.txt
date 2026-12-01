@@ -1,0 +1,3 @@
+# Flint mixin hooks allowed to target something a line's Minecraft doesn't have (tools/mixin_audit). One per line:
+#   LINES (minecraft_version values, comma-separated)  MIXIN#HANDLER  REASON
+1.19.2,1.19 feature/OwnSkinMixin#flint$ownSkin 1.19 has no PlayerInfo.getSkin; there PlayerInfoMixin applies compat/OwnSkin to every skin getter itself.

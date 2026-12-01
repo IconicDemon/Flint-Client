@@ -138,10 +138,10 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 
 	// ---------- crosshair (whether vanilla draws its own: HudCrosshairMixin) ----------
 
-	/** Crosshair (Custom Crosshair Mod): Minecraft's whole crosshair is left out; Flint's is drawn over the GUI (CrosshairLayerMixin). */
+	/** Crosshair (Custom Crosshair Mod): Minecraft's whole crosshair is left out (and under Flint's screens); Flint's is drawn over the GUI (CrosshairLayerMixin). */
 	@Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true)
 	private void flint$customCrosshair(CallbackInfo callback) {
-		if (com.flintclient.client.control.platform.Mc263Crosshair.replacesVanilla()) {
+		if (com.flintclient.client.control.platform.Mc263Crosshair.skipsVanilla()) {
 			callback.cancel();
 		}
 	}
@@ -205,6 +205,31 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 		Mc263Features.title(subtitle, true);
 	}
 
+	/** Titles' Action Bar settings: hidden, or scaled around its centre and moved. */
+	@com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method = "extractOverlayMessage")
+	private void flint$actionBarPlace(GuiGraphicsExtractor graphics, DeltaTracker delta, Operation<Void> original) {
+		int how = Mc263Features.actionBar();
+		if (how == Mc263Features.ACTION_BAR_HIDDEN) {
+			return;
+		}
+		if (how != Mc263Features.ACTION_BAR_MOVED) {
+			original.call(graphics, delta);
+			return;
+		}
+		float scale = Mc263Features.ACTION_BAR[0];
+		float x = graphics.guiWidth() / 2.0F;
+		float y = graphics.guiHeight() - 68.0F;
+		graphics.pose().pushMatrix();
+		try {
+			graphics.pose().translate(x + Mc263Features.ACTION_BAR[1], y + Mc263Features.ACTION_BAR[2]);
+			graphics.pose().scale(scale, scale);
+			graphics.pose().translate(-x, -y);
+			original.call(graphics, delta);
+		} finally {
+			graphics.pose().popMatrix();
+		}
+	}
+
 	@Inject(method = "setOverlayMessage", at = @At("HEAD"))
 	private void flint$actionbar(Component text, boolean animate, CallbackInfo callback) {
 		// "Now playing" (animated) is the game's own, not the server's action bar.
@@ -262,14 +287,14 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"))
 	private void flint$scoreboardTitle(GuiGraphicsExtractor graphics, Font font, Component text, int x, int y, int color, boolean shadow,
 		Operation<Void> original) {
-		original.call(graphics, font, text, x, y, Mc263Overlay.scoreboardText(color), Mc263Overlay.scoreboardShadow(shadow));
+		original.call(graphics, font, Mc263Overlay.screenText(text), x, y, Mc263Overlay.scoreboardText(color), Mc263Overlay.scoreboardShadow(shadow));
 	}
 
 	@WrapOperation(method = "displayScoreboardSidebar", at = @At(value = "INVOKE", ordinal = 1,
 		target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"))
 	private void flint$scoreboardName(GuiGraphicsExtractor graphics, Font font, Component text, int x, int y, int color, boolean shadow,
 		Operation<Void> original) {
-		original.call(graphics, font, text, x, y, Mc263Overlay.scoreboardText(color), Mc263Overlay.scoreboardShadow(shadow));
+		original.call(graphics, font, Mc263Overlay.screenText(text), x, y, Mc263Overlay.scoreboardText(color), Mc263Overlay.scoreboardShadow(shadow));
 	}
 
 	@WrapOperation(method = "displayScoreboardSidebar", at = @At(value = "INVOKE", ordinal = 2,

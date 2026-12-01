@@ -61,6 +61,42 @@ class StoreHandoffTest {
 		assertNull(StoreHandoff.parse("[1]"));
 	}
 
+	/** Polls until the watcher's result arrives (at most 3 s): true when a poll said the handoff changed. */
+	private static boolean changedSoon(StoreHandoff handoff) throws Exception {
+		for (int i = 0; i < 300; i++) {
+			if (handoff.poll()) {
+				return true;
+			}
+			Thread.sleep(10);
+		}
+		return false;
+	}
+
+	@Test
+	void inTheGameTheFileIsWatchedOffTheGameThread(@TempDir Path game) throws Exception {
+		StoreHandoff.statInBackground(true);
+		try {
+			write(game, launcher("http://127.0.0.1:8787", 0), 1_000_000L);
+			StoreHandoff handoff = new StoreHandoff(game);
+			// The first look is made at once, on the caller's thread: the Store to ask is known straight away.
+			assertTrue(handoff.poll());
+			assertEquals("http://127.0.0.1:8787", handoff.endpoint().origin());
+			Thread.sleep(200);
+			assertFalse(handoff.poll(), "the watcher saw the same file: nothing new");
+
+			write(game, launcher("http://127.0.0.1:8787", 7), 2_000_000L);
+			assertTrue(changedSoon(handoff), "an equip in the launcher arrives through the watcher");
+			assertEquals(7, handoff.equipRevision());
+			assertFalse(handoff.poll());
+
+			Files.delete(game.resolve(StoreHandoff.FILE));
+			assertTrue(changedSoon(handoff), "the file gone: back to the built-in Store");
+			assertEquals(StoreEndpoint.defaults(), handoff.endpoint());
+		} finally {
+			StoreHandoff.statInBackground(false);
+		}
+	}
+
 	@Test
 	void pollingReadsTheFileOnlyWhenItChanges(@TempDir Path game) throws Exception {
 		StoreHandoff handoff = new StoreHandoff(game);
@@ -128,5 +164,35 @@ class StoreHandoffTest {
 		assertNull(StoreHandoff.parse(base + ",\"assetCacheDir\":\"relative/cache\"}").assetCacheDir());
 		assertNull(StoreHandoff.parse(base + ",\"assetCacheDir\":5}").assetCacheDir());
 		assertNotNull(StoreHandoff.parse(base + ",\"assetCacheDir\":\"relative\"}"), "never the whole handoff");
+	}
+
+	@Test
+	void anEquipOnItsWayInTheLauncherIsReadLeniently(@TempDir Path dir) throws Exception {
+		String base = launcher("https://store.flintclient.com", 7);
+		String body = base.substring(0, base.lastIndexOf("}"));
+		StoreHandoff.Contents c = StoreHandoff.parse(body + ",\"wearing\":{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"cape\",\"cosmeticId\":\"5ca1ab1e-0000-4000-8000-000000000002\"}}");
+		assertEquals(new StoreHandoff.Wearing(java.util.UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5"), "cape", "5ca1ab1e-0000-4000-8000-000000000002"),
+			c.wearing());
+		assertEquals(7, c.equipRevision());
+		StoreHandoff.Contents off = StoreHandoff.parse(body + ",\"wearing\":{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"back\",\"cosmeticId\":null}}");
+		assertEquals("back", off.wearing().slot());
+		assertNull(off.wearing().cosmeticId(), "null: the slot taken off");
+		assertNull(StoreHandoff.parse(base).wearing(), "absent: nothing on its way");
+		for (String bad : new String[] {"{\"uuid\":\"069a79f4-44e9-4726-a5be-fca90e38aaf5\",\"slot\":\"cape\",\"cosmeticId\":null}",
+			"{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"boots\",\"cosmeticId\":null}",
+			"{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"cape\"}", "\"cape\"",
+			"{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"cape\",\"cosmeticId\":42}"}) {
+			StoreHandoff.Contents r = StoreHandoff.parse(body + ",\"wearing\":" + bad + "}");
+			assertNotNull(r, "never the whole handoff: " + bad);
+			assertNull(r.wearing(), bad);
+		}
+		StoreHandoff h = new StoreHandoff(dir);
+		write(dir, base, 1_000_000L);
+		assertTrue(h.poll());
+		assertNull(h.wearing());
+		write(dir, body + ",\"wearing\":{\"uuid\":\"069a79f444e94726a5befca90e38aaf5\",\"slot\":\"head\",\"cosmeticId\":\"x1\"}}", 1_001_000L);
+		assertTrue(h.poll(), "the launcher set it: seen at the next poll");
+		assertEquals("head", h.wearing().slot());
+		assertFalse(h.poll(), "nothing new: one stat, nothing read");
 	}
 }

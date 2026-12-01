@@ -263,6 +263,18 @@ fn java_for(version: &Value, flint: Option<crate::runtime::JavaChoice>) -> (&str
     }
 }
 
+/// Flint's Java for a launch of `profile` (`runtime::java_override`), raised to Mojang's runtime for the newest Java the mods
+/// in its folder are built for (`runtime::java_for_mods`; Flint's performance sets all run on their line's own Java).
+fn launch_java(state: &AppState, profile: &Profile, version: &Value) -> Option<crate::runtime::JavaChoice> {
+    let flint = crate::runtime::java_override(crate::runtime::enabled(state), profile);
+    if profile.loader != "fabric" {
+        return flint;
+    }
+    let major = flint.map(|c| c.major).or_else(|| version["javaVersion"]["majorVersion"].as_u64()).unwrap_or(8);
+    let mods = crate::perfcore::java_needed(&crate::perfcore::scan_mods(&state.paths.profile_dir(&profile.id).join("mods")));
+    crate::runtime::java_for_mods(major, mods).or(flint)
+}
+
 /// Java 8 versions need Mojang's Intel-only runtime and x86_64 LWJGL 2 natives, which don't run reliably on Apple silicon.
 fn check_platform(game_version: &str, component: &str) -> CmdResult<()> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) && component == "jre-legacy" {
@@ -457,18 +469,74 @@ fn libraries_missing_sha1(profile: &Value, default_maven: &str) -> CmdResult<Vec
 /// Gives every library of a freshly downloaded loader profile a sha1 before the profile is kept, so each jar is checked
 /// on download and on every later check, like Mojang's files.
 async fn fill_library_hashes(state: &AppState, profile: &mut Value) -> CmdResult<()> {
-    for (i, url) in libraries_missing_sha1(profile, "https://maven.fabricmc.net/")? {
-        let text = fetch_verified_text(state, &format!("{url}.sha1"), None, "Could not check a Fabric library").await?;
-        let sha1 = parse_maven_sha1(&text).ok_or("A Fabric library's published checksum is malformed")?;
+    // Asked all at once (a first Play waited for one round trip per library before).
+    let missing: Vec<(usize, String)> = libraries_missing_sha1(profile, "https://maven.fabricmc.net/")?.into_iter().map(|(i, url)| (i, format!("{url}.sha1"))).collect();
+    let answers = futures_util::future::join_all(missing.iter().map(|(_, url)| fetch_verified_text(state, url, None, "Could not check a Fabric library"))).await;
+    for ((i, _), text) in missing.into_iter().zip(answers) {
+        let sha1 = parse_maven_sha1(&text?).ok_or("A Fabric library's published checksum is malformed")?;
         profile["libraries"][i]["sha1"] = json!(sha1);
     }
     Ok(())
 }
 
+/// The loader versions a game version can have, newest first, as (version, stable), from official Fabric's meta or, for
+/// 1.8.9, Ornithe's. Kept for ten minutes: the loader picker and Repair both ask.
+pub(crate) async fn loader_versions(state: &AppState, game: &str) -> CmdResult<Vec<(String, bool)>> {
+    type Kept = HashMap<String, (std::time::Instant, Vec<(String, bool)>)>;
+    static KEPT: std::sync::LazyLock<std::sync::Mutex<Kept>> = std::sync::LazyLock::new(Default::default);
+    if let Some((at, list)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(game) {
+        if at.elapsed() < Duration::from_secs(600) {
+            return Ok(list.clone());
+        }
+    }
+    let source = LoaderSource::for_game(game);
+    let value = get_json(&state.http, &source.loaders_url(game), &format!("Could not reach {}", source.name())).await?;
+    let list: Vec<(String, bool)> = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| Some((x["loader"]["version"].as_str()?.to_owned(), x["loader"]["stable"].as_bool().unwrap_or(false))))
+        .collect();
+    if list.is_empty() {
+        return Err(format!("{} has no loader for Minecraft {game}", source.name()));
+    }
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(game.to_owned(), (std::time::Instant::now(), list.clone()));
+    Ok(list)
+}
+
+/// "Fabric", or "Ornithe (Fabric for 1.8.9)".
+pub(crate) fn loader_source_name(game: &str) -> &'static str {
+    LoaderSource::for_game(game).name()
+}
+
+/// Fetches and keeps a loader version's profile for a game version (checked as Play checks it), before a profile is
+/// switched to it: a version its meta doesn't have fails here and the profile stays as it was.
+pub(crate) async fn prepare_loader(state: &AppState, game: &str, loader: &str) -> CmdResult<()> {
+    fabric_profile(state, game, Some(loader)).await.map(|_| ())
+}
+
+/// Whether the profile's game is running.
+pub(crate) fn is_running(state: &AppState, id: &str) -> bool {
+    state.running.lock().unwrap().contains_key(id)
+}
+
+/// The oldest Fabric Loader Flint's game runtime loads on (its fabric.mod.json `depends.fabricloader`): the modern
+/// lines' runtime and 1.8.9's (Ornithe) runtime. A test reads both files so this can't drift.
+pub(crate) fn runtime_min_loader(game: &str) -> &'static str {
+    if game == "1.8.9" { "0.20.1" } else { "0.19.5" }
+}
+
+/// A profile's pinned loader, raised to the runtime's minimum: a modpack (or a .flintpack, or an older profile) may pin
+/// an older Fabric Loader, on which Fabric refuses to start Flint ("requires version 0.19.5 or later").
+pub(crate) fn loader_at_least_runtime(game: &str, pinned: &str) -> String {
+    let min = runtime_min_loader(game);
+    if crate::fabricver::compare(pinned, min) == std::cmp::Ordering::Less { min.to_owned() } else { pinned.to_owned() }
+}
+
 async fn fabric_profile(state: &AppState, game: &str, pinned: Option<&str>) -> CmdResult<(Value, String)> {
     let source = LoaderSource::for_game(game);
     let loader = match pinned {
-        Some(v) => v.to_owned(),
+        Some(v) => loader_at_least_runtime(game, v),
         None => {
             let loaders = get_json(&state.http, &source.loaders_url(game), &format!("Could not reach {}", source.name())).await?;
             loaders
@@ -517,13 +585,22 @@ async fn fabric_profile(state: &AppState, game: &str, pinned: Option<&str>) -> C
 /// A loader profile fresh from its meta: checked, with Ornithe's library upgrades in it (when they can be had; without them
 /// it is fetched again next time) and every library's sha1.
 async fn download_fabric_profile(state: &AppState, source: LoaderSource, game: &str, loader: &str) -> CmdResult<Value> {
-    let mut value = get_json(&state.http, &source.profile_url(game, loader), &format!("Could not load the {} profile", source.name())).await?;
+    // The profile and Ornithe's library upgrades are asked for at once (one round trip instead of two on a first Play).
+    let upgrades_url = source.library_upgrades_url(game);
+    let (profile_url, context) = (source.profile_url(game, loader), format!("Could not load the {} profile", source.name()));
+    let (value, upgrades) = tokio::join!(get_json(&state.http, &profile_url, &context), async {
+        match &upgrades_url {
+            Some(url) => Some(get_json(&state.http, url, "Could not load Ornithe's library upgrades").await),
+            None => None,
+        }
+    });
+    let mut value = value?;
     if value["mainClass"].as_str().is_none() {
         return Err(format!("{} returned an incomplete profile", source.name()));
     }
     source.check_inherits(&value, game)?;
-    if let Some(url) = source.library_upgrades_url(game) {
-        match get_json(&state.http, &url, "Could not load Ornithe's library upgrades").await {
+    if let Some(upgrades) = upgrades {
+        match upgrades {
             Ok(upgrades) => {
                 add_library_upgrades(&mut value, &upgrades)?;
             }
@@ -889,7 +966,8 @@ fn download_failure(state: &AppState, item: &Download, reason: &str) -> String {
     format!("Couldn't download the {what} {name} from {host}: {reason}. Files that finished downloading are kept, so Retry continues from here.")
 }
 
-async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: &AtomicBool) -> CmdResult<()> {
+/// `ranges`: a large file may come in ranges (resume.rs) when its server serves them.
+async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: &AtomicBool, ranges: bool) -> CmdResult<()> {
     if check_host(&item.url).is_err() {
         let host = url::Url::parse(&item.url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| "an unknown address".into());
         return Err(format!(
@@ -905,27 +983,87 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
     // java.policy and java.security (or java.exe and java.dll) share one while downloading in
     // parallel, so a verified stream could be renamed over another file's bytes.
     let part = crate::jobs::part_path(&item.path);
-    // Removes the partial file however this download ends, including when it is dropped because
-    // another download failed or the install was paused (it is renamed away on success).
-    let _cleanup = RemoveOnDrop(&part);
+    // Two installs of one Minecraft version (two profiles) want the same files: one at a time writes each partial file,
+    // and a file the other just put in place whole isn't fetched again.
+    let claim = crate::resume::claim(&item.path).await;
+    if claim.waited && !needs_download(item, item.sha1.is_some(), &mut VerifiedFiles::new(), false) {
+        return Ok(());
+    }
+    // However this download ends (including when it is dropped because another download failed or the install was
+    // paused), a partial file worth continuing stays for the next attempt or Retry (resume.rs); anything else goes. It is
+    // renamed away on success.
+    let _guard = PartialGuard { path: &part };
     let mut last_error = String::new();
+    // Range files an earlier, interrupted ranged download left are continued as ranges whatever `ranges` says.
+    let mut try_ranges = item.size.is_some_and(|size| size >= crate::resume::RANGED_MIN) && (ranges || crate::resume::range_part(&part, 0).exists());
     for attempt in 0..3 {
         if attempt > 0 {
             tokio::time::sleep(Duration::from_millis(600 * attempt)).await;
         }
         cancelled(cancel)?;
-        let mut written = 0u64;
+        // Bytes this attempt added to the shown progress, taken back if it fails (the retry counts them again).
+        let counted = AtomicU64::new(0);
         let result: CmdResult<()> = async {
-            let response = state
-                .stream_http
-                .get(&item.url)
-                .send()
-                .await
-                .map_err(|e| friendly_network(&e))?
-                .error_for_status()
-                .map_err(|e| e.to_string())?;
-            let mut file = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+            // A large file whose server serves ranges comes in a few ranges at once, each continued after an interruption.
+            if let (true, Some(size)) = (try_ranges, item.size) {
+                match fetch_ranges(state, item, &part, size, done, &counted, cancel).await {
+                    Ok(true) => {
+                        eprintln!("[flint] download in ranges: {} ({} KB)", item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), size / 1024);
+                        return finish_download(item, &part).await;
+                    }
+                    Ok(false) => try_ranges = false,
+                    Err(e) => {
+                        // Wrong bytes: nothing of it is kept, and the next attempt is one plain stream. A dropped connection
+                        // keeps the ranges, which the next attempt continues.
+                        if e == "integrity check failed" || e == "size mismatch" {
+                            let _ = std::fs::remove_file(&part);
+                            crate::resume::discard_ranges(&part);
+                            try_ranges = false;
+                        }
+                        return Err(e);
+                    }
+                }
+            }
             let mut hasher = Sha1::new();
+            // What an interrupted attempt (or an earlier run of Flint) left: continued from where it stopped.
+            let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            let from = if crate::resume::resumable(have, item.size) && crate::resume::seed(&part, have, |b| hasher.update(b)).is_ok() {
+                have
+            } else {
+                hasher = Sha1::new();
+                0
+            };
+            let mut request = state.stream_http.get(&item.url);
+            if from > 0 {
+                request = request.header(reqwest::header::RANGE, crate::resume::range_from(from));
+            }
+            let response = request.send().await.map_err(|e| friendly_network(&e))?;
+            let from = if from > 0 {
+                let content_range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
+                if crate::resume::continues(response.status().as_u16(), content_range, from, item.size) {
+                    eprintln!("[flint] download continued: {} from {} KB", item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), from / 1024);
+                    from
+                } else {
+                    // The server sent the whole file (or something else): start again from zero.
+                    let _ = std::fs::remove_file(&part);
+                    hasher = Sha1::new();
+                    if response.status() != reqwest::StatusCode::OK {
+                        return Err(format!("the server didn't continue the download ({})", response.status()));
+                    }
+                    0
+                }
+            } else {
+                0
+            };
+            let response = response.error_for_status().map_err(|e| e.to_string())?;
+            let mut file = if from > 0 {
+                tokio::fs::OpenOptions::new().append(true).open(&part).await.map_err(|e| e.to_string())?
+            } else {
+                tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?
+            };
+            done.fetch_add(from, Ordering::Relaxed);
+            counted.fetch_add(from, Ordering::Relaxed);
+            let mut written = from;
             let mut stream = response.bytes_stream();
             while let Some(chunk) = stream.next().await {
                 cancelled(cancel)?;
@@ -934,32 +1072,28 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
                 file.write_all(&chunk).await.map_err(|e| e.to_string())?;
                 written += chunk.len() as u64;
                 done.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                counted.fetch_add(chunk.len() as u64, Ordering::Relaxed);
             }
             file.flush().await.map_err(|e| e.to_string())?;
             drop(file);
+            // The hash covers the whole file, the continued part and the bytes kept from before alike.
             if let Some(expected) = &item.sha1 {
                 if hex::encode(hasher.finalize()) != *expected {
+                    let _ = std::fs::remove_file(&part);
                     return Err("integrity check failed".into());
                 }
             }
             if let Some(size) = item.size {
                 if size != written {
+                    let _ = std::fs::remove_file(&part);
                     return Err("size mismatch".into());
                 }
             }
-            #[cfg(unix)]
-            if item.executable {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755));
-            }
-            tokio::fs::rename(&part, &item.path).await.map_err(|e| e.to_string())?;
-            Ok(())
+            finish_download(item, &part).await
         }
         .await;
         if result.is_err() {
-            // A failed attempt (dropped connection, bad checksum) keeps nothing, so its bytes no
-            // longer count as downloaded; the retry counts them again.
-            done.fetch_sub(written, Ordering::Relaxed);
+            done.fetch_sub(counted.load(Ordering::Relaxed), Ordering::Relaxed);
         }
         match result {
             Ok(()) => return Ok(()),
@@ -970,11 +1104,46 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
     Err(download_failure(state, item, &last_error))
 }
 
-struct RemoveOnDrop<'a>(&'a Path);
+/// Moves a checked download into place.
+async fn finish_download(item: &Download, part: &Path) -> CmdResult<()> {
+    #[cfg(unix)]
+    if item.executable {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(part, std::fs::Permissions::from_mode(0o755));
+    }
+    tokio::fs::rename(part, &item.path).await.map_err(|e| e.to_string())
+}
 
-impl Drop for RemoveOnDrop<'_> {
+/// Fetches `item` (`size` bytes) into `part` as a few ranges at once (resume.rs), its SHA-1 taken over the whole file as the
+/// ranges are joined. `Ok(false)`: the server doesn't serve ranges (the caller fetches it as one stream).
+async fn fetch_ranges(state: &AppState, item: &Download, part: &Path, size: u64, done: &AtomicU64, counted: &AtomicU64, cancel: &AtomicBool) -> CmdResult<bool> {
+    let progress = |n: u64| {
+        done.fetch_add(n, Ordering::Relaxed);
+        counted.fetch_add(n, Ordering::Relaxed);
+    };
+    let stop = || cancelled(cancel).err();
+    let mut hasher = Sha1::new();
+    if !crate::resume::fetch_ranges(&state.stream_http, &item.url, part, size, &progress, &stop, &mut |b| hasher.update(b)).await? {
+        return Ok(false);
+    }
+    if item.sha1.as_ref().is_some_and(|expected| hex::encode(hasher.finalize()) != *expected) {
+        return Err("integrity check failed".into());
+    }
+    Ok(true)
+}
+
+/// A download's whole partial file, on drop: kept when it is worth continuing (resume.rs), removed otherwise. A file
+/// renamed into place is gone already. (A ranged download's range files are its own: kept until it finishes.)
+struct PartialGuard<'a> {
+    path: &'a Path,
+}
+
+impl Drop for PartialGuard<'_> {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(self.0);
+        let keep = std::fs::metadata(self.path).is_ok_and(|m| m.len() >= crate::resume::RESUME_MIN);
+        if !keep {
+            let _ = std::fs::remove_file(self.path);
+        }
     }
 }
 
@@ -1051,32 +1220,56 @@ async fn download_all(
     let done = Arc::new(AtomicU64::new(0));
     let files = Arc::new(AtomicUsize::new(0));
     let finished = Arc::new(AtomicBool::new(false));
+    // Settings → Storage → "Files downloaded at once" (each file is still checked against its SHA-1), no more than this
+    // computer's cores can feed (resume::parallel_for: a two-core PC gets 8, the Modrinth App's own number).
+    let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+    let parallel = crate::resume::parallel_for(crate::storage::download_limit(&load_settings(state)), cores);
+    // How many run at once, lowered once the link turns out slow (resume::parallel_for_link).
+    let gate = Arc::new(tokio::sync::Semaphore::new(parallel));
     let ticker = {
         let (app, id, label) = (app.clone(), id.to_owned(), label.to_owned());
-        let (done, files, finished) = (done.clone(), files.clone(), finished.clone());
+        let (done, files, finished, gate) = (done.clone(), files.clone(), finished.clone(), gate.clone());
         tauri::async_runtime::spawn(async move {
             use tauri::Manager;
             let state = app.state::<AppState>();
             let mut shown = 0;
+            let started = std::time::Instant::now();
+            let (mut measured, mut owed) = (false, 0usize);
             while !finished.load(Ordering::Relaxed) {
                 // A retried file briefly lowers the count; the display holds its highest value.
                 shown = (base_bytes + done.load(Ordering::Relaxed)).min(totals.bytes).max(shown);
                 emit(&app, &state, &id, download_progress(&label, shown, base_files + files.load(Ordering::Relaxed), totals));
+                // Four seconds in, the link's speed decides how many files go on at once; slots in use are taken out as
+                // they free up.
+                if !measured && started.elapsed() >= Duration::from_secs(4) {
+                    measured = true;
+                    let rate = done.load(Ordering::Relaxed) as f64 / started.elapsed().as_secs_f64();
+                    owed = parallel - crate::resume::parallel_for_link(parallel, rate);
+                    if owed > 0 {
+                        eprintln!("[flint] slow link ({:.0} KB/s): {} files at once instead of {parallel}", rate / 1000.0, parallel - owed);
+                    }
+                }
+                if owed > 0 {
+                    owed -= gate.forget_permits(owed);
+                }
                 tokio::time::sleep(Duration::from_millis(220)).await;
             }
         })
     };
-    // Settings → Storage → "Files downloaded at once"; each file is still checked against its SHA-1.
-    let parallel = crate::storage::download_limit(&load_settings(state));
     // The largest files first (Java's 66 MB module image, the client jar), so they download beside the thousands of small
     // assets instead of after them, where one connection would be left fetching the last big file alone.
     let mut items = items;
     items.sort_by_key(|item| std::cmp::Reverse(item.size.unwrap_or(0)));
+    // Large files come in ranges only when this download has connections to spare (a few files: an update, a repair). A
+    // whole install already keeps every connection busy, and there ranges only added the join (first 26.3 install measured
+    // 29.8 s with ranges against 25.0-25.6 s without, two cores).
+    let spare = items.len() < parallel;
     let result = futures_util::stream::iter(items.into_iter().map(Ok::<Download, String>))
         .try_for_each_concurrent(parallel, |item| {
-            let (done, files, cancel) = (done.clone(), files.clone(), cancel.clone());
+            let (done, files, cancel, gate) = (done.clone(), files.clone(), cancel.clone(), gate.clone());
             async move {
-                fetch_one(state, &item, &done, &cancel).await?;
+                let _slot = gate.acquire_owned().await.map_err(|e| e.to_string())?;
+                fetch_one(state, &item, &done, &cancel, spare).await?;
                 files.fetch_add(1, Ordering::Relaxed);
                 Ok(())
             }
@@ -1374,7 +1567,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
 
     // The platform check stays on the version file's Java: 1.8.9's LWJGL 2 natives are x86_64 whichever Java runs them.
     check_platform(&profile.game_version, version["javaVersion"]["component"].as_str().unwrap_or("jre-legacy"))?;
-    let (component, required_major, fallback) = java_for(&version, crate::runtime::java_override(crate::runtime::enabled(state), profile));
+    let (component, required_major, fallback) = java_for(&version, launch_java(state, profile, &version));
     let mut links = Vec::new();
     let java = java_runtime(state, &profile.game_version, component, fallback, required_major, &mut downloads, &mut links).await?;
     cancelled(cancel)?;
@@ -1413,12 +1606,29 @@ fn remember_verified(cache: &Path, files: &[(PathBuf, String)]) {
     if files.is_empty() {
         return;
     }
-    let mut verified: VerifiedFiles = read_json(cache);
+    let mut learned = VerifiedFiles::new();
     for (path, sha1) in files {
         if let Some(stamp) = std::fs::metadata(path).ok().and_then(|meta| Some(VerifiedFile { size: meta.len(), modified: modified_nanos(&meta)?, sha1: sha1.clone() })) {
-            verified.insert(path.to_string_lossy().into_owned(), stamp);
+            learned.insert(path.to_string_lossy().into_owned(), stamp);
         }
     }
+    update_verified(cache, &learned, &[]);
+}
+
+/// Every change to the verified cache goes through here: the file is shared by every profile on the version (two installs
+/// or checks at once each read it, changed their part and wrote it back, so one's results replaced the other's). Under one
+/// lock, the file as it is now gets `learned` added and `forgotten` removed, and is written whole (temporary file, renamed).
+fn update_verified(cache: &Path, learned: &VerifiedFiles, forgotten: &[String]) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    if learned.is_empty() && forgotten.is_empty() {
+        return;
+    }
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut verified: VerifiedFiles = read_json(cache);
+    for key in forgotten {
+        verified.remove(key);
+    }
+    verified.extend(learned.iter().map(|(k, v)| (k.clone(), v.clone())));
     let _ = write_json(cache, &verified);
 }
 
@@ -1471,7 +1681,9 @@ fn pending_downloads(
     // Results so far are kept even when paused, so the next check doesn't hash those files again. A check that
     // learned nothing new leaves the file alone.
     if verified != unchanged {
-        let _ = write_json(cache, &verified);
+        let learned: VerifiedFiles = verified.iter().filter(|(k, v)| unchanged.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let forgotten: Vec<String> = unchanged.keys().filter(|k| !verified.contains_key(*k)).cloned().collect();
+        update_verified(cache, &learned, &forgotten);
     }
     if stopped {
         return Err("__cancelled__".into());
@@ -1776,13 +1988,6 @@ fn recommended_jvm(version: &Value, vars: &HashMap<&str, String>, memory_mb: u64
     Some(args)
 }
 
-/// A standby game's heap starts small and is never pre-touched (Mojang's 26.x set has -Xms2G and -XX:+AlwaysPreTouch,
-/// which would take 2 GB of the player's memory the moment Install is pressed): it grows as it loads. Same -Xmx.
-fn standby_heap(args: &mut Vec<String>) {
-    args.retain(|a| !a.starts_with("-Xms") && a != "-XX:+AlwaysPreTouch");
-    args.insert(0, "-Xms256m".to_owned());
-}
-
 /// A Java heap size ("2G", "512M", "1024m") in megabytes.
 fn heap_mb(size: &str) -> Option<u64> {
     let (number, unit) = size.split_at(size.len().checked_sub(1)?);
@@ -1826,7 +2031,9 @@ impl Drop for JobReservation<'_> {
 fn failure_state(game_dir: &Path, log_path: &Path, since: std::time::SystemTime, exit: Option<i32>, during_startup: bool) -> Value {
     let log = crate::diagnostics::read_tail(log_path, 512 * 1024).map(|t| crate::diagnostics::render_log4j(&t)).unwrap_or_default();
     let crash = crate::diagnostics::new_crash_report(game_dir, since);
-    let message = crate::diagnostics::summarize(&log, crash.as_ref().map(|c| c.1.as_str()), exit, during_startup);
+    // The profile's mods, to name the ones the crash points at (read from memory unless a jar changed since launch).
+    let mods = crate::perfcore::scan_mods(&game_dir.join("mods"));
+    let message = crate::diagnostics::summarize_with_mods(&log, crash.as_ref().map(|c| c.1.as_str()), exit, during_startup, &mods);
     let detail = crate::diagnostics::details(&log, crash.as_ref().map(|(n, t)| (n.as_str(), t.as_str())));
     json!({
         "state": "error",
@@ -1867,6 +2074,10 @@ pub fn prepare_first_play(app: &AppHandle) {
 
 #[tauri::command]
 pub async fn profile_launch(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    // A game still running in this profile's folder from before a Flint restart (or another launcher's): no second one.
+    if let Some(why) = crate::core::game_running_outside(&state, &id, &crate::core::ProcessScan::take()) {
+        return Err(why);
+    }
     let result = launch(&app, &state, &id, None).await;
     result.map(|_| ()).map_err(|e| settle(&app, &state, &id, e))
 }
@@ -1874,6 +2085,9 @@ pub async fn profile_launch(app: AppHandle, state: State<'_, AppState>, id: Stri
 /// Launches a profile and joins a partner server the player confirmed (partners/play.rs): the server goes into the
 /// profile's list once the profile is ready, just before Java starts, and the game is told to join it.
 pub async fn launch_joining(app: &AppHandle, state: &AppState, id: &str, join: &crate::partners::play::Join) -> CmdResult<crate::partners::play::Listing> {
+    if let Some(why) = crate::core::game_running_outside(state, id, &crate::core::ProcessScan::take()) {
+        return Err(why);
+    }
     let result = launch(app, state, id, Some(join)).await;
     match result {
         Ok(listing) => Ok(listing.unwrap_or_default()),
@@ -1888,7 +2102,9 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     let account = active_account(state).ok_or("Connect a Minecraft account to play.")?;
     // Mods the in-game Library took out while the last game ran leave before this one starts.
     crate::content::ingame::settle_pending(state, &id).await;
-    crate::content::launch_preflight(state, &id)?;
+    // A mods folder Fabric would refuse (Sodium 0.9.3 next to Iris 1.11.7, a required mod missing): the reason stays on
+    // Home as the profile's error, where Play becomes Repair, as for any other start that failed (not only a toast).
+    crate::content::launch_preflight(state, &id).map_err(|e| fail(&app, state, &id, &e))?;
     let cancel = begin_job(state, &id)?;
     steps.step("preflight");
     // Held until the game process is registered as running, so repeated clicks can't launch twice.
@@ -1916,9 +2132,26 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
             Ok(None)
         }
     };
-    let (installed, signed_in, folder) = tokio::join!(install_inner(&app, state, &profile, &cancel, false, Some(&steps)), sign_in, ready_folder);
+    // Signing in runs beside the files, but a launch whose files or folder failed stops at once instead of waiting for it
+    // (offline, the sign-in waits for its network timeouts: "Starting" stayed up to 45 s after the install had failed).
+    // Recap's encoder (recap_natives.rs): its files (36 MB, fetched once) come beside the game's own on a first Play instead
+    // of after them, before Java could start; on later Plays this is a few file sizes.
+    let recap = async {
+        if crate::recap_natives::ENABLED && profile.loader == "fabric" && crate::recap_natives::supported() {
+            Some(crate::recap_natives::ensure(&app, state, &id).await)
+        } else {
+            None
+        }
+    };
+    let mut sign_in = std::pin::pin!(sign_in);
+    let ((installed, folder, recap), signed_in) =
+        beside(async { tokio::join!(install_inner(&app, state, &profile, &cancel, false, Some(&steps)), ready_folder, recap) }, &mut sign_in).await;
     let installed = installed.map_err(|e| fail(&app, state, &id, &e))?;
     let tuning = folder.map_err(|e| fail(&app, state, &id, &e))?;
+    let signed_in = match signed_in {
+        Some(signed_in) => signed_in,
+        None => sign_in.await,
+    };
     let (profile, tuning) = if let Some(tuning) = tuning {
         (profile, tuning)
     } else {
@@ -1944,11 +2177,12 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     let (token, demo) = signed_in.map_err(|e| fail(&app, state, &id, &e))?;
 
     let game_dir = state.paths.profile_dir(&id);
-    // Dynamic FPS without settings of its own: an unfocused game keeps drawing (recording, streaming, a second screen).
+    // Dynamic FPS without settings of its own (or with an earlier Flint's): a visible game keeps drawing as when focused
+    // (recording, streaming, chat on a second screen); only a minimised one stops.
     if profile.loader == "fabric" && crate::perfcore::ensure_dynamic_fps_defaults(&game_dir, &crate::perfcore::scan_mods(&game_dir.join("mods"))) {
-        eprintln!("[flint] Dynamic FPS: an unfocused game draws at 60 FPS (its settings file was missing)");
+        eprintln!("[flint] Dynamic FPS: a visible game isn't limited when unfocused (Flint's defaults written)");
     }
-    let extra = parse_extra_jvm_args(load_settings(state)["jvmArgs"].as_str().unwrap_or_default())
+    let mut extra = parse_extra_jvm_args(load_settings(state)["jvmArgs"].as_str().unwrap_or_default())
         .map_err(|e| fail(&app, state, &id, &format!("The extra Java arguments in Settings → Java and memory can't be used: {e}")))?;
     // Java's start-up cache (see jvmcache.rs): Fabric profiles on Java 25+ run from an unsigned copy of the client jar, which
     // the cache needs. If the copy can't be made, the launch goes ahead as before, without the cache.
@@ -1979,6 +2213,26 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         .map(|l| l.path.display().to_string())
         .collect();
     classpath.push(client_jar.as_ref().unwrap_or(&installed.client_jar).display().to_string());
+
+    // Launch attestation (anti-tamper, see integrity.rs): small companion files on the class path and, when a signing key is
+    // configured, a per-launch signature the game checks. Writing them never fails the launch (an error gives an empty set).
+    let attest = crate::integrity::prepare(&game_dir, &id, &profile.game_version);
+    for path in &attest.classpath {
+        classpath.push(path.display().to_string());
+    }
+    // Recap's encoder (recap_natives.rs): fetched once from Maven Central (pinned SHA-256), then on the class path of every
+    // Fabric game; FFmpeg's natives unpack once into Flint's shared cache. Never fails the launch.
+    if let Some(recap) = recap {
+        match recap {
+            Ok(jars) => {
+                for jar in jars {
+                    classpath.push(jar.display().to_string());
+                }
+                extra.push(crate::recap_natives::cache_arg(&state.paths.root));
+            }
+            Err(e) => eprintln!("[flint] Recap's encoder isn't available for this launch: {e}"),
+        }
+    }
 
     let version = &installed.version;
     let modern = version.get("arguments").is_some();
@@ -2061,6 +2315,15 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         args.extend(crate::partners::rules::join_args(&profile.game_version, &listing.address, &join.host, join.port));
         listing
     });
+    // Where the game's window goes (a saved fullscreen state is written into options.txt now, before the game reads it),
+    // and the size it opens at (--width/--height, read by every version), so its first frame is already about the size
+    // it is placed at once it shows.
+    // 26.2 and newer: Vulkan by default, OpenGL by itself while a shader mod is in the profile (gamesettings::graphicsapi).
+    crate::gamesettings::graphicsapi::before_launch(state, &game_dir, &profile.game_version);
+    let window_choices = crate::gamewindow::launch_choices(state, &game_dir);
+    if let Some((width, height)) = crate::gamewindow::opening_size(window_choices.1) {
+        args.extend(["--width".to_owned(), width.to_string(), "--height".to_owned(), height.to_string()]);
+    }
     steps.step("arguments");
 
     // Last look before Java starts, after everything else that touches the profile's files: Flint's runtime
@@ -2094,6 +2357,10 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         .stdout(log)
         .stderr(log_err)
         .kill_on_drop(false);
+    // The launch attestation the game reads (integrity.rs): the companion folder, and a per-launch signature when signing is on.
+    for (key, value) in &attest.env {
+        command.env(key, value);
+    }
     #[cfg(windows)]
     {
         command.creation_flags(0x0800_0000);
@@ -2133,14 +2400,19 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     }
     let (kill_tx, mut kill_rx) = tokio::sync::oneshot::channel::<()>();
     state.running.lock().unwrap().insert(id.clone(), RunningGame { kill: Some(kill_tx) });
+    // Written again now the game counts as running: a Store answer that landed since the first write (an equip clicked
+    // just before Play) skipped this profile, which would keep its refused pick and old revision until the next change.
+    if let Err(error) = crate::store::handoff::write(state, &id) {
+        eprintln!("[flint] couldn't write the Store handoff: {error}");
+    }
     drop(reservation);
     emit(&app, state, &id, json!({ "state": "running", "demo": demo }));
-    // Flint steps aside and the game opens maximized once its window shows (see gamewindow.rs).
+    // Flint steps aside and the game's window opens as it was when the game last closed, once it shows (see gamewindow.rs).
     let aside = std::sync::Arc::new(std::sync::Mutex::new(crate::gamewindow::SteppedAside::default()));
     {
-        let (on_start, maximize) = crate::gamewindow::launch_choices(state, &game_dir);
+        let (on_start, place) = window_choices;
         let aside = aside.clone();
-        crate::gamewindow::on_game_started(&app, child.id(), on_start, maximize, move |done| *aside.lock().unwrap() = done);
+        crate::gamewindow::on_game_started(&app, child.id(), on_start, place, &game_dir, move |done| *aside.lock().unwrap() = done);
     }
 
     let app_handle = app.clone();
@@ -2149,6 +2421,10 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         let state = app_handle.state::<AppState>();
         let started = std::time::Instant::now();
         let mut recorded = false;
+        // This game's entry in `running` was replaced (its kill sender dropped, not sent): an Instant Swap's new game took
+        // over before this one ended (it hung past OLD_GAME_ENDS). The entry is the new game's then, and the profile is
+        // still running in it.
+        let mut replaced = false;
         let record = async |state: &AppState| {
             let _ = update_profile(state, &id, |p| p.last_played = Some(launched_at)).await;
         };
@@ -2157,7 +2433,8 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         let status = loop {
             tokio::select! {
                 status = child.wait() => break status.ok(),
-                _ = &mut kill_rx => {
+                stop = &mut kill_rx => {
+                    replaced = stop.is_err();
                     let _ = child.kill().await;
                     break None;
                 }
@@ -2170,12 +2447,14 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
             }
         };
         // Handing over to a new game (swap.rs): the profile goes on running in it, so the launcher stays where it is.
-        let handing_over = state.game_link.swaps.handing_over(&id);
-        state.running.lock().unwrap().remove(&id);
+        let handing_over = state.game_link.swaps.handing_over(&id) || replaced;
+        if !replaced {
+            state.running.lock().unwrap().remove(&id);
+        }
         if let Some(secret) = &link_secret {
             state.game_link.registry.unregister(secret);
         }
-        if let Some(presence) = app_handle.try_state::<crate::discord::Presence>() {
+        if let Some(presence) = app_handle.try_state::<crate::discord::Presence>().filter(|_| !replaced) {
             presence.ended(&id);
         }
         if !recorded && counts_as_played(status.as_ref().map(|s| s.success()), started.elapsed()) {
@@ -2185,6 +2464,8 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         let played = started.elapsed().as_secs();
         if played > 0 {
             let _ = update_profile(&state, &id, |p| p.play_seconds = p.play_seconds.saturating_add(played)).await;
+            // The session itself, for the Playtime view (playstats.rs).
+            crate::playstats::record(&state, &id, launched_wall, played);
         }
         let clean_exit = status.as_ref().is_some_and(|s| s.success());
         let exit = if clean_exit { crate::gamesettings::autosync::Exit::Clean } else { crate::gamesettings::autosync::Exit::Unclean };
@@ -2223,6 +2504,19 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     Ok(listing)
 }
 
+/// Runs `work` with `side` beside it and returns as soon as `work` is done, with `side`'s result when it finished first
+/// (else `side` is left to be awaited, or dropped by a caller that gives up).
+async fn beside<W: std::future::Future, S: std::future::Future + Unpin>(work: W, side: &mut S) -> (W::Output, Option<S::Output>) {
+    let mut work = std::pin::pin!(work);
+    let mut side_done = None;
+    loop {
+        tokio::select! {
+            out = &mut work => return (out, side_done),
+            out = &mut *side, if side_done.is_none() => side_done = Some(out),
+        }
+    }
+}
+
 /// QA builds only (`state.qa`, isolated data, `FLINT_QA_FULL=1`): the offline QA identity plays the full game, as the QA
 /// harness runs it, instead of the demo (end-to-end checks of the in-game Library and Instant Swap need a world of their own).
 fn qa_full_game(state: &AppState) -> bool {
@@ -2238,13 +2532,11 @@ pub async fn qa_launch(app: &AppHandle, state: &AppState, id: &str) -> CmdResult
     result.map(|_| ()).map_err(|e| settle(app, state, id, e))
 }
 
-/// Starts the standby game of an Instant Swap (swap.rs) for a profile whose game runs: the same Minecraft, account and
-/// settings, with the mods as they are now (those waiting to be removed left out), its window hidden by Flint's runtime
-/// (`FLINT_SWAP`), at the lowest priority, logging to its own files. Nothing in the profile folder is synced or changed: the
-/// running game owns it. Its end before it takes over is a failed swap, with the reason; after, it is the profile's game.
-/// `urgent`: the old game has already ended (not enough memory for two, swap.rs Deferred): the player waits for this one, so
-/// it starts at normal priority and doesn't step back.
-pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generation: u64, urgent: bool) -> CmdResult<()> {
+/// Starts the game again after Restart now (swap.rs), once the old one has ended: the same Minecraft, account and settings,
+/// with the mods as they are now (any still waiting to be removed left out), its window hidden by Flint's runtime until it
+/// is back where the player was (`FLINT_SWAP_STANDBY`), at normal priority, logging to its own files. Its end before it
+/// takes over is a failed restart, with the reason; after, it is the profile's game.
+pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generation: u64) -> CmdResult<()> {
     let profile = find_profile(state, id)?;
     let account = active_account(state).ok_or("Connect a Minecraft account to play.")?;
     let game_dir = state.paths.profile_dir(id);
@@ -2270,6 +2562,11 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     let mut classpath: Vec<String> =
         installed.libraries.iter().filter(|l| l.native_extract.is_none() && seen.insert(l.path.clone())).map(|l| l.path.display().to_string()).collect();
     classpath.push(installed.client_jar.display().to_string());
+    // Launch attestation (integrity.rs): the Instant Swap standby game is a genuine Flint launch, so it carries it too.
+    let attest = crate::integrity::prepare(&game_dir, id, &profile.game_version);
+    for path in &attest.classpath {
+        classpath.push(path.display().to_string());
+    }
     let version = &installed.version;
     let modern = version.get("arguments").is_some();
     let version_name = installed.fabric.as_ref().and_then(|f| f["id"].as_str()).unwrap_or(&profile.game_version).to_owned();
@@ -2311,8 +2608,7 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     );
     let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
     args.extend(java_flags);
-    standby_heap(&mut args);
-    // The mods the running game has loaded and the player took out stay out of this one.
+    // A mod taken out that couldn't be deleted yet stays out of this one.
     let pending = crate::content::ingame::pending_names(state, id);
     if let Some(folder) = crate::swap::mods_without_pending(&game_dir, &pending)? {
         args.push(format!("-Dfabric.modsFolder={}", folder.display()));
@@ -2341,14 +2637,17 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     command.args(&args).current_dir(&game_dir).stdin(std::process::Stdio::null()).stdout(log).stderr(log_err).kill_on_drop(false);
     #[cfg(windows)]
     {
-        command.creation_flags(if urgent { crate::swap::URGENT_FLAGS } else { crate::swap::STANDBY_FLAGS });
+        command.creation_flags(crate::swap::URGENT_FLAGS);
     }
     let address = state.game_link.address(|| crate::gamelink::AppBackend { app: app.clone() }).await?;
     let secret = state.game_link.registry.register(id, &account.uuid);
     command
         .env(crate::gamelink::ENV_ADDRESS, address.to_string())
         .env(crate::gamelink::ENV_SECRET, &secret)
-        .env(crate::swap::ENV_STANDBY, if urgent { "urgent" } else { "1" });
+        .env(crate::swap::ENV_STANDBY, "urgent");
+    for (key, value) in &attest.env {
+        command.env(key, value);
+    }
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -2363,29 +2662,16 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         state.game_link.registry.unregister(&secret);
         return Ok(());
     }
-    eprintln!("[flint] instant swap: a new game with the changed mods is starting in the background");
+    eprintln!("[flint] restart: Minecraft is starting again with the new mods");
     let launched_wall = std::time::SystemTime::now();
     let started = std::time::Instant::now();
     let (app, id) = (app.clone(), id.to_owned());
     tauri::async_runtime::spawn(async move {
         use tauri::Manager;
         let state = app.state::<AppState>();
-        let too_long = async {
-            tokio::time::sleep(crate::swap::READY_WITHIN).await;
-            while !state.game_link.swaps.still_warming(&id, generation) {
-                // Ready, handed over or replaced: no limit any more.
-                std::future::pending::<()>().await;
-            }
-        };
-        let mut timed_out = false;
         let status = tokio::select! {
             status = child.wait() => status.ok(),
             _ = &mut kill_rx => {
-                let _ = child.kill().await;
-                None
-            }
-            _ = too_long => {
-                timed_out = true;
                 let _ = child.kill().await;
                 None
             }
@@ -2394,7 +2680,6 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         if !taken.load(Ordering::SeqCst) {
             let reason = match status {
                 Some(s) if !s.success() => failure_state(&game_dir, &log_path, launched_wall, s.code(), true)["message"].as_str().unwrap_or("Minecraft closed").to_owned(),
-                _ if timed_out => "Minecraft took too long to start".to_owned(),
                 _ => "Minecraft closed before it was ready".to_owned(),
             };
             if state.game_link.swaps.failed(&id, generation, reason) {
@@ -2410,9 +2695,18 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         let played = started.elapsed().as_secs();
         if played > 0 {
             let _ = update_profile(&state, &id, |p| p.play_seconds = p.play_seconds.saturating_add(played)).await;
+            // The session itself, for the Playtime view (playstats.rs).
+            crate::playstats::record(&state, &id, launched_wall, played);
         }
         let clean = status.as_ref().is_some_and(|s| s.success());
-        if state.game_link.swaps.handing_over(&id) {
+        let handing_over = state.game_link.swaps.handing_over(&id);
+        if !handing_over {
+            // Ended (crashed or stopped), possibly before it was back in the world: the old game's still (topmost, closed only
+            // when this game joined) would otherwise cover the screen and the error for up to two minutes. Nothing when
+            // it already closed.
+            crate::swapstill::close(&app);
+        }
+        if handing_over {
             // It handed over in turn.
         } else if let Some(s) = status.filter(|s| !s.success()) {
             let failure = failure_state(&game_dir, &log_path, launched_wall, s.code(), false);
@@ -2482,6 +2776,7 @@ pub fn took_over(app: &AppHandle, state: &AppState, id: &str, generation: u64) {
             game_dir: Some(state.paths.profile_dir(id)),
         });
     }
+    crate::gamewindow::follow_game(pid, &state.paths.profile_dir(id));
     eprintln!("[flint] instant swap: the new game took over");
 }
 
@@ -2510,12 +2805,28 @@ async fn launch_tuning(state: &AppState, profile: &Profile) -> CmdResult<crate::
     // The Java the game will run on: Flint's own for the line (Java 25 before 26.x) unless a custom Java is set, whose
     // version isn't known until it is checked (the version file's is assumed, and the launch drops what it can't take).
     let custom_java = load_settings(state)["javaPath"].as_str().is_some_and(|p| !p.trim().is_empty());
-    let flint_java = crate::runtime::java_override(crate::runtime::enabled(state), profile).filter(|_| !custom_java);
+    let flint_java = launch_java(state, profile, &version).filter(|_| !custom_java);
     let java_major = flint_java.map(|choice| choice.major).or_else(|| version["javaVersion"]["majorVersion"].as_u64());
+    // Scale the default heap with how many mods the profile loads, so a large modpack doesn't thrash the GC on a flat
+    // 4 GB (the "FPS drops / bugs out with lots of mods" case). A heap the player set is still honoured; this is only
+    // the fallback. Count jars cheaply (no jar is opened) — the real scan already ran in prepare_folder.
+    let limits = crate::data::memory_limits(crate::data::memory());
+    let mods_dir = state.paths.profile_dir(&profile.id).join("mods");
+    let mod_count = std::fs::read_dir(&mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.ends_with(".jar") && !name.starts_with('.')
+        })
+        .count();
+    let default_mb = crate::data::recommended_default_mb(mod_count, &limits);
     let tuning = crate::perfcore::LaunchTuning {
         automatic,
         policy: crate::perfcore::choose_policy_for_java(automatic, crate::perfcore::hardware(), java_major),
-        heap_max_mb: crate::data::launch_memory_mb(profile, load_settings(state)["memoryMb"].as_u64(), crate::data::max_memory_mb()),
+        heap_max_mb: crate::data::launch_memory_mb(profile, load_settings(state)["memoryMb"].as_u64(), default_mb, limits.max_mb),
     };
     Ok(tuning)
 }
@@ -2544,10 +2855,26 @@ mod tests {
     }
 
     #[test]
-    fn a_standby_game_starts_small_and_untouched() {
-        let mut args: Vec<String> = ["-Xms2G", "-Xmx4096M", "-XX:+UseZGC", "-XX:+AlwaysPreTouch", "-XX:+UseStringDeduplication"].map(String::from).to_vec();
-        standby_heap(&mut args);
-        assert_eq!(args, ["-Xms256m", "-Xmx4096M", "-XX:+UseZGC", "-XX:+UseStringDeduplication"]);
+    fn a_pinned_loader_older_than_the_runtime_needs_is_raised_to_its_minimum() {
+        // Fabulously Optimized 1.21.1 pins 0.19.3 (older builds 0.16.9), its 1.19 build 0.14.8: Fabric refused to start Flint.
+        assert_eq!(loader_at_least_runtime("1.21.1", "0.16.9"), "0.19.5");
+        assert_eq!(loader_at_least_runtime("1.21.1", "0.19.3"), "0.19.5");
+        assert_eq!(loader_at_least_runtime("1.19", "0.14.8"), "0.19.5");
+        assert_eq!(loader_at_least_runtime("26.3", "0.19.5"), "0.19.5");
+        assert_eq!(loader_at_least_runtime("26.3", "0.20.2"), "0.20.2", "a newer pin is kept");
+        assert_eq!(loader_at_least_runtime("1.8.9", "0.19.5"), "0.20.1");
+        assert_eq!(loader_at_least_runtime("1.8.9", "0.21.0"), "0.21.0");
+    }
+
+    #[test]
+    fn the_runtime_minimum_matches_the_runtimes_own_fabric_mod_json() {
+        let read = |rel: &str| -> String {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game-runtime").join(rel);
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            v["depends"]["fabricloader"].as_str().unwrap().trim_start_matches(">=").to_owned()
+        };
+        assert_eq!(read("src/main/resources/fabric.mod.json"), runtime_min_loader("26.3"));
+        assert_eq!(read("legacy189/src/main/resources/fabric.mod.json"), runtime_min_loader("1.8.9"));
     }
 
     #[test]
@@ -2611,6 +2938,49 @@ mod tests {
         assert!(check_host("https://piston-data.mojang.com:8443/x").is_err(), "custom port");
         assert!(check_host("https://user@piston-data.mojang.com/x").is_err(), "credentials in URL");
         assert!(check_host("https://example.com/x").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_preparation_does_not_wait_for_the_sign_in() {
+        // The sign-in never answers (offline, waiting for its timeouts); the files failed: the launch stops at once.
+        let mut sign_in = std::pin::pin!(std::future::pending::<Result<String, String>>());
+        let started = std::time::Instant::now();
+        let (prepared, signed_in) = beside(async { Err::<(), String>("no network".into()) }, &mut sign_in).await;
+        assert!(prepared.is_err() && signed_in.is_none());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // A sign-in that finished first is handed back; one still running is awaited after.
+        let mut quick = std::pin::pin!(async { Ok::<_, String>("token".to_owned()) });
+        let (_, signed_in) = beside(tokio::time::sleep(Duration::from_millis(20)), &mut quick).await;
+        assert_eq!(signed_in, Some(Ok("token".to_owned())));
+        let mut slow = std::pin::pin!(async {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            7
+        });
+        let ((), early) = beside(async {}, &mut slow).await;
+        assert_eq!(early, None);
+        assert_eq!(slow.await, 7);
+    }
+
+    #[test]
+    fn checks_running_at_once_keep_each_others_results_in_the_verified_cache() {
+        let dir = TestDir::new();
+        let cache = dir.0.join(".flint-verified.json");
+        let stamp = |i: usize| VerifiedFile { size: i as u64, modified: i as u128, sha1: format!("{i:040}") };
+        std::thread::scope(|scope| {
+            for t in 0..8 {
+                let cache = &cache;
+                scope.spawn(move || {
+                    for i in 0..25 {
+                        let key = format!("file-{t}-{i}");
+                        update_verified(cache, &VerifiedFiles::from([(key, stamp(i))]), &[]);
+                    }
+                });
+            }
+        });
+        let verified: VerifiedFiles = read_json(&cache);
+        assert_eq!(verified.len(), 8 * 25, "no check's results were written over by another's");
+        update_verified(&cache, &VerifiedFiles::new(), &["file-0-0".to_owned()]);
+        assert_eq!(read_json::<VerifiedFiles>(&cache).len(), 8 * 25 - 1, "a file found changed is forgotten");
     }
 
     #[test]

@@ -1,4 +1,79 @@
 /* Bundled fonts: all SIL Open Font License 1.1 (see src/assets/fonts/OFL-*.txt). */
+/* Poppins: the launcher's UI face (Flint Default). Four static weights (400 text, 500 controls, 600 headings, 700 numbers
+   and emphasis), Latin and Latin Extended subsets, about 52 KB in all. size-adjust 95% lets its wide letters sit in the
+   space the layout was drawn for without looking small. */
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-400-Latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-400-LatinExt.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-500-Latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-500-LatinExt.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-600-Latin.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-600-LatinExt.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-700-Latin.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Poppins";
+  src: url("../assets/fonts/Poppins-700-LatinExt.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 95%;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 @font-face {
   font-family: "Inter";
   src: url("../assets/fonts/Inter-Latin.woff2") format("woff2");
@@ -23,6 +98,23 @@
   font-family: "Monocraft";
   src: url("../assets/fonts/Monocraft.woff2") format("woff2");
   font-weight: 400 700;
+  font-display: swap;
+}
+/* Monocraft for running text (the Minecraft font setting): a tenth smaller, so its monospaced letters (a third wider than
+   Inter's) sit in the space Inter's text was laid out for, with capitals still as tall as Inter's are at most sizes. */
+@font-face {
+  font-family: "Monocraft Text";
+  src: url("../assets/fonts/Monocraft.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 90%;
+}
+/* Grenze Gotisch (the Gothic font setting): Omnibus-Type's condensed gothic display family, a premium "banger" that keeps a
+   full legible lowercase. The game reads the same face from the shared flintclient/font/grenzegotisch.ttf. */
+@font-face {
+  font-family: "Grenze Gotisch";
+  src: url("../assets/fonts/GrenzeGotisch-Variable.ttf") format("truetype");
+  font-weight: 100 900;
   font-display: swap;
 }
 
@@ -275,12 +367,12 @@
   --press-scale: 0.97;
   --press-scale-icon: 0.92;
 
-  --font-body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-ui: var(--font-body);
-  --font-display: "Outfit", var(--font-body);
-  --display-tracking: -0.02em;
+  --font-display: var(--font-body);
+  --display-tracking: -0.015em;
   --display-weight: 600;
-  --body-tracking: -0.006em;
+  --body-tracking: 0;
   --numeric: normal;
 
   --rail-w: 64px;
@@ -294,21 +386,38 @@
 
 /* ---------- Typography presets ---------- */
 [data-font-preview="default"] {
-  --font-body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-  --font-display: "Outfit", var(--font-body);
-  --display-tracking: -0.02em;
+  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-body);
+  --display-tracking: -0.015em;
   --display-weight: 600;
-  --body-tracking: -0.006em;
+  --body-tracking: 0;
   --numeric: normal;
 }
 
-/* Monocraft is drawn on a pixel grid: headings only, regular weight, no synthesized bold. */
+/* Minecraft: every word in Monocraft, the whole app (as the game's Flint screens take Minecraft's own font from the same
+   setting). It is drawn on a pixel grid: one weight, no synthesized bold, no tracking. Characters it lacks (other scripts)
+   come from Inter, then the system's fonts. */
 [data-font="minecraft"],
 [data-font-preview="minecraft"] {
-  --font-body: "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-  --font-display: "Monocraft", var(--font-body);
+  --font-body: "Monocraft Text", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Monocraft", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
   --display-tracking: 0;
   --display-weight: 400;
+  --body-tracking: 0;
+  --numeric: normal;
+  font-synthesis: none;
+}
+
+/* Gothic: Grenze Gotisch across the whole app (the game's Flint screens take it from the same setting). Display uses the
+   heavier instances for the banger headings; body stays mid-weight and a touch looser so the condensed gothic reads well at
+   UI sizes. Glyphs it lacks (other scripts) come from Inter, then the system's fonts. */
+[data-font="gothic"],
+[data-font-preview="gothic"] {
+  --font-body: "Grenze Gotisch", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Grenze Gotisch", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --display-tracking: 0.005em;
+  --display-weight: 700;
+  --body-tracking: 0.01em;
   --numeric: normal;
 }
 
@@ -341,4 +450,73 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---------- Accent colour (Settings → Appearance): a curated accent over any theme ----------
+   On the root only, so theme previews keep their own accent. Ice Cream (the light theme) takes deeper text tints. */
+:root[data-accent]:not([data-accent="theme"]) {
+  --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+  --play-fill: var(--accent-fill);
+}
+
+:root[data-accent="amber"] {
+  --accent-rgb: 205, 139, 62;
+  --accent-hover: #d99a50;
+  --accent-press: #b3752f;
+  --accent-ink: #1c1206;
+  --accent-text: #e2a961;
+}
+
+:root[data-accent="rose"] {
+  --accent-rgb: 224, 122, 147;
+  --accent-hover: #e78da3;
+  --accent-press: #c9627c;
+  --accent-ink: #2a0d16;
+  --accent-text: #eea3b5;
+}
+
+:root[data-accent="mint"] {
+  --accent-rgb: 62, 180, 137;
+  --accent-hover: #5cc6a0;
+  --accent-press: #31986f;
+  --accent-ink: #04150e;
+  --accent-text: #98e2c6;
+}
+
+:root[data-accent="sky"] {
+  --accent-rgb: 86, 156, 230;
+  --accent-hover: #74b0ee;
+  --accent-press: #3f82cc;
+  --accent-ink: #06121f;
+  --accent-text: #9cc8f5;
+}
+
+:root[data-accent="violet"] {
+  --accent-rgb: 146, 118, 186;
+  --accent-hover: #a287c7;
+  --accent-press: #7a619f;
+  --accent-ink: #120d1c;
+  --accent-text: #b9a3dc;
+}
+
+:root[data-theme="icecream"][data-accent="amber"] {
+  --accent-text: #8a5410;
+}
+
+:root[data-theme="icecream"][data-accent="rose"] {
+  --accent-text: #ae4159;
+}
+
+:root[data-theme="icecream"][data-accent="mint"] {
+  --accent-text: #1d7a55;
+}
+
+:root[data-theme="icecream"][data-accent="sky"] {
+  --accent-text: #24609f;
+}
+
+:root[data-theme="icecream"][data-accent="violet"] {
+  --accent-text: #6a4b98;
 }

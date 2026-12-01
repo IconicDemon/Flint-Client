@@ -2,16 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, type Profile, type ProfileFiles, type RunState } from "../../lib/api";
 import { neighbourAfterRemoval } from "../../lib/carousel";
 import { takePendingPack } from "../../lib/flintpack";
-import { bytes, relativeTime, shortDate } from "../../lib/format";
+import { bytes, playTime, relativeTime, shortDate } from "../../lib/format";
 import { t, useT, type MessageKey, type Translate } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
-import { sound } from "../../lib/sound";
 import { useStoreSelect } from "../../lib/store";
 import { defaultProfileName, platformBlock, versionMeta, VERSIONS } from "../../lib/versions";
 import { Button, EmptyState, IconButton, Segmented, Spinner, TextField } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Menu, Modal, Popover, useToast } from "../../ui/overlays";
 import { PageHeader } from "../pages/PageHeader";
+import { PlaytimeDialog } from "./PlaytimeDialog";
 import type { Navigate } from "../shell/Shell";
 import { EditProfile } from "./EditProfile";
 import { ProfileCarousel } from "./ProfileCarousel";
@@ -47,6 +47,7 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
   const [openId, setOpenId] = useState<string | null>(targetId && targetId !== "new" ? targetId : null);
   const [tab, setTab] = useState<WorkspaceTab>((targetTab as WorkspaceTab) || "content");
   const [creating, setCreating] = useState(targetId === "new");
+  const [playtimeOpen, setPlaytimeOpen] = useState(false);
   const [renaming, setRenaming] = useState<Profile | null>(null);
   const [duplicating, setDuplicating] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
@@ -128,6 +129,11 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
                     ]}
                   />
                 )}
+                {store.profiles.some((p) => (p.playSeconds ?? 0) > 0) && (
+                  <Button icon="clock" onClick={() => setPlaytimeOpen(true)}>
+                    {t("profiles.playtime.button")}
+                  </Button>
+                )}
                 <NewProfileButton onNew={() => setCreating(true)} onImport={() => void pickImport()} />
               </>
             }
@@ -182,6 +188,7 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
           setFocusId((f) => (f === id ? neighbourAfterRemoval(ids, id) : f));
         }}
       />
+      <PlaytimeDialog open={playtimeOpen} onClose={() => setPlaytimeOpen(false)} profiles={store.profiles} />
     </div>
   );
 }
@@ -210,10 +217,7 @@ function NewProfileButton({ onNew, onImport }: { onNew: () => void; onImport: ()
         aria-label={t("profiles.add.more")}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => {
-          sound.play("tap");
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
       >
         <Icon name="chevronDown" size={16} />
       </button>
@@ -236,6 +240,9 @@ const sane = (seconds: number | null | undefined) => (seconds && seconds > 1_577
 function historyLine(p: Profile, t: Translate) {
   const played = sane(p.lastPlayed);
   const created = sane(p.createdAt);
+  // Flint counts the time spent in each profile (`play_seconds`); show it beside when it was last played.
+  const total = playTime(p.playSeconds);
+  if (played && total) return t("profiles.history.playedTotal", { when: relativeTime(played), total });
   if (played) return t("profiles.history.played", { when: relativeTime(played) });
   return created ? t("profiles.history.created", { date: shortDate(created) }) : t("profiles.history.never");
 }
@@ -319,7 +326,11 @@ function CreateProfile({ open, onClose, onCreated }: { open: boolean; onClose: (
     }
   }, [open]);
 
+  // Enter in the name field calls create directly (the button's loading state doesn't stop it): one profile per press.
+  const creating = useRef(false);
   const create = async () => {
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true);
     try {
       const profile = await api.createProfile(name.trim() || defaultProfileName(version), version, effectiveLoader, true);
@@ -330,6 +341,7 @@ function CreateProfile({ open, onClose, onCreated }: { open: boolean; onClose: (
     } catch (e) {
       toast({ tone: "danger", title: t("profiles.create.failed"), body: errorText(e) });
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   };
@@ -411,8 +423,11 @@ function DuplicateProfile({ profile, onClose }: { profile: Profile | null; onClo
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => setName(profile ? t("profiles.duplicate.defaultName", { name: profile.name }).slice(0, 40) : ""), [profile, t]);
+  // Enter in the name field calls run directly: one full folder copy per press, not one per key repeat.
+  const copying = useRef(false);
   const run = async () => {
-    if (!profile || !name.trim()) return;
+    if (!profile || !name.trim() || copying.current) return;
+    copying.current = true;
     setBusy(true);
     try {
       const copy = await api.duplicateProfile(profile.id, name.trim());
@@ -422,6 +437,7 @@ function DuplicateProfile({ profile, onClose }: { profile: Profile | null; onClo
     } catch (e) {
       toast({ tone: "danger", title: t("profiles.duplicate.failed"), body: errorText(e) });
     } finally {
+      copying.current = false;
       setBusy(false);
     }
   };
@@ -488,6 +504,8 @@ function DeleteProfile({ profile, onClose, onDeleted }: { profile: Profile | nul
       onClose();
     } catch (e) {
       toast({ tone: "danger", title: t("profiles.delete.failed"), body: errorText(e) });
+      // The record may be gone even so ("removed, but its folder couldn't be deleted"): show the list as it is now.
+      void store.reloadProfiles().catch(() => {});
     } finally {
       setBusy(false);
     }

@@ -17,7 +17,7 @@ abstract class ArmorHurtMixin {
 		at = @At("HEAD"))
 	private void flint$begin(PoseStack pose, SubmitNodeCollector collector, int light, HumanoidRenderState state, float yRot, float xRot,
 		CallbackInfo callback) {
-		Mc263Tools.beginArmor(state);
+		Mc263Tools.beginArmor(net.minecraft.client.renderer.entity.LivingEntityRenderer.getOverlayCoords(state, 0));
 	}
 
 	@Inject(method = "submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/HumanoidRenderState;FF)V",

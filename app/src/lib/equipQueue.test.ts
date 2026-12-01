@@ -131,3 +131,16 @@ test("slots are independent: taking a cape off while a head item is on its way",
   assert.deepEqual(r.queue.pending(), { slot: "cape", cosmeticId: null }, "the most recent pick shows");
   assert.ok(r.queue.sending("head") && r.queue.sending("cape"));
 });
+
+test("an outfit's picks for several slots are all shown until each is answered", async () => {
+  const r = rig();
+  r.queue.pick("cape", A);
+  r.queue.pick("head" as StoreSlot, B);
+  assert.deepEqual(r.queue.pendingAll(), [
+    { slot: "cape", cosmeticId: A },
+    { slot: "head", cosmeticId: B },
+  ]);
+  assert.deepEqual(r.queue.pending(), { slot: "head", cosmeticId: B }, "the latest one for the spinner");
+  await r.accept();
+  assert.deepEqual(r.queue.pendingAll(), [{ slot: "head", cosmeticId: B }], "the cape answered, the head still on its way");
+});

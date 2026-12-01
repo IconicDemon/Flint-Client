@@ -25,4 +25,18 @@ abstract class MinecraftMixin {
 	private void flint$controlKeys(CallbackInfo callback) {
 		ControlCenter.onKeybindTick();
 	}
+
+	/**
+	 * The game is closing (quit button, the window's X): Flint's settings changed outside the Right Shift menu (hotbar slot
+	 * locks and binds, the Tier Tagger key, the map layer, the fullscreen choice...) are only marked unsaved, and were lost unless
+	 * something else saved later. Written here, once (a no-op when nothing changed).
+	 */
+	@Inject(method = "close()V", at = @At("HEAD"))
+	private void flint$saveOnQuit(CallbackInfo callback) {
+		try {
+			com.flintclient.client.control.ControlState.saveAll();
+		} catch (RuntimeException | LinkageError e) {
+			com.flintclient.client.FlintLog.LOGGER.warn("Flint: couldn't save its settings while closing", e);
+		}
+	}
 }

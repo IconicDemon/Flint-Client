@@ -31,13 +31,19 @@ export function PartnerDrawer({ partner, section, actions, onClose }: { partner:
   const server = partner.server;
   const links = LINKS.filter((l) => partner.links[l.key]);
 
+  // The owner's onClose is a new function on every render of the page (a feed refresh, the clock): kept in a ref, so the
+  // focus moves to the drawer only when it opens (or another listing / section is shown), never on a re-render.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".popover:not(.is-closing), .modal-backdrop:not(.is-closing)") && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".popover:not(.is-closing), .modal-backdrop:not(.is-closing)") && close.current();
     window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
     panel.current?.focus();
     if (section === "stats") statsRef.current?.scrollIntoView({ block: "start" });
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, section]);
+  }, [partner.id, section]);
 
   // On the body: Home's side column (where the featured card opens it) is its own stacking context.
   return createPortal(

@@ -43,6 +43,10 @@ public final class Mc263Zoom {
 	private static boolean secondaryZooming;
 	private static int scrollSteps;
 	private static double previousDivisor = 1;
+	/** When {@link #fov} last ran (nanoTime): the divisor it left is only trusted while the world's camera keeps asking. */
+	private static long fovAt;
+	/** Longer than any real frame: past this, no frame asked for the field of view (a failed hook, a menu), so no slow-down. */
+	private static final long FOV_FRESH_NS = 250_000_000L;
 	private static boolean shouldPlaySound;
 	private static boolean keyWas;
 	private static boolean secondaryWas;
@@ -212,6 +216,7 @@ public final class Mc263Zoom {
 			}
 			double main = MAIN.divisor(partial);
 			previousDivisor = main;
+			fovAt = System.nanoTime();
 			double divisor = ZoomifyZoom.combined(main, SECONDARY.divisor(partial));
 			return divisor == 1.0 ? fov : (float) (fov / divisor);
 		} catch (RuntimeException | LinkageError e) {
@@ -234,9 +239,13 @@ public final class Mc263Zoom {
 		return true;
 	}
 
-	/** Mouse sensitivity (Minecraft's option, before its curve), lowered with the zoom: relative sensitivity. */
+	/**
+	 * Mouse sensitivity (Minecraft's option, before its curve), lowered with the zoom: relative sensitivity. Only with a zoom
+	 * divisor from a frame just drawn: if the field-of-view hook stops running (it failed, or no world frame is drawn), the
+	 * mouse is back at the player's own sensitivity at once instead of keeping the last zoom's.
+	 */
 	public static double sensitivity(double value) {
-		if (!on()) {
+		if (!on() || previousDivisor == 1.0 || System.nanoTime() - fovAt > FOV_FRESH_NS) {
 			return value;
 		}
 		return value / (1.0 + s().integer(Zoom.RELATIVE_SENSITIVITY) / 100.0 * (previousDivisor - 1.0));

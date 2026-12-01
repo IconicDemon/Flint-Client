@@ -17,14 +17,10 @@ import org.jspecify.annotations.Nullable;
  * of Minecraft's (see the 1.21.1 overlay's).
  */
 public final class ModuleAvailability {
-	private static final String NO_POST_PASSES = "Needs the GPU post-processing passes Minecraft added in 1.21.5; 1.19.2 doesn't have them";
 	private static final String NO_DEBUG_ENTRIES = "Works on the configurable F3 screen Minecraft added in 1.21.9; 1.19.2's F3 screen is fixed";
-	private static final String NO_MENU_BLUR = "Minecraft 1.19.2 has no menu background blur (1.20.5 added it)";
 
 	private static final Map<String, String> UNAVAILABLE = Map.ofEntries(
-		Map.entry("color_saturation", NO_POST_PASSES),
-		Map.entry("custom_f3", NO_DEBUG_ENTRIES),
-		Map.entry("menu_blur", NO_MENU_BLUR));
+		Map.entry("custom_f3", NO_DEBUG_ENTRIES));
 
 	private ModuleAvailability() {
 	}
@@ -46,6 +42,9 @@ public final class ModuleAvailability {
 			|| setting == ToolMods.Animations.NO_SLEEP_ITEMS) {
 			return "Minecraft 1.19.2 draws held items without the render states these need (1.21.2 added them)";
 		}
+		if (setting == ToolMods.Animations.NO_CAPE_LEAN || setting == ToolMods.Animations.NO_CAPE_SWING) {
+			return "Minecraft 1.19.2 leans and swings the cape in its cape layer (1.21.2 moved that into the cape model these options set)";
+		}
 		if (setting == ModuleSettings.Armor.ICONS) {
 			return "Minecraft 1.19.2 has no outlines for empty slots in its GUI (1.21.2 added them)";
 		}
@@ -58,7 +57,8 @@ public final class ModuleAvailability {
 			|| setting == PlayerMods.KillSounds.THROWABLE_VOLUME) {
 			return "Minecraft 1.19.2's server doesn't say what hit an entity (1.19.4 added that), so only your melee hits count as yours";
 		}
-		if (setting == ModuleSettings.Armor.MACE || setting == com.flintclient.client.control.model.mods.MoreMods.UhcOverlay.MACE) {
+		if (setting == ModuleSettings.Armor.MACE || setting == com.flintclient.client.control.model.mods.MoreMods.UhcOverlay.MACE
+			|| setting == PlayerMods.DamageTint.MACE_COLOR) {
 			return "Minecraft 1.19.2 has no mace (1.21 added it)";
 		}
 		if (setting == PlayerMods.AttackIndicator.WIND_CHARGE) {

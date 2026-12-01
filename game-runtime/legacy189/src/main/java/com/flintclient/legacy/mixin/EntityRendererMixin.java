@@ -20,7 +20,12 @@ public abstract class EntityRendererMixin {
 	/** A Flint player's name gets the mark's room (Marks): the plate is measured with it. */
 	@ModifyVariable(method = TAG, at = @At("HEAD"), argsOnly = true)
 	private String flint$markName(String name, Entity entity, String sameName, double dx, double dy, double dz, int maxDistance) {
-		return Flint.ready() && entity instanceof PlayerEntity ? Marks.mark(entity.getUuid(), name) : name;
+		if (Flint.ready() && entity == net.minecraft.client.Minecraft.getInstance().player) {
+			// Streamer Mode: your own nametag (third person) with the name you show.
+			name = Flint.modules().streamerMode.ownName(name);
+		}
+		return Flint.ready() && entity instanceof PlayerEntity
+			? Flint.modules().hypixel.statsPrefix(entity.getUuid(), false) + Marks.mark(entity.getUuid(), name) : name;
 	}
 
 	@ModifyArg(method = TAG, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/vertex/BufferBuilder;color(FFFF)Lnet/minecraft/client/render/vertex/BufferBuilder;"), index = 3)

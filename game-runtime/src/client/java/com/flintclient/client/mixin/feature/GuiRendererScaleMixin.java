@@ -1,0 +1,59 @@
+package com.flintclient.client.mixin.feature;
+
+import com.flintclient.client.platform.GuiScaleState;
+import com.flintclient.client.render.FractionalScissor;
+import com.mojang.blaze3d.platform.Window;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.GuiRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
+
+/**
+ * Half-step GUI scales (1.5, 2.5, 3.5), the drawing side ({@link WindowGuiScaleMixin} sizes the GUI to the fraction). The window
+ * keeps the whole step above the fraction as its GUI scale, and Minecraft's GUI renderer projects the GUI and converts scissor
+ * rectangles with that whole number: at 2.5 the whole GUI came out 1.2x too large (hotbar off the bottom, crosshair off centre)
+ * and scissors clipped in the wrong place. Here the projection is the GUI's own size (what the mouse maps to) and scissors are
+ * converted at the same ratio. At a whole scale (or with the module off) nothing changes. Render thread.
+ *
+ * <p>The scissor call is matched by name and descriptor alone: its {@code RenderPass} lives in a different package on 26.3 than
+ * on 26.1/26.2.
+ */
+@Mixin(GuiRenderer.class)
+abstract class GuiRendererScaleMixin {
+	@Unique
+	private ScreenRectangle flint$scissor;
+
+	@ModifyArgs(method = "draw", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/Projection;setupOrtho(FFFFZ)V"))
+	private void flint$fractionalProjection(Args args) {
+		if (GuiScaleState.fractional() > 0) {
+			Window window = Minecraft.getInstance().getWindow();
+			args.set(2, (float) window.getGuiScaledWidth());
+			args.set(3, (float) window.getGuiScaledHeight());
+		}
+	}
+
+	@ModifyVariable(method = "enableScissor", at = @At("HEAD"), argsOnly = true)
+	private ScreenRectangle flint$scissorRect(ScreenRectangle rect) {
+		flint$scissor = rect;
+		return rect;
+	}
+
+	@ModifyArgs(method = "enableScissor", at = @At(value = "INVOKE", target = "enableScissor(IIII)V"))
+	private void flint$fractionalScissor(Args args) {
+		ScreenRectangle rect = flint$scissor;
+		if (GuiScaleState.fractional() > 0 && rect != null) {
+			Window window = Minecraft.getInstance().getWindow();
+			int[] box = FractionalScissor.box(rect.left(), rect.top(), rect.right(), rect.bottom(), window.getWidth(), window.getHeight(),
+				window.getGuiScaledWidth(), window.getGuiScaledHeight());
+			args.set(0, box[0]);
+			args.set(1, box[1]);
+			args.set(2, box[2]);
+			args.set(3, box[3]);
+		}
+	}
+}

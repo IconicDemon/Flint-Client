@@ -64,7 +64,7 @@ public final class Worn189 {
 		Instance(Loaded<Texture> loaded) {
 			this.loaded = loaded;
 			CosmeticModel model = loaded.model;
-			this.pose = model == null ? null : new ModelPose(model, loaded.animation);
+			this.pose = model == null ? null : ModelPose.worn(model, loaded.animation, loaded.item.kind());
 			this.animated = pose != null && pose.animated();
 		}
 
@@ -138,6 +138,9 @@ public final class Worn189 {
 						buffer.vertex(b00 * x + b10 * y + b20 * z + b30, b01 * x + b11 * y + b21 * z + b31, b02 * x + b12 * y + b22 * z + b32)
 							.texture(q[v + 3], v0 + q[v + 4] * vs).normal(nx, ny, nz).nextVertex();
 					}
+					// 1.8.9 writes a byte normal as (int) x * 127, so only whole axes survive vertex by vertex and a turned face
+					// went dark: the quad's true normal, packed properly, onto its four vertices (as Wavy Capes does).
+					buffer.postNormal(nx, ny, nz);
 					written += 4;
 				}
 			}

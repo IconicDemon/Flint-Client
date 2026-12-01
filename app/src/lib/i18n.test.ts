@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import en from "../locales/en.json" with { type: "json" };
-import { bytes, list, relativeTime, shortDate } from "./format.ts";
+import { bytes, list, playTime, relativeTime, shortDate } from "./format.ts";
 import { LANGUAGES, LOCALES, resolveLanguage, searchable, setLanguage, t, translator, type Key } from "./i18n.ts";
 import { allowedForms, compactCatalog, coverageOf, expandCatalog, messageIds, placeholders, pluralBase, requiredForms, type Messages } from "./i18nCatalog.ts";
 
@@ -156,16 +156,30 @@ test("English formatting is unchanged; other languages format their own way", as
   assert.equal(relativeTime(now - 3 * 3600), "3 h ago");
   assert.equal(relativeTime(now - 2 * 86400), "2 d ago");
   assert.equal(list(["A", "B", "C"]), "A, B and C");
+  assert.equal(playTime(0), null);
+  assert.equal(playTime(59), null);
+  assert.equal(playTime(35 * 60 + 20), "35 min");
+  assert.equal(playTime(14 * 3600 + 3599), "14 h");
   try {
     await setLanguage("de", readCatalog);
     assert.equal(t.locale, "de");
     assert.equal(bytes(4.2 * 1024 ** 2), "4,2 MB");
     assert.equal(list(["A", "B", "C"]), "A, B und C");
+    assert.equal(playTime(14 * 3600), "14 Std.");
     assert.match(shortDate("2026-11-02T12:00:00Z"), /2\.? Nov\.? 2026/);
     await setLanguage("ru", readCatalog);
     assert.equal(bytes(1.234 * 1024 ** 3), "1,23 ГБ");
     assert.equal(relativeTime(now - 300), "5 мин. назад");
   } finally {
     await setLanguage("en");
+  }
+});
+
+test("every language has every English message, plurals with every form the language needs", () => {
+  for (const locale of OTHERS) {
+    const messages = catalog(locale);
+    const forms = requiredForms(locale);
+    const missing = messageIds(ENGLISH).filter((id) => (`${id}.other` in ENGLISH ? !forms.every((f) => `${id}.${f}` in messages) : !(id in messages)));
+    assert.deepEqual(missing, [], `${locale}: ${missing.length} English messages untranslated`);
   }
 });

@@ -6,11 +6,13 @@ import com.flintclient.client.control.model.BoolSetting;
 import com.flintclient.client.control.model.BoxStyle;
 import com.flintclient.client.control.model.Category;
 import com.flintclient.client.control.model.FloatSetting;
+import com.flintclient.client.control.model.GuiScaleChoice;
 import com.flintclient.client.control.model.HeldItemsSetting;
 import com.flintclient.client.control.model.HeldTransform;
 import com.flintclient.client.control.model.IconId;
 import com.flintclient.client.control.model.IdKind;
 import com.flintclient.client.control.model.IdListSetting;
+import com.flintclient.client.control.model.IdValuesSetting;
 import com.flintclient.client.control.model.IntSetting;
 import com.flintclient.client.control.model.KeySetting;
 import com.flintclient.client.control.model.ModuleDescriptor;
@@ -28,11 +30,22 @@ public final class VisualMods {
 
 	public static final class TimeChanger {
 		public static final String ID = "time_changer";
-		public static final OptionSetting MODE = new OptionSetting("mode", "Time source", null, 0, "fixed", "Fixed time", "real", "Real-world time");
+		public static final OptionSetting MODE = new OptionSetting("mode", "Time source", null, 0, "fixed", "Fixed time", "real", "Real-world time",
+			"running", "Running clock");
 		public static final IntSetting HOUR = new IntSetting("hour", "Time of day", "The hour you see, from 0 to 23", 12, 0, 23, 1, ":00");
+		public static final IntSetting SPEED = new IntSetting("speed", "Clock speed", "How fast the running clock goes, times Minecraft's own day",
+			10, 1, 100, 1, "x");
+		public static final OptionSetting MOON = new OptionSetting("moon", "Moon phase", "The moon you see at night", 0, "world", "The world's",
+			"full", "Full moon", "waningGibbous", "Waning gibbous", "lastQuarter", "Last quarter", "waningCrescent", "Waning crescent",
+			"new", "New moon", "waxingCrescent", "Waxing crescent", "firstQuarter", "First quarter", "waxingGibbous", "Waxing gibbous",
+			"real", "Tonight's real moon");
+		public static final KeySetting FORWARD_KEY = new KeySetting("forwardKey", "Time forward key",
+			"Hold it in game to move the time you see forward", KeySetting.NONE);
+		public static final KeySetting BACK_KEY = new KeySetting("backKey", "Time back key",
+			"Hold it in game to move the time you see back", KeySetting.NONE);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Time Changer", "Change the time locally")
-			.keywords("time", "day", "night", "sky").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Time", MODE, HOUR).needs(Requirement.WORLD)
+			.keywords("time", "day", "night", "sky", "moon", "clock").icon(IconId.GAUGE).category(Category.VISUAL)
+			.section("Time", MODE, HOUR, SPEED, MOON).section("Keys", FORWARD_KEY, BACK_KEY).needs(Requirement.WORLD)
 			.note("Only your sky, light and fog follow it; the world's real time (crops, mobs, beds) is untouched.").build();
 	}
 
@@ -127,9 +140,113 @@ public final class VisualMods {
 	public static final class MenuBlur {
 		public static final String ID = "menu_blur";
 		public static final IntSetting AMOUNT = new IntSetting("amount", "Blur amount", "0 turns menu blur off", 5, 0, 10, 1, "");
+		public static final OptionSetting INVENTORIES = new OptionSetting("inventoryBlur", "Blur inventories",
+			"How much an inventory, chest or shop blurs the world behind it: Half keeps more of the world readable and costs less", 0,
+			"full", "Full", "half", "Half", "off", "Off");
+		public static final IntSetting FADE_TIME = new IntSetting("fadeInTime", "Fade-in time",
+			"How long the blur takes to come in as a menu opens; 0 keeps the default", 0, 0, 1000, 50, " ms");
+		public static final OptionSetting EASING = new OptionSetting("fadeInEasing", "Fade-in easing", "How the fade-in speeds up and slows down",
+			0, "ease_out", "Ease out", "linear", "Linear", "ease_in", "Ease in", "ease_in_out", "Ease in-out");
+		public static final BoolSetting GRADIENT = new BoolSetting("gradient", "Gradient", "Colors laid over the blurred game, top to bottom",
+			false);
+		public static final RgbSetting GRADIENT_TOP = new RgbSetting("gradientTop", "Top color", null, 0x000000);
+		public static final RgbSetting GRADIENT_BOTTOM = new RgbSetting("gradientBottom", "Bottom color", null, 0xFF7A00);
+		public static final IntSetting GRADIENT_OPACITY = new IntSetting("gradientOpacity", "Gradient opacity", null, 35, 0, 100, 5, "%");
+		public static final TextSetting EXCLUDED = new TextSetting("excludedScreens", "Never blur",
+			"Menus left sharp: their names or titles, comma separated (inventory, pause, chest, options...)", "", 300);
+		/** {@link #INVENTORIES}' choices. */
+		public static final int INVENTORIES_HALF = 1;
+		public static final int INVENTORIES_OFF = 2;
+		/** {@link #EASING}'s choices. */
+		public static final int EASE_OUT = 0;
+		public static final int EASE_LINEAR = 1;
+		public static final int EASE_IN = 2;
+		public static final int EASE_IN_OUT = 3;
+
+		/** {@code t} (0 to 1) eased by an {@link #EASING} choice. */
+		public static float ease(float t, int easing) {
+			float x = t <= 0 ? 0 : t >= 1 ? 1 : t;
+			switch (easing) {
+				case EASE_LINEAR:
+					return x;
+				case EASE_IN:
+					return (float) (1 - Math.cos(x * Math.PI / 2));
+				case EASE_IN_OUT:
+					return (float) ((1 - Math.cos(Math.PI * x)) / 2);
+				default:
+					return (float) Math.sin(x * Math.PI / 2);
+			}
+		}
+
+		/**
+		 * The blur's share {@code elapsed} ms after a screen opened with a fade of {@code fadeMs} ({@link #FADE_TIME}) eased by
+		 * {@code easing}; 1 once it has run, and always 1 for a fade of 0 or less.
+		 */
+		public static float fadeIn(long elapsed, int fadeMs, int easing) {
+			if (fadeMs <= 0 || elapsed >= fadeMs) {
+				return 1;
+			}
+			return elapsed <= 0 ? 0 : ease(elapsed / (float) fadeMs, easing);
+		}
+
+		/**
+		 * Whether a screen is on the {@link #EXCLUDED} list {@code list}: a name matches part of the screen's class name or of its
+		 * title (any case); "inventory", "inventories", "container" or "containers" name every inventory, chest or shop, and
+		 * "pause" the pause menu.
+		 */
+		public static boolean excluded(String list, String className, String title, boolean container, boolean pause) {
+			if (list == null || list.isEmpty()) {
+				return false;
+			}
+			String name = className == null ? "" : className.toLowerCase(java.util.Locale.ROOT);
+			String shown = title == null ? "" : title.toLowerCase(java.util.Locale.ROOT);
+			for (String part : list.split(",")) {
+				String token = part.trim().toLowerCase(java.util.Locale.ROOT);
+				if (token.isEmpty()) {
+					continue;
+				}
+				if (container && (token.equals("inventory") || token.equals("inventories") || token.equals("container")
+					|| token.equals("containers"))) {
+					return true;
+				}
+				if (pause && token.equals("pause")) {
+					return true;
+				}
+				if (name.contains(token) || shown.contains(token)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/** The gradient's colour {@code rgb} at {@link #GRADIENT_OPACITY} {@code opacity}% times {@code share}, as ARGB. */
+		public static int gradientColor(int rgb, int opacity, float share) {
+			int alpha = Math.round(Math.max(0, Math.min(100, opacity)) * 2.55F * Math.max(0, Math.min(1, share)));
+			return alpha << 24 | rgb & 0xFFFFFF;
+		}
+		/** How long the blur takes to ease in when a screen opens over the world (Minecraft 1.8.9). */
+		public static final long FADE_IN_MS = 150;
+
+		/** The blur's share {@code elapsed} ms after a screen opened: eases in over {@link #FADE_IN_MS}, then 1. */
+		public static float fadeIn(long elapsed) {
+			if (elapsed >= FADE_IN_MS) {
+				return 1;
+			}
+			return elapsed <= 0 ? 0 : (float) Math.sin(elapsed / (double) FADE_IN_MS * Math.PI / 2);
+		}
+
+		/** The blur amount for a screen: an inventory's by {@link #INVENTORIES} (half, or none), any other screen's as set. */
+		public static float forScreen(int amount, boolean inventory, int inventories) {
+			if (!inventory || inventories <= 0) {
+				return amount;
+			}
+			return inventories == INVENTORIES_HALF ? amount / 2.0F : 0;
+		}
+
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Menu Blur", "Blur the game behind menus")
 			.keywords("blur", "menu", "background", "screen").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Blur", AMOUNT)
+			.section("Blur", AMOUNT, INVENTORIES).section("Fade In", FADE_TIME, EASING)
+			.section("Gradient", GRADIENT, GRADIENT_TOP, GRADIENT_BOTTOM, GRADIENT_OPACITY).section("Screens", EXCLUDED)
 			.note("Sets Minecraft's own Menu Background Blur while on, and puts yours back when turned off.").build();
 	}
 
@@ -170,13 +287,13 @@ public final class VisualMods {
 
 	public static final class GuiScale {
 		public static final String ID = "gui_scale";
-		public static final OptionSetting SCALE = new OptionSetting("scale", "GUI scale", "Auto is the largest that fits your window", 3, "auto",
-			"Auto", "1", "1", "2", "2", "3", "3", "4", "4", "5", "5");
+		public static final OptionSetting SCALE = new OptionSetting("scale", "GUI scale", "Auto is the largest that fits your window",
+			GuiScaleChoice.DEFAULT_INDEX, GuiScaleChoice.options());
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "GUI Scale", "Choose a GUI scale per profile")
 			.keywords("gui scale", "interface", "size", "hud size").icon(IconId.GAUGE).category(Category.VISUAL)
 			.section("Scale", SCALE)
-			.note("Sets Minecraft's own GUI Scale while on (a scale your window can't fit uses the largest that fits), and puts yours back "
-				+ "when turned off.").build();
+			.note("Sets Minecraft's own GUI Scale while on. A scale your window can't fit uses the largest that does, so the HUD and menus "
+				+ "never run off the screen; your own setting comes back when it's turned off.").build();
 	}
 
 	/**
@@ -299,7 +416,9 @@ public final class VisualMods {
 		public static final IntSetting SHARPNESS = new IntSetting("sharpnessMultiplier", "Enchanted hit particles", "Times as many as Minecraft shows",
 			1, 1, 10, 1, "\u00D7");
 		public static final BoolSetting ALWAYS_SHARPNESS = new BoolSetting("alwaysSharpness", "Always sharpness",
-			"Enchanted hit particles on every hit you land with an enchanted weapon", false);
+			"Enchanted hit particles on every hit you land with an enchanted weapon (once the server confirms the hit)", false);
+	public static final BoolSetting ALWAYS_CRIT = new BoolSetting("alwaysCrit", "Always crits",
+		"Critical hit particles on every hit you land (once the server confirms the hit)", false);
 		// CleanView (MIT): particles kept out of your face in first person.
 		public static final IntSetting EATING = new IntSetting("eatingVisibility", "Eating particles",
 			"How many eating, drinking and item-break crumbs in the filter area still show", 100, 0, 100, 1, "%");
@@ -312,10 +431,22 @@ public final class VisualMods {
 		public static final IntSetting OPACITY = new IntSetting("opacityPercent", "Particle opacity %", null, 100, 0, 100, 1, "%");
 		public static final IntSetting OPACITY_DISTANCE = new IntSetting("opacityDistance", "Opacity distance",
 			"How far from your eyes, in blocks", 1, 0, 16, 1, "");
+		// Per kind of particle: how many, how big, tinted.
+		public static final IdValuesSetting AMOUNTS = new IdValuesSetting("particleAmounts", "Amount per particle",
+			"Each kind's share of what Minecraft shows: 0% hides it, 200% shows twice as many", IdKind.PARTICLE, 100, 0, 1000, 10, "%");
+		public static final IdValuesSetting SIZES = new IdValuesSetting("particleSizes", "Size per particle",
+			"Each kind's size against Minecraft's", IdKind.PARTICLE, 100, 10, 500, 10, "%");
+		public static final IdListSetting TINTED = new IdListSetting("tintedParticles", "Tinted particles",
+			"These kinds take the tint color in place of their own", IdKind.PARTICLE, List.of());
+		public static final RgbSetting TINT_COLOR = new RgbSetting("tintColor", "Tint color", null, 0xFFFFFF);
+		public static final BoolSetting TINT_CHROMA = new BoolSetting("tintChroma", "Chroma tint", "The tint cycles through the colors", false);
+		public static final IdListSetting FADED = new IdListSetting("fadedParticles", "Fade out",
+			"These kinds shrink away over their life instead of vanishing at once", IdKind.PARTICLE, List.of());
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Particle Changer", "Change and multiply particles")
 			.keywords("particles", "crits", "effects", "sharpness", "cleanview", "potion", "eating").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Hit Particles", CRITS, SHARPNESS, ALWAYS_SHARPNESS)
+			.section("Hit Particles", CRITS, SHARPNESS, ALWAYS_SHARPNESS, ALWAYS_CRIT)
 			.section("Particle Visibility (First Person Only)", EATING, EFFECTS, FILTER_DISTANCE, OPACITY_ON, OPACITY, OPACITY_DISTANCE)
+			.section("Per Particle", AMOUNTS, SIZES, TINTED, TINT_COLOR, TINT_CHROMA, FADED)
 			.note("Only what you see changes. More particles cost some frame time, and Minecraft's own Particles setting still applies. "
 				+ "Particle visibility is CleanView's: in first person, a share of the eating and potion particles that would appear in "
 				+ "front of your face (or around your body, or ahead of you) never appear, and particles near your eyes can be made "
@@ -744,25 +875,85 @@ public final class VisualMods {
 			"The armor bar over the hearts takes the hotbar's size", true);
 		public static final FloatSetting ARMOR_SCALE = new FloatSetting("armorScale", "Armor bar size",
 			"Its own size, when it doesn't follow the hotbar", 1, 0.5F, 3, 0.05F, "×");
+		public static final IntSetting EXPERIENCE_X = offset("experienceX", "Experience bar left / right");
+		public static final IntSetting EXPERIENCE_Y = offset("experienceY", "Experience bar up / down");
+		public static final IntSetting HEALTH_X = offset("healthX", "Hearts left / right");
+		public static final IntSetting HEALTH_Y = offset("healthY", "Hearts up / down");
+		public static final IntSetting HUNGER_X = offset("hungerX", "Hunger and air left / right");
+		public static final IntSetting HUNGER_Y = offset("hungerY", "Hunger and air up / down");
+		public static final IntSetting ARMOR_X = offset("armorX", "Armor bar left / right");
+		public static final IntSetting ARMOR_Y = offset("armorY", "Armor bar up / down");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Hotbar",
 				"Resize the hotbar, experience bar, hearts, hunger and armor bar")
 			.keywords("hotbar", "size", "scale", "slots", "hearts", "health", "hunger", "food", "armor", "armour", "experience", "xp", "bars")
 			.icon(IconId.GAUGE).category(Category.VISUAL).section("Hotbar", SCALE)
-			.section("Experience bar", EXPERIENCE_FOLLOWS, EXPERIENCE_SCALE).section("Hearts", HEALTH_FOLLOWS, HEALTH_SCALE)
-			.section("Hunger", HUNGER_FOLLOWS, HUNGER_SCALE).section("Armor bar", ARMOR_FOLLOWS, ARMOR_SCALE)
+			.section("Experience bar", EXPERIENCE_FOLLOWS, EXPERIENCE_SCALE, EXPERIENCE_X, EXPERIENCE_Y)
+			.section("Hearts", HEALTH_FOLLOWS, HEALTH_SCALE, HEALTH_X, HEALTH_Y).section("Hunger", HUNGER_FOLLOWS, HUNGER_SCALE, HUNGER_X, HUNGER_Y)
+			.section("Armor bar", ARMOR_FOLLOWS, ARMOR_SCALE, ARMOR_X, ARMOR_Y)
 			.needs(Requirement.WORLD)
-			.note("Each bar takes the hotbar's size or its own, and stays just above the hotbar as Minecraft stacks them.").build();
+			.note("Each bar takes the hotbar's size or its own, and stays just above the hotbar as Minecraft stacks them; the left / right "
+				+ "and up / down sliders then move it from there (GUI units; up is negative).").build();
+
+		/** A part's move from where it's stacked, in GUI units (0: Minecraft's spot). */
+		private static IntSetting offset(String id, String label) {
+			return new IntSetting(id, label, null, 0, -300, 300, 1, "");
+		}
 	}
 
 	public static final class WeatherChanger {
 		public static final String ID = "weather_changer";
 		public static final OptionSetting MODE = new OptionSetting("mode", "Weather mode", "Default: the world's own", 1, "default", "Default",
-			"clear", "Clear", "rain", "Rain", "thunder", "Thunder");
+			"clear", "Clear", "rain", "Rain", "thunder", "Thunder", "snow", "Snow");
 		public static final RgbSetting COLOR = new RgbSetting("color", "Rain / snow color", null, 0xFFFFFF);
+		public static final IntSetting RAIN = new IntSetting("rainStrength", "Rain strength", "How heavy the rain and snow you see are", 100, 10,
+			100, 10, "%");
+		public static final IntSetting THUNDER = new IntSetting("thunderStrength", "Thunder strength", "How dark a thunderstorm makes the sky",
+			100, 10, 100, 10, "%");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Weather Changer", "Choose the weather you see on your side")
 			.keywords("weather", "rain", "snow", "thunder", "clear").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Weather", MODE, COLOR).needs(Requirement.WORLD)
+			.section("Weather", MODE, RAIN, THUNDER, COLOR).needs(Requirement.WORLD)
 			.note("Only your sky, rain and snow follow it; the world's real weather (and mobs, crops and beds) is untouched.").build();
+	}
+
+	/**
+	 * Visual Polish: Minecraft as it is, a little cleaner. Sharp textures at a slant is anisotropic filtering of the block atlas
+	 * ({@code control/fx/VisualPolish}, hooked in each line's {@code mixin/fx/TerrainSamplerMixin}; 1.8.9: {@code mods.VisualPolish}).
+	 */
+	public static final class VisualPolish {
+		public static final String ID = "visual_polish";
+		public static final BoolSetting SHARP = new BoolSetting("sharpTextures", "Sharp textures at a slant",
+			"Anisotropic filtering: the ground, walls and paths you see at a slant stay crisp instead of blurring a few blocks away. "
+				+ "Up close and the colours are exactly Minecraft's", true);
+		public static final OptionSetting SHARPNESS = new OptionSetting("sharpness", "Sharpness",
+			"How far along a slant textures stay sharp (your graphics card's limit applies)", 3, "2x", "2x", "4x", "4x", "8x", "8x", "16x", "16x");
+		public static final BoolSetting CRISP = new BoolSetting("crisperDistance", "Crisper distance",
+			"Distant blocks keep their detail instead of softening: the textures switch to their smaller copies a little later. "
+				+ "Colours are exactly Minecraft's", true);
+		public static final BoolSetting CLARITY = new BoolSetting("clarity", "Clarity",
+			"The whole picture sharpened: edges, textures, distant terrain and players stand out crisply. Colours stay Minecraft's", true);
+		public static final IntSetting CLARITY_STRENGTH = new IntSetting("clarityStrength", "Clarity strength",
+			"How strongly the picture is sharpened (40%: crisp and natural, as Minecraft drawn cleanly; higher: a harder edge)", 40, 0, 100, 5, "%");
+		public static final BoolSetting ANTI_ALIASING = new BoolSetting("antiAliasing", "Anti-aliasing",
+			"Smooths the jagged stair-steps along block and player edges while the world is drawn at your normal resolution (Render "
+				+ "quality already smooths them when it draws larger). Off by default: it also softens the sharpest pixel edges inside "
+				+ "textures (ores, leaves) a little", false);
+		public static final OptionSetting RENDER_QUALITY = new OptionSetting("renderQuality", "Render quality",
+			"Draws the world with more pixels than your screen and shrinks it down: the cleanest edges and distant detail. Auto picks the "
+				+ "most it can (up to 2x) while keeping your Max Framerate, or your monitor's refresh rate when that is unlimited or VSync "
+				+ "is on, and steps back the moment the game gets heavier. The fixed choices always cost FPS when your graphics card is the "
+				+ "limit: 1.25x draws about 1.6x the pixels (often 20-35% fewer FPS), 1.5x 2.25x (often 35-55% fewer), 2x 4x (often 50-70% "
+				+ "fewer). The HUD stays sharp at your screen's size. With Fabulous graphics on Minecraft 1.21.1 and older the world stays at "
+				+ "your screen's size", 0, "auto", "Auto", "1.25", "1.25x", "1.5", "1.5x", "2", "2x");
+		public static final BoolSetting PACING = new BoolSetting("evenFramePacing", "Even frame pacing",
+			"With a Max Framerate set, every frame is spaced the same, so turning the camera looks smooth instead of stepping. "
+				+ "Minecraft 26.1 and newer already do this", true);
+		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Visual Polish", "Crisper textures, same look")
+			.keywords("anisotropic", "filtering", "sharp", "textures", "quality", "polish").icon(IconId.GAUGE).category(Category.VISUAL)
+			.section("Clarity", CLARITY, CLARITY_STRENGTH, ANTI_ALIASING, RENDER_QUALITY).section("Textures", SHARP, SHARPNESS, CRISP).section("Smoothness", PACING)
+			.note("Keeps Minecraft's colours and art: it only samples the block textures more carefully, as OptiFine's Anisotropic "
+				+ "Filtering does. While it's on, it replaces the Texture Filtering picked in Video Settings (Minecraft 1.21.11 and newer); turn it off to get Minecraft's back. "
+				+ "Even frame pacing only changes how Minecraft waits for its Max Framerate, never the cap or your mouse.")
+			.build();
 	}
 
 	static ModuleDescriptor notBuilt(String id, String name, String description, String why, String... keywords) {

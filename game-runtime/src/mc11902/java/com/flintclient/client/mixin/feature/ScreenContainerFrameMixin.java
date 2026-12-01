@@ -27,5 +27,10 @@ abstract class ScreenContainerFrameMixin {
 			Mc263Inventory.animationEnd(ModelView.graphics());
 			ModelView.apply();
 		}
+		// The Flint watermark over the screen just drawn, on the screen's own GUI pose (the model-view one above is for moving the
+		// container), its batch flushed so it lands this frame.
+		com.flintclient.client.compat.GuiGraphics gui = com.flintclient.client.compat.GuiGraphics.of(pose);
+		com.flintclient.client.control.platform.Mc263Watermark.draw(screen, gui);
+		gui.flush();
 	}
 }

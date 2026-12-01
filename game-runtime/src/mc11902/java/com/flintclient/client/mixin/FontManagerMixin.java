@@ -90,7 +90,11 @@ abstract class FontManagerMixin implements FontManagerBridge {
 			flint$providers.add(provider);
 			List<GlyphProvider> providers = new ArrayList<>(2);
 			providers.add(provider);
-			GlyphProvider fallback = spec.loadFallback(Minecraft.getInstance().getResourceManager());
+			// The prepared one when there is one (its glyphs already loaded on a worker), else loaded here as before.
+			GlyphProvider fallback = FontPreload.takeFallback(id);
+			if (fallback == null) {
+				fallback = spec.loadFallback(Minecraft.getInstance().getResourceManager());
+			}
 			if (fallback != null) {
 				fallback = new OwnedGlyphProvider(fallback);
 				flint$providers.add(fallback);

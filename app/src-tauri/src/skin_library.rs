@@ -40,21 +40,36 @@ impl Mojang {
         Self { api: "https://api.mojang.com".into(), session: "https://sessionserver.mojang.com".into(), loopback_textures: false }
     }
 
-    /// The official endpoints; development and isolated runs may name others (`FLINT_MOJANG_API_URL`, `FLINT_MOJANG_SESSION_URL`).
+    /// The official endpoints; development runs and isolated measurement runs may name others (`FLINT_MOJANG_API_URL`,
+    /// `FLINT_MOJANG_SESSION_URL`: HTTPS, or plain HTTP on this computer). A release build always uses Mojang's.
     pub fn from_env() -> Self {
-        let custom = cfg!(debug_assertions) || std::env::var_os("FLINT_DATA_DIR").is_some();
+        let custom = crate::channel::isolated_overrides_allowed(crate::channel::isolated());
         let mut m = Self::official();
         if custom {
-            if let Ok(api) = std::env::var("FLINT_MOJANG_API_URL") {
+            if let Some(api) = std::env::var("FLINT_MOJANG_API_URL").ok().filter(|u| test_endpoint(u)) {
                 m.api = api.trim_end_matches('/').to_owned();
                 m.loopback_textures = true;
             }
-            if let Ok(session) = std::env::var("FLINT_MOJANG_SESSION_URL") {
+            if let Some(session) = std::env::var("FLINT_MOJANG_SESSION_URL").ok().filter(|u| test_endpoint(u)) {
                 m.session = session.trim_end_matches('/').to_owned();
                 m.loopback_textures = true;
             }
         }
         m
+    }
+}
+
+/// A test endpoint Flint may talk to instead of Mojang's: HTTPS anywhere, plain HTTP only on this computer, no user name or
+/// password.
+fn test_endpoint(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address.trim()) else { return false };
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match (url.scheme(), url.host_str()) {
+        ("https", Some(host)) => !host.is_empty(),
+        ("http", Some(host)) => matches!(host, "127.0.0.1" | "localhost" | "[::1]"),
+        _ => false,
     }
 }
 
@@ -66,7 +81,7 @@ pub struct SavedSkin {
     pub id: String,
     /// What the list calls it: the player's name, or the file's name from the address.
     pub name: String,
-    /// `username` or `url`.
+    /// `username`, `url` or `file` (uploaded from this computer).
     pub source: String,
     /// The username or the address it came from.
     pub origin: String,
@@ -127,11 +142,15 @@ pub fn check_skin_png(bytes: &[u8]) -> CmdResult<bool> {
     }
 }
 
-/// The list of `account`, newest first (an unreadable list is empty; entries whose picture is gone are left out).
+/// The list of `account`, newest first (an unreadable list is empty; an entry Flint can't read, or whose picture is gone, is
+/// left out and the rest kept). Reading never rewrites the file: only adding or removing a skin saves the list.
 pub fn list_in(dir: &Path) -> Vec<SavedSkin> {
-    let mut skins: Vec<SavedSkin> = read_json_opt(&dir.join("library.json")).unwrap_or_default();
-    skins.retain(|s| is_id(&s.id) && dir.join(format!("{}.png", s.id)).is_file());
-    skins
+    let entries: Vec<Value> = read_json_opt(&dir.join("library.json")).unwrap_or_default();
+    entries
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value::<SavedSkin>(entry).ok())
+        .filter(|s| is_id(&s.id) && dir.join(format!("{}.png", s.id)).is_file())
+        .collect()
 }
 
 fn save_list(dir: &Path, skins: &[SavedSkin]) -> CmdResult<()> {
@@ -347,6 +366,36 @@ pub async fn add_in(http: &reqwest::Client, mojang: &Mojang, dir: &Path, source:
     }
 }
 
+/// The name an uploaded file gets in the list: its name without `.png` (letters, digits, `_ - . ` and spaces, at most 32),
+/// else "Uploaded skin".
+pub fn name_from_file(file: &str) -> String {
+    let file = file.rsplit(['/', '\\']).next().unwrap_or_default();
+    let stem = file.strip_suffix(".png").or_else(|| file.strip_suffix(".PNG")).unwrap_or(file);
+    let clean: String = stem.chars().filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' ' | '.')).take(32).collect();
+    let clean = clean.trim();
+    if clean.is_empty() { "Uploaded skin".into() } else { clean.to_owned() }
+}
+
+/// Adds a PNG picked on this computer (the Skin Changer's Upload): checked as a 64×64 or 64×32 skin, kept with the arm
+/// model the player chose. Never applied.
+pub fn upload_in(dir: &Path, file_name: &str, bytes: &[u8], variant: &str) -> CmdResult<SavedSkin> {
+    let variant = match variant {
+        "slim" => "slim",
+        "classic" => "classic",
+        _ => return Err("Choose Classic or Slim.".into()),
+    };
+    check_skin_png(bytes).map_err(|e| e.replace("That address isn't", "That file isn't"))?;
+    keep_in(dir, bytes, SavedSkin {
+        id: String::new(),
+        name: name_from_file(file_name),
+        source: "file".into(),
+        origin: name_from_file(file_name),
+        variant: variant.into(),
+        legacy: false,
+        added_at: now_ms(),
+    })
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -373,6 +422,11 @@ pub async fn add(state: &AppState, account: &str, source: Source) -> CmdResult<S
     check_account(state, account)?;
     let dir = dir_for(state, account)?;
     add_in(&state.http, &Mojang::from_env(), &dir, source).await
+}
+
+pub fn upload(state: &AppState, account: &str, file_name: &str, bytes: &[u8], variant: &str) -> CmdResult<SavedSkin> {
+    check_account(state, account)?;
+    upload_in(&dir_for(state, account)?, file_name, bytes, variant)
 }
 
 pub fn remove(state: &AppState, account: &str, id: &str) -> CmdResult<Vec<SavedSkin>> {
@@ -409,6 +463,12 @@ pub fn skin_library_list(state: tauri::State<'_, AppState>, uuid: String) -> Cmd
 #[tauri::command]
 pub async fn skin_library_add(state: tauri::State<'_, AppState>, uuid: String, source: Source) -> CmdResult<SavedSkin> {
     add(&state, &uuid, source).await
+}
+
+/// A skin PNG picked on this computer (`bytes`, at most 64 KB), kept with the arm model chosen (`classic` or `slim`).
+#[tauri::command]
+pub fn skin_library_upload(state: tauri::State<'_, AppState>, uuid: String, name: String, bytes: Vec<u8>, variant: String) -> CmdResult<SavedSkin> {
+    upload(&state, &uuid, &name, &bytes, &variant)
 }
 
 #[tauri::command]

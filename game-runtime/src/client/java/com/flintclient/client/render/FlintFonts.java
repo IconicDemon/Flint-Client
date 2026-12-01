@@ -40,6 +40,11 @@ public enum FlintFonts implements FontFace {
 	/** Minecraft places a glyph's baseline this many GUI units below the text position. */
 	public static final float BASELINE = 7.0F;
 
+	/** The gothic face (Grenze Gotisch), one bundled file for every role; its weight hierarchy is the roles' own sizes. The path matches the Flint app's game-side bundle (R7-APP: assets/flintclient/font/grenzegotisch.ttf). */
+	public static final String GOTHIC_FILE = "grenzegotisch.ttf";
+	/** Grenze Gotisch's cap height as a fraction of its em (measured ~0.63 across weights): the roles' em is scaled by {@code capHeight/this} so its capitals land at the same height as Nunito's, which keeps every layout's measurements valid. */
+	public static final float GOTHIC_CAP = 0.631F;
+
 	private final String id;
 	private final String file;
 	/** Em size in GUI units. */
@@ -48,6 +53,8 @@ public enum FlintFonts implements FontFace {
 	public final float capHeight;
 	private final Coverage coverage;
 	private final Map<Integer, FontRef> perScale = new HashMap<>();
+	/** The gothic face per scale (its em cap-matched to this role), made the first time it is drawn in the gothic font. */
+	private final Map<Integer, FontRef> perScaleGothic = new HashMap<>();
 
 	FlintFonts(String id, String file, float size, float capHeight, Coverage coverage) {
 		this.id = id;
@@ -61,7 +68,18 @@ public enum FlintFonts implements FontFace {
 	@Override
 	public FontRef forScale(int guiScale) {
 		int scale = Math.clamp(guiScale, 1, MAX_SCALE);
+		if (UiFont.gothic()) {
+			// The gothic em cap-matched to this role; named by that em so same-size roles share one font set.
+			float em = gothicEm();
+			int hundredths = Math.round(em * 100);
+			return perScaleGothic.computeIfAbsent(scale, s -> FontRef.bundled("gothic_" + hundredths + "_" + s, GOTHIC_FILE, em, s));
+		}
 		return perScale.computeIfAbsent(scale, s -> FontRef.bundled(id + "_" + s, file, size, s));
+	}
+
+	/** This role's em in the gothic face: scaled so Grenze Gotisch's capitals land at this role's cap height (so layouts hold). */
+	private float gothicEm() {
+		return size * capHeight / GOTHIC_CAP;
 	}
 
 	@Override

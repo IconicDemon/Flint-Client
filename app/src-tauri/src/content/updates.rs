@@ -743,6 +743,40 @@ pub async fn content_update(app: AppHandle, state: State<'_, AppState>, profile_
     Ok(id)
 }
 
+/// Repair (repair.rs): each of these mod files (by file name) updated to the newest build made for the profile's
+/// Minecraft version and loader, where its source (Modrinth or CurseForge) has one, as one job with Update's own
+/// transaction (verified downloads, the old file kept for rollback). Returns what was updated (`fileName`, `title`, …)
+/// and what the new builds needed added (`title`); a file with no such build is left out, for Repair to switch off instead.
+pub(crate) async fn update_for_repair(app: &AppHandle, state: &AppState, profile: &Profile, files: &[String]) -> CmdResult<(Vec<Value>, Vec<Value>)> {
+    if files.is_empty() {
+        return Ok(Default::default());
+    }
+    identify(state, &profile.id).await?;
+    let found = check_profile(state, state, profile).await?;
+    let items: Vec<UpdateItem> = found["updates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|u| u["kind"] == "mod" && u["blocked"].is_null() && u["world"].is_null())
+        .filter_map(|u| {
+            let file_name = u["fileName"].as_str()?;
+            files.iter().any(|f| f == file_name).then(|| UpdateItem { kind: "mod".into(), file_name: file_name.to_owned(), version_id: u["versionId"].as_str().unwrap_or_default().to_owned(), world: None })
+        })
+        .filter(|i| !i.version_id.is_empty())
+        .collect();
+    if items.is_empty() {
+        return Ok(Default::default());
+    }
+    let (job, _) = state.jobs.create(app, "update", Some(&profile.id), "Repair: updating mods", items.len());
+    let ornithe = profile.loader == "fabric" && crate::ornithe::on_ornithe(&profile.game_version);
+    let live = Live { app, state, job: &job, ornithe };
+    let outcome = apply(state, &live, &profile.id, items).await;
+    state.jobs.finish(app, &job, &outcome);
+    let outcome = outcome?;
+    let list = |key: &str| outcome[key].as_array().cloned().unwrap_or_default();
+    Ok((list("updated"), list("added")))
+}
+
 /// The name an item shows: its record's title, what Modrinth called the file, or the file's own name.
 fn item_title(state: &AppState, profile_id: &str, item: &UpdateItem) -> String {
     let manifest = load(state, profile_id);
@@ -902,12 +936,82 @@ async fn apply(state: &AppState, io: &(impl Catalog + Transfer), profile_id: &st
         }
     }
 
+    // 3b. An update whose new jar Minecraft wouldn't start with next to the mods that stay is held: the version there stays.
+    if profile.loader == "fabric" {
+        let mods_dir = state.paths.profile_dir(profile_id).join("mods");
+        hold_clashing(&mods_dir, &crate::perfcore::scan_mods(&mods_dir), &mut swaps, &adds);
+    }
+
     // 4. Swap, under the file lock, and only while the game is still closed.
     io.stage("Installing", total, total);
     let _guard = state.file_lock.lock().await;
     ensure_not_running(state, profile_id)?;
     commit(state, io, profile_id, &mut swaps, &adds, &mut report);
     Ok(report.into_json())
+}
+
+/// "a Sodium", "an Iris".
+fn a_or_an(name: &str) -> &'static str {
+    if name.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
+/// Holds every update (and with it the dependencies only it needed) whose downloaded jar clashes with the mods that stay in
+/// `mods_dir` (`present`, its enabled jars), by what the jars declare: `breaks` and `depends` version ranges
+/// (`perfcore::incoming_clashes`). Sodium 0.9.3 rules out Iris 1.11.7 (`breaks: { iris: "<=1.12.0" }`), the newest Iris
+/// for 26.3, so in a profile with that Iris it is held: "Sodium 0.9.3 waits for an Iris that supports it (…)", and 0.9.2
+/// stays. Updates of switched-off mods don't load, so they never clash.
+fn hold_clashing(mods_dir: &Path, present: &[crate::perfcore::ModJar], swaps: &mut [Swap], adds: &[Added]) {
+    // Each round may hold more (an update another held one needed); it ends when nothing left clashes.
+    for _ in 0..=swaps.len() {
+        let mut incoming: Vec<(crate::perfcore::ModJar, Vec<usize>)> = Vec::new();
+        for (i, swap) in swaps.iter().enumerate() {
+            let on = mods_dir.join(&swap.old.file_name).is_file();
+            if swap.failed.is_some() || swap.item.kind != "mod" || swap.item.world.is_some() || !on {
+                continue;
+            }
+            if let Some(jar) = swap.staged.as_deref().and_then(|p| crate::perfcore::read_mod_jar(p, &swap.new.file_name)) {
+                incoming.push((jar, vec![i]));
+            }
+        }
+        for add in adds.iter().filter(|a| a.file.kind == "mod" && a.for_swaps.iter().any(|&i| swaps[i].failed.is_none())) {
+            if let Some(jar) = add.staged.as_deref().and_then(|p| crate::perfcore::read_mod_jar(p, &add.file.file_name)) {
+                incoming.push((jar, add.for_swaps.iter().copied().filter(|&i| swaps[i].failed.is_none()).collect()));
+            }
+        }
+        let replaced: Vec<String> = swaps.iter().filter(|s| s.failed.is_none() && s.item.kind == "mod").map(|s| s.old.file_name.clone()).collect();
+        let jars: Vec<crate::perfcore::ModJar> = incoming.iter().map(|(jar, _)| jar.clone()).collect();
+        let found = crate::perfcore::incoming_clashes(present, &replaced, &jars);
+        if found.is_empty() {
+            return;
+        }
+        let mut held = false;
+        for clash in &found {
+            for (side, counterpart) in [(&clash.declarer, &clash.other), (&clash.other, &clash.declarer)] {
+                let Some((_, owners)) = incoming.iter().find(|(jar, _)| jar.file == side.file) else { continue };
+                let note = format!(
+                    "{} {} waits for {} {} that supports it ({})",
+                    side.name,
+                    side.version.split('+').next().unwrap_or_default(),
+                    a_or_an(&counterpart.name),
+                    counterpart.name,
+                    clash.summary(false)
+                );
+                for &i in owners {
+                    if swaps[i].failed.is_none() {
+                        swaps[i].failed = Some(note.clone());
+                        held = true;
+                    }
+                }
+            }
+        }
+        if !held {
+            return;
+        }
+    }
 }
 
 /// Downloads `files` to `targets`, `parallel` at a time, and gives each one's outcome in their order. `done` counts the
@@ -1254,6 +1358,8 @@ mod tests {
         most: std::sync::atomic::AtomicUsize,
         /// Every stage the job reported, with its counts.
         stages: std::sync::Mutex<Vec<(String, usize, usize)>>,
+        /// Versions whose file is a mod jar with this `fabric.mod.json` (the rest hold their own id).
+        jars: Vec<(&'static str, &'static str)>,
     }
 
     impl Catalog for Fake<'_> {
@@ -1304,7 +1410,10 @@ mod tests {
             }
             assert_eq!(sha(file.version_id.as_bytes()), file.sha512, "the published hash is what's checked");
             std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-            std::fs::write(target, file.version_id.as_bytes()).unwrap();
+            match self.jars.iter().find(|(id, _)| *id == file.version_id) {
+                Some((_, mod_json)) => crate::perfcore::test_jar(target.parent().unwrap(), &target.file_name().unwrap().to_string_lossy(), mod_json),
+                None => std::fs::write(target, file.version_id.as_bytes()).unwrap(),
+            }
             Ok(file.version_id.len() as u64)
         }
         fn stage(&self, stage: &str, done: usize, total: usize) {
@@ -1688,6 +1797,36 @@ mod tests {
         let after = load(&state, PROFILE);
         assert_eq!(after.iter().map(|m| (&m.project_id, &m.version_id)).collect::<Vec<_>>(), before.iter().map(|m| (&m.project_id, &m.version_id)).collect::<Vec<_>>());
         assert!(no_staging_left(&state), "what was fetched is removed");
+    }
+
+    /// QA r21m: Sodium 0.9.3 declares `breaks: { iris: "<=1.12.0" }`, and the newest Iris for 26.3 is 1.11.7. An update to
+    /// such a Sodium in a profile with that Iris is held, with a note, and the version there stays; the rest goes ahead.
+    #[tokio::test]
+    async fn an_update_that_rules_out_a_mod_there_is_held_with_a_note() {
+        let dir = TestDir::new();
+        let mut fake = catalog();
+        fake.jars = vec![("S3", r#"{"id":"sodium","name":"Sodium","version":"0.6.2+mc26.2","breaks":{"iris":"<=1.12.0"}}"#), ("Z2", r#"{"id":"zoomify","name":"Zoomify","version":"2.1"}"#)];
+        let (state, _) = profile_with_mods(&dir, &fake);
+        let mods = state.paths.profile_dir(PROFILE).join("mods");
+        let sodium_file = file_of(&fake, "S1");
+        std::fs::remove_file(mods.join(&sodium_file)).unwrap();
+        crate::perfcore::test_jar(&mods, &sodium_file, r#"{"id":"sodium","name":"Sodium","version":"0.6.0+mc26.2","breaks":{"iris":"<=1.10.0"}}"#);
+        crate::perfcore::test_jar(&mods, "iris-fabric-1.11.7.jar", r#"{"id":"iris","name":"Iris","version":"1.11.7+mc26.2","depends":{"sodium":["0.6.x"]}}"#);
+
+        let result = apply(&state, &fake, PROFILE, vec![item(&fake, "S1", "S3"), item(&fake, "Z1", "Z2")]).await.unwrap();
+        let held = result["failed"].as_array().unwrap().iter().find(|f| f["title"] == "Sodium").unwrap_or_else(|| panic!("{result}"));
+        let note = held["reason"].as_str().unwrap();
+        assert!(note.starts_with("Sodium 0.6.2 waits for an Iris that supports it"), "{note}");
+        assert!(note.contains("Sodium rules out Iris 1.12.0 or older"), "{note}");
+        assert!(mods.join(&sodium_file).is_file() && !mods.join(file_of(&fake, "S3")).exists(), "the Sodium there stays");
+        assert_eq!(load(&state, PROFILE).iter().find(|e| e.project_id == "SODIUM01").unwrap().version_id, "S1");
+        assert!(result["updated"].as_array().unwrap().iter().any(|u| u["title"] == "Zoomify"), "{result}");
+        assert!(crate::perfcore::mod_conflicts(&crate::perfcore::scan_mods(&mods)).is_empty());
+
+        // Without that Iris, the same update goes in.
+        std::fs::remove_file(mods.join("iris-fabric-1.11.7.jar")).unwrap();
+        let result = apply(&state, &fake, PROFILE, vec![item(&fake, "S1", "S3")]).await.unwrap();
+        assert!(result["updated"].as_array().unwrap().iter().any(|u| u["title"] == "Sodium"), "{result}");
     }
 
     #[tokio::test]

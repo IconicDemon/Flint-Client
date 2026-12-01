@@ -26,7 +26,7 @@ class CombatTrackerTest {
 	void combosCountLandedHitsAndEndOnTimeoutOrWhenHurt() {
 		t.landed(1, true, 0);
 		t.landed(1, true, 500);
-		t.landed(2, true, 900);
+		t.landed(1, true, 900);
 		assertEquals(3, t.combo(1000));
 		assertEquals(0, t.combo(900 + CombatTracker.COMBO_TIMEOUT_MS + 1));
 		t.landed(1, true, 5000);
@@ -34,6 +34,19 @@ class CombatTrackerTest {
 		t.hurt(30, 5100);
 		assertEquals(0, t.combo(5200), "taking damage ends it");
 		assertEquals(30, t.hurtYaw());
+	}
+
+	@Test
+	void aNewTargetStartsANewCombo() {
+		t.landed(1, true, 0);
+		t.landed(1, true, 400);
+		assertEquals(2, t.combo(500));
+		t.landed(2, true, 800);
+		assertEquals(1, t.combo(900), "another player: hits in a row on one target only");
+		t.landed(2, true, 1200);
+		assertEquals(2, t.combo(1300));
+		t.landed(1, true, 1500);
+		assertEquals(1, t.combo(1600), "back to the first: a new combo too");
 	}
 
 	@Test
@@ -57,5 +70,14 @@ class CombatTrackerTest {
 		assertEquals(0, t.combo(20));
 		assertTrue(Double.isNaN(t.reach(20, 3000)));
 		assertFalse(t.died(1, 30));
+	}
+
+	@Test
+	void aHurtWithNoCauseIsYoursOnlyRightAfterYouSwungAtIt() {
+		assertFalse(t.swungAt(7, 1000), "no swing yet");
+		t.swing(7, 3.0, 1000);
+		assertTrue(t.swungAt(7, 1200));
+		assertFalse(t.swungAt(8, 1200), "another entity");
+		assertFalse(t.swungAt(7, 1000 + CombatTracker.CONFIRM_MS + 1), "too late");
 	}
 }

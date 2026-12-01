@@ -527,7 +527,106 @@ public enum Icon {
 	MUSIC(() -> new Sdf.Path()
 		.move(9, 18).line(9, 5.5F).line(19, 3.5F).line(19, 16)
 		.circle(6.5F, 18, 2.5F)
-		.circle(16.5F, 16, 2.5F));
+		.circle(16.5F, 16, 2.5F)),
+	/** The Library (as the Flint app's): three books standing and one leaning on them. */
+	LIBRARY(() -> new Sdf.Path()
+		.move(4, 4).line(4, 20)
+		.move(8, 8).line(8, 20)
+		.move(12, 6).line(12, 20)
+		.move(16, 6.5F).line(20, 20)),
+	/** A broadcast mark (a dot with two waves either side): Streamer Mode. */
+	BROADCAST(() -> new Sdf.Path()
+		.dot(12, 12, 1.4F)
+		.arc(12, 12, 5.5F, -40, 40)
+		.arc(12, 12, 5.5F, 140, 220)
+		.arc(12, 12, 9.5F, -40, 40)
+		.arc(12, 12, 9.5F, 140, 220)),
+	/** Recap: a play mark inside an arrow turning back round it (the last moments, played again). */
+	RECAP(() -> new Sdf.Path()
+		.arc(12, 12, 8.5F, -146, 146)
+		.move(3.46F, 4.81F).line(4.06F, 8.58F).line(7.78F, 7.71F)
+		.move(10.3F, 8.9F).line(14.9F, 12).line(10.3F, 15.1F).line(10.3F, 8.9F)),
+	/** A clock face at ten past: the real time. */
+	CLOCK(() -> new Sdf.Path()
+		.circle(12, 12, 9)
+		.move(12, 6.5F).line(12, 12).line(15.5F, 14.5F)),
+	/** A stopwatch: its crown, its side button and one hand. */
+	STOPWATCH(() -> new Sdf.Path()
+		.circle(12, 13.5F, 7.5F)
+		.move(9.5F, 2.5F).line(14.5F, 2.5F)
+		.move(12, 2.5F).line(12, 6)
+		.move(18, 7).line(19.6F, 5.4F)
+		.move(12, 13.5F).line(12, 9.5F)),
+	/** A cloud with rain under it: weather. */
+	CLOUD_RAIN(() -> new Sdf.Path()
+		.move(7, 15).line(17, 15)
+		.arc(7, 11.5F, 3.5F, 90, 270)
+		.arc(12, 9, 5, 200, 340)
+		.arc(17, 11.5F, 3.5F, -90, 90)
+		.move(8, 18).line(7, 21)
+		.move(12, 18).line(11, 21)
+		.move(16, 18).line(15, 21)),
+	/** Four ticks around the aim point: hit markers. */
+	HIT_MARKER(() -> new Sdf.Path()
+		.move(4.5F, 4.5F).line(9, 9).move(19.5F, 4.5F).line(15, 9)
+		.move(4.5F, 19.5F).line(9, 15).move(19.5F, 19.5F).line(15, 15)
+		.dot(12, 12, 0.3F)),
+	/** An apple with a shine on its side instead of a leaf: the UHC golden apple. */
+	GOLDEN_APPLE(() -> new Sdf.Path()
+		.move(12, 8).quad(8.5F, 5.5F, 5.5F, 8).quad(3, 10.5F, 4.5F, 15.5F).quad(6.5F, 21, 10, 20.5F).quad(11, 20.2F, 12, 20.5F)
+		.quad(13, 20.2F, 14, 20.5F).quad(17.5F, 21, 19.5F, 15.5F).quad(21, 10.5F, 18.5F, 8).quad(15.5F, 5.5F, 12, 8)
+		.move(12, 8).quad(12, 5.5F, 13.5F, 3.5F)
+		.move(7.8F, 11).quad(7.2F, 13, 8.2F, 15)),
+	/** A leaf with its vein: falling leaves. */
+	LEAF(() -> new Sdf.Path()
+		.move(4.5F, 19.5F).quad(4, 4.5F, 19.5F, 4.5F).quad(20, 19.5F, 4.5F, 19.5F)
+		.move(4.5F, 19.5F).line(14, 10)),
+	/** A head over a cape with a rippling hem: wavy capes. */
+	CAPE(() -> new Sdf.Path()
+		.roundRect(9.5F, 2, 14.5F, 6.5F, 1)
+		.move(6, 9).line(18, 9).quad(19, 15, 20, 20)
+		.quad(17.5F, 21.8F, 15.5F, 20.2F).quad(13.5F, 18.8F, 12, 20.2F).quad(10.5F, 21.8F, 8.5F, 20.2F).quad(6.5F, 18.8F, 4, 20)
+		.quad(5, 15, 6, 9)),
+	/** Three small orbs beside a big one: XP orbs clumped. */
+	ORBS(() -> new Sdf.Path()
+		.circle(16, 12, 6)
+		.circle(4.5F, 4.5F, 1.6F)
+		.circle(3.5F, 12, 1.6F)
+		.circle(4.5F, 19.5F, 1.6F)),
+	/** A hotbar with its selected slot: hotbar. */
+	HOTBAR(() -> new Sdf.Path()
+		.roundRect(2, 9, 22, 15, 1.2F)
+		.move(6, 9).line(6, 15).move(18, 9).line(18, 15)
+		.roundRect(9.2F, 7.6F, 14.8F, 16.4F, 1)),
+	/** A speaker sounding against a wall: sound physics. */
+	ECHO(() -> new Sdf.Path()
+		.move(20.5F, 3).line(20.5F, 21)
+		.polygon(3, 10, 6, 10, 10, 6.5F, 10, 17.5F, 6, 14, 3, 14)
+		.arc(11, 12, 4, -45, 45)
+		.arc(11, 12, 7.5F, -45, 45)),
+	/** A pine tree: ambient sounds of the outdoors. */
+	TREE(() -> new Sdf.Path()
+		.polygon(12, 2.5F, 17.5F, 9.5F, 14.5F, 9.5F, 19, 16, 5, 16, 9.5F, 9.5F, 6.5F, 9.5F)
+		.move(12, 16).line(12, 21.5F)),
+	/** A chat bubble struck through: no chat reports. */
+	CHAT_OFF(() -> new Sdf.Path()
+		.move(7, 17).line(4, 20.5F).line(4, 6).arc(6.5F, 6, 2.5F, 180, 270).line(18.5F, 3.5F).arc(18.5F, 6, 2.5F, 270, 360)
+		.line(21, 14.5F).arc(18.5F, 14.5F, 2.5F, 0, 90).line(7, 17)
+		.move(2.5F, 2.5F).line(21.5F, 21.5F)),
+	/** A health bar over a player's head: health indicators. */
+	HEALTH_BAR(() -> new Sdf.Path()
+		.roundRect(3.5F, 3, 20.5F, 7.5F, 1.5F)
+		.move(6, 5.25F).line(13, 5.25F)
+		.roundRect(7.5F, 11, 16.5F, 20, 1.5F)),
+	/** Pixel crosses of three sizes, as crit particles: particle changer. */
+	PARTICLES(() -> new Sdf.Path()
+		.move(14, 8.5F).line(14, 17.5F).move(9.5F, 13).line(18.5F, 13)
+		.move(5, 2.5F).line(5, 7.5F).move(2.5F, 5).line(7.5F, 5)
+		.move(5.5F, 17).line(5.5F, 21).move(3.5F, 19).line(7.5F, 19)),
+	/** A pickaxe: item models (model gap fix). */
+	PICKAXE(() -> new Sdf.Path()
+		.arc(4, 20, 13, -95, 5)
+		.move(4, 20).line(12.5F, 11.5F));
 
 	public static final float UNITS = 24.0F;
 	public static final float STROKE = 1.8F;

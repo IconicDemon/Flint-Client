@@ -72,6 +72,25 @@ public final class Backdrop {
 	}
 
 	public static void paint(Canvas c, int widthGui, int heightGui, float veil) {
+		if (veil <= MENU) {
+			// The main menu: the picture as it is in every theme (a light theme lightens its buttons and cards, not the picture);
+			// the wallpaper gets no veil at all, only its vignette, and its text reads in light ink (inkOnArt).
+			paintArtwork(c, widthGui, heightGui, veil, 0.0F, MenuWallpaper.shade());
+		} else if (Palette.light()) {
+			// A page whose text is drawn straight on the picture: a light theme washes it in its cream for its dark text.
+			float wash = Math.min(0.85F, veil + 0.55F);
+			paintArtwork(c, widthGui, heightGui, wash, wash, Palette.BACKGROUND_TOP);
+		} else {
+			paintArtwork(c, widthGui, heightGui, veil, veil, Palette.BACKGROUND_TOP);
+		}
+	}
+
+	/** The artwork under a veil of {@code colour} at {@code veil} (the wallpaper, when there is one, at {@code wallpaperVeil}). */
+	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
+		// This launch's wallpaper (MenuWallpaper) when there is one; the artwork otherwise.
+		if (MenuWallpaper.paint(c, c.px(widthGui + 1), c.px(heightGui + 1), wallpaperVeil, colour)) {
+			return;
+		}
 		if (released) {
 			restore();
 		}
@@ -87,12 +106,35 @@ public final class Backdrop {
 		float[] crop = cover(w, h, CROP);
 		c.frame().graphics().blit(RenderPipelines.GUI_TEXTURED, ARTWORK, 0, 0, crop[0], crop[1], w, h,
 			Math.round(crop[2]), Math.round(crop[3]), ARTWORK_W, ARTWORK_H, c.tint(0xFFFFFFFF));
-		// A light theme washes the artwork in its cream, enough for its dark text to read over it.
-		c.fill(0, 0, w, h, Palette.withAlpha(Palette.BACKGROUND_TOP, Palette.light() ? Math.min(0.85F, veil + 0.55F) : veil));
+		c.fill(0, 0, w, h, Palette.withAlpha(colour, veil));
+	}
+
+	/** The artwork behind a window ({@link #windowVeil}): the picture in view, the window's panels carrying its text. */
+	public static void paintBehindWindow(Canvas c, int widthGui, int heightGui) {
+		float veil = windowVeil(Palette.light());
+		paintArtwork(c, widthGui, heightGui, veil, veil, MenuWallpaper.shade());
+	}
+
+	/**
+	 * The veil over the artwork behind a window (the Right Shift menu, Cosmetics, Library, Friends opened from the title screen).
+	 * Their text sits on the window's own panels, so the picture stays in view, dimmed a little in the dark in every theme (a
+	 * light theme's cream wash over the picture made it look washed out and blurry: owner round 5). Pure.
+	 */
+	static float windowVeil(boolean light) {
+		return PAGE;
+	}
+
+	/** The ink for text drawn straight on the main menu's picture: the theme's own, or a light one under a light theme. */
+	public static int inkOnArt(int themed, boolean muted) {
+		if (!Palette.light()) {
+			return themed;
+		}
+		return muted ? 0xD9E6E2DC : 0xFFF7F4EF;
 	}
 
 	/** Frees the artwork's texture (a world was joined); drawing brings it back. Render thread. */
 	public static void release() {
+		MenuWallpaper.release();
 		dropPreload();
 		Minecraft.getInstance().getTextureManager().release(ARTWORK);
 		released = true;
@@ -104,7 +146,8 @@ public final class Backdrop {
 
 	/** Starts decoding the released artwork on a worker thread (a world was left), for the next menu frame. */
 	public static void preload() {
-		if (!released || preloaded != null) {
+		MenuWallpaper.preload();
+		if (!released || preloaded != null || MenuWallpaper.active()) {
 			return;
 		}
 		ResourceManager resources = Minecraft.getInstance().getResourceManager();

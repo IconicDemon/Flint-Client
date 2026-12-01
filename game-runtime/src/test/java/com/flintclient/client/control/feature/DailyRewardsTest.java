@@ -35,6 +35,9 @@ class DailyRewardsTest {
 	private String unavailable = "";
 	private long localNow = 1_800_000_000_000L;
 
+	/** While true, status answers wait in {@link #pending} until run (a slow network). */
+	private boolean holdStatus;
+	private final List<Runnable> pending = new ArrayList<>();
 	private final ProfileShareClient.Transport transport = (URI uri, Map<String, String> headers, String body) -> {
 		String path = uri.getPath();
 		String name = path.substring(path.lastIndexOf('/') + 1);
@@ -47,6 +50,12 @@ class DailyRewardsTest {
 			case "merit_daily_claim" -> claimError != null ? "{\"ok\":false,\"error\":\"" + claimError + "\"}" : claim();
 			default -> "{\"ok\":true}";
 		};
+		if (holdStatus && name.equals("merit_daily_status")) {
+			CompletableFuture<ProfileShareClient.Reply> later = new CompletableFuture<>();
+			String held = answer;
+			pending.add(() -> later.complete(new ProfileShareClient.Reply(200, held)));
+			return later;
+		}
 		return CompletableFuture.completedFuture(new ProfileShareClient.Reply(name.equals("join") ? 204 : 200, answer));
 	};
 	private final PresenceClient presenceClient = new PresenceClient(SERVICES, transport);
@@ -86,11 +95,39 @@ class DailyRewardsTest {
 
 	/** One second of the game: presence, then the rewards, twice so answers are taken. */
 	private void second() {
+		second(account);
+	}
+
+	private void second(FlintPresence.Account as) {
 		localNow += 1000;
 		for (int i = 0; i < 2; i++) {
-			presence.tick(localNow * 1_000_000L, account, true, false, List.of());
+			presence.tick(localNow * 1_000_000L, as, true, false, List.of());
 			rewards.update(localNow);
 		}
+	}
+
+	@Test
+	void anAnswerForTheAccountBeforeASwitchIsNeverShownAsTheNewOnes() {
+		second();
+		second();
+		assertEquals(100, rewards.rewards().balance());
+		// The rewards are read again on a slow network; the game switches accounts before the answer comes.
+		holdStatus = true;
+		localNow += DailyRewards.REFRESH_MILLIS;
+		second();
+		assertEquals(1, pending.size(), "the first account's rewards are being read");
+		FlintPresence.Account other = new FlintPresence.Account(UUID.randomUUID(), "Alex", "token");
+		balance = 999;
+		second(other);
+		pending.remove(0).run();
+		second(other);
+		assertNull(rewards.rewards(), "the first account's answer isn't the new account's");
+		while (!pending.isEmpty()) {
+			pending.remove(0).run();
+		}
+		second(other);
+		second(other);
+		assertEquals(999, rewards.rewards().balance(), "the new account's own rewards");
 	}
 
 	@Test

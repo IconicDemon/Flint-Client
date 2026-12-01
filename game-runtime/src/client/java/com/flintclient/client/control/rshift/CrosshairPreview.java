@@ -4,6 +4,7 @@ import static com.flintclient.client.control.rshift.MenuStyle.d;
 import static com.flintclient.client.control.rshift.MenuStyle.r;
 
 import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.feature.CrosshairCode;
 import com.flintclient.client.control.feature.CrosshairDrawing;
 import com.flintclient.client.control.feature.CrosshairPicture;
 import com.flintclient.client.control.feature.CrosshairPresets;
@@ -14,6 +15,7 @@ import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.control.rshift.PageControls.TextButton;
 import com.flintclient.client.platform.Clock;
 import com.flintclient.client.platform.Frame;
+import com.flintclient.client.platform.Services;
 import com.flintclient.client.platform.Texture;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Palette;
@@ -42,6 +44,10 @@ final class CrosshairPreview extends Node {
 	private final List<PresetTile> tiles = new ArrayList<>();
 	/** Behind the preview: Dark (the default), Light or a Minecraft day; remembered. */
 	private final PageControls.Segmented backdrop;
+	/** The share code: your design to the clipboard, or a friend's from it ({@link CrosshairCode}). */
+	private final TextButton copy;
+	private final TextButton paste;
+	private long saidAt;
 
 	CrosshairPreview(CrosshairPad pad) {
 		for (CrosshairPresets.Preset preset : CrosshairPresets.ALL) {
@@ -51,6 +57,42 @@ final class CrosshairPreview extends Node {
 		backdrop = add(new PageControls.Segmented(new String[] {"Dark", "Light", "Scene"}, Box::mode, Box::setMode));
 		backdrop.name("Preview background");
 		backdrop.tooltip("Preview background\nCheck your crosshair on a dark backdrop, a light one or a Minecraft day");
+		copy = add(new TextButton("Copy code", Glyph.COPY, PageControls.Look.PLAIN, this::copyCode));
+		copy.tooltip("Copy code\nYour whole crosshair design (not the drawing or the key) on the clipboard as one line, to share");
+		paste = add(new TextButton("Paste code", Glyph.DOWNLOAD, PageControls.Look.PLAIN, this::pasteCode));
+		paste.tooltip("Paste code\nTakes the crosshair design from a share code on the clipboard");
+	}
+
+	private void copyCode() {
+		ModuleState s = ControlState.layout().module(Crosshair.ID);
+		if (s != null) {
+			Services.setClipboard(CrosshairCode.encode(s));
+			say(copy, "Copied");
+		}
+	}
+
+	private void pasteCode() {
+		ModuleState s = ControlState.layout().module(Crosshair.ID);
+		if (s == null) {
+			return;
+		}
+		if (CrosshairCode.apply(Services.clipboard(), s)) {
+			ControlState.settings().recordChange(Crosshair.ID);
+			say(paste, "Applied");
+		} else {
+			say(paste, "No code copied");
+		}
+	}
+
+	/** {@code words} on {@code button} for two seconds (how the copy or paste went). */
+	private void say(TextButton button, String words) {
+		copy.setText("Copy code");
+		paste.setText("Paste code");
+		button.setText(words);
+		// Its name keeps what it does, with how it went after (as a screen reader says it).
+		button.name((button == copy ? "Copy code" : "Paste code") + ", " + words.toLowerCase(java.util.Locale.ROOT));
+		saidAt = Clock.millis();
+		invalidate();
 	}
 
 	/** One line of Minecraft's font with room around it, in layout units (the font keeps its pixel size on a small window). */
@@ -71,7 +113,7 @@ final class CrosshairPreview extends Node {
 	private float blockHeight(float width) {
 		float buttonH = r(PageControls.TextButton.H) * 0.62F;
 		int rows = (tiles.size() + columns(width) - 1) / columns(width);
-		float column = d(14) + line() + d(4) + rows * d(TILE) + (rows - 1) * d(TILE_GAP) + d(12) + buttonH + d(14);
+		float column = d(14) + line() + d(4) + rows * d(TILE) + (rows - 1) * d(TILE_GAP) + d(12) + buttonH + d(8) + buttonH + d(14);
 		return Math.max(d(HEIGHT), column);
 	}
 
@@ -92,10 +134,19 @@ final class CrosshairPreview extends Node {
 		draw.setBounds(left, y + blockHeight(w) - bh - d(14), draw.prefWidth(), bh);
 		// The backdrop choice beside the pad's button, the same height.
 		backdrop.setBounds(draw.x() + draw.width() + d(12), draw.y(), backdrop.prefWidth(), bh);
+		// The share code's buttons on the row above.
+		float codeY = draw.y() - bh - d(8);
+		copy.setBounds(left, codeY, copy.prefWidth(), bh);
+		paste.setBounds(copy.x() + copy.width() + d(12), codeY, paste.prefWidth(), bh);
 	}
 
 	@Override
 	protected void paint(Canvas c) {
+		if (saidAt != 0 && Clock.millis() - saidAt > 2000) {
+			saidAt = 0;
+			copy.setText("Copy code");
+			paste.setText("Paste code");
+		}
 		float bh = blockHeight(w);
 		MenuStyle.block(c, x, y, w, bh, MenuStyle.radius(), 0, 0);
 		float inset = d(8);

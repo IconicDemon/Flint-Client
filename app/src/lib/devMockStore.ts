@@ -4,6 +4,7 @@
 // - empty: owns nothing. many: owns 300 items (capes, back, head, aura; long names, gifts, test items).
 // - anim: also owns animated capes, and wears one. (By default it owns devMockCapes.ts's test capes: static, HD, animated.)
 // - orders: 500 orders and 60 Merit movements (the real Store sends at most 50 orders; the page pages them itself).
+// - dailyN (dailyNt): the daily check-ins of an N-day streak up to yesterday (up to today with t), at the game's rewards.
 // - offline: the Store can't be reached; the last copy shows, read only. unreachable: the same with no copy.
 // - error: the Store page can't be loaded at all. locked: the system refuses to read the saved sign-in.
 // - slow: every Store call takes 2.5 s. wearfail: wearing is refused. ordersfail: orders can't be loaded.
@@ -15,10 +16,15 @@
 //   emotes, with Bedrock geometry and thumbnails) and the emote wheel. future: also a kind Flint doesn't know yet.
 // `&cape=static|frost|hd|animated|animatedhd` starts the active account signed in wearing that test cape; `&mccape`
 // (devMock.ts) gives it a Minecraft cape.
+import type { CapeAnimation } from "./capeAnimation";
 import { CAPE_IDS, CAPE_ITEMS, CAPE_PARAM, capeAnimation, capeAsset, capeStrip } from "./devMockCapes";
 import { EMOTE_ANIMATION, MODELS, V2_ITEMS, modelTexture, thumbnail } from "./devMockWardrobe";
+import { catalog105, creatorsFor } from "./devMockStore105";
+import { loadProd, prodBytes, prodDataUrl, prodText, type ProdArt } from "./devMockProd";
+import type { ShopExtras } from "./storeSync";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const LAG: Record<string, number> = { store_inventory: 250, store_wallet: 650, store_orders: 700, store_shop: 450, store_home: 900, store_creators: 1200, store_shop_asset: 120, store_asset: 120 };
 const DAY = 86_400_000;
 
 export type Item = {
@@ -34,13 +40,17 @@ export type Item = {
   grantedAt: string | null;
   asset: { id: string; version: number; width: number; height: number; animation?: unknown; model?: unknown; hasTexture?: boolean } | null;
   /** Mock only: how the texture is drawn (`testCape`: by devMockCapes.ts). */
-  art: { hue: number; animated?: { frames: number; scale: number; durations: number[] }; testCape?: boolean };
+  art: { hue: number; animated?: { frames: number; scale: number; durations: number[]; previewScale?: number }; testCape?: boolean; prod?: ProdArt };
+  /** The catalog's prices (a listed item in the Store's shop). */
+  priceCoins?: number | null;
+  directPriceMinor?: number | null;
+  directCurrency?: string | null;
   /** A newer Store's fields (devMockCommunity.ts). */
   source?: string;
   obtainedVia?: string;
   permanence?: "permanent" | "conditional";
   state?: "owned" | "eligible" | "unavailable";
-};
+} & ShopExtras;
 
 /**
  * What devMockCommunity.ts adds to the Store mock: items an account has from community rewards right now (and gifts), and
@@ -66,10 +76,12 @@ export function animatedArt(frames: number, scale: number) {
   return { frames, scale, durations: Array.from({ length: frames }, (_, f) => [90, 60, 60, 90, 140, 60][f % 6]) };
 }
 
-export function manifest(art: NonNullable<Item["art"]["animated"]>) {
+export function manifest(art: NonNullable<Item["art"]["animated"]>): CapeAnimation {
   const height = 17 * art.scale;
   const per = Math.max(1, Math.floor(2048 / height));
   return {
+    // The Store's lighter copy, when the mock gives one (`previewScale`).
+    ...(art.previewScale ? { preview: manifest({ ...art, scale: art.previewScale, previewScale: undefined }) } : {}),
     width: 22 * art.scale,
     height,
     scale: art.scale,
@@ -205,7 +217,7 @@ function scaleItems(): Item[] {
         width: 512,
         height: 512,
         hasTexture: false,
-        model: { geometry: { bytes: m.geometry.length }, texture: { bytes: 2000, width: 32, height: 32 }, thumbnail: { bytes: 30_000, width: 512, height: 512 }, attach: { anchor: m.anchor, side: m.side ?? null } },
+        model: { geometry: { bytes: m.geometry.length }, texture: { bytes: 2000, width: 32, height: 32 }, thumbnail: { bytes: 30_000, width: 512, height: 512 }, textureFrames: m.frames ?? null, frameMs: m.frames ? [140] : [], attach: { anchor: m.anchor, side: m.side ?? null } },
       },
     };
   });
@@ -337,6 +349,24 @@ function ordersFor(flags: Set<string>) {
 
 const REASONS = ["daily_reward", "spend", "purchase", "daily_reward", "test_grant", "refund_credit", "adjustment", "refund_reversal"];
 function walletFor(flags: Set<string>, balance: number) {
+  const daily = [...flags].map((f) => /^daily([0-9]+)(t?)$/.exec(f)).find(Boolean);
+  if (daily) {
+    const n = Number(daily[1]);
+    const first = daily[2] ? 0 : 1;
+    const week = [5, 5, 10, 15, 20, 25, 40];
+    let after = balance;
+    const ledger = Array.from({ length: n }, (_, i) => {
+      const back = first + i;
+      const at = new Date();
+      at.setDate(at.getDate() - back);
+      at.setHours(daily[2] && back === 0 ? Math.max(0, new Date().getHours() - 2) : 12, 0, 0, 0);
+      const delta = week[(n - 1 - i) % 7];
+      const entry = { delta, balanceAfter: after, reason: "daily_reward", createdAt: at.toISOString() };
+      after -= delta;
+      return entry;
+    });
+    return { balance, ledger };
+  }
   const count = flags.has("orders") ? 60 : 3;
   let after = balance;
   const ledger = Array.from({ length: count }, (_, i) => {
@@ -352,7 +382,31 @@ function walletFor(flags: Set<string>, balance: number) {
 // ---------- the Store ----------
 
 /** Strip `index` as `store_cape_strip` answers it: PNG bytes. */
-export const strip = async (art: Item["art"], index: number): Promise<ArrayBuffer> => (await fetch(stripUrl(art, index))).arrayBuffer();
+export const strip = async (art: Item["art"], index: number, preview = false): Promise<ArrayBuffer> =>
+  (await fetch(stripUrl(preview && art.animated?.previewScale ? { ...art, animated: { ...art.animated, scale: art.animated.previewScale } } : art, index))).arrayBuffer();
+
+/**
+ * The Store's catalog for sale (`store_shop`), with `?store=v2` or `anim`: a few capes (an HD-like animated one with a
+ * lighter preview, like the real catalog's Monarch's Cape), wings and a hat, with their prices.
+ */
+function shopFor(flags: Set<string>): Item[] {
+  if (!flags.has("v2") && !flags.has("anim") && !flags.has("shop") && !flags.has("shop105")) return [];
+  const priced = (it: Item, coins: number | null, minor: number | null, currency = "USD"): Item => ({ ...it, grantedAt: null, priceCoins: coins, directPriceMinor: minor, directCurrency: minor === null ? null : currency });
+  const v2 = v2Items(false);
+  const model = (kind: string, n: number, name: string, hue: number): Item => {
+    const base = v2.find((i) => i.kind === kind)!;
+    return { ...base, cosmeticId: id(0x9100 + n), slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, gift: false, giftFrom: null, obtainedVia: undefined, asset: { ...base.asset!, id: id(0x9200 + n) }, art: { hue } };
+  };
+  const list = [
+    priced(item(0x9001, "cape", "Monarch's Cape", { art: { hue: 280, animated: { ...animatedArt(24, 16), previewScale: 8 } } }), 1615, 594),
+    priced(item(0x9002, "cape", "Frostveil Cape", { art: { hue: 195 } }), 600, 499),
+    priced(item(0x9003, "cape", "Sleepy Cat Cape", { art: { hue: 35, animated: animatedArt(12, 8) } }), 650, null),
+    priced(item(0x9004, "cape", "Lightning Core", { art: { hue: 55, animated: { ...animatedArt(18, 16), previewScale: 8 } } }), 2000, 999, "EUR"),
+    priced(model("wings", 1, "Glass Wings", 190), 1200, 799),
+    priced(model("headwear", 2, "Sun Crown", 45), 450, 299),
+  ];
+  return flags.has("shop105") ? catalog105(list, (kind, n, name, hue) => model(kind, n, name, hue), priced) : list;
+}
 
 export function createStoreMock(params: URLSearchParams, accountName: (uuid: string) => string | null, active: () => string | null, extension?: StoreExtension) {
   const flags = new Set((params.get("store") ?? "").split(",").map((f) => f.trim()).filter(Boolean));
@@ -360,6 +414,23 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
   const signedIn = new Set<string>();
   const startSignedIn = flags.has("in") || flags.has("v2") || flags.has("offline") || flags.has("unreachable") || flags.has("many") || flags.has("anim") || flags.has("orders") || flags.has("empty") || flags.has("ordersfail") || flags.has("wearfail");
   const owned = inventoryFor(flags);
+  // `prod`: the real production capes and pets, owned (devMockProd.ts; scripts/prod-art-proxy.mjs at `&prodart=`).
+  const prodBase = params.get("prodart") ?? "http://localhost:5899";
+  const prodReady = flags.has("prod")
+    ? loadProd(prodBase).then((items) => {
+        const at = Date.now();
+        items.forEach((p, i) => owned.push({ ...p, test: false, gift: false, grantedAt: new Date(at - i * 60_000).toISOString(), art: { hue: 0, prod: p.prod } }));
+        const wear = params.get("prodcape") ?? "Crimson Bloom";
+        const cape = items.find((p) => p.kind === "cape" && p.name === wear);
+        if (cape) firstWorn.cape = cape.cosmeticId;
+        const pet = items.find((p) => p.kind === "pet");
+        if (pet && params.has("prodpet")) firstWorn.pet = pet.cosmeticId;
+        // `prodwings` (with v2): the placeholder Frost Wings too, which leave the cape on.
+        if (params.has("prodwings")) firstWorn.back = id(0x5001);
+      })
+    : null;
+  const shop = shopFor(flags);
+  const listedItem = (cosmeticId: string) => shop.find((s) => s.cosmeticId === cosmeticId);
   const firstWorn: Record<string, string> = {};
   if (flags.has("anim")) firstWorn.cape = CAPE_IDS.flame;
   else if (flags.has("many")) {
@@ -382,8 +453,15 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
     signedIn.add(starter);
     if (startCape) worn(starter).cape = startCape;
   }
-  const balance = flags.has("empty") ? 0 : 1250;
-  const itemsOf = (uuid: string): Item[] => [...owned.map((o) => ({ ...o, ...extension?.decorate(uuid, o) })), ...(extension?.extra(uuid) ?? [])];
+  let balance = flags.has("empty") ? 0 : flags.has("rich") ? 25_000 : 1250;
+  const creators = creatorsFor(shop, !flags.has("shop105") || flags.has("nocreators"));
+  const bought = new Set<string>();
+  const creatorLinked = new Set<string>();
+  let supported: { code: string; name: string; username: string; savedAt: number } | null = null;
+  const itemsOf = (uuid: string): Item[] => [
+    ...[...owned, ...shop.filter((s) => bought.has(s.cosmeticId)).map((s) => ({ ...s, grantedAt: new Date().toISOString(), obtainedVia: "purchase" }))].map((o) => ({ ...o, ...extension?.decorate(uuid, o) })),
+    ...(extension?.extra(uuid) ?? []),
+  ];
   const offline = flags.has("offline") || flags.has("unreachable");
   const badgeOwned = flags.has("badgesall")
     ? ["default", "owner", "co_owner", "developer", "staff", "content_creator", "trial_creator", "vip", "special"]
@@ -423,7 +501,10 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
   };
 
   async function storeCall(cmd: string, args: Record<string, any>): Promise<unknown> {
+    if (prodReady) await prodReady;
     if (flags.has("slow")) await sleep(2500);
+    // `lag`: each answer arrives on its own, as from the real Store (to measure the page staying still while they do).
+    if (flags.has("lag")) await sleep(LAG[cmd] ?? 0);
     switch (cmd) {
       case "store_info":
         return { storeUrl, contractVersion: 1, production: !flags.has("staging") };
@@ -456,9 +537,63 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
         versions[args.uuid] = version(args.uuid) + 1;
         return view(args.uuid);
       }
+      // "Support a creator", as the Store contract answers (GET /api/v1/referral/?ref=): NOVA10, its handle nova and its
+      // old code NOVA9 (an alias) name Nova and answer her current code; RATELIMIT is 429; anything else 404.
+      case "store_supported_creator":
+        return supported;
+      case "store_support_creator": {
+        await sleep(400);
+        const typed = String(args.code ?? "").trim();
+        if (!/^[A-Za-z0-9_]{3,20}$/.test(typed)) return { status: "invalid" };
+        if (typed.toUpperCase() === "RATELIMIT") return { status: "limited" };
+        if (!["nova10", "nova9", "nova"].includes(typed.toLowerCase())) return { status: "notFound" };
+        supported = { code: "NOVA10", name: "Nova", username: "nova", savedAt: Math.floor(Date.now() / 1000) };
+        return { status: "supported", ...supported };
+      }
+      case "store_forget_supported_creator":
+        supported = null;
+        return null;
+      case "store_creator_link": {
+        await sleep(500);
+        // Mirror the Rust normalize: ignore case, spaces and dashes; a valid code is eight letters/digits.
+        const clean = String(args.code ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase();
+        if (clean.length !== 8) return { status: "invalidCode" };
+        if (clean === "LOCKED00") return { status: "locked" };
+        if (clean === "RATE0000") return { status: "limited" };
+        if (clean === "USED00000".slice(0, 8)) return { status: "invalidCode" };
+        if (creatorLinked.has(args.uuid)) return { status: "alreadyLinked" };
+        creatorLinked.add(args.uuid);
+        const grants = shop.filter((s) => s.kind === "cape" && !bought.has(s.cosmeticId)).slice(0, 3);
+        for (const g of grants) bought.add(g.cosmeticId);
+        versions[args.uuid] = version(args.uuid) + 1;
+        return { status: "linked", creator: { username: "notzeox", displayName: "NotZeox" }, capesOwned: grants.length, capesGiven: 12, version: version(args.uuid) };
+      }
+      case "store_shop":
+        if (flags.has("shop105")) {
+          const items = shop.filter((x) => !bought.has(x.cosmeticId)).map(({ art: _art, grantedAt: _g, test: _t, gift: _gift, giftFrom: _gf, obtainedVia: _o, ...rest }) => rest);
+          return { items, collections: creators.home(true).collections };
+        }
+        return shop.map(({ art: _art, grantedAt: _g, test: _t, gift: _gift, giftFrom: _gf, obtainedVia: _o, ...rest }) => rest);
+      case "store_shop_asset": {
+        const found = listedItem(args.cosmeticId);
+        if (!found) throw "The Flint Store doesn't list that item.";
+        return found.asset?.hasTexture === false ? modelFile(found, "thumbnail") : texture(found.art, found.kind);
+      }
+      case "store_shop_strip": {
+        const found = listedItem(args.cosmeticId);
+        if (!found?.art.animated) throw "This item isn't animated.";
+        await sleep(120);
+        return strip(found.art, args.index, !!args.preview);
+      }
       case "store_model_file": {
-        const found = itemsOf(args.uuid).find((o) => o.cosmeticId === args.cosmeticId);
+        const found = itemsOf(args.uuid).find((o) => o.cosmeticId === args.cosmeticId) ?? listedItem(args.cosmeticId);
         if (!found) throw "This account doesn't own that item.";
+        const pm = found.art.prod?.model;
+        if (pm) {
+          const url = pm[args.part as keyof typeof pm];
+          if (!url) throw "This item doesn't have that file.";
+          return args.part === "geometry" || args.part === "animation" ? prodText(prodBase, url) : prodDataUrl(prodBase, url);
+        }
         await sleep(80);
         return modelFile(found, String(args.part));
       }
@@ -468,14 +603,21 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
       case "store_asset": {
         const found = itemsOf(args.uuid).find((o) => o.cosmeticId === args.cosmeticId);
         if (!found) throw "Flint has no Store inventory for this account yet.";
+        if (found.art.prod?.poster) return prodDataUrl(prodBase, found.art.prod.poster);
         return found.art.testCape ? capeAsset(found.cosmeticId) : texture(found.art, found.kind);
       }
       case "store_cape_strip": {
         const found = itemsOf(args.uuid).find((o) => o.cosmeticId === args.cosmeticId);
         if (found?.art.testCape) return capeStrip(found.cosmeticId, args.index);
+        const prod = found?.art.prod;
+        if (prod) {
+          const url = (args.preview ? prod.previewStrips : prod.strips)[args.index];
+          if (!url) throw "This animation has no such part.";
+          return prodBytes(prodBase, url).then((b) => b.slice(0));
+        }
         if (!found?.art.animated) throw "This item isn't animated.";
         await sleep(120);
-        return strip(found.art, args.index);
+        return strip(found.art, args.index, !!args.preview);
       }
       case "badge_list":
         if (offline) throw "Flint can't reach the Flint Store right now. Check your connection and try again.";
@@ -486,6 +628,29 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
         if (!badgeOwned.includes(args.tag) || !badgesOf(args.uuid).known) throw "That badge isn't yours (any more). Flint decides which badges you have.";
         chosenBadge[args.uuid] = args.tag;
         return badgesOf(args.uuid);
+      }
+      case "store_creators":
+        return creators.list();
+      case "store_creator":
+        await sleep(200);
+        return creators.one(String(args.handle));
+      case "store_home":
+        return creators.home(!flags.has("nobanners"));
+      case "store_buy": {
+        await sleep(500);
+        const found = listedItem(args.cosmeticId);
+        if (!signedIn.has(args.uuid) && !(startSignedIn && !signedIn.has(`out:${args.uuid}`))) return { ok: false, error: "signed_out" };
+        if (!found || found.priceCoins == null) return { ok: false, error: "not_for_sale" };
+        if (bought.has(found.cosmeticId) || owned.some((o) => o.cosmeticId === found.cosmeticId)) return { ok: false, error: "already_owned" };
+        if (flags.has("pricechange") && args.expectedPrice === found.priceCoins) {
+          found.priceCoins += 50;
+          return { ok: false, error: "price_changed", price_coins: found.priceCoins };
+        }
+        if (balance < found.priceCoins) return { ok: false, error: "insufficient_coins", balance };
+        balance -= found.priceCoins;
+        bought.add(found.cosmeticId);
+        versions[args.uuid] = version(args.uuid) + 1;
+        return { ok: true, replay: false, order_id: `ord_${Date.now()}`, balance, price_coins: found.priceCoins };
       }
       case "store_wallet":
         if (offline) throw "Flint can't reach the Flint Store right now. Check your connection and try again.";

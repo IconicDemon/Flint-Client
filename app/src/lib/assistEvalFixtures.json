@@ -495,8 +495,8 @@
    },
    {
     "project_id": "i9xRThb3",
-    "slug": "polysprint",
-    "title": "PolySprint (Toggle Sprint / Sneak)",
+    "slug": "sprint-toggle-ornithe",
+    "title": "Sprint Toggle (Toggle Sprint / Sneak)",
     "description": "Toggle sprint and sneak mod",
     "categories": [
      "fabric",

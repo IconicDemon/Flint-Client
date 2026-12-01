@@ -276,8 +276,12 @@ function tourFor(plan, mc) {
 			}
 			mode = seg.mode;
 		}
-		steps.push(...(seg.steps ?? []), "sleep 3", `await-signal ${seg.name} 180`, `call ${STAMP}.on`, `frames ${seg.seconds ?? 15} ${seg.name} 45`,
-			`call ${STAMP}.dump ${seg.name}`);
+		// "during": steps run while the segment is recorded and captured (a fight, say): every frame is timed from the first of
+		// them to the last, then the segment ends.
+		const measure = seg.during
+			? ["call com.flintclient.qa.QaFrames.begin " + (seg.turn ?? 0), ...seg.during, `frames 0 ${seg.name}`]
+			: [`frames ${seg.seconds ?? 15} ${seg.name} ${seg.turn ?? 45}`];
+		steps.push(...(seg.steps ?? []), "sleep 3", `await-signal ${seg.name} 180`, `call ${STAMP}.on`, ...measure, `call ${STAMP}.dump ${seg.name}`);
 	}
 	if (mode !== "windowed") steps.push("option fullscreen false", "sleep 2");
 	steps.push("quit");
@@ -309,7 +313,10 @@ function gamePid(out) {
 }
 
 function startCapture(seg, win, file, ddaOutput) {
-	const encode = ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "cbr", "-b:v", "8M", "-bf", "0", "-g", "240", "-fps_mode", "passthrough", "-f", "nut", file];
+	// "...x264" (wgc60x264): the software encoder OBS falls back to without a hardware one, on the game's own CPU.
+	const encode = seg.capture.endsWith("x264")
+		? ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", "6M", "-bf", "0", "-g", "240", "-fps_mode", "passthrough", "-f", "nut", file]
+		: ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "cbr", "-b:v", "8M", "-bf", "0", "-g", "240", "-fps_mode", "passthrough", "-f", "nut", file];
 	let graph;
 	if (seg.capture.startsWith("wgc")) {
 		graph = `gfxcapture=hwnd=${win.hwnd}:max_framerate=1000:capture_cursor=0:dup_frames=0:width=-2:height=-2[v]`;
@@ -365,6 +372,13 @@ async function main() {
 	fs.mkdirSync(path.join(game, "config"), { recursive: true });
 	const unlimited = { frame_rate_target: -1, volume_multipliers: {} };
 	fs.writeFileSync(path.join(game, "config", "dynamic_fps.json"), JSON.stringify({ idle: { timeout: 0 }, states: { hovered: unlimited, unfocused: unlimited, abandoned: unlimited } }, null, 2));
+	// --no-smooth-sharing: turn Flint's own Smooth screen sharing off, so Flint doesn't reset the game's GPU priority every tick
+	// and each segment's --gpuPriority is what's actually in effect (to A/B the GPU-priority the feature itself sets).
+	if (flag("no-smooth-sharing")) {
+		const fc = path.join(game, "config", "flintclient");
+		fs.mkdirSync(fc, { recursive: true });
+		fs.writeFileSync(path.join(fc, "control-center.json"), JSON.stringify({ schema: 1, game: { smoothScreenSharing: false } }, null, 2));
+	}
 	// --shader PACK.zip (with Iris in --mods): a GPU-bound game, as shader players have.
 	if (opt("shader", null)) {
 		fs.mkdirSync(path.join(game, "shaderpacks"), { recursive: true });
@@ -381,6 +395,8 @@ async function main() {
 	const args = [path.join(QA, runner), tour, run, "--game", `cap-${run}`, "--reuse", "--size", opt("size", "1600x900"), "--timeout", "2400"];
 	if (mc !== "1.8.9") args.push("--mc", mc);
 	if (opt("mods", null)) args.push("--mods", opt("mods"));
+	// --no-runtime: the same game and mods without Flint's runtime (a plain Fabric game, as the Modrinth App runs it).
+	if (flag("no-runtime")) args.push("--no-runtime");
 	console.log(`[cap] ${runner} ${run} (${plan.segments.length} segments)`);
 	// An earlier run's folder (its game.log) would be taken for this run's before the harness clears it: gone first.
 	fs.rmSync(out, { recursive: true, force: true });

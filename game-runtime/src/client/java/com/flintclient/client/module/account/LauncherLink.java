@@ -199,13 +199,33 @@ public final class LauncherLink {
 
 	/** The Flint app's theme as it names it ({@code ember}, {@code icecream}, {@code moss}, {@code bloodstone}, {@code dusk}, {@code aurora}). */
 	public @Nullable String theme() throws LinkException {
-		return string(call(op("theme"), QUICK_MILLIS, 4096), "theme");
+		return appearance().theme();
+	}
+
+	/**
+	 * The Flint app's look: its theme (as {@link #theme}) and its font, Settings › Appearance › Font ({@code default} or
+	 * {@code minecraft}; null from an app that doesn't say, an older Flint).
+	 */
+	public record Appearance(@Nullable String theme, @Nullable String font) {
+	}
+
+	/** The app's theme and font, in one question. */
+	public Appearance appearance() throws LinkException {
+		JsonObject reply = call(op("theme"), QUICK_MILLIS, 4096);
+		return new Appearance(string(reply, "theme"), string(reply, "font"));
 	}
 
 	/** Makes {@code theme} (one of the app's names) the Flint app's theme, as its Settings do: the player chose it in the game. */
 	public void setTheme(String theme) throws LinkException {
 		JsonObject request = op("setTheme");
 		request.addProperty("theme", theme);
+		call(request, QUICK_MILLIS, 4096);
+	}
+
+	/** Makes {@code font} (one of the app's font ids: {@code default}, {@code minecraft}, {@code gothic}) the Flint app's font: the player chose it in the game. An older app without the op answers an error. */
+	public void setFont(String font) throws LinkException {
+		JsonObject request = op("setFont");
+		request.addProperty("font", font);
 		call(request, QUICK_MILLIS, 4096);
 	}
 

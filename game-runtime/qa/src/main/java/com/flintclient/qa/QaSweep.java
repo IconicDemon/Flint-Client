@@ -114,6 +114,7 @@ public final class QaSweep {
 			switch (what) {
 				case "title", "pause" -> planButtons(mc, what);
 				case "mods" -> planModules(mc, c.length > 2 ? c[2] : "1920x1080", c.length > 3 ? List.of(c[3].split(",")) : null);
+				case "audit" -> planAudit(c.length > 2 ? List.of(c[2].split(",")) : null);
 				case "rshift" -> planMenu(mc);
 				case "deep" -> planDeep(mc);
 				case "net" -> planNet(mc);
@@ -150,6 +151,66 @@ public final class QaSweep {
 		waitUntilFrame = QaFrames.frames + Math.max(1, next.frames);
 		waitTicks = 0;
 		return false;
+	}
+
+	// ---------- the feature audit (round 13) ----------
+
+	/** Takes a screenshot named by its argument into the run's screenshots (set by the line's FlintQa before each step). */
+	public static java.util.function.Consumer<String> shooter;
+
+	/**
+	 * {@code sweep audit [ids]}: every module of {@code ModuleRegistry} in turn switched on in the world and drawn 20 frames, a
+	 * screenshot with it active, its page opened in the Right Shift menu and shot, then put back as it was. Each module gets one
+	 * {@code audit <id> PASS|FAIL|NA} line: FAIL when anything threw, the safety net caught something (a module "switched off
+	 * for the session") or it switched itself off; NA (with the line's reason) when the module isn't on this line by design.
+	 */
+	private static void planAudit(List<String> only) throws Exception {
+		List<?> modules = (List<?>) call(cls("com.flintclient.client.control.model.ModuleRegistry"), "all");
+		for (Object descriptor : modules) {
+			String id = (String) call(descriptor, "id");
+			String name = (String) call(descriptor, "name");
+			if (only != null && !only.contains(id)) {
+				continue;
+			}
+			Object status = call(descriptor, "status");
+			if (!(boolean) call(status, "usable")) {
+				FlintQa.log("audit " + id + " NA " + name + ": " + status + " (" + call(descriptor, "statusNote") + ")");
+				continue;
+			}
+			if (DENY_MODULE.matcher(id).matches()) {
+				FlintQa.log("audit " + id + " SKIP " + name + ": never switched on from a QA game");
+				continue;
+			}
+			Object[] saved = new Object[1];
+			int[] failsBefore = new int[1];
+			String tag = id.replaceAll("[^a-z0-9_]", "_");
+			TASKS.add(new Task(name + ": on", m -> {
+				failsBefore[0] = FAILS.size();
+				QaGame.setScreen(m, null);
+				Object state = state(id);
+				saved[0] = call(state, "copy");
+				call(state, "setEnabled", true);
+			}, 20));
+			TASKS.add(new Task(name + ": active in the world", m -> {
+				if (!(boolean) call(state(id), "enabled")) {
+					fail(name + ": active in the world", "switched itself off after 20 frames", null);
+				}
+				shooter.accept("m-" + tag + "-on");
+			}, 3));
+			TASKS.add(new Task(name + ": its page in the Right Shift menu", m -> openPage(m, id), 10));
+			TASKS.add(new Task(name + ": its page shot", m -> shooter.accept("m-" + tag + "-page"), 3));
+			TASKS.add(new Task(name + ": back as it was", m -> {
+				QaGame.setScreen(m, null);
+				if (saved[0] != null) {
+					call(state(id), "copyFrom", saved[0]);
+				}
+			}, 4));
+			TASKS.add(new Task(name + ": verdict", m -> {
+				// Every task of this module has had its faults collected by now (each after its frames).
+				int n = FAILS.size() - failsBefore[0];
+				FlintQa.log("audit " + id + " " + (n == 0 ? "PASS" : "FAIL") + " " + name + (n == 0 ? "" : " failures=" + n));
+			}, 1));
+		}
 	}
 
 	// ---------- modules and settings ----------

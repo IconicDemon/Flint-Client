@@ -48,6 +48,18 @@ public final class MaskAtlas {
 	private record Shape(int width, int height, int[] argb) {
 	}
 
+	/** A menu block as drawn at rest ({@link #block}): its size, edges and colours. */
+	private record BlockKey(int w, int h, int r, int b, int band, int ring, int edgeTop, int edgeLow, int fillTop, int fillBottom,
+		int light) {
+	}
+
+	/** Settled blocks, each its own small texture, the least recently drawn dropped past {@link #BLOCKS_KEPT}. */
+	private final LinkedHashMap<BlockKey, Entry> blocks = new LinkedHashMap<>(16, 0.75F, true);
+	private static final int BLOCKS_KEPT = 64;
+	/** Blocks being rasterised on a worker (a few at a time); until one is ready it draws as separate pieces, as before. */
+	private final Map<BlockKey, java.util.concurrent.CompletableFuture<int[]>> blocksPending = new HashMap<>();
+	private static final int BLOCKS_PENDING = 8;
+
 	/** A replaced texture waiting to be freed, with its size for the GPU resource count. */
 	private record Retired(Texture texture, long bytes) {
 	}
@@ -55,6 +67,22 @@ public final class MaskAtlas {
 	private static final MaskAtlas INSTANCE = new MaskAtlas();
 	private static final int MAX_WIDTH = 2048;
 
+	/**
+	 * Shapes rasterised ahead on Flint's warm-up thread ({@link #deferMissing}: a screen painted out of sight, see
+	 * {@code control.rshift.MenuRehearsal}), by packed key, until {@link #adoptPrepared} or a frame that asks for one adds it
+	 * (shapes are pure functions of their key, so one made ahead is the very one a frame would make).
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<Long, Shape> prepared = new java.util.concurrent.ConcurrentHashMap<>();
+	/** Keys being rasterised on the warm-up thread. */
+	private final java.util.Set<Long> preparing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	/** At most this many shapes wait made ahead (a bound on the memory they hold; a menu's shapes are a few dozen). */
+	private static final int PREPARED_MAX = 512;
+	/** While on (and only while the frame is silent): a shape not in the atlas isn't rasterised here; see {@link #deferMissing}. */
+	private boolean deferring;
+	/** Shapes a deferring lookup sent to the warm-up thread since {@link #deferMissing} was switched on. */
+	private int deferred;
+	/** Counts releases and GUI scale changes (everything cached went): a screen readied before one is to be readied again. */
+	private int generation;
 	private final Map<Key, Shape> shapes = new LinkedHashMap<>();
 	private final Map<Key, Entry> entries = new HashMap<>();
 	private final List<Retired> retired = new ArrayList<>();
@@ -89,6 +117,8 @@ public final class MaskAtlas {
 		freeRetired();
 		if (guiScale != scale) {
 			scale = guiScale;
+			generation++;
+			dropBlocks();
 			shapes.clear();
 			entries.clear();
 			layout.clear();
@@ -144,6 +174,9 @@ public final class MaskAtlas {
 	 * joined). The next Flint frame builds them again. Render thread.
 	 */
 	public void release() {
+		generation++;
+		prepared.clear();
+		dropBlocks();
 		// The current texture goes last, as it always has.
 		retireCurrent();
 		freeRetired();
@@ -153,6 +186,263 @@ public final class MaskAtlas {
 		layout.clear();
 		framing = false;
 		scale = -1;
+	}
+
+	// ---------- made ahead (MenuRehearsal) ----------
+
+	/**
+	 * While {@code on} (a silent frame only: {@code Frame.silent}), a shape the atlas hasn't got is not rasterised on this
+	 * thread: it is made on Flint's warm-up thread and a stand-in of its size is returned for the silent drawing, so a screen
+	 * painted out of sight costs the render thread no rasterising; {@link #adoptPrepared} adds the shapes later, a few at a
+	 * time. A block picture ({@link #block}) is made on a worker either way. Render thread.
+	 */
+	public void deferMissing(boolean on) {
+		deferring = on;
+		if (on) {
+			deferred = 0;
+		}
+	}
+
+	/** Shapes sent to the warm-up thread since deferring was switched on (0: everything the paint asked for was there). */
+	public int deferred() {
+		return deferred;
+	}
+
+	/** Releases and GUI scale changes so far: when it changes, everything a screen was readied with is gone. */
+	public int generation() {
+		return generation;
+	}
+
+	/** Whether shapes or block pictures are still being made off the render thread, or made and not yet added. */
+	public boolean pendingAhead() {
+		if (!preparing.isEmpty() || !prepared.isEmpty()) {
+			return true;
+		}
+		return !blocksPending.isEmpty();
+	}
+
+	/**
+	 * Adds shapes made ahead, and block pictures made on a worker, to the atlas until {@code budgetNanos} have gone (at least
+	 * one): what a screen's first opening would otherwise add in its own frame. Inside a Flint frame (the upload is batched to
+	 * its end, as a frame's new shapes are). Returns how many are still waiting (being made, or made and not added). Render thread.
+	 */
+	public int adoptPrepared(long budgetNanos) {
+		long start = System.nanoTime();
+		if (batching) {
+			for (var it = prepared.keySet().iterator(); it.hasNext(); ) {
+				long key = it.next();
+				if (layout.get(key) == null) {
+					add(key);
+				} else {
+					it.remove();
+				}
+				if (System.nanoTime() - start >= budgetNanos) {
+					return prepared.size() + preparing.size() + blocksPending.size();
+				}
+			}
+		}
+		for (var it = blocksPending.entrySet().iterator(); it.hasNext(); ) {
+			var pending = it.next();
+			if (!pending.getValue().isDone()) {
+				continue;
+			}
+			it.remove();
+			try {
+				adoptBlock(pending.getKey(), pending.getValue().join());
+			} catch (RuntimeException failedJob) {
+				// Made the usual way when next asked for.
+			}
+			if (System.nanoTime() - start >= budgetNanos) {
+				break;
+			}
+		}
+		return prepared.size() + preparing.size() + blocksPending.size();
+	}
+
+	/** Sends {@code key}'s shape to the warm-up thread (once), for {@link #adoptPrepared}. */
+	private void prepareAhead(long key) {
+		if (prepared.size() >= PREPARED_MAX || !preparing.add(key)) {
+			return;
+		}
+		deferred++;
+		com.flintclient.client.platform.Services.warmUp(() -> {
+			try {
+				prepared.put(key, rasterisePacked(key));
+			} catch (Throwable e) {
+				// Rasterised the usual way when a frame asks for it.
+			} finally {
+				preparing.remove(key);
+			}
+		});
+	}
+
+	/** A stand-in for {@code key}'s shape at its size, for a silent frame only (nothing samples it). */
+	private Entry standIn(long key) {
+		int a = MaskKey.a(key);
+		int w = a;
+		int h = a;
+		switch (MaskKey.kind(key)) {
+			case MaskKey.ROUND_RECT, MaskKey.RING -> h = MaskKey.b(key);
+			case MaskKey.MARK -> w = markWidth(a);
+			default -> {
+			}
+		}
+		return new Entry(current, 0, 0, w, h, Math.max(1, layout.width()), Math.max(1, layout.height()));
+	}
+
+	private void dropBlocks() {
+		blocksPending.clear(); // pictures still being made are for the old size: they are dropped when done
+		for (Entry e : blocks.values()) {
+			retired.add(new Retired(e.texture(), GpuResourceTracker.rgba8(e.width(), e.height())));
+		}
+		blocks.clear();
+	}
+
+	/**
+	 * A menu block at rest as one image, made once: what {@code MenuStyle.block} draws as up to three rounded gradients and a
+	 * ring (about 21 draws, each a GUI element Minecraft allocates and sorts every frame) composited into one picture of the
+	 * same pixels, drawn as one quad. {@code ring} &gt; 0: an outline of that colour {@code b} px wide under a see-through fill
+	 * (the fill's edge layer is then skipped); otherwise the edge gradient fills the whole block under the inset fill. The
+	 * top light is a {@code band} px gradient from {@code light} to clear, inset like the fill.
+	 */
+	public @Nullable Entry block(int w, int h, int r, int b, int band, int ring, int edgeTop, int edgeLow, int fillTop, int fillBottom,
+		int light) {
+		BlockKey key = new BlockKey(w, h, r, b, band, ring, edgeTop, edgeLow, fillTop, fillBottom, light);
+		Entry e = blocks.get(key);
+		if (e != null) {
+			return e;
+		}
+		// Made on a worker (a big block is a few milliseconds of arithmetic: a menu's first opening made dozens on the render
+		// thread); null until it is ready, and the caller draws the block as before meanwhile.
+		java.util.concurrent.CompletableFuture<int[]> pending = blocksPending.get(key);
+		if (pending == null) {
+			if (blocksPending.size() < BLOCKS_PENDING) {
+				java.util.concurrent.CompletableFuture<int[]> job = new java.util.concurrent.CompletableFuture<>();
+				blocksPending.put(key, job);
+				com.flintclient.client.platform.Services.background(() -> {
+					try {
+						job.complete(blockPixels(key));
+					} catch (Throwable t) {
+						job.completeExceptionally(t);
+					}
+				});
+			}
+			return null;
+		}
+		if (!pending.isDone()) {
+			return null;
+		}
+		blocksPending.remove(key);
+		int[] argb;
+		try {
+			argb = pending.join();
+		} catch (RuntimeException failedJob) {
+			return null;
+		}
+		return adoptBlock(key, argb);
+	}
+
+	/** A finished block picture into a texture of its own, kept with the settled blocks. */
+	private Entry adoptBlock(BlockKey key, int[] argb) {
+		int w = key.w();
+		int h = key.h();
+		AtlasImage image = new AtlasImage(w, h);
+		for (int py = 0; py < h; py++) {
+			for (int px = 0; px < w; px++) {
+				int c = argb[py * w + px];
+				if (c != 0) {
+					image.setPixel(px, py, c);
+				}
+			}
+		}
+		Texture texture = image.register("dynamic/mask_block_" + (++version));
+		image.upload(0, h);
+		GpuResourceTracker.get().register(GpuResourceTracker.Kind.ATLAS, GpuResourceTracker.rgba8(w, h));
+		Entry e = new Entry(texture, 0, 0, w, h, w, h);
+		blocks.put(key, e);
+		if (blocks.size() > BLOCKS_KEPT) {
+			var eldest = blocks.entrySet().iterator();
+			Entry gone = eldest.next().getValue();
+			eldest.remove();
+			// Draws collected this frame may still use it: freed at the next frame's start, as replaced atlases are.
+			retired.add(new Retired(gone.texture(), GpuResourceTracker.rgba8(gone.width(), gone.height())));
+		}
+		return e;
+	}
+
+	/** The block's pixels: each layer as the GPU blends it (source over), composited in order (straight alpha out). */
+	private static int[] blockPixels(BlockKey k) {
+		int w = k.w;
+		int h = k.h;
+		float[] rr = new float[w * h];
+		float[] gg = new float[w * h];
+		float[] bb = new float[w * h];
+		float[] aa = new float[w * h];
+		int r = Math.max(0, Math.min(k.r, Math.min(w, h) / 2));
+		if (k.ring != 0) {
+			// The outline (Canvas.ring's mask: the outer rounded rectangle less the inner one).
+			for (int py = 0; py < h; py++) {
+				for (int px = 0; px < w; px++) {
+					float outer = Sdf.coverage(roundRectDistance(px + 0.5F, py + 0.5F, w, h, r));
+					float inner = Sdf.coverage(roundRectDistance(px + 0.5F - k.b, py + 0.5F - k.b, w - 2 * k.b, h - 2 * k.b, Math.max(0, r - k.b)));
+					over(rr, gg, bb, aa, py * w + px, k.ring, Math.max(0, outer - inner));
+				}
+			}
+		} else {
+			layer(rr, gg, bb, aa, w, 0, 0, w, h, r, k.edgeTop, k.edgeLow);
+		}
+		int ib = k.b;
+		int ir = Math.max(0, r - ib);
+		layer(rr, gg, bb, aa, w, ib, ib, w - 2 * ib, h - 2 * ib, ir, k.fillTop, k.fillBottom);
+		if (k.band > 0) {
+			layer(rr, gg, bb, aa, w, ib, ib, w - 2 * ib, k.band, ir, k.light, k.light & 0x00FFFFFF);
+		}
+		int[] out = new int[w * h];
+		for (int i = 0; i < out.length; i++) {
+			float a = aa[i];
+			if (a <= 0.0F) {
+				continue;
+			}
+			out[i] = (Math.round(a * 255) << 24) | (Math.round(rr[i] / a * 255) << 16) | (Math.round(gg[i] / a * 255) << 8)
+				| Math.round(bb[i] / a * 255);
+		}
+		return out;
+	}
+
+	/**
+	 * One rounded vertical gradient (Canvas.roundGradient: the middle and sides as gradients, each corner one colour at its
+	 * middle height, rounded by the same coverage as the corner masks) over the pixels so far, premultiplied.
+	 */
+	private static void layer(float[] rr, float[] gg, float[] bb, float[] aa, int stride, int x0, int y0, int w, int h, int r,
+		int top, int bottom) {
+		if (w <= 0 || h <= 0) {
+			return;
+		}
+		r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+		int cornerTop = Palette.lerp(top, bottom, r / 2.0F / h);
+		int cornerBottom = Palette.lerp(top, bottom, (h - r / 2.0F) / h);
+		for (int py = 0; py < h; py++) {
+			int row = Palette.lerp(top, bottom, (py + 0.5F) / h);
+			for (int px = 0; px < w; px++) {
+				boolean cornerX = px < r || px >= w - r;
+				boolean cornerY = py < r || py >= h - r;
+				int color = cornerX && cornerY ? (py < r ? cornerTop : cornerBottom) : row;
+				float coverage = cornerX && cornerY ? Sdf.coverage(roundRectDistance(px + 0.5F, py + 0.5F, w, h, r)) : 1.0F;
+				over(rr, gg, bb, aa, (y0 + py) * stride + x0 + px, color, coverage);
+			}
+		}
+	}
+
+	private static void over(float[] rr, float[] gg, float[] bb, float[] aa, int i, int argb, float coverage) {
+		float a = (argb >>> 24) / 255.0F * coverage;
+		if (a <= 0.0F) {
+			return;
+		}
+		float keep = 1 - a;
+		rr[i] = ((argb >> 16) & 255) / 255.0F * a + rr[i] * keep;
+		gg[i] = ((argb >> 8) & 255) / 255.0F * a + gg[i] * keep;
+		bb[i] = (argb & 255) / 255.0F * a + bb[i] * keep;
+		aa[i] = a + aa[i] * keep;
 	}
 
 	/** A quarter disc of radius {@code radius} px (the top-left corner of a rounded rectangle). */
@@ -307,11 +597,21 @@ public final class MaskAtlas {
 
 	private Entry find(long key) {
 		AtlasLayout.Slot slot = layout.get(key);
-		return slot != null ? slot.entry : add(key);
+		if (slot != null) {
+			return slot.entry;
+		}
+		if (deferring && !prepared.containsKey(key) && com.flintclient.client.platform.Frame.silent()) {
+			prepareAhead(key);
+			return standIn(key);
+		}
+		return add(key);
 	}
 
 	private Entry add(long key) {
-		Shape shape = rasterisePacked(key);
+		Shape shape = prepared.remove(key);
+		if (shape == null) {
+			shape = rasterisePacked(key);
+		}
 		// Rows written this frame but not uploaded yet: the current texture still needs them if it's replaced.
 		int pendingTop = layout.dirtyTop();
 		int pendingBottom = layout.dirtyBottom();

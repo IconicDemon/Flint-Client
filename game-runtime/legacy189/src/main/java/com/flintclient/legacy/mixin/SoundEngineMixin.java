@@ -27,4 +27,23 @@ abstract class SoundEngineMixin {
 			Subtitles.heard(sound, manager.get(sound.getLocation()));
 		}
 	}
+
+	/** Better Sounds: each sound's volume (as it starts and as a moving sound updates) times its category's and its own share. */
+	@Inject(method = "getVolume(Lnet/minecraft/client/sound/instance/SoundInstance;Lnet/minecraft/client/sound/Sound;Lnet/minecraft/client/sound/SoundCategory;)F",
+		at = @At("RETURN"), cancellable = true)
+	private void flint$betterSounds(SoundInstance sound, net.minecraft.client.sound.Sound entry, net.minecraft.client.sound.SoundCategory category,
+		org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
+		if (sound == null || !com.flintclient.legacy.Flint.ready()) {
+			return;
+		}
+		com.flintclient.legacy.mods.BetterSounds mod = com.flintclient.legacy.Flint.modules().betterSounds;
+		try {
+			float k = mod.factor(String.valueOf(sound.getLocation()));
+			if (k != 1) {
+				cir.setReturnValue(cir.getReturnValueF() * k);
+			}
+		} catch (RuntimeException | LinkageError e) {
+			com.flintclient.legacy.Flint.fault(mod, e);
+		}
+	}
 }

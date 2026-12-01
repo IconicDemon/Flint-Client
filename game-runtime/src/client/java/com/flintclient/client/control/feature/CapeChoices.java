@@ -30,14 +30,18 @@ public final class CapeChoices {
 	/** Notes waiting beyond this are dropped (nobody takes them: Store capes are off or failed). */
 	static final int MAX_NOTES = 32;
 
-	sealed interface Note permits Chose, Settled, Seen {
+	sealed interface Note permits Chose, Settled, Released, Seen {
 	}
 
 	/** {@code sha256} null: None (no Flint cape). {@code image}: the cape's texture, or null when it isn't known yet. */
-	record Chose(UUID player, long serial, @Nullable String sha256, CapePng.@Nullable Image image) implements Note {
+	record Chose(UUID player, long serial, @Nullable String sha256, CapePng.@Nullable Image image,
+		com.flintclient.client.control.store.@Nullable CapeAnimation animation) implements Note {
 	}
 
 	record Settled(UUID player, long serial, boolean accepted) implements Note {
+	}
+
+	record Released(UUID player, long serial) implements Note {
 	}
 
 	record Seen(String sha256, byte[] png) implements Note {
@@ -56,9 +60,26 @@ public final class CapeChoices {
 	 * yet), or None ({@code sha256} null). Answers the pick's serial, for {@link #settled}.
 	 */
 	public static long choose(UUID player, @Nullable String sha256, CapePng.@Nullable Image image) {
+		return choose(player, sha256, image, null);
+	}
+
+	/**
+	 * {@link #choose(UUID, String, CapePng.Image)} of an animated cape: {@code animation} its manifest as the Store gave it (null:
+	 * a still cape), so it plays on you at once, from the strips the window played (the very texture its preview shows).
+	 */
+	public static long choose(UUID player, @Nullable String sha256, CapePng.@Nullable Image image,
+		com.flintclient.client.control.store.@Nullable CapeAnimation animation) {
 		long serial = SERIAL.incrementAndGet();
-		post(new Chose(player, serial, sha256, image));
+		post(new Chose(player, serial, sha256, image, sha256 == null ? null : animation));
 		return serial;
+	}
+
+	/**
+	 * The pick {@code serial} is over, accepted or refused (the launcher cleared its handoff's {@code wearing}): it stays until
+	 * the Store's public answer to a lookup asked from now on (asked at once, past any cache), which then stands whatever it says.
+	 */
+	public static void released(UUID player, long serial) {
+		post(new Released(player, serial));
 	}
 
 	/** The Store accepted ({@code accepted}) or refused the pick {@code serial}. */

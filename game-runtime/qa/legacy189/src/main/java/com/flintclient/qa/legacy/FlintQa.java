@@ -47,7 +47,11 @@ import org.lwjgl.input.Keyboard;
  * (the multiplayer list's status ping), await-signal NAME [S] (waits for <out>/signal-NAME.done, written from outside), quit.
  */
 public final class FlintQa implements ClientModInitializer {
-	public static final boolean ENABLED = System.getProperty("flintqa.script") != null;
+	/** A game the launcher restarted (Restart now) runs its own tour (flintqa.standbyScript / flintqa.standbyOut), as on 26.x. */
+	private static final boolean STANDBY = System.getenv("FLINT_SWAP_STANDBY") != null;
+	private static final String SCRIPT = STANDBY && System.getProperty("flintqa.standbyScript") != null ? System.getProperty("flintqa.standbyScript") : System.getProperty("flintqa.script");
+	private static final String OUT = STANDBY && System.getProperty("flintqa.standbyOut") != null ? System.getProperty("flintqa.standbyOut") : System.getProperty("flintqa.out", ".");
+	public static final boolean ENABLED = SCRIPT != null;
 	private static final Logger LOG = LogManager.getLogger("FlintQA");
 	private static final List<String[]> STEPS = new ArrayList<String[]>();
 	/** Steps that need the world in view, not a menu. */
@@ -98,9 +102,9 @@ public final class FlintQa implements ClientModInitializer {
 			return;
 		}
 		try {
-			out = new File(System.getProperty("flintqa.out", "."));
+			out = new File(OUT);
 			new File(out, "screenshots").mkdirs();
-			for (String line : Files.readAllLines(new File(System.getProperty("flintqa.script")).toPath(), StandardCharsets.UTF_8)) {
+			for (String line : Files.readAllLines(new File(SCRIPT).toPath(), StandardCharsets.UTF_8)) {
 				String t = line.trim();
 				if (!t.isEmpty() && !t.startsWith("#")) {
 					STEPS.add(t.split("\\s+"));
@@ -114,6 +118,11 @@ public final class FlintQa implements ClientModInitializer {
 
 	static void log(String text) {
 		LOG.info("QA " + text);
+	}
+
+	/** A screenshot named {@code name} into the run's screenshots (the audit sweep's, QaSweep189). */
+	static void shotNamed(Minecraft mc, String name) {
+		Screenshot.take(out, name + ".png", mc.width, mc.height, mc.getRenderTarget());
 	}
 
 	/** A failure the crash sweep logged itself (QaSweep189), counted in "QA DONE failures=N". */
@@ -319,6 +328,12 @@ public final class FlintQa implements ClientModInitializer {
 		} else if (op.equals("shot")) {
 			Screenshot.take(out, c[1] + ".png", mc.width, mc.height, mc.getRenderTarget());
 			log("shot " + c[1] + " screen=" + name(screen) + " gui=" + new Window(mc).getScale() + " win=" + mc.width + "x" + mc.height);
+		} else if (op.equals("connect")) {
+			// connect HOST:PORT: joins a server as the server list does (Minecraft's connecting screen, then downloading terrain).
+			mc.openScreen(new net.minecraft.client.gui.screen.menu.multiplayer.ConnectScreen(
+				screen != null ? screen : new net.minecraft.client.gui.screen.menu.TitleScreen(), mc,
+				new net.minecraft.client.options.ServerListEntry("QA", c[1], false)));
+			log("connect " + c[1]);
 		} else if (op.equals("screen")) {
 			log("screen=" + name(screen));
 		} else if (op.equals("expect-screen")) {
@@ -342,6 +357,19 @@ public final class FlintQa implements ClientModInitializer {
 			worldJoined = false;
 			mc.startGame(c[1], c[1], settings);
 			log("creating world " + c[1]);
+		} else if (op.equals("open-world")) {
+			// open-world NAME: a saved world again (its folder name), as Singleplayer's Play does (wait-world logs how long it took).
+			worldStart = System.nanoTime();
+			worldJoined = false;
+			mc.startGame(c[1], c[1], null);
+			log("opening world " + c[1]);
+		} else if (op.equals("connect")) {
+			// connect host:port: joins a server as the server list does (wait-world logs how long joining took, from here).
+			worldStart = System.nanoTime();
+			worldJoined = false;
+			mc.openScreen(new net.minecraft.client.gui.screen.menu.multiplayer.ConnectScreen(new net.minecraft.client.gui.screen.menu.TitleScreen(), mc,
+				new net.minecraft.client.options.ServerListEntry("QA", c[1], false)));
+			log("connecting to " + c[1]);
 		} else if (op.equals("wait-world")) {
 			double settle = c.length > 2 ? Double.parseDouble(c[2]) : 3;
 			if (mc.world != null && mc.player != null && screen == null) {
@@ -381,6 +409,20 @@ public final class FlintQa implements ClientModInitializer {
 			String text = rest(c, 1);
 			for (int i = 0; i < text.length(); i++) {
 				((ScreenAccessor) screen).flintqa$keyPressed(text.charAt(i), 0);
+			}
+		} else if (op.equals("move-guest")) {
+			// move-guest N: the pointer over the shown Flint screen's hosted mod button N (its middle); "click" then presses there
+			// through the screen's own mouseClicked, as 1.8.9's mouse handling does.
+			double[] at = (double[]) Class.forName("com.flintclient.client.platform.HostScreen").getMethod("qaGuestPoint", int.class)
+				.invoke(null, Integer.parseInt(c[1]));
+			if (at == null) {
+				fail("move-guest " + c[1] + ": no such guest on " + (screen == null ? "no screen" : screen.getClass().getSimpleName()));
+			} else {
+				Window window = new Window(mc);
+				int px = (int) Math.round(at[0] * mc.width / window.getWidth());
+				int py = (int) Math.round(at[1] * mc.height / window.getHeight());
+				moveTo(px, py);
+				log("move-guest " + c[1] + " at " + Math.round(at[0]) + "," + Math.round(at[1]) + " gui (" + px + "," + py + " px)");
 			}
 		} else if (op.equals("move")) {
 			moveTo(Integer.parseInt(c[1]), Integer.parseInt(c[2]));
@@ -672,8 +714,20 @@ public final class FlintQa implements ClientModInitializer {
 			long counted = frames - (fpsFrames - 1);
 			fpsFrames = 0;
 			log(String.format(java.util.Locale.ROOT, "FPS %s avg=%.1f frames=%d seconds=%.2f", c[2], counted / elapsed, counted, elapsed));
+		} else if (op.equals("fov")) {
+			// fov DEGREES (30 to 110): the field of view, so a cape is seen larger or smaller from the same third-person camera.
+			mc.options.fov = Float.parseFloat(c[1]);
+			log("fov " + c[1]);
 		} else if (op.equals("perspective")) {
 			mc.options.perspective = Integer.parseInt(c[1]);
+		} else if (op.equals("window")) {
+			// window W H: the game window resized to W × H (LWJGL 2's display mode; Minecraft lays out again on its next frame).
+			try {
+				org.lwjgl.opengl.Display.setDisplayMode(new org.lwjgl.opengl.DisplayMode(Integer.parseInt(c[1]), Integer.parseInt(c[2])));
+			} catch (Exception e) {
+				fail("window " + c[1] + "x" + c[2] + ": " + e);
+			}
+			log("window asked " + c[1] + "x" + c[2] + " -> display " + org.lwjgl.opengl.Display.getWidth() + "x" + org.lwjgl.opengl.Display.getHeight());
 		} else if (op.equals("gui-scale")) {
 			mc.options.guiScale = Integer.parseInt(c[1]);
 			if (screen != null) {
@@ -743,6 +797,17 @@ public final class FlintQa implements ClientModInitializer {
 				fail("no module " + c[1]);
 			} else if (op.equals("mod")) {
 				log("mod " + c[1] + " " + c[2] + " -> " + module.getClass().getMethod("setEnabled", boolean.class).invoke(module, c[2].equals("on")));
+			} else if (c[2].startsWith("look.")) {
+				// set MODULE look.FIELD VALUE: the module's own HUD look ("#RRGGBB" for a colour, a number, true/false).
+				Class<?> appearance = Class.forName("com.flintclient.client.control.model.Appearance");
+				Class<?> descriptorType = Class.forName("com.flintclient.client.control.model.SettingDescriptor");
+				Object field = appearance.getMethod("field", String.class).invoke(null, c[2].substring(5));
+				String v = rest(c, 3);
+				Object value = v.startsWith("#") ? (Object) Integer.valueOf(Integer.parseInt(v.substring(1), 16)) : v.equals("true") || v.equals("false")
+					? (Object) Boolean.valueOf(v) : (Object) Integer.valueOf(v);
+				Object next = appearance.getMethod("with", descriptorType, Object.class).invoke(module.getClass().getMethod("appearance").invoke(module),
+					field, value);
+				log("set " + c[1] + "/" + c[2] + " " + v + " -> " + module.getClass().getMethod("setAppearance", appearance).invoke(module, next));
 			} else {
 				Object descriptor = module.getClass().getMethod("descriptor").invoke(module);
 				Object setting = descriptor.getClass().getMethod("setting", String.class).invoke(descriptor, c[2]);

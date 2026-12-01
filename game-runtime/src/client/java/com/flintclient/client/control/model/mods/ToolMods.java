@@ -46,6 +46,27 @@ public final class ToolMods {
 			KeySetting.NONE);
 		public static final BoolSetting NO_HEALTH_FLASH = new BoolSetting("disableHealthFlashing", "Disable health flashing",
 			"Your hearts don't flash when you're hit or heal", false);
+		// ---- 1.7 / 1.8 PvP: how 1.7 and 1.8 showed your held items, for the modern versions (1.8.9 already is 1.8). Visual only.
+		public static final OptionSetting LEGACY_PRESET = new OptionSetting("legacyPreset", "Apply preset",
+			"Sets every 1.7 / 1.8 option below (and Armor hurt color) to how that version looked; applied at once", 0, "none", "Choose…",
+			"modern", "Modern", "v1_8", "1.8", "v1_7", "1.7");
+		public static final OptionSetting HELD_POSITION = new OptionSetting("legacyHeldPosition", "Held item position",
+			"Where held items sit in first person: 1.8 holds swords, tools and flat items as modern does but rods higher, 1.7 holds them smaller and more upright",
+			0, "modern", "Modern", "v1_8", "1.8", "v1_7", "1.7");
+		public static final OptionSetting SWORD_BLOCKING = new OptionSetting("legacySwordBlocking", "Sword blocking",
+			"Holding use with a sword (and no shield in the other hand) shows the old blocking pose; with 1.7 your swings still play over it "
+				+ "(block-hitting). Only how it looks: nothing is sent to the server",
+			0, "off", "Off", "v1_8", "1.8", "v1_7", "1.7 block-hit");
+		public static final OptionSetting SNEAK = new OptionSetting("legacySneak", "Sneak camera",
+			"How far and how fast your view drops when you sneak: 1.8 eases down a little (to 1.54 blocks), 1.7 drops there at once. "
+				+ "Only your view moves; your hitbox and reach stay as the server has them",
+			0, "modern", "Modern", "v1_8", "1.8", "v1_7", "1.7");
+		public static final BoolSetting OLD_REEQUIP = new BoolSetting("legacyReequip", "Old item swap",
+			"Your held item only dips when you switch to another item, as in 1.7 and 1.8: not after each hit (the attack cooldown) "
+				+ "or when its durability changes", false);
+		public static final BoolSetting THROWN_AT_ONCE = new BoolSetting("legacyThrownAtOnce", "Show thrown items at once",
+			"Your pearls, snowballs, eggs and potions show from the moment they leave your hand, as in 1.7 and 1.8 (Minecraft hides "
+				+ "a thrown item for its first 2 ticks near your view)", false);
 		// ---- Not Enough Animations (tr7zw): every option of its settings screen and its item lists, with its defaults. Flint's
 		// own code (its licence lets the behaviour be followed, not the code reused).
 		public static final BoolSetting MAP = new BoolSetting("enableInWorldMapRendering", "In-world map rendering",
@@ -143,11 +164,22 @@ public final class ToolMods {
 		public static final BoolSetting NARUTO = new BoolSetting("narutoRunning", "Naruto running", "Arms trail behind you while sprinting", false);
 		public static final BoolSetting HUGGING = new BoolSetting("huggingAnimation", "Simple hugging animation",
 			"Crouch facing a crouching player to hug them", false);
+		public static final BoolSetting WAVY_ARMS = new BoolSetting("wavyArms", "Wavy arms", "Every player's arms wave about, out of step", false);
+		public static final BoolSetting UPSIDE_DOWN = new BoolSetting("upsideDownPlayers", "Upside-down players",
+			"Every player is drawn upside down, as one named Dinnerbone is (only for you)", false);
+		public static final BoolSetting NO_CAPE_LEAN = new BoolSetting("disableCapeLean", "No cape lean",
+			"Capes hang straight down instead of leaning out as players move", false);
+		public static final BoolSetting NO_CAPE_SWING = new BoolSetting("disableCapeSwing", "No cape swing",
+			"Capes don't swing with each step or fly up with a fall", false);
+		public static final BoolSetting UPSIDE_DOWN_MOBS = new BoolSetting("upsideDownMobs", "Upside-down mobs",
+			"Every mob is drawn upside down too (only for you)", false);
 		public static final BoolSetting FALLING = new BoolSetting("fallingAnimation", "Falling animation", "Arms and legs flail in a long fall",
 			false);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Animations", "Tweak hurt, swing and item animations")
 			.keywords("animation", "hurt", "swing", "damage color", "particles", "flash", "notenoughanimations", "nea", "ladder", "eat", "map",
-				"boat", "horse", "crawl", "lantern", "rotation lock").icon(IconId.GAUGE).category(Category.VISUAL)
+				"boat", "horse", "crawl", "lantern", "rotation lock", "1.7", "1.8",
+				"old animations", "block hit", "blockhit", "sword block", "legacy").icon(IconId.GAUGE).category(Category.VISUAL)
+			.section("1.7 / 1.8 PvP", LEGACY_PRESET, HELD_POSITION, SWORD_BLOCKING, SNEAK, OLD_REEQUIP, THROWN_AT_ONCE)
 			.section("Hurt Animation", NO_HIT_DIRECTION).section("Damage Color", CUSTOM_DAMAGE, DAMAGE_COLOR, DAMAGE_STRENGTH)
 			.section("General", NO_POTION_PARTICLES, POTION_KEY, ARMOR_HURT, ARMOR_KEY, NO_HEALTH_FLASH)
 			.section("Animations", MAP, LADDER, LADDER_ROTATE, LADDER_AMPLIFIER, LADDER_HEIGHT, LADDER_SPEED, CRAWLING, EAT_DRINK, BOAT, HORSE,
@@ -158,7 +190,7 @@ public final class ToolMods {
 			.section("Hold Up", HOLD_UP_MODE, LANTERNS, HOLD_UP_OFFSET, HOLD_UP_TARGET, HOLD_UP_CAMERA_OFFSET, HOLD_UP_SELF, HOLDING_ITEMS,
 				LANTERN_ITEMS)
 			.section("Fixes", ELYTRA, NO_SLEEP_ITEMS, NO_SLEEP_MOVEMENT, OFFHAND_HIDING, MAP_ITEMS, BOW_ITEMS)
-			.section("Fun", NARUTO, HUGGING).section("Unfinished", FALLING)
+			.section("Cape", NO_CAPE_LEAN, NO_CAPE_SWING).section("Fun", NARUTO, HUGGING, WAVY_ARMS, UPSIDE_DOWN, UPSIDE_DOWN_MOBS).section("Unfinished", FALLING)
 			.needs(Requirement.WORLD).note("The hurt camera, the damage vignette and flat items are their own mods: Hurt Cam, Damage Tint and 2D Items; "
 				+ "your swing speed, eating and re-equip are Item Customizer's. "
 				+ "The player animations are Not Enough Animations': on every player you see, you in third person and in the inventory.")

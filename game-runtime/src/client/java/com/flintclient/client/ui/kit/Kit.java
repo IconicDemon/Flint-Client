@@ -1,7 +1,6 @@
 package com.flintclient.client.ui.kit;
 
 import com.flintclient.client.platform.Keys;
-import com.flintclient.client.platform.Services;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Palette;
 import com.flintclient.client.ui.Motion;
@@ -79,9 +78,12 @@ public final class Kit {
 		c.ring(x0, y0, x1 - x0, y1 - y0, c.px(radius + g), width, Palette.withAlpha(Tokens.ACCENT, amount));
 	}
 
-	/** The click Minecraft's own buttons make. */
+	/**
+	 * Flint's menus make no click when a control is pressed (owner, 11-29: Minecraft's button click on every press was too
+	 * much, and it ignored Flint's own sound setting). Kept as the one place a press would sound, so nothing calls the
+	 * game's click directly.
+	 */
 	public static void clickSound() {
-		Services.playClick();
 	}
 
 	/**

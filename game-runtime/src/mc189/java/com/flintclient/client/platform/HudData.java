@@ -14,7 +14,6 @@ import com.flintclient.legacy.mixin.GameGuiAccessor;
 import com.flintclient.legacy.mods.Combat;
 import com.flintclient.legacy.mods.ItemCounter;
 import com.flintclient.legacy.shared.KeyNames189;
-import java.util.Collections;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.living.player.LocalClientPlayerEntity;
@@ -40,6 +39,9 @@ public final class HudData {
 	public static final int OVERWORLD = 0;
 	public static final int NETHER = 1;
 	public static final int OTHER = 2;
+	public static final int CLEAR = 0;
+	public static final int RAIN = 1;
+	public static final int THUNDER = 2;
 	public static final int ARROWS = 0;
 	public static final int GOLDEN_APPLES = 1;
 	public static final int PEARLS = 2;
@@ -184,11 +186,11 @@ public final class HudData {
 	}
 
 	public static int guiWidth() {
-		return (int) Math.ceil(mc().width / (double) Frame.windowGuiScale());
+		return Frame.windowGuiWidth();
 	}
 
 	public static int guiHeight() {
-		return (int) Math.ceil(mc().height / (double) Frame.windowGuiScale());
+		return Frame.windowGuiHeight();
 	}
 
 	public static double guiScale() {
@@ -272,8 +274,9 @@ public final class HudData {
 		return mc.isIntegratedServerRunning() ? "Singleplayer" : null;
 	}
 
+	/** The horse ridden (else, when {@code looking}, the one under the crosshair): the Horse Stats backend's. */
 	public static boolean horse(boolean looking, double[] out) {
-		return false;
+		return com.flintclient.legacy.mods.HorseStats.read(looking, out);
 	}
 
 	public static @Nullable String biome() {
@@ -319,6 +322,77 @@ public final class HudData {
 			loadedChunks = n;
 		}
 		return loadedChunks;
+	}
+
+	/** 0 clear, 1 rain, 2 thunder, or -1 outside a world. */
+	public static int weather() {
+		ClientWorld world = mc().world;
+		if (world == null) {
+			return -1;
+		}
+		return world.isThundering() ? THUNDER : world.isRaining() ? RAIN : CLEAR;
+	}
+
+	/** How many entities the world holds, or -1 outside a world. */
+	public static int entityCount() {
+		ClientWorld world = mc().world;
+		return world == null ? -1 : world.entities.size();
+	}
+
+	private static final Object[] ENDER = new Object[27];
+	private static boolean enderKnown;
+	private static int enderConnection;
+	private static long enderReadAt;
+
+	/** The ender chest's slots as last seen open on this connection, into {@code out}; false until it has been opened. */
+	public static boolean enderChest(Object[] out) {
+		Minecraft mc = mc();
+		Object connection = mc.getNetworkHandler();
+		int id = connection == null ? 0 : System.identityHashCode(connection);
+		if (id != enderConnection) {
+			enderConnection = id;
+			enderKnown = false;
+			java.util.Arrays.fill(ENDER, null);
+		}
+		if (connection != null && mc.screen instanceof net.minecraft.client.gui.screen.game.inventory.ChestScreen) {
+			net.minecraft.inventory.Inventory items = ((com.flintclient.legacy.mixin.ChestScreenAccessor) mc.screen).flint$inventory();
+			// 1.8.9 names a server's window with the title's text in your language (or the key itself, before it is translated).
+			String name = items == null ? null : items.getName();
+			if (name != null && (name.equals("container.enderchest") || name.equals(I18n.translate("container.enderchest")))) {
+				long now = System.nanoTime();
+				if (!enderKnown || now - enderReadAt > 250_000_000L) {
+					enderReadAt = now;
+					for (int i = 0; i < ENDER.length; i++) {
+						net.minecraft.item.ItemStack stack = i < items.getSize() ? items.getItem(i) : null;
+						ENDER[i] = stack == null ? null : stack.copy();
+					}
+					enderKnown = true;
+				}
+			}
+		}
+		if (!enderKnown) {
+			return false;
+		}
+		System.arraycopy(ENDER, 0, out, 0, Math.min(out.length, ENDER.length));
+		return true;
+	}
+
+	/** Free blocks over the player's head up to the first block you'd bump into within {@code range}, or -1 for none. */
+	public static int blocksAbove(int range) {
+		ClientWorld world = mc().world;
+		LocalClientPlayerEntity p = p();
+		if (world == null || p == null) {
+			return -1;
+		}
+		int x = (int) Math.floor(p.x);
+		int z = (int) Math.floor(p.z);
+		int head = (int) Math.floor(p.y + p.height - 1.0E-4) + 1;
+		for (int i = 0; i < range; i++) {
+			if (world.getBlockState(new BlockPos(x, head + i, z)).getBlock().getMaterial().blocksMovement()) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	public static int dimension() {
@@ -448,26 +522,30 @@ public final class HudData {
 		return 0;
 	}
 
-	// ---------- under the crosshair, in hand: not on 1.8.9 ----------
+	// ---------- under the crosshair, in hand ----------
 
+	/** The block Minecraft outlines (the Block Indicator backend's), or null. */
 	public static HudLooks.@Nullable Block block() {
-		return null;
+		return com.flintclient.legacy.mods.BlockIndicator.look();
 	}
 
+	/** The mob looked at within {@code range} blocks (the Damage Indicator backend's), or null. */
 	public static HudLooks.@Nullable Target target(int range) {
-		return null;
+		return com.flintclient.legacy.mods.DamageIndicator.look(range);
 	}
 
+	/** The item just taken in hand (the Item Info backend's), or null. */
 	public static HudLooks.@Nullable Held held() {
-		return null;
+		return com.flintclient.legacy.mods.ItemInfo.look();
 	}
 
+	/** Jump Reset's last result in ticks and when it was (the Jump Reset backend's; 0: none yet). */
 	public static int jumpResult() {
-		return 0;
+		return com.flintclient.legacy.mods.JumpReset.result();
 	}
 
 	public static long jumpResultAt() {
-		return 0;
+		return com.flintclient.legacy.mods.JumpReset.resultAt();
 	}
 
 	public static float viewYaw() {
@@ -499,8 +577,9 @@ public final class HudData {
 		return 0;
 	}
 
+	/** Pack Display's pack: the top selected pack of your own (the Pack Display backend's), or null. */
 	public static HudLooks.@Nullable Pack topPack() {
-		return null;
+		return com.flintclient.legacy.mods.PackDisplay.top();
 	}
 
 	// ---------- the original mods' readings ----------
@@ -518,17 +597,18 @@ public final class HudData {
 		return elapsed > state.decimal(HudMods.ReachDisplay.RESET_AFTER) ? 0.0 : reach;
 	}
 
+	/** Playtime's statistic in ticks (the Playtime backend's), or -1 before there is one. */
 	public static int playTimeTicks() {
-		return -1;
+		return com.flintclient.legacy.mods.Playtime.ticks();
 	}
 
 	public static String statTime(int ticks) {
-		double hours = ticks / 20.0 / 3600.0;
-		return String.format(java.util.Locale.ROOT, "%.2f h", hours);
+		return com.flintclient.legacy.mods.Playtime.format(ticks);
 	}
 
+	/** Potion Counter's rows (the Potion Counter backend's). */
 	public static List<HudLooks.PotionRow> potions(ModuleState state) {
-		return Collections.emptyList();
+		return com.flintclient.legacy.mods.PotionCounter.rows(state);
 	}
 
 	/** Whether the action bar shows a message right now. */

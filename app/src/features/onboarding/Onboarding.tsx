@@ -116,7 +116,6 @@ export function Onboarding({ initial, onDone }: { initial: Persisted; onDone: ()
   const scrolls = useRef<Record<number, number>>({});
   const restoreScroll = useRef(false);
   const go = (next: number) => {
-    sound.play("nav");
     scrolls.current[step] = mainRef.current?.scrollTop ?? 0;
     restoreScroll.current = next < step || (next === REVIEW && returnToReview);
     setDirection(next > step ? 1 : -1);
@@ -306,7 +305,7 @@ export function Onboarding({ initial, onDone }: { initial: Persisted; onDone: ()
               </Button>
             )}
             {current === "review" ? (
-              <Button variant="primary" size="lg" onClick={next} disabled={!canContinue} silent>
+              <Button variant="primary" size="lg" onClick={next} disabled={!canContinue}>
                 {t("onboarding.footer.setUp")}
               </Button>
             ) : current === "path" && answers.path === "skip" ? (
@@ -536,7 +535,15 @@ function Setup({
       mark("prefs");
 
       begin("profile");
-      const existing = meta.current.profileId ? (await api.profiles()).profiles.find((p) => p.id === meta.current.profileId) : undefined;
+      const earlier = meta.current.profileId ? (await api.profiles()).profiles.find((p) => p.id === meta.current.profileId) : undefined;
+      // A setup that was paused or failed made its profile already; reused only while the version and loader are still the
+      // ones picked. After Back to Review → another version, the half-made profile (this setup's own, never played) goes,
+      // and the mods are resolved again for the new one.
+      const existing = earlier && earlier.gameVersion === answers.version && earlier.loader === loader ? earlier : undefined;
+      if (earlier && !existing) {
+        meta.current.modsInstalled = false;
+        await api.deleteProfile(earlier.id, true).catch(() => {});
+      }
       const profile = existing ?? (await api.createProfile(answers.profileName.trim(), answers.version, loader, true));
       if (existing && existing.name !== answers.profileName.trim()) await api.renameProfile(existing.id, answers.profileName.trim());
       meta.current.profileId = profile.id;

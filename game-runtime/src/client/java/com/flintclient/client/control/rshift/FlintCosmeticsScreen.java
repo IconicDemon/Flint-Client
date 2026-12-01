@@ -80,15 +80,33 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 	private final @Nullable CosmeticsPage page;
 	private final @Nullable WardrobePage wardrobe;
 
+	/** The Store screen rather than Cosmetics. */
+	private final boolean store;
+
 	public FlintCosmeticsScreen(@Nullable Object parent) {
-		super("Cosmetics", parent, wardrobe() ? 1500 : 1240, wardrobe() ? 840 : 680);
-		if (wardrobe()) {
+		this(parent, false);
+	}
+
+	private FlintCosmeticsScreen(@Nullable Object parent, boolean store) {
+		super(store ? "Flint Store" : "Cosmetics", parent, wardrobe() || store ? 1500 : 1240, wardrobe() || store ? 840 : 680);
+		this.store = store;
+		if (wardrobe() || store) {
 			page = null;
-			wardrobe = new WardrobePage(this, this::openLink);
+			wardrobe = new WardrobePage(this, this::openLink, store);
 		} else {
 			page = new CosmeticsPage();
 			wardrobe = null;
 		}
+	}
+
+	/** The in-game Flint Store (Home, Partners, the kinds, an item's page, buying with Merit) over {@code parent}. */
+	public static FlintCosmeticsScreen store(@Nullable Object parent) {
+		return new FlintCosmeticsScreen(parent, true);
+	}
+
+	@Override
+	protected boolean bare() {
+		return wardrobe() || store;
 	}
 
 	@Override
@@ -417,7 +435,8 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 				}
 				return;
 			}
-			capeSerial = art == null ? CapeChoices.choose(player, null, null) : CapeChoices.choose(player, art.sha256(), art.image());
+			capeSerial = art == null ? CapeChoices.choose(player, null, null)
+				: CapeChoices.choose(player, art.sha256(), art.image(), capeAnimation(want));
 			capePick = want;
 		}
 
@@ -437,7 +456,8 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 			String worn = now.worn("cape");
 			CosmeticShelf.CapeArt art = worn == null ? null : art(worn);
 			if (worn == null || art != null) {
-				long serial = art == null ? CapeChoices.choose(player, null, null) : CapeChoices.choose(player, art.sha256(), art.image());
+				long serial = art == null ? CapeChoices.choose(player, null, null)
+					: CapeChoices.choose(player, art.sha256(), art.image(), capeAnimation(worn));
 				CapeChoices.settled(player, serial, true);
 			}
 		}
@@ -460,6 +480,22 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 				for (Item item : c.items()) {
 					if (item.id().equals(id) && "cape".equals(item.kind())) {
 						return shelf.capeArt(item);
+					}
+				}
+			}
+			return null;
+		}
+
+		/**
+		 * The animation of the cape {@code id} (null: a still cape, or not here), so an animated cape picked here plays on you at
+		 * once, as the Wardrobe's pick does, rather than going on still until the Store answers.
+		 */
+		private com.flintclient.client.control.store.@Nullable CapeAnimation capeAnimation(String id) {
+			Cosmetics c = shown;
+			if (c != null) {
+				for (Item item : c.items()) {
+					if (item.id().equals(id) && "cape".equals(item.kind())) {
+						return shelf.animation(item);
 					}
 				}
 			}
@@ -837,20 +873,38 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 					Glyph.CLOSE.draw(c, ax + artW / 2, ay + artH / 2, d(22), Palette.withAlpha(MenuStyle.TEXT, 0.35F + 0.2F * hot));
 				} else {
 					CosmeticShelf.Poster picture = shelf.poster(key, who, item, true);
-					CosmeticShelf.Reel reel = shelf.reel(key, item, true);
+					// An HD animation's frames are made at the size its front is shown here (texel for pixel, owner 11-30).
+					float fit = Math.min(artW * c.scale() / com.flintclient.client.control.feature.CapeFrames.FRONT_WIDTH,
+						artH * c.scale() / com.flintclient.client.control.feature.CapeFrames.FRONT_HEIGHT);
+					int frontW = Math.max(1, Math.round(com.flintclient.client.control.feature.CapeFrames.FRONT_WIDTH * fit));
+					int frontH = Math.max(1, Math.round(com.flintclient.client.control.feature.CapeFrames.FRONT_HEIGHT * fit));
+					CosmeticShelf.Reel reel = "cape".equals(item.kind()) ? shelf.tileReel(key, item, true, frontW, frontH) : shelf.reel(key, item, true);
 					boolean playing = reel != null && reel.up();
+					boolean pet = "pet".equals(item.kind());
+					boolean petPlaying = false;
 					if (playing) {
 						int f = Kit.reduced() ? 0 : reel.animation.frameAt(epochMillis);
-						drawPicture(c, reel.texture, reel.u(f), reel.v(f), reel.frameW, reel.frameH, reel.width, reel.height, ax, ay, artW, artH);
+						if (reel.exact) {
+							c.textureRegion(reel.texture, c.px(ax + artW / 2) - frontW / 2, c.px(ay + artH / 2) - frontH / 2, frontW, frontH, reel.u(f), reel.v(f),
+								reel.frameW, reel.frameH, reel.width, reel.height, 0xFFFFFFFF);
+						} else {
+							drawPicture(c, reel.texture, reel.u(f), reel.v(f), reel.frameW, reel.frameH, reel.width, reel.height, ax, ay, artW, artH);
+						}
+					} else if (pet && com.flintclient.client.cosmetics.PetPreview.draw(c.frame(), item, c.px(ax), c.px(ay), c.px(ax + artW) - c.px(ax),
+						c.px(ay + artH) - c.px(ay), 25, Kit.reduced() ? 0 : epochMillis)) {
+						// A pet plays its idle animation in its tile (the pet renderer's).
+						petPlaying = true;
 					} else if (picture != null) {
-						drawPicture(c, picture.texture, 0, 0, picture.width, picture.height, picture.width, picture.height, ax, ay, artW, artH);
+						// A pet's picture breathes (a gentle bob) until the pet renderer can play it.
+						float bob = pet ? WardrobePage.petBob(c, artH, epochMillis) : 0;
+						drawPicture(c, picture.texture, picture.boxX, picture.boxY, picture.boxW, picture.boxH, picture.width, picture.height, ax, ay + bob, artW, artH);
 					} else {
 						Glyph.GEM.draw(c, ax + artW / 2, ay + artH / 2, d(20), Palette.withAlpha(MenuStyle.TEXT, item.art() < 0 ? 0.25F : 0.12F));
 					}
 					boolean animated = shelf.animated(key, item);
 					tilesDrawn++;
 					tilesAnimated += animated ? 1 : 0;
-					tilesReady += (animated ? playing : picture != null || item.art() < 0) ? 1 : 0;
+					tilesReady += (animated ? playing : petPlaying || picture != null || item.art() < 0) ? 1 : 0;
 					if (item.gift()) {
 						Glyph.HEART.draw(c, ax + artW - d(11), ay + d(11), d(11), 0xFFFF6B8A);
 					}
@@ -919,17 +973,14 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 
 			/**
 			 * The {@code width × height} picture at ({@code u}, {@code v}) of a {@code texW × texH} texture (a poster, or a frame
-			 * of a reel), as large as fits, in proportion, pixels kept whole where they can be.
+			 * of a reel), fit to its box by aspect whatever its resolution: every item the same size (owner, 1.0.5 round 5).
 			 */
 			private void drawPicture(Canvas c, com.flintclient.client.platform.@Nullable Texture texture, int u, int v, int width, int height,
 				int texW, int texH, float ax, float ay, float artW, float artH) {
-				if (texture == null) {
+				if (texture == null || width <= 0 || height <= 0) {
 					return;
 				}
 				float scale = Math.min(artW * c.scale() / width, artH * c.scale() / height);
-				if (scale >= 1) {
-					scale = (float) Math.floor(scale);
-				}
 				int pw = Math.max(1, Math.round(width * scale));
 				int ph = Math.max(1, Math.round(height * scale));
 				int px = c.px(ax + artW / 2) - pw / 2;

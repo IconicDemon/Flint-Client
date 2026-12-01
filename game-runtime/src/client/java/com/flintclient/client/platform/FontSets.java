@@ -31,9 +31,9 @@ public final class FontSets {
 			return load(resources, file);
 		}
 
-		/** The face behind this one in its font set, or null for none. */
+		/** The face behind this one in its font set, or null for none (Nunito and the gothic face lean on Inter for the few glyphs they lack). */
 		public @Nullable GlyphProvider loadFallback(ResourceManager resources) throws IOException {
-			return file.startsWith("nunitosans") ? load(resources, FALLBACK) : null;
+			return file.startsWith("nunitosans") || file.startsWith("grenzegotisch") ? load(resources, FALLBACK) : null;
 		}
 
 		private GlyphProvider load(ResourceManager resources, String path) throws IOException {
@@ -48,7 +48,21 @@ public final class FontSets {
 		 * then finds them loaded. Safe on any thread; see {@code render.FontPreload} for why.
 		 */
 		public GlyphProvider loadWithGlyphs(ResourceManager resources) throws IOException {
-			GlyphProvider provider = load(resources);
+			return withGlyphs(load(resources));
+		}
+
+		/**
+		 * {@link #loadFallback} with every glyph loaded as {@link #loadWithGlyphs} does, or null for a face without one: font set
+		 * creation asks the fallback for every glyph the face lacks, which loaded Inter's outlines one by one on the render thread
+		 * (the first opening of a screen with a new text size). Safe on any thread.
+		 */
+		public @Nullable GlyphProvider loadFallbackWithGlyphs(ResourceManager resources) throws IOException {
+			GlyphProvider fallback = loadFallback(resources);
+			return fallback == null ? null : withGlyphs(fallback);
+		}
+
+		/** Every glyph of {@code provider} loaded (but the space); closes it when that fails. */
+		private static GlyphProvider withGlyphs(GlyphProvider provider) {
 			try {
 				for (IntIterator codepoints = provider.getSupportedGlyphs().iterator(); codepoints.hasNext(); ) {
 					int codepoint = codepoints.nextInt();

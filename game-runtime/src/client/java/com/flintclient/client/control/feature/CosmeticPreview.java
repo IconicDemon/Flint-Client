@@ -30,6 +30,17 @@ public final class CosmeticPreview {
 		 */
 		boolean thumbnail(Frame frame, Item item, int x, int y, int w, int h, float yaw);
 
+		/**
+		 * Draws {@code item} alone, playing its idle animation (and its texture's frames) at {@code millis} (the wall clock),
+		 * seen from {@code yaw} degrees, fitted and centred in the pixel box ({@code x}, {@code y}, {@code w}, {@code h}) of
+		 * {@code frame}'s canvas, its feet on the box's bottom edge, sharp at that size: the line's
+		 * {@code cosmetics/PetPreview.Drawer} (a pet in a tile, or beside the preview player). False when it can't (yet: its
+		 * frames are being made off the game's thread). Optional: the turntable otherwise.
+		 */
+		default boolean animated(Frame frame, Item item, int x, int y, int w, int h, float yaw, long millis) {
+			return thumbnail(frame, item, x, y, w, h, yaw);
+		}
+
 		/** Whether it draws this kind ({@link CosmeticKinds}) on players at all. */
 		boolean draws(String kind);
 
@@ -68,9 +79,17 @@ public final class CosmeticPreview {
 
 	/** The wardrobe draws its preview player wearing {@code outfit} in {@code draw}. */
 	public static void drawWearing(Map<String, Item> outfit, Runnable draw) {
+		drawWearingAsIs(Collections.unmodifiableMap(new LinkedHashMap<>(outfit)), draw);
+	}
+
+	/**
+	 * {@link #drawWearing} with {@code outfit} as it is, not copied: a map nobody changes (the wardrobe makes a new one when its
+	 * outfit changes), so drawing every frame allocates nothing.
+	 */
+	public static void drawWearingAsIs(Map<String, Item> outfit, Runnable draw) {
 		Map<String, Item> before = wearing;
 		boolean was = drawing;
-		wearing = Collections.unmodifiableMap(new LinkedHashMap<>(outfit));
+		wearing = outfit;
 		drawing = true;
 		try {
 			draw.run();

@@ -38,8 +38,12 @@ public abstract class FlintPageScreen extends Screen {
 		this.heading = new TextLine(FlintFonts.HEADING, title.getString());
 	}
 
+	/** The font setting ({@code render.UiFont#version}) the page was laid out in. */
+	private int laidOutFont = com.flintclient.client.render.UiFont.version();
+
 	@Override
 	protected final void init() {
+		laidOutFont = com.flintclient.client.render.UiFont.version();
 		// Laid out in menu units: never smaller than Minecraft's automatic GUI scale (see MenuScale).
 		MenuScale.adopt(this);
 		back = addRenderableWidget(new IconButton(CommonComponents.GUI_BACK, Icon.CHEVRON_LEFT, this::onClose));
@@ -101,6 +105,10 @@ public abstract class FlintPageScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int guiMouseX, int guiMouseY, float partialTick) {
 		if (broken) {
 			return;
+		}
+		// A new font (the font setting): the page is laid out again in it.
+		if (laidOutFont != com.flintclient.client.render.UiFont.version()) {
+			rebuildWidgets();
 		}
 		// Everything draws in menu units, inside one frame at the menu's scale; the widgets' canvases follow it.
 		Canvas c = Canvas.beginAtGuiScale(Frame.of(graphics), MenuScale.pixels());

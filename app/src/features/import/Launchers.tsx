@@ -220,7 +220,6 @@ export function LauncherTabs({ flow }: { flow: ImportFlow }) {
             style={{ "--i": i } as CSSProperties}
             aria-pressed={active}
             onClick={() => {
-              sound.play("nav");
               if (active) flow.close();
               else void flow.open(l.id);
             }}
@@ -238,10 +237,8 @@ export function LauncherTabs({ flow }: { flow: ImportFlow }) {
         aria-pressed={folderOpen}
         title={folderOpen && folder ? folder : undefined}
         onClick={() => {
-          if (folderOpen) {
-            sound.play("nav");
-            flow.close();
-          } else void flow.pickFolder();
+          if (folderOpen) flow.close();
+          else void flow.pickFolder();
         }}
       >
         <Icon name={folderOpen ? "folder" : "folderPlus"} size={16} />

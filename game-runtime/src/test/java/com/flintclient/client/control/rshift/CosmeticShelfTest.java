@@ -22,9 +22,10 @@ class CosmeticShelfTest {
 
 	@Test
 	void reelsKeepTheirScaleWithinOneCapesBudget() {
-		// 8 frames at 16 px per unit: 1.25 MiB, kept as they are; HD capped at 16; 120 frames at 16 would take 19 MiB: halved.
+		// 8 frames at 16 px per unit: 1.25 MiB, kept as they are; 8 HD ones at 32: 5 MiB, as they are; 120 frames at 16 would
+		// take 19 MiB: halved.
 		assertEquals(16, CosmeticShelf.reelScale(animation(16, 8)));
-		assertEquals(16, CosmeticShelf.reelScale(animation(32, 8)));
+		assertEquals(32, CosmeticShelf.reelScale(animation(32, 8)));
 		assertEquals(8, CosmeticShelf.reelScale(animation(16, 120)));
 	}
 
@@ -46,6 +47,48 @@ class CosmeticShelfTest {
 	}
 
 	@Test
+	void anHdTileGetsFramesAtTheSizeItShowsThem() {
+		// Crimson Bloom's shape: 60 frames at 32 px per unit. A tile showing its front 71 x 113 gets exactly that (not the 80 x 128
+		// of the 8 px per unit card strips), cut at 16 (256 tall: at least twice 113) then area-averaged to it.
+		CapeAnimation hd = animation(32, 60);
+		int[] size = CosmeticShelf.tileSize(hd, 71, 113);
+		assertEquals(71, size[0]);
+		assertEquals(113, size[1]);
+		assertEquals(16, CosmeticShelf.cutScale(hd, 71, 113));
+		assertEquals(32, CosmeticShelf.cutScale(hd, 100, 160));
+		assertEquals(8, CosmeticShelf.cutScale(hd, 40, 64));
+		assertEquals(32, CosmeticShelf.cutScale(hd, 300, 480));
+		CosmeticShelf.Reel reel = new CosmeticShelf.Reel("k", hd, 8, 71, 113, true);
+		assertTrue(reel.exact && reel.smooth);
+		assertEquals(71, reel.frameW);
+		assertEquals(113, reel.frameH);
+		assertTrue(reel.width <= CosmeticShelf.MAX_SIDE && reel.height <= CosmeticShelf.MAX_SIDE);
+		// Larger than the art: the art's own size; past the budget: smaller, within it and the texture's side.
+		int[] big = CosmeticShelf.tileSize(hd, 700, 1120);
+		assertTrue(big[0] <= 320 && big[1] <= 512);
+		assertTrue(60L * big[0] * big[1] * 4 <= CosmeticShelf.SIZED_BYTES);
+		// No card strips here: the full ones.
+		assertEquals(hd, CosmeticShelf.tileSource(hd, 71, 113));
+	}
+
+	@Test
+	void anExactFrameIsTheAreaAverageOfItsFront() {
+		int scale = 4;
+		CapeAnimation a = animation(scale, 3);
+		CosmeticShelf.Reel reel = new CosmeticShelf.Reel("k", a, scale, 20, 32, true);
+		int[] out = new int[reel.width * reel.height];
+		int[] frame = AnimatedCapeFixture.frame(1, 3, scale);
+		CosmeticShelf.placeExact(frame, reel, 1, out);
+		int[] front = CapeFrames.front(frame, scale);
+		int[] expected = CapeFrames.area(front, 40, 64, com.flintclient.client.platform.Texture.WRITE_LAYOUT, 20, 32);
+		for (int y = 0; y < 32; y++) {
+			for (int x = 0; x < 20; x++) {
+				assertEquals(expected[y * 20 + x], out[(reel.v(1) + y) * reel.width + reel.u(1) + x]);
+			}
+		}
+	}
+
+	@Test
 	void eachFramesFrontLandsInItsPlace() {
 		int scale = 4;
 		CosmeticShelf.Reel reel = new CosmeticShelf.Reel("k", animation(scale, 5), scale);
@@ -64,5 +107,24 @@ class CosmeticShelfTest {
 				}
 			}
 		}
+	}
+
+	@Test
+	void aPictureIsFittedByItsVisiblePixelsWhateverItsPadding() {
+		// 10 x 8, visible pixels only at x 6..8, y 1..3 (the rest transparent or nearly: alpha 8 is padding).
+		int[] argb = new int[10 * 8];
+		Arrays.fill(argb, 0x08FFFFFF);
+		for (int y = 1; y <= 3; y++) {
+			for (int x = 6; x <= 8; x++) {
+				argb[y * 10 + x] = 0xFF336699;
+			}
+		}
+		assertTrue(Arrays.equals(new int[] {6, 1, 3, 3}, CosmeticShelf.visibleBox(argb, 10, 8)));
+		// Nothing visible: the whole picture.
+		assertTrue(Arrays.equals(new int[] {0, 0, 10, 8}, CosmeticShelf.visibleBox(new int[80], 10, 8)));
+		// Fully opaque: the whole picture.
+		int[] full = new int[80];
+		Arrays.fill(full, 0xFF000000);
+		assertTrue(Arrays.equals(new int[] {0, 0, 10, 8}, CosmeticShelf.visibleBox(full, 10, 8)));
 	}
 }

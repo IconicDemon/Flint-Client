@@ -71,6 +71,8 @@ public final class ModuleDescriptor {
 	private boolean drawnByMinecraft;
 	/** Its page is a panel of its own (Item Customizer's): the menu lists none of its settings as rows (but its Mod section). */
 	private boolean ownPage;
+	/** On in a new layout and in one saved before the module existed (Visual Polish): free, and nothing a player would notice changed. */
+	private boolean onByDefault;
 	/** A key that turns the module on or off in a world, and whether that says so on screen (usable modules only). */
 	private final @Nullable KeySetting modKey;
 	private final @Nullable BoolSetting modKeyNotify;
@@ -141,6 +143,11 @@ public final class ModuleDescriptor {
 	/** Whether its page is a panel of its own, which shows its settings (the menu adds only the Mod section's rows). */
 	public boolean ownPage() {
 		return ownPage;
+	}
+
+	/** Whether it starts on ({@link Builder#onByDefault()}). */
+	public boolean onByDefault() {
+		return onByDefault;
 	}
 
 	public boolean drawnByMinecraft() {
@@ -307,6 +314,7 @@ public final class ModuleDescriptor {
 		private @Nullable BoxStyle style;
 		private boolean drawnByMinecraft;
 		private boolean ownPage;
+		private boolean onByDefault;
 
 		private Builder(String id, String name, String description) {
 			this.id = id;
@@ -396,12 +404,19 @@ public final class ModuleDescriptor {
 			return this;
 		}
 
+		/** On to start: in a new layout, and in a layout saved before the module existed. */
+		public Builder onByDefault() {
+			onByDefault = true;
+			return this;
+		}
+
 		public ModuleDescriptor build() {
 			ModuleDescriptor made = new ModuleDescriptor(id, name, description, keywords, icon, category, sections, placement, requirement, note, kind,
 				status, statusNote);
 			made.boxStyle = style;
 			made.drawnByMinecraft = drawnByMinecraft;
 			made.ownPage = ownPage;
+			made.onByDefault = onByDefault;
 			return made;
 		}
 	}

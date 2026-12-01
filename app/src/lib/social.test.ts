@@ -1,7 +1,7 @@
 // Run with `npm test`. The Friends page's own logic: sections, the badge, the chat's rows and the gift link.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { badgeCount, chatItems, EMPTY_SNAPSHOT, errorKey, friendSections, giftUrl, isPlayerName, mergeMessages, statusKey, unsent, type ChatMessage, type Friend, type PendingMessage } from "./social.ts";
+import { badgeCount, CHAT_WINDOW, chatItems, EMPTY_SNAPSHOT, errorKey, friendSections, giftUrl, isPlayerName, mergeMessages, sameChatRow, sameFriend, statusKey, unsent, WINDOW_TOP, windowStart, type ChatMessage, type Friend, type PendingMessage } from "./social.ts";
 
 const friend = (name: string, extra: Partial<Friend> = {}): Friend => ({ uuid: name.toLowerCase().padEnd(32, "0"), name, status: "online", inGame: false, lastSeen: null, pinned: false, since: null, unread: 0, ...extra });
 const ME = "a".repeat(32);
@@ -74,4 +74,38 @@ test("names and error codes", () => {
   assert.equal(errorKey("not_on_flint"), "friends.errors.notOnFlint");
   assert.equal(errorKey("something new"), "friends.errors.generic");
   assert.equal(errorKey(new Error("x")), "friends.errors.generic");
+});
+
+test("a long chat renders its newest rows, and the window stays put as messages come and go", () => {
+  const rows = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ key: `m${from + i}` }));
+  assert.equal(windowStart(rows(10), null), 0, "a short chat: everything");
+  assert.equal(windowStart(rows(200), null), 200 - CHAT_WINDOW, "a long one: the newest");
+  const pinned = rows(200)[120].key;
+  assert.equal(windowStart(rows(205), pinned), 120, "new messages below: the first row stays");
+  assert.equal(windowStart([...rows(50, -50), ...rows(200)], pinned), 170, "older rows loaded above: still the same row");
+  assert.equal(windowStart(rows(200), "gone"), 200 - CHAT_WINDOW, "a row no longer there: the newest");
+  assert.equal(windowStart(rows(100), rows(100)[90].key), 100 - CHAT_WINDOW, "never fewer rows than the window holds");
+  assert.equal(windowStart(rows(300), WINDOW_TOP), 0, "after an older page: from the top");
+});
+
+test("a row re-renders only when what it shows changed", () => {
+  const me = "aaaa";
+  const msg = (extra: Partial<ChatMessage> = {}): ChatMessage => ({ id: 1, from: "bbbb", to: me, body: "hi", sensitive: false, at: 1_000, read: false, ...extra });
+  const [a] = chatItems([msg()], me).filter((i) => i.type === "message");
+  const [b] = chatItems([msg({ read: true })], me).filter((i) => i.type === "message");
+  assert.ok(sameChatRow(a, b), "a copy from a new snapshot (read changes nothing shown)");
+  const [c] = chatItems([msg({ body: "hello" })], me).filter((i) => i.type === "message");
+  assert.ok(!sameChatRow(a, c), "an edited body");
+  const [d, e] = chatItems([msg(), msg({ id: 2, at: 2_000 })], me).filter((i) => i.type === "message");
+  assert.ok(!sameChatRow(a, d), "no longer the last of its group: its time moves");
+  assert.ok(e);
+  const pending: PendingMessage = { key: "p1", clientId: "c", to: "bbbb", body: "yo", sensitive: false, at: 3_000, failed: false };
+  const [p] = chatItems([pending], me).filter((i) => i.type === "message");
+  const [q] = chatItems([{ ...pending, failed: true }], me).filter((i) => i.type === "message");
+  assert.ok(!sameChatRow(p, q), "a send that failed");
+
+  const friend: Friend = { uuid: "bbbb", name: "Alex", status: "online", inGame: false, lastSeen: null, pinned: false, since: null, unread: 0 };
+  assert.ok(sameFriend(friend, { ...friend }));
+  assert.ok(!sameFriend(friend, { ...friend, unread: 1 }));
+  assert.ok(!sameFriend(friend, { ...friend, status: "away" }));
 });

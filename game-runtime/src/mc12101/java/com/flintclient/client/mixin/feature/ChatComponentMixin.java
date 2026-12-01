@@ -154,7 +154,7 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 		@Local GuiMessage.Line line) {
 		float fade = Mc263Chat.fade(line);
 		int faded = fade >= 1 ? color : ARGB.color(ARGB.alpha(color) / 255.0F * fade, color);
-		original.call(graphics, x0, y0, x1, y1, Mc263Chat.background(faded));
+		original.call(graphics, x0, y0, x1, y1, com.flintclient.client.control.platform.Mc263ChatShot.lineBackground(Mc263Chat.background(faded), line));
 	}
 
 	/** ...and the queue row's. */
@@ -195,5 +195,28 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	private int flint$tagIcon(int x, GuiMessage.Line line) {
 		GuiMessage parent = line.parent();
 		return parent == null ? x : x + ChatHeadLines.indent(parent);
+	}
+
+	/** Chat peek: while its key is held, the HUD draws chat as the open chat does (every recent line, no fading). */
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private boolean flint$peek(boolean focused) {
+		return focused || Mc263Chat.peeking();
+	}
+
+	/** Chat peek: no pointer over the peeked chat (the mouse is the camera's while playing). */
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private int flint$peekMouseX(int x) {
+		return Mc263Chat.peeking() ? -10_000 : x;
+	}
+
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+	private int flint$peekMouseY(int y) {
+		return Mc263Chat.peeking() ? -10_000 : y;
+	}
+
+	/** Chat peek: while its key is held, the HUD chat shows the peek's count of the newest lines. */
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "getLinesPerPage", at = @At("RETURN"))
+	private int flint$peekLines(int lines) {
+		return Mc263Chat.peekLines(lines);
 	}
 }

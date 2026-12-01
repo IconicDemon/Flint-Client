@@ -27,11 +27,12 @@ use tauri::{AppHandle, Manager};
 /// The only things Clear Cache removes, with what the player sees them as. All of them are fetched or rebuilt on demand
 /// (Java's start-up cache after the next game of each version); worlds, mods, settings, accounts and installed game files
 /// are never in this list.
-const CACHE_ENTRIES: [(&str, &str); 4] = [
+const CACHE_ENTRIES: [(&str, &str); 5] = [
     ("java-start", "Java's start-up cache"),
     ("skins", "Skins and capes"),
     ("catalog.json", "Minecraft version list"),
     ("news.json", "Flint news"),
+    ("library-art", "In-game Library icons"),
 ];
 
 /// The kinds of content whose earlier versions Flint keeps in `<profile>/.flint-backup/<kind>/` (content.rs `backup_dir`).

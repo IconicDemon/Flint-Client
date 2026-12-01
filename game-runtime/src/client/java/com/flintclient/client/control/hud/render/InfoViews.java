@@ -185,7 +185,8 @@ final class InfoViews {
 		int compose(ModuleState state, int mode, long nowNanos, char[] out) {
 			int combo = mode == SAMPLE ? 4 : Features.COMBAT.combo(Features.nowMs());
 			o.start(out);
-			if (combo <= 0) {
+			// Below "Show from" it counts as no combo yet.
+			if (combo <= 0 || mode != SAMPLE && combo < state.integer(HudMods.ComboCounter.MIN_HITS)) {
 				if (!state.bool(HudMods.ComboCounter.NO_COMBO)) {
 					return -1;
 				}
@@ -462,6 +463,10 @@ final class InfoViews {
 			String address = mode == SAMPLE ? "play.example.net" : HudData.serverAddress();
 			if (address == null) {
 				return -1;
+			}
+			if (mode != SAMPLE && !"Singleplayer".equals(address) && com.flintclient.client.control.feature.StreamerMode.hideServer()) {
+				// Streamer Mode: the card stays, the address doesn't.
+				address = "Address hidden";
 			}
 			o.start(out).text(address);
 			if (state.bool(HudMods.ServerAddress.SHOW_PLAY_TIME)) {

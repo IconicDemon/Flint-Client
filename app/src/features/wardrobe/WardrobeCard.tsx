@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../lib/i18n";
 import { shownName } from "../../lib/storePage";
-import type { StoreItem } from "../../lib/storeSync";
+import { priceText, type StoreItem } from "../../lib/storeSync";
 import { isAnimated, itemSource, type ItemSource } from "../../lib/wardrobe";
 import { Spinner } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
@@ -43,11 +43,16 @@ export const WardrobeCard = memo(function WardrobeCard({
   const locked = !!item.listed;
   const source = itemSource(item);
   const animated = isAnimated(item);
+  const price = locked && item.shop ? priceText(item) : null;
   const sourceLabel = source === "gift" && item.giftFrom ? t("store.tile.giftFrom", { name: item.giftFrom }) : source ? t(SOURCE_ICON[source].label) : null;
   const state = pending ? (
     <span className="wd-card-state is-busy">
       <Spinner size={11} />
       {t("store.inventory.updating")}
+    </span>
+  ) : locked && item.shop ? (
+    <span className="wd-card-state is-price" title={price ?? undefined}>
+      {price ?? t("wardrobe.card.inStore")}
     </span>
   ) : locked ? (
     <span className="wd-card-state is-locked">
@@ -62,7 +67,7 @@ export const WardrobeCard = memo(function WardrobeCard({
   ) : (
     <span className="wd-card-state">{t("wardrobe.card.owned")}</span>
   );
-  const labels = [shownName(item), equipped ? t("wardrobe.card.equipped") : locked ? t("store.rewards.status.locked") : null, sourceLabel]
+  const labels = [shownName(item), equipped ? t("wardrobe.card.equipped") : locked ? t("store.rewards.status.locked") : null, price, sourceLabel]
     .filter(Boolean)
     .join(", ");
   return (
@@ -80,6 +85,11 @@ export const WardrobeCard = memo(function WardrobeCard({
       <span className="wd-card-art">
         <ItemArt uuid={uuid} item={item} motion={motion} />
         <span className="wd-card-flags">
+          {item.test && (
+            <span className="wd-flag is-test" title={t("store.tile.test")}>
+              {t("store.tile.test")}
+            </span>
+          )}
           {animated && (
             <span className="wd-flag" title={t("store.inventory.animated")}>
               <Icon name="play" size={9} />
@@ -97,7 +107,6 @@ export const WardrobeCard = memo(function WardrobeCard({
             <Icon name="lock" size={13} />
           </span>
         )}
-        {item.test && <span className="wd-flag is-test">{t("store.tile.test")}</span>}
       </span>
       <span className="wd-card-body">
         <span className="wd-card-name">{shownName(item)}</span>
@@ -129,10 +138,13 @@ export function CardGrid({ children, label, className = "" }: { children: ReactN
   );
 }
 
+/** The scrolling column a virtual grid sits in: the Cosmetics grid panel, or a Store page's scroll. */
+const SCROLLER = ".wd-main-body, .fc-scroll";
+
 /**
  * A long grid drawn a few rows at a time: only the rows in (and just around) the scrolling column are in the page, so
- * 500 capes scroll as smoothly as 5. Columns follow the width like the plain grid (`--wd-card` wide at least); arrow keys
- * move between cards, scrolling the next one in when it isn't drawn yet.
+ * 500 capes scroll as smoothly as 5. Columns follow the width (`columns`, else as many `--wd-card`-wide cards as fit);
+ * arrow keys move between cards, scrolling the next one in when it isn't drawn yet.
  */
 export function VirtualGrid<T>({
   items,
@@ -140,12 +152,17 @@ export function VirtualGrid<T>({
   render,
   label,
   selectedKey,
+  columns: columnsFor,
+  className = "",
 }: {
   items: readonly T[];
   keyOf: (item: T) => string;
   render: (item: T) => ReactNode;
   label: string;
   selectedKey: string | null;
+  /** Cards per row for a row `width` wide (default: as many `--wd-card`-wide cards as fit). */
+  columns?: (width: number) => number;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ columns: 1, row: 240, gap: 16, top: 0, view: 800 });
@@ -153,22 +170,23 @@ export function VirtualGrid<T>({
 
   const measure = useCallback(() => {
     const el = ref.current;
-    const scroller = el?.closest<HTMLElement>(".wd-main-body");
+    const scroller = el?.closest<HTMLElement>(SCROLLER);
     if (!el || !scroller) return;
     const style = getComputedStyle(el);
-    const min = parseFloat(style.getPropertyValue("--wd-card")) || 184;
-    const gap = parseFloat(getComputedStyle(el.firstElementChild ?? el).columnGap) || 16;
     const width = el.clientWidth;
-    const columns = Math.max(1, Math.floor((width + gap) / (min + gap)));
-    const card = el.querySelector<HTMLElement>(".wd-card");
+    const gap = parseFloat(getComputedStyle(el.firstElementChild ?? el).columnGap) || 16;
+    const min = parseFloat(style.getPropertyValue("--wd-card")) || 184;
+    const columns = Math.max(1, columnsFor ? columnsFor(width) : Math.floor((width + gap) / (min + gap)));
+    const card = el.querySelector<HTMLElement>(".wd-cell > *");
     const row = (card?.offsetHeight ?? (width - gap * (columns - 1)) / columns + 64) + gap;
-    const top = Math.max(0, scroller.scrollTop - (el.offsetTop - scroller.offsetTop));
+    // Where the grid starts in the scrolling column (it may sit below a header or other sections).
+    const top = Math.max(0, scroller.getBoundingClientRect().top - el.getBoundingClientRect().top);
     setBox((b) => (b.columns === columns && Math.abs(b.row - row) < 0.5 && b.gap === gap && Math.abs(b.top - top) < 1 && b.view === scroller.clientHeight ? b : { columns, row, gap, top, view: scroller.clientHeight }));
-  }, []);
+  }, [columnsFor]);
 
   useLayoutEffect(() => {
     const el = ref.current;
-    const scroller = el?.closest<HTMLElement>(".wd-main-body");
+    const scroller = el?.closest<HTMLElement>(SCROLLER);
     if (!el || !scroller) return;
     measure();
     let frame = 0;
@@ -197,7 +215,7 @@ export function VirtualGrid<T>({
   useEffect(() => {
     const at = focusAfter.current;
     if (at === null) return;
-    const el = ref.current?.querySelector<HTMLElement>(`[data-index="${at}"] > .wd-card, [data-index="${at}"] > button`);
+    const el = ref.current?.querySelector<HTMLElement>(`[data-index="${at}"] .fc-tile-hit, [data-index="${at}"] > .wd-card, [data-index="${at}"] > button`);
     if (el) {
       focusAfter.current = null;
       el.focus();
@@ -211,8 +229,8 @@ export function VirtualGrid<T>({
     if (!cell) return;
     e.preventDefault();
     const target = Math.min(items.length - 1, Math.max(0, Number(cell.dataset.index) + step));
-    const scroller = ref.current?.closest<HTMLElement>(".wd-main-body");
-    const rowTop = Math.floor(target / box.columns) * box.row + (ref.current?.offsetTop ?? 0) - (scroller?.offsetTop ?? 0);
+    const scroller = ref.current?.closest<HTMLElement>(SCROLLER);
+    const rowTop = Math.floor(target / box.columns) * box.row + (scroller && ref.current ? ref.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop : 0);
     if (scroller && (rowTop < scroller.scrollTop || rowTop + box.row > scroller.scrollTop + scroller.clientHeight)) {
       scroller.scrollTo({ top: Math.max(0, rowTop - box.row), behavior: "auto" });
     }
@@ -221,7 +239,7 @@ export function VirtualGrid<T>({
   };
 
   return (
-    <div ref={ref} className="wd-vgrid" style={{ height: Math.max(0, rows * box.row - box.gap) }} role="group" aria-label={label} onKeyDown={onKeyDown}>
+    <div ref={ref} className={`wd-vgrid ${className}`} style={{ height: Math.max(0, rows * box.row - box.gap) }} role="group" aria-label={label} onKeyDown={onKeyDown}>
       <div className="wd-grid" style={{ gridTemplateColumns: `repeat(${box.columns}, minmax(0, 1fr))`, transform: `translateY(${first * box.row}px)` }}>
         {shown.map((item, i) => (
           <div key={keyOf(item)} data-index={first * box.columns + i} className="wd-cell" aria-current={keyOf(item) === selectedKey || undefined}>

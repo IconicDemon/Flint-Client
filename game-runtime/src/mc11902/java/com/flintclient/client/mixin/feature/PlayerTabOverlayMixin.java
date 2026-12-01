@@ -27,13 +27,13 @@ abstract class PlayerTabOverlayMixin {
 	@ModifyExpressionValue(method = "render", at = @At(value = "FIELD",
 		target = "Lnet/minecraft/client/gui/components/PlayerTabOverlay;header:Lnet/minecraft/network/chat/Component;"))
 	private @Nullable Component flint$header(@Nullable Component header) {
-		return Mc263Overlay.tabHideHeader() ? null : header;
+		return Mc263Overlay.tabHideHeader() ? null : Mc263Overlay.screenText(header);
 	}
 
 	@ModifyExpressionValue(method = "render", at = @At(value = "FIELD",
 		target = "Lnet/minecraft/client/gui/components/PlayerTabOverlay;footer:Lnet/minecraft/network/chat/Component;"))
 	private @Nullable Component flint$footer(@Nullable Component footer) {
-		return Mc263Overlay.tabHideFooter() ? null : footer;
+		return Mc263Overlay.tabHideFooter() ? null : Mc263Overlay.screenText(footer);
 	}
 
 	@ModifyExpressionValue(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/network/Connection;isEncrypted()Z"))

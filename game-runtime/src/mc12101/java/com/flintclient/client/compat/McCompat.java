@@ -110,6 +110,8 @@ public final class McCompat {
 	public static final boolean ITEM_MODEL_GAPS = true;
 	/** Whether this Minecraft has an offhand (1.9 and later), and the items Armor's slots look for that 1.8.9 lacks: shields, tridents, maces. */
 	public static final boolean OFFHAND = true;
+	/** Whether Flint's even frame pacing (FramePacer) replaces this Minecraft's frame cap wait (1.21.11 and older wait on whole milliseconds). */
+	public static final boolean FRAME_PACER = true;
 	/** Whether Armor's empty slots can show the outline of what goes there (1.21.1 keeps those outlines as item textures, not GUI sprites). */
 	public static final boolean SLOT_OUTLINES = false;
 	/** Chat Heads: ChatListener's delayed show of a disguised chat message, the command suggestions' draw. */
@@ -186,6 +188,10 @@ public final class McCompat {
 			|| setting == com.flintclient.client.control.model.mods.ToolMods.Animations.OFFHAND_HIDING
 			|| setting == com.flintclient.client.control.model.mods.ToolMods.Animations.NO_SLEEP_ITEMS) {
 			return "Minecraft 1.21.1 draws held items without the render states these need (1.21.2 added them)";
+		}
+		if (setting == com.flintclient.client.control.model.mods.ToolMods.Animations.NO_CAPE_LEAN
+			|| setting == com.flintclient.client.control.model.mods.ToolMods.Animations.NO_CAPE_SWING) {
+			return "Minecraft 1.21.1 leans and swings the cape in its cape layer (1.21.2 moved that into the cape model these options set)";
 		}
 		if (setting == com.flintclient.client.control.model.ModuleSettings.Armor.ICONS) {
 			return "Minecraft 1.21.1 has no outlines for empty slots in its GUI (1.21.2 added them)";
@@ -347,6 +353,62 @@ public final class McCompat {
 		pixels.upload(0, 0, top, 0, top, pixels.getWidth(), bottom - top, false, false, false, false);
 	}
 
+	/**
+	 * A texture of {@code levels} mip levels ({@code width × height} at the top), sampled as the block atlas is (nearest, with
+	 * mipmaps: sharp up close, no sparkle far away), for {@code platform/Texture.uploadMipmapped}; null where this line can't.
+	 */
+	public static AbstractTexture mipTexture(String label, int width, int height, int levels) {
+		return mipTexture(label, width, height, levels, false);
+	}
+
+	/**
+	 * {@link #mipTexture(String, int, int, int)} sampled smoothly up close when {@code smooth} (HD art, {@code CapeSampling}: linear
+	 * magnification), else as crisp squares (pixel art: nearest). Far away both are trilinear with anisotropic filtering.
+	 */
+	public static AbstractTexture mipTexture(String label, int width, int height, int levels, boolean smooth) {
+		return new MipTexture(width, height, levels, smooth);
+	}
+
+	/** Writes {@code image} into mip level {@code level} of a {@link #mipTexture} at ({@code x}, {@code y}). Render thread. */
+	public static void writeMip(AbstractTexture texture, NativeImage image, int level, int x, int y) {
+		texture.bind();
+		image.upload(level, x, y, 0, 0, image.getWidth(), image.getHeight(), false, false, false, false);
+	}
+
+	/** Whether {@link #copyMip} works here: the GPU copies textures (OpenGL 4.3 or ARB_copy_image; not macOS's 4.1). */
+	public static boolean canCopyMips(AbstractTexture into) {
+		return org.lwjgl.opengl.GL.getCapabilities().glCopyImageSubData != 0L;
+	}
+
+	/**
+	 * Copies {@code width × height} at the top left of {@code level} from one cape texture ({@link #mipTexture}) to the same place in
+	 * another, on the GPU (an animated cape's frame: nothing uploaded from the render thread). Only when {@link #canCopyMips}.
+	 */
+	public static void copyMip(AbstractTexture from, AbstractTexture into, int level, int width, int height) {
+		org.lwjgl.opengl.GL43C.glCopyImageSubData(from.getId(), GL11.GL_TEXTURE_2D, level, 0, 0, 0, into.getId(), GL11.GL_TEXTURE_2D, level, 0, 0,
+			0, width, height, 1);
+	}
+
+	/** A cape's texture with mip levels (Minecraft's own entity textures have none): nearest, the levels blended far away. */
+	private static final class MipTexture extends AbstractTexture {
+		MipTexture(int width, int height, int levels, boolean smooth) {
+			com.mojang.blaze3d.platform.TextureUtil.prepareImage(getId(), levels - 1, width, height);
+			setFilter(smooth, true);
+			wrap(this, 0x812F);
+			capeFiltering(this);
+			if (smooth) {
+				// HD art: half a level sharper far away (GL_TEXTURE_LOD_BIAS), its fine lines kept; anisotropic filtering and
+				// blended levels keep it from shimmering.
+				bind();
+				GL11.glTexParameterf(GL11.GL_TEXTURE_2D, 0x8501, -0.5F);
+			}
+		}
+
+		@Override
+		public void load(net.minecraft.server.packs.resources.ResourceManager manager) {
+		}
+	}
+
 	/** Uploads all of {@code image} to ({@code x}, {@code y}) of {@code texture}: one sub-image upload (an animated cape's frame). */
 	public static void writeImage(DynamicTexture texture, NativeImage image, int x, int y) {
 		texture.bind();
@@ -363,6 +425,30 @@ public final class McCompat {
 	public static void linearRepeat(AbstractTexture texture) {
 		texture.setFilter(true, false);
 		wrap(texture, GL11.GL_REPEAT);
+	}
+
+	/** The most anisotropic samples a cape texture takes (the GPU's own limit, if lower). */
+	private static final float CAPE_ANISOTROPY = 8;
+	/** The GPU's anisotropic filtering limit (0: not asked yet, 1: none). */
+	private static float maxAnisotropy;
+
+	/**
+	 * A cape's mipmapped texture: nearest up close (every texel of an HD cape a crisp square), and further away trilinear with
+	 * anisotropic filtering. A cape is mostly seen at a slant, where a plain mip level is picked for the steepest direction and
+	 * the whole cape went soft; anisotropic filtering keeps it sharp along the slant, and blending the levels keeps it from
+	 * sparkling. A GPU without anisotropic filtering keeps the block atlas's filtering, as before.
+	 */
+	private static void capeFiltering(AbstractTexture texture) {
+		if (maxAnisotropy == 0) {
+			var caps = org.lwjgl.opengl.GL.getCapabilities();
+			maxAnisotropy = caps.GL_EXT_texture_filter_anisotropic || caps.GL_ARB_texture_filter_anisotropic || caps.OpenGL46 ? Math.max(1, GL11.glGetFloat(0x84FF)) : 1;
+		}
+		float anisotropy = Math.min(CAPE_ANISOTROPY, maxAnisotropy);
+		if (anisotropy > 1) {
+			texture.bind();
+			GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, 0x2703);
+			GL11.glTexParameterf(GL11.GL_TEXTURE_2D, 0x84FE, anisotropy);
+		}
 	}
 
 	private static void wrap(AbstractTexture texture, int mode) {
@@ -653,6 +739,69 @@ public final class McCompat {
 		screen.init(Minecraft.getInstance(), width, height);
 	}
 
+	/**
+	 * Another mod's widget drawn by itself (its own look, hover and tooltip) with its top left at ({@code x}, {@code y}) and
+	 * {@code scale} times its size, in the screen's GUI units; {@code mouseX}/{@code mouseY} are already in the widget's own units.
+	 */
+	public static void drawWidgetAt(Object widget, Object graphics, float x, float y, float scale, int mouseX, int mouseY, float partialTick) {
+		net.minecraft.client.gui.components.AbstractWidget w = (net.minecraft.client.gui.components.AbstractWidget) widget;
+		int[] box = widgetBox(widget);
+		var pose = ((net.minecraft.client.gui.GuiGraphics) graphics).pose();
+		pose.pushPose();
+		pose.translate(x, y, 0);
+		pose.scale(scale, scale, 1);
+		pose.translate(-box[0], -box[1], 0);
+		try {
+			w.render((net.minecraft.client.gui.GuiGraphics) graphics, mouseX, mouseY, partialTick);
+		} finally {
+			pose.popPose();
+		}
+	}
+
+	/** Another mod's screen layer (Replay Mod's recording controls) drawn by itself, moved by ({@code dx}, {@code dy}) GUI units; mouse in its own units. */
+	public static void drawScreenAt(Object screen, Object graphics, float dx, float dy, float scale, int mouseX, int mouseY, float partialTick) {
+		net.minecraft.client.gui.screens.Screen s = (net.minecraft.client.gui.screens.Screen) screen;
+		net.minecraft.client.gui.GuiGraphics g = (net.minecraft.client.gui.GuiGraphics) graphics;
+		var pose = g.pose();
+		pose.pushPose();
+		pose.translate(dx, dy, 0);
+		pose.scale(scale, scale, 1);
+		try {
+			s.render(g, mouseX, mouseY, partialTick);
+		} finally {
+			pose.popPose();
+		}
+	}
+
+	/** A click at ({@code x}, {@code y}) in that layer's own units; true when it took it. */
+	public static boolean clickScreen(Object screen, double x, double y, int button) {
+		net.minecraft.client.gui.screens.Screen s = (net.minecraft.client.gui.screens.Screen) screen;
+		boolean clicked = s.mouseClicked(x, y, button);
+		s.mouseReleased(x, y, button);
+		return clicked;
+	}
+
+	/** {@link #drawScreenAt} at the screen's own scale (no mod layer is hosted at another GUI scale on this line). */
+	public static void drawScreenScaled(Object screen, Object graphics, double guiScale, int mouseX, int mouseY, float partialTick) {
+		drawScreenAt(screen, graphics, 0, 0, 1.0F, mouseX, mouseY, partialTick);
+	}
+
+	public static boolean clickScreenScaled(Object screen, double x, double y, int button, double guiScale) {
+		return clickScreen(screen, x, y, button);
+	}
+
+	/** A widget's x, y, width and height in GUI units. */
+	public static int[] widgetBox(Object widget) {
+		net.minecraft.client.gui.components.AbstractWidget w = (net.minecraft.client.gui.components.AbstractWidget) widget;
+		return new int[] {w.getX(), w.getY(), w.getWidth(), w.getHeight()};
+	}
+
+	/** Moves a widget to ({@code x}, {@code y}) in GUI units, its size kept. */
+	public static void moveWidget(Object widget, int x, int y) {
+		net.minecraft.client.gui.components.AbstractWidget w = (net.minecraft.client.gui.components.AbstractWidget) widget;
+		w.setPosition(x, y);
+	}
+
 	/** A left click in the middle of {@code widget} (another mod's title-screen button, pressed from Flint's menu); true when it took it. */
 	public static boolean clickWidget(net.minecraft.client.gui.components.AbstractWidget widget) {
 		double x = widget.getX() + widget.getWidth() / 2.0;
@@ -662,10 +811,14 @@ public final class McCompat {
 		return clicked;
 	}
 
-	/** 1.21.1 draws players only from a living entity: the Discord card shows the cape's front instead. */
+	/**
+	 * The Discord card's player: the account's own skin wearing {@code cape}, drawn as the wardrobe's player is
+	 * ({@link #previewAvatar}: the player model itself, through the GUI's PoseStack, so it follows the card wherever the menu
+	 * places, sizes or zooms it). False where the box is too small to draw in.
+	 */
 	public static boolean previewPlayer(com.flintclient.client.platform.Frame frame, com.flintclient.client.platform.Texture cape, int x, int y,
 		int w, int h, float yaw, float capeLean) {
-		return false;
+		return previewAvatar(frame, null, false, cape, x, y, w, h, yaw, capeLean);
 	}
 	/** The two player models the wardrobe's preview player is drawn with (baked once). */
 	private static net.minecraft.client.model.@org.jspecify.annotations.Nullable PlayerModel<net.minecraft.client.player.AbstractClientPlayer> previewWide;

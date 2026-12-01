@@ -6,6 +6,7 @@ import net.minecraft.client.render.model.ModelPart;
 import net.minecraft.client.render.model.entity.PlayerModel;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.living.player.PlayerEntity;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Lays an emote ({@link EmotePose}) over the pose Minecraft 1.8.9 gave the player model, right after its
@@ -18,6 +19,8 @@ public final class EmoteModel189 {
 	private static final float[] PARTS = new float[EmotePose.PARTS * EmotePose.STRIDE];
 	/** Models an emote moved last (their positions are put back before the next pose). */
 	private static final java.util.Set<PlayerModel> MOVED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+	private static @Nullable PlayerModel lastModel;
+	private static ModelPart[] lastParts = new ModelPart[0];
 
 	private EmoteModel189() {
 	}
@@ -27,6 +30,9 @@ public final class EmoteModel189 {
 		if (MOVED.remove(model)) {
 			model.head.x = 0;
 			model.head.z = 0;
+			// 1.8.9's setup never sets the head's or the body's roll (always 0 there): an emote's tilt stayed on the shared model.
+			model.head.rotationZ = 0;
+			model.body.rotationZ = 0;
 			model.body.setPos(0, 0, 0);
 			model.rightLeg.x = -1.9F;
 			model.leftLeg.x = 1.9F;
@@ -57,7 +63,12 @@ public final class EmoteModel189 {
 			if (!pose.any()) {
 				return;
 			}
-			ModelPart[] parts = {model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+			if (model != lastModel) {
+				// Found once a model (an array a frame was an allocation for every emoting player drawn).
+				lastModel = model;
+				lastParts = new ModelPart[] {model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg};
+			}
+			ModelPart[] parts = lastParts;
 			for (int p = 0; p < parts.length; p++) {
 				int o = p * EmotePose.STRIDE;
 				PARTS[o] = parts[p].x;

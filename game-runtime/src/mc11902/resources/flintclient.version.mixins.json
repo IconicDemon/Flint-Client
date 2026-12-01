@@ -5,6 +5,11 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "fx.FramePacingMixin",
+    "fx.ColorGradePassMixin",
+    "fx.ColorGradeChainAccessor",
+    "fx.SuperSampleTargetMixin",
+    "fx.SuperSampleBindMixin",
     "bridge.AgeableListModelInvoker",
     "bridge.CameraBridgeMixin",
     "bridge.ChatBridgeMixin",
@@ -49,6 +54,8 @@
     "GuiBridgeMixin",
     "ncr.NcrLoginDisconnectMixin",
     "swap.SwapFrameMixin",
+    "clips.RecapPresentMixin",
+    "clips.RecapModeChangeMixin",
     "swap.SwapFullscreenMixin",
     "swap.SwapOptionsMixin",
     "swap.SwapSoundMixin",
@@ -65,7 +72,6 @@
     "cosmetics.OptionsEmoteKeyMixin",
     "cosmetics.PlayerModelEmoteMixin",
     "cosmetics.ShieldSpecialRendererCosmeticsMixin",
-    "bridge.OptionsKeysAccessor",
     "fx.PanelBlurMixin",
     "swap.SwapDataFixerMixin"
   ],

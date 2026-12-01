@@ -14,9 +14,16 @@
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
-/// The most an archive may unpack to, and the most jars taken from one: past them it is left as it is.
-const MAX_BYTES: u64 = 4 << 30;
-const MAX_JARS: usize = 400;
+/// The most an archive may unpack to (the mods taken from it, or a .rar/.7z made into a .zip), the most entries it may
+/// hold, and the most jars taken from one: past them it is left as it is (a zip bomb never fills the memory or the disk).
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    bytes: u64,
+    entries: usize,
+    jars: usize,
+}
+
+const LIMITS: Limits = Limits { bytes: 1 << 30, entries: 20_000, jars: 400 };
 
 /// What was done, for the launch log.
 #[derive(Debug, Default, PartialEq)]
@@ -26,6 +33,10 @@ pub struct Report {
 
 /// Looks at `profile_dir`'s mods folder and makes what it can loadable. Errors only skip the file they concern.
 pub fn tidy(profile_dir: &Path) -> Report {
+    tidy_with(profile_dir, LIMITS)
+}
+
+fn tidy_with(profile_dir: &Path, limits: Limits) -> Report {
     let mods = profile_dir.join("mods");
     let mut report = Report::default();
     let Ok(entries) = std::fs::read_dir(&mods) else { return report };
@@ -37,7 +48,7 @@ pub fn tidy(profile_dir: &Path) -> Report {
     archives.sort();
     for archive in archives {
         let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match take(profile_dir, &archive) {
+        match take(profile_dir, &archive, limits) {
             Ok(Some(line)) => report.lines.push(format!("{name}: {line}")),
             Ok(None) => {}
             Err(error) => report.lines.push(format!("{name} was left as it is: {error}")),
@@ -67,40 +78,52 @@ fn archive_kind(path: &Path) -> Option<Kind> {
 
 /// One archive: its mods put in place (and it kept in originals), or it moved to where it belongs; None when it is none
 /// of these (left alone).
-fn take(profile_dir: &Path, archive: &Path) -> Result<Option<String>, String> {
+fn take(profile_dir: &Path, archive: &Path, limits: Limits) -> Result<Option<String>, String> {
     let scratch = profile_dir.join("flint").join("unpacking").join(format!("mods-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
-    let result = take_in(profile_dir, archive, &scratch);
+    let result = take_in(profile_dir, archive, &scratch, limits);
     let _ = std::fs::remove_dir_all(&scratch);
     result
 }
 
-fn take_in(profile_dir: &Path, archive: &Path, scratch: &Path) -> Result<Option<String>, String> {
+fn too_big(limits: Limits) -> String {
+    format!("it unpacks to more than {} MB", limits.bytes >> 20)
+}
+
+fn take_in(profile_dir: &Path, archive: &Path, scratch: &Path, limits: Limits) -> Result<Option<String>, String> {
     let zip_path = match archive_kind(archive) {
         Some(Kind::Zip) => archive.to_path_buf(),
         Some(Kind::Other) => {
             let converted = scratch.join("archive.zip");
-            to_zip(archive, &converted, scratch)?;
+            to_zip(archive, &converted, scratch, limits)?;
             converted
         }
         None => return Ok(None),
     };
     let file = std::fs::File::open(&zip_path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| format!("it can't be read ({e})"))?;
+    if zip.len() > limits.entries {
+        return Err(format!("it holds more than {} files", limits.entries));
+    }
     let contents = Contents::of(&mut zip);
     let mods = profile_dir.join("mods");
     if !contents.jars.is_empty() {
         let mut taken = Vec::new();
         let mut total = 0u64;
-        for name in contents.jars.iter().take(MAX_JARS) {
-            let mut entry = zip.by_name(name).map_err(|e| e.to_string())?;
-            total += entry.size();
-            if total > MAX_BYTES {
-                return Err("it unpacks to more than 4 GB".into());
+        for name in contents.jars.iter().take(limits.jars) {
+            let entry = zip.by_name(name).map_err(|e| e.to_string())?;
+            // The size an entry declares may lie (a deflate bomb): what is read is counted, and stops one byte past the cap.
+            let left = limits.bytes - total;
+            if entry.size() > left {
+                return Err(too_big(limits));
             }
             let mut bytes = Vec::with_capacity(entry.size() as usize);
-            entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            entry.take(left + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            total += bytes.len() as u64;
+            if total > limits.bytes {
+                return Err(too_big(limits));
+            }
             if is_fabric_mod(&bytes) {
                 taken.push((file_name(name), bytes));
             }
@@ -229,7 +252,7 @@ fn keep(profile_dir: &Path, archive: &Path) -> Result<PathBuf, String> {
 
 /// A .rar or .7z as a .zip, with bsdtar (Windows' own tar.exe, macOS's tar, or a bsdtar on Linux). Plain names on its
 /// command line: Windows' tar reads them in the system code page.
-fn to_zip(archive: &Path, zip: &Path, scratch: &Path) -> Result<(), String> {
+fn to_zip(archive: &Path, zip: &Path, scratch: &Path, limits: Limits) -> Result<(), String> {
     let tar = bsdtar().ok_or("this computer can't open .rar or .7z files; unpack it, or save it as a .zip")?;
     let extension = archive.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let input = scratch.join(format!("input.{extension}"));
@@ -241,23 +264,43 @@ fn to_zip(archive: &Path, zip: &Path, scratch: &Path) -> Result<(), String> {
         .args(["--format", "zip", "--options", "zip:compression=store,zip:hdrcharset=UTF-8", "-cf", "output.zip"])
         .arg(format!("@input.{extension}"))
         .current_dir(scratch)
-        .stdin(std::process::Stdio::null());
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    // Its complaints go to a file (a pipe left unread could fill and stall it).
+    let said_path = scratch.join("tar-said.txt");
+    if let Ok(said) = std::fs::File::create(&said_path) {
+        command.stderr(said);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    let output = command.output().map_err(|e| e.to_string())?;
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let output = scratch.join("output.zip");
+    // The .zip it writes is stored, not compressed: it grows to what the archive unpacks to, so it is stopped at the cap.
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if std::fs::metadata(&output).is_ok_and(|m| m.len() > limits.bytes + (64 << 20)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&input);
+            return Err(too_big(limits));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
     let _ = std::fs::remove_file(&input);
-    if !output.status.success() {
-        let said = String::from_utf8_lossy(&output.stderr).to_lowercase();
+    if !status.success() {
+        let said = String::from_utf8_lossy(&std::fs::read(&said_path).unwrap_or_default()).to_lowercase();
         return Err(if said.contains("encrypt") || said.contains("passphrase") || said.contains("password") {
             "it's password-protected".into()
         } else {
             "it couldn't be unpacked; unpack it, or save it as a .zip".into()
         });
     }
-    std::fs::rename(scratch.join("output.zip"), zip).map_err(|e| e.to_string())
+    std::fs::rename(&output, zip).map_err(|e| e.to_string())
 }
 
 fn bsdtar() -> Option<PathBuf> {
@@ -355,6 +398,36 @@ mod tests {
         assert!(p.join("mods/notes.zip").exists() && p.join("mods/forge-only.zip").exists() && p.join("mods/real.jar").exists());
         assert_eq!(report.lines.len(), 1, "the archive with jars but no Fabric mod is mentioned: {report:?}");
         assert!(report.lines[0].contains("no Fabric mods"));
+    }
+
+    #[test]
+    fn an_archive_past_the_size_or_file_count_cap_is_left_as_it_is() {
+        let (_dir, p) = profile();
+        let big = zip_of(&[("a.jar", fabric_mod("a")), ("b.jar", fabric_mod("b"))]);
+        std::fs::write(p.join("mods/big.zip"), &big).unwrap();
+        let one = fabric_mod("a").len() as u64;
+        let report = tidy_with(&p, Limits { bytes: one + 10, entries: 100, jars: 10 });
+        assert!(report.lines[0].contains("unpacks to more than"), "{report:?}");
+        assert!(p.join("mods/big.zip").exists() && !p.join("mods/a.jar").exists() && !p.join("mods/b.jar").exists());
+        let report = tidy_with(&p, Limits { bytes: 1 << 20, entries: 1, jars: 10 });
+        assert!(report.lines[0].contains("more than 1 files"), "{report:?}");
+        assert!(p.join("mods/big.zip").exists() && !p.join("mods/a.jar").exists());
+        // Within the caps it unpacks.
+        tidy_with(&p, Limits { bytes: 1 << 20, entries: 100, jars: 10 });
+        assert!(p.join("mods/a.jar").exists() && p.join("mods/b.jar").exists());
+    }
+
+    #[test]
+    fn entries_naming_folders_outside_never_land_outside_the_mods_folder() {
+        let (_dir, p) = profile();
+        let archive = zip_of(&[("../../escape.jar", fabric_mod("escape")), ("/abs/rooted.jar", fabric_mod("rooted")), ("C:/x/drive.jar", fabric_mod("drive"))]);
+        std::fs::write(p.join("mods/sneaky.zip"), &archive).unwrap();
+        tidy(&p);
+        assert!(!p.join("../escape.jar").exists() && !p.join("escape.jar").exists() && !p.join("mods/escape.jar").exists(), "a `..` entry is skipped");
+        assert!(p.join("mods/rooted.jar").is_file() && p.join("mods/drive.jar").is_file(), "only the file name is used");
+        let mut names: Vec<String> = std::fs::read_dir(p.join("mods")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["drive.jar", "rooted.jar"]);
     }
 
     /// The real thing on Windows 10/11 and macOS: a .7z made by this computer's bsdtar.

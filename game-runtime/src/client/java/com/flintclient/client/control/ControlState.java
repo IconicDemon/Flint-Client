@@ -68,6 +68,13 @@ public final class ControlState {
 		}
 		settings = read.settings();
 		layouts = read.layouts();
+		// A damaged settings file is said once (the copy kept, what was recovered), never a silent reset.
+		String damaged = settings.damageToast();
+		if (damaged != null) {
+			com.flintclient.client.control.feature.Faults.inform(damaged);
+		}
+		// Whether the menu hint is still due (this profile, and every profile of the Flint app).
+		com.flintclient.client.control.store.MenuHint.init(configDir, settings);
 		StartupTrace.end("mod settings and HUD layouts", began);
 		began = StartupTrace.begin();
 		com.flintclient.client.control.feature.Features.init(configDir);
@@ -75,6 +82,8 @@ public final class ControlState {
 		applyGameplayBlur();
 		// The theme the Flint app wrote for this launch, and the accent every Flint screen draws with.
 		ThemeSync.init(configDir);
+		// This launch's menu wallpaper, decoded on a worker while Minecraft loads.
+		com.flintclient.client.ui.MenuWallpaper.start(configDir);
 		StartupTrace.end("features", began);
 	}
 
@@ -125,6 +134,11 @@ public final class ControlState {
 
 	public static ControlSettings settings() {
 		ensureLoaded();
+		return settings;
+	}
+
+	/** The settings when they are already read, else null (never reads them: for a hook that may run before Flint starts). */
+	public static @org.jspecify.annotations.Nullable ControlSettings settingsIfLoaded() {
 		return settings;
 	}
 

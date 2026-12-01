@@ -55,6 +55,17 @@ public final class ModMenuScreen extends KitScreen {
 	public ModMenuScreen(@Nullable Object parent) {
 		super("Flint", 320, 200);
 		this.parent = parent;
+		// The player found the menu: the "RShift · Flint menu" hint isn't shown again (not when it is only readied out of sight).
+		if (!MenuRehearsal.constructing()) {
+			com.flintclient.client.control.store.MenuHint.opened();
+		}
+	}
+
+	/** Readied out of sight (MenuRehearsal): drawn as it looks once open, nothing played. */
+	void rehearsed() {
+		motion.settle();
+		framed = true;
+		started = true;
 	}
 
 	/** Makes the next window open on the Mod Menu tab with {@code moduleId}'s mod page open (if a mod holds it). */
@@ -137,7 +148,8 @@ public final class ModMenuScreen extends KitScreen {
 	 * (an opening before it finishes does what it hasn't yet, as without it).
 	 */
 	public static void warmUp() {
-		com.flintclient.client.platform.Services.background(() -> {
+		MenuRehearsal.pauseClassesQueued();
+		com.flintclient.client.platform.Services.warmUp(() -> {
 			try {
 				java.util.List<String> keys = new java.util.ArrayList<>();
 				for (Catalog.Mod mod : Catalog.get().mods()) {
@@ -153,21 +165,35 @@ public final class ModMenuScreen extends KitScreen {
 					"com/flintclient/client/control/GameState", "com/flintclient/client/control/model/ToggleKeyLogic",
 					"com/flintclient/client/control/platform/UiSound", "com/flintclient/client/platform/KeyInput",
 					"com/flintclient/client/platform/GlyphRaster"));
-				FlintLog.LOGGER.info("Flint: Right Shift menu readied ahead ({} classes loaded in {} ms on a worker)", classes,
+				FlintLog.LOGGER.info("Flint: Right Shift menu readied ahead ({} classes loaded in {} ms on the warm-up thread)", classes,
 					(System.nanoTime() - began) / 1_000_000);
+				// The pause screen's too (MenuRehearsal readies it in a world): here, never beside a world's first seconds.
+				MenuRehearsal.loadPauseClasses();
 			} catch (RuntimeException | LinkageError e) {
 				FlintLog.LOGGER.warn("Flint: couldn't ready the Right Shift menu ahead; it loads when first opened", e);
 			}
 		});
 	}
 
+	/**
+	 * The faces the window will draw its text in for a {@code pxW × pxH} window, for the font warm-up to make ahead on workers
+	 * (FontPreload): each is a font set of its own, built at the first opening otherwise (26.3: that frame took 147 ms to draw
+	 * on the title screen, R13).
+	 */
+	public static java.util.List<com.flintclient.client.render.FontFace> menuFonts(int pxW, int pxH) {
+		return MenuStyle.facesFor(pxW, pxH);
+	}
+
 	@Override
 	protected void build(Node root) {
 		try {
-			ModMenuWindow.Place place = nextPlace;
-			String module = nextModule;
-			nextPlace = null;
-			nextModule = null;
+			// Out of sight it opens where the menu opens by default, and leaves where the next real opening goes alone.
+			ModMenuWindow.Place place = rehearsing() ? null : nextPlace;
+			String module = rehearsing() ? null : nextModule;
+			if (!rehearsing()) {
+				nextPlace = null;
+				nextModule = null;
+			}
 			ModMenuWindow shown = root.add(new ModMenuWindow(this));
 			window = shown;
 			if (module != null) {
@@ -193,11 +219,6 @@ public final class ModMenuScreen extends KitScreen {
 		return MenuStyle.tooltipScale();
 	}
 
-	@Override
-	protected boolean minecraftFont() {
-		return true;
-	}
-
 	/** Dawn's tooltip: a #2C3033 panel with 8 corners, no edge, the title in white over grey lines. */
 	@Override
 	protected TooltipLook tooltipLook() {
@@ -220,6 +241,12 @@ public final class ModMenuScreen extends KitScreen {
 	/** Nothing is focused at first, so Right Shift closes again straight away. */
 	@Override
 	protected void initialFocus(boolean keyboard) {
+	}
+
+	/** Typing a letter or digit on the Mods grid with nothing focused starts the search there (Right Shift still closes). */
+	@Override
+	protected boolean typedUnfocused(int codepoint) {
+		return !failed && window != null && !fade.closing() && window.typeToSearch(codepoint);
 	}
 
 	@Override
@@ -276,6 +303,12 @@ public final class ModMenuScreen extends KitScreen {
 			dirtySince = -1;
 			save();
 		}
+	}
+
+	/** Opens another of Flint's windows over this one (Recap's library), saving first; Back there comes back here. */
+	void openOver(Object window) {
+		save();
+		hostShow(window);
 	}
 
 	private static void save() {
@@ -393,7 +426,7 @@ public final class ModMenuScreen extends KitScreen {
 			setContentZoom(motion.zoom(0.97F, 0.985F));
 			live = hostInWorld() && MenuHost.livePreview();
 			frosted = false;
-			if (live) {
+			if (live && !com.flintclient.client.platform.Frame.silent()) {
 				// General › Menu blur strength: Minecraft's menu blur reads it while the menu shows (0: no blur).
 				ControlState.menuBlurFor(settings().game(com.flintclient.client.control.model.GameOptions.MENU_BLUR));
 			}
@@ -403,11 +436,9 @@ public final class ModMenuScreen extends KitScreen {
 			}
 			if (settings().transitionBlur() && MenuHost.menuBlurOn()) {
 				// False when something else blurred this frame already, or another screen draws this one under its own blur.
+				// Owner round 6 (171): the blur covers the whole screen evenly behind the menu, never a frosted window over a sharp
+				// game (half blurred, half sharp); with the blur off nothing is blurred.
 				frosted = c.frame().blurBehind() && live;
-				if (frosted) {
-					// Over a live game only the window is frosted (ModMenuWindow names its rectangle); the rest stays sharp.
-					Frame.clipBlur();
-				}
 			}
 			// General › Menu transparency: the panels, cards and top row see-through over a live game (solid elsewhere).
 			MenuStyle.useSeeThrough(live ? MenuStyle.seeThroughFor(settings().game(com.flintclient.client.control.model.GameOptions.MENU_TRANSPARENCY),
@@ -415,7 +446,7 @@ public final class ModMenuScreen extends KitScreen {
 			if (!live) {
 				float previous = c.opacity();
 				c.setOpacity(previous * shown);
-				c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.SCRIM);
+				c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
 				c.setOpacity(previous);
 			}
 		} catch (RuntimeException | LinkageError e) {

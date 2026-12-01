@@ -75,12 +75,28 @@ public final class MinecraftOptions {
 		if (option == VideoOptions.ENTITY_DISTANCE) {
 			return (int) Math.round(((Number) value).doubleValue() * 4) * 25;
 		}
+		if (value instanceof Enum<?> e && option.defaultValue() instanceof Boolean) {
+			return switchOf(e);
+		}
 		if (value instanceof Enum<?> e) {
 			// Graphics: Custom (Minecraft's own Video Settings changed one of its options) is none of the menu's three.
 			int at = e.ordinal();
 			return option == VideoOptions.GRAPHICS && at > 2 ? -1 : at;
 		}
 		return value;
+	}
+
+	/**
+	 * A menu switch over an option this Minecraft still keeps as a choice (1.19.x's Smooth Lighting: Off, Minimum, Maximum; 1.19.4
+	 * made it On/Off): on unless it is the first choice (Off).
+	 */
+	static boolean switchOf(Enum<?> choice) {
+		return choice.ordinal() != 0;
+	}
+
+	/** The choice a switch sets such an option to: the first (Off) or the last (Maximum, what On is on later versions). */
+	static Object choiceOf(Object[] choices, boolean on) {
+		return on ? choices[choices.length - 1] : choices[0];
 	}
 
 	/**
@@ -100,6 +116,8 @@ public final class MinecraftOptions {
 			next = Math.clamp((Integer) value / 100.0, 0.0, 1.0);
 		} else if (option == VideoOptions.ENTITY_DISTANCE) {
 			next = Math.clamp((Integer) value / 100.0, 0.5, 5.0);
+		} else if (now instanceof Enum<?> e && value instanceof Boolean on) {
+			next = choiceOf(e.getDeclaringClass().getEnumConstants(), on);
 		} else if (now instanceof Enum<?> e) {
 			Object[] constants = e.getDeclaringClass().getEnumConstants();
 			int index = (Integer) value;

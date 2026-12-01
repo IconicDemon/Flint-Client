@@ -37,6 +37,10 @@ public final class ModelPose {
 	private final boolean[] still;
 	private float @org.jspecify.annotations.Nullable [] rest;
 	private final float[] scratch = new float[3];
+	/**
+	 * The pet seat ({@link #seat(CosmeticModel)}), applied before every root bone's transform; null: the model as it was made.
+	 */
+	private final float @Nullable [] seat;
 	private int playing = -1;
 	private int previous = -1;
 	private double switchedAt;
@@ -44,7 +48,30 @@ public final class ModelPose {
 	private double start;
 
 	public ModelPose(CosmeticModel model, @Nullable CosmeticAnimation animation) {
+		this(model, animation, false);
+	}
+
+	/**
+	 * {@code idleFromAnyClip}: when the animation has no clip named {@code idle}, its first moving clip stands in as the idle, so
+	 * an animated preview (a pet in the Store) plays its real animation instead of standing still ({@link CosmeticAnimation#firstMoving}).
+	 * A worn cosmetic in the world leaves this off: it plays only the clip for what the wearer is doing.
+	 */
+	public ModelPose(CosmeticModel model, @Nullable CosmeticAnimation animation, boolean idleFromAnyClip) {
+		this(model, animation, idleFromAnyClip, null);
+	}
+
+	/**
+	 * A worn model of {@code kind}: a pet sits on the right shoulder ({@link #seat(CosmeticModel)}) and plays its own animation
+	 * standing in place (its first moving clip when it has no "idle"), as in the Cosmetics preview; everything else as made.
+	 */
+	public static ModelPose worn(CosmeticModel model, @Nullable CosmeticAnimation animation, @Nullable CosmeticKind kind) {
+		boolean pet = kind == CosmeticKind.PET;
+		return new ModelPose(model, animation, pet, pet ? seat(model) : null);
+	}
+
+	private ModelPose(CosmeticModel model, @Nullable CosmeticAnimation animation, boolean idleFromAnyClip, float @Nullable [] seat) {
 		this.model = model;
+		this.seat = seat;
 		int n = model.bones;
 		bone = new float[n * 12];
 		rot = new float[n * 3];
@@ -59,6 +86,13 @@ public final class ModelPose {
 				if (c != null) {
 					clips[i] = c;
 					binding[i] = bind(model, c);
+				}
+			}
+			if (idleFromAnyClip && clips[IDLE] == null) {
+				Clip first = animation.firstMoving();
+				if (first != null) {
+					clips[IDLE] = first;
+					binding[IDLE] = bind(model, first);
 				}
 			}
 		}
@@ -178,7 +212,9 @@ public final class ModelPose {
 				local(b);
 			}
 			int parent = m.parent[b];
-			if (parent < 0) {
+			if (parent < 0 && seat != null) {
+				Mat.mul(seat, 0, src, at, bone, b * 12);
+			} else if (parent < 0) {
 				System.arraycopy(src, at, bone, b * 12, 12);
 			} else {
 				Mat.mul(bone, parent * 12, src, at, bone, b * 12);
@@ -214,6 +250,105 @@ public final class ModelPose {
 		}
 	}
 
+	// ---------- the pet seat ----------
+
+	/** Pixels (a sixteenth of a block). */
+	private static final float PX = 1 / 16F;
+	/** The shoulder cap's centre: the classic arm's middle, 6 px right of the body's centre line. */
+	static final float SEAT_X = 6 * PX;
+	/** The head's side with its hat layer (half of 8 px, plus 0.5): no part of a seated pet comes nearer the centre line. */
+	static final float HEAD_EDGE = 4.5F * PX;
+	/** Where the feet rest: the top of the arm's sleeve layer (0.25 px above the arm), the shoulder's top face. */
+	static final float SEAT_Y = -0.25F * PX;
+	/** The widest (across the shoulder, x) and tallest a seated pet is: about the arm's width, and the head's height. */
+	static final float MAX_WIDTH = 4.5F * PX;
+	static final float MAX_HEIGHT = 9 * PX;
+	/** How far above its lowest point a vertex still counts as a foot (what is centred over the shoulder). */
+	static final float FOOT = 0.35F * PX;
+
+	/**
+	 * Where a pet sits (owner round 8, the shared PET SEAT spec): on the right shoulder as Minecraft's own parrot does
+	 * ({@code ParrotOnShoulderLayer}: on the body's turn, not the head's; {@code CosmeticsLayer} gives it the body's crouch drop
+	 * without the body's lean), its feet on the shoulder's top face, its feet centred over the arm front to back and across, as
+	 * near the arm's middle as it can be without any part of it coming within {@link #HEAD_EDGE} of the centre line (the head and
+	 * its hat layer), shrunk only when it is wider than {@link #MAX_WIDTH} or taller than {@link #MAX_HEIGHT}. A pet made for the
+	 * left side ({@link CosmeticModel#mirror}) sits on the left the same way. The transform (12 floats, {@link Mat}) taking the
+	 * model's rest pose, as made, to that seat; null for a model that hangs from anything but the body (drawn as made) or has no
+	 * faces. Worked out once per model.
+	 */
+	public static float @Nullable [] seat(CosmeticModel model) {
+		float[] known = model.petSeat;
+		if (known != null) {
+			return known.length == 12 ? known : null;
+		}
+		float[] seat = computeSeat(model);
+		model.petSeat = seat == null ? new float[0] : seat;
+		return seat;
+	}
+
+	private static float @Nullable [] computeSeat(CosmeticModel model) {
+		if (model.quadCount == 0 || model.anchorsUsed != 1 << CosmeticModel.BODY) {
+			return null;
+		}
+		ModelPose rest = new ModelPose(model, null);
+		float minX = Float.MAX_VALUE;
+		float minY = Float.MAX_VALUE;
+		float minZ = Float.MAX_VALUE;
+		float maxX = -Float.MAX_VALUE;
+		float maxY = -Float.MAX_VALUE;
+		float maxZ = -Float.MAX_VALUE;
+		float[] corners = new float[model.quadCount * 12];
+		int n = 0;
+		for (int b = 0; b < model.bones; b++) {
+			for (int q = model.quadStart[b]; q < model.quadStart[b + 1]; q++) {
+				for (int c = 0; c < 4; c++) {
+					int v = q * CosmeticModel.QUAD + c * 5;
+					float[] p = rest.transform(b, model.quads[v], model.quads[v + 1], model.quads[v + 2]);
+					corners[n++] = p[0];
+					corners[n++] = p[1];
+					corners[n++] = p[2];
+					minX = Math.min(minX, p[0]);
+					minY = Math.min(minY, p[1]);
+					minZ = Math.min(minZ, p[2]);
+					maxX = Math.max(maxX, p[0]);
+					maxY = Math.max(maxY, p[1]);
+					maxZ = Math.max(maxZ, p[2]);
+				}
+			}
+		}
+		// Model space: y down, so the feet are the largest y.
+		float footMinX = Float.MAX_VALUE;
+		float footMaxX = -Float.MAX_VALUE;
+		float footMinZ = Float.MAX_VALUE;
+		float footMaxZ = -Float.MAX_VALUE;
+		for (int i = 0; i < n; i += 3) {
+			if (corners[i + 1] >= maxY - FOOT) {
+				footMinX = Math.min(footMinX, corners[i]);
+				footMaxX = Math.max(footMaxX, corners[i]);
+				footMinZ = Math.min(footMinZ, corners[i + 2]);
+				footMaxZ = Math.max(footMaxZ, corners[i + 2]);
+			}
+		}
+		float width = maxX - minX;
+		float height = maxY - minY;
+		if (!(width > 0) || !(height > 0)) {
+			return null;
+		}
+		float s = Math.min(1, Math.min(MAX_WIDTH / width, MAX_HEIGHT / height));
+		float fx = (footMinX + footMaxX) / 2;
+		float fz = (footMinZ + footMaxZ) / 2;
+		// The player's right is -x: as near the arm's middle as the head allows (the left side, a mirrored pet, the same turned).
+		float tx = model.mirror ? Math.max(SEAT_X, HEAD_EDGE - s * (minX - fx)) : Math.min(-SEAT_X, -HEAD_EDGE - s * (maxX - fx));
+		float[] seat = new float[12];
+		seat[0] = s;
+		seat[4] = s;
+		seat[8] = s;
+		seat[9] = tx - s * fx;
+		seat[10] = SEAT_Y - s * maxY;
+		seat[11] = -s * fz;
+		return seat;
+	}
+
 	/** Bone {@code b}'s transform of {@code (x, y, z)} into {@code out} (tests, previews). */
 	public float[] transform(int b, float x, float y, float z) {
 		int o = b * 12;
@@ -221,6 +356,14 @@ public final class ModelPose {
 		scratch[1] = bone[o + 1] * x + bone[o + 4] * y + bone[o + 7] * z + bone[o + 10];
 		scratch[2] = bone[o + 2] * x + bone[o + 5] * y + bone[o + 8] * z + bone[o + 11];
 		return scratch;
+	}
+
+	/**
+	 * Whether this is a seated pet ({@link #worn}): the player renderer then draws it on the body's turn and crouch drop, without
+	 * the body's lean, as Minecraft draws its shoulder parrot.
+	 */
+	public boolean seated() {
+		return seat != null;
 	}
 
 	/** The clip being played (-1: none), for the dev tour. */

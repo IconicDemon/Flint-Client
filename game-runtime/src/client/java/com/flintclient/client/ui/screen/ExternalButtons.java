@@ -97,21 +97,26 @@ public final class ExternalButtons {
 		try {
 			Map<String, Integer> seen = new HashMap<>();
 			for (GuiEventListener child : probe.children()) {
-				if (!(child instanceof AbstractWidget widget) || !widget.visible || vanilla(widget)) {
+				if (!(child instanceof AbstractWidget widget) || !widget.visible || vanilla(widget) || essential(widget) || placeholder(widget)) {
 					continue;
 				}
 				ModContainer mod = owner(widget);
-				if (mod != null && SKIPPED.contains(mod.getMetadata().getId())) {
+				// Owner round 6 (167): a known mod's control with its real icon only, never an icon-less placeholder box.
+				if (mod == null || SKIPPED.contains(mod.getMetadata().getId())) {
 					continue;
 				}
-				String name = mod != null ? clean(mod.getMetadata().getName()) : clean(widget.getMessage().getString());
+				Icon icon = icon(mod);
+				if (icon == null) {
+					continue;
+				}
+				String name = clean(mod.getMetadata().getName());
 				if (name.isEmpty()) {
 					continue;
 				}
 				// Two buttons of one mod keep apart by their own words.
 				int n = seen.merge(name, 1, Integer::sum);
 				String shown = n == 1 ? name : name + " (" + clean(widget.getMessage().getString()) + ")";
-				out.add(new Entry(shown, mod == null ? null : icon(mod), widget));
+				out.add(new Entry(shown, icon, widget));
 				if (out.size() >= MAX) {
 					break;
 				}
@@ -127,6 +132,34 @@ public final class ExternalButtons {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Essential's control (its mod id {@code essential}, or its classes in {@code gg.essential}): Essential draws its own menus over
+	 * stand-in widgets labelled "&lt;essential_...&gt;", so they never come onto Flint's menus (owner round 6: Minecraft's own menus,
+	 * the Vanilla mode, keep them).
+	 */
+	public static boolean essential(AbstractWidget widget) {
+		if (widget.getClass().getName().startsWith("gg.essential.")) {
+			return true;
+		}
+		ModContainer mod = owner(widget);
+		if (mod != null && "essential".equals(mod.getMetadata().getId())) {
+			return true;
+		}
+		return widget.getMessage().getString().strip().toLowerCase(Locale.ROOT).startsWith("<essential");
+	}
+
+	/** A control labelled with a raw "&lt;...&gt;" placeholder (a mod's stand-in its own layer draws over): never shown on Flint's menus. */
+	public static boolean placeholder(AbstractWidget widget) {
+		String words = widget.getMessage().getString().strip();
+		return words.length() >= 2 && words.startsWith("<") && words.endsWith(">");
+	}
+
+	/** The id of the mod a control belongs to (its class's jar, else its text's key), or null when neither says. */
+	public static @Nullable String ownerId(AbstractWidget widget) {
+		ModContainer mod = owner(widget);
+		return mod == null ? null : mod.getMetadata().getId();
 	}
 
 	/** Minecraft's own title screen control (one of its texts), or Flint's own. */

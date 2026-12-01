@@ -121,7 +121,7 @@ Fonts are generated from the launcher's fonts by `tools/make_fonts.py`; licences
 | HUD renderer, the 8 module views, styles, previews | `control/hud/render/` |
 | Right Shift menu: the HUD page (`HudPageScreen`, what Right Shift opens in a world) and the window (`ModMenuScreen`: Mod Menu, the settings tabs, Mod Profiles, Module Presets, Theme), built from the reference catalog `assets/flintclient/rshift/catalog.json` (`Catalog`); the HUD page's quick tiles (MC Settings, Cosmetics, Screenshots, Waypoints, Minecraft Folder) are one renderer, `QuickTile`, and a list of entries in `HudPage` | `control/rshift/` |
 | HUD editing engine under the HUD page (select, drag, snap, scale, nudge, undo) | `control/editor/` |
-| First-world hint | `control/cc/` |
+| Menu hint ("RShift · Flint menu": until the menu is first opened, at most three launches) | `control/store/MenuHint`, `render/KeyHint` |
 | 26.3 adapter: key mappings, key names and states, sounds, player data | `control/platform/` |
 | Component kit (screen, focus, scroll, controls, dialogs) | `ui/kit/` |
 
@@ -212,6 +212,14 @@ that lookup answers for that player, now, or within 30 minutes of its last answe
   leave the wings empty, so they get what Minecraft would give them without it: the wearer's Minecraft cape while shown, else
   the elytra's own texture (`StoreCapes.hasWings`, `Mc263StoreCapes.wingsCape`, `mixin/feature/WingsLayerMixin`; 1.21.1:
   `ElytraLayer`). Wavy Capes draws it like any cape. 1.8.9 has no elytra.
+- **Other cosmetics mods:** Flint comes first. Essential changes the cape after the player info (`AbstractClientPlayer.getSkin`,
+  1.19.x `getCloakTextureLocation`: its own cape, a Minecraft cape picked in it, or none for its "cape off");
+  `mixin/feature/PlayerSkinFlintFirstMixin` wraps that method whole and keeps the Flint cape on its wearers. With Essential
+  installed, `thirdparty/EssentialMixins` adds `flintclient.essential.mixins.json` once Essential's jar is on the class path
+  (its loader adds it in its own pre-launch step), and Essential's per-player outfit loses the slots a Flint item takes
+  (`cosmetics/platform/FlintFirst`, `control/feature/EssentialSlots`): its cape (with its glowing layer and 3D parts), and its
+  wings/back, hat/head, top/suits, pet/shoulders, effect and arm items where Flint draws wings, headwear, bodywear, a pet, an
+  aura or gloves. Players without a Flint item keep Essential's cosmetics as they are.
 - **Who sees it:** players running Flint, through the same public lookup. Other clients don't know about Flint capes.
 
 **Launcher handoff** (`control/store/StoreHandoff`; the launcher's contract is `docs/STORE-INTEGRATION.md`, "Game handoff

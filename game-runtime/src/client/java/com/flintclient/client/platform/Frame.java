@@ -19,11 +19,20 @@ public final class Frame {
 	private static final Frame SHARED = new Frame();
 	/** While a Flint screen is drawn under another screen (see {@link #holdBlur}), its own blur stays off. */
 	private static boolean blurHeld;
+	/**
+	 * While on ({@code control.rshift.MenuRehearsal}: a Flint screen painted out of sight so its first real opening finds
+	 * everything made), nothing reaches the screen: fills, gradients, pictures, text, clips, layers and blur are skipped, and
+	 * the transforms go to a pose of the frame's own instead of Minecraft's, so the game's drawing is left exactly as it was.
+	 */
+	private static boolean silent;
+	private static final Matrix3x2fStack SILENT_POSE = new Matrix3x2fStack(64);
 
 	private GuiGraphicsExtractor graphics;
 	private Font font;
 	/** The pose {@link #beginPixels} set up; scissor rectangles are given relative to it. */
 	private final Matrix3x2f pixelPose = new Matrix3x2f();
+	/** {@link #screenBox(int, int, int, int)}'s answer, reused. */
+	private final int[] box = new int[4];
 
 	private Frame() {
 	}
@@ -32,6 +41,24 @@ public final class Frame {
 	public static Frame of(GuiGraphicsExtractor graphics) {
 		SHARED.graphics = graphics;
 		return SHARED;
+	}
+
+	/** Switches the silent mode ({@link #silent}) on or off; on starts from a fresh pose. Render thread. */
+	public static void silent(boolean on) {
+		silent = on;
+		if (on) {
+			SILENT_POSE.clear();
+		}
+	}
+
+	/** Whether nothing reaches the screen now (a rehearsal, {@link #silent(boolean)}). */
+	public static boolean silent() {
+		return silent;
+	}
+
+	/** The pose drawing transforms: Minecraft's, or the frame's own while silent. */
+	private Matrix3x2fStack pose() {
+		return silent ? SILENT_POSE : graphics.pose();
 	}
 
 	/** Minecraft's own drawing object, for code on this engine's side of the platform classes. */
@@ -44,9 +71,25 @@ public final class Frame {
 		return graphics;
 	}
 
-	/** Pixels per GUI unit of the game window now (at least 1). */
+	/** Pixels per GUI unit of the game window now, as a whole number (at least 1). */
 	public static int windowGuiScale() {
 		return Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+	}
+
+	/**
+	 * Window pixels per GUI unit now, exactly: a whole number at Minecraft's own scales, the fraction at a half-step GUI scale
+	 * (1.5, 2.5, 3.5), read from the window's own GUI size ({@code framebuffer / guiScaled}) so Flint draws on whole window pixels
+	 * at any scale. At a whole scale it is {@link #windowGuiScale()} exactly, so nothing changes there.
+	 */
+	public static float windowGuiRatio() {
+		if (GuiScaleState.fractional() > 0) {
+			com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
+			int units = window.getGuiScaledWidth();
+			if (units > 0) {
+				return Math.max(1.0F, (float) window.getWidth() / units);
+			}
+		}
+		return windowGuiScale();
 	}
 
 	/** The text engine for measuring outside a frame (layout). */
@@ -56,28 +99,33 @@ public final class Frame {
 
 	// ---------- transforms ----------
 
-	/** Switches the pose from GUI units to window pixels ({@code guiScale} pixels per unit); pair with {@link #endPixels}. Returns the text engine. */
-	public TextEngine beginPixels(int guiScale) {
+	/**
+	 * Switches the pose from GUI units to window pixels ({@code guiScale} pixels per unit, which may be a fraction at a half-step
+	 * GUI scale); pair with {@link #endPixels}. Returns the text engine.
+	 */
+	public TextEngine beginPixels(float guiScale) {
 		font = Minecraft.getInstance().font;
-		graphics.pose().pushMatrix();
-		graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
-		pixelPose.set(graphics.pose());
+		Matrix3x2fStack pose = pose();
+		pose.pushMatrix();
+		pose.scale(1.0F / guiScale, 1.0F / guiScale);
+		pixelPose.set(pose);
 		return TextEngine.of(font);
 	}
 
 	public void endPixels() {
-		graphics.pose().popMatrix();
+		pose().popMatrix();
 	}
 
 	/** Moves what follows by ({@code dx}, {@code dy}) pixels until {@link #pop}. */
 	public void pushTranslate(float dx, float dy) {
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(dx, dy);
+		Matrix3x2fStack pose = pose();
+		pose.pushMatrix();
+		pose.translate(dx, dy);
 	}
 
 	/** Scales what follows by {@code scale} about the pixel point ({@code cx}, {@code cy}) until {@link #pop}. */
 	public void pushZoom(float scale, float cx, float cy) {
-		Matrix3x2fStack pose = graphics.pose();
+		Matrix3x2fStack pose = pose();
 		pose.pushMatrix();
 		pose.translate(cx, cy);
 		pose.scale(scale, scale);
@@ -86,7 +134,7 @@ public final class Frame {
 
 	/** Moves what follows to ({@code x}, {@code y}) and scales it by {@code scale} from there, until {@link #pop}. */
 	public void pushPlace(float x, float y, float scale) {
-		Matrix3x2fStack pose = graphics.pose();
+		Matrix3x2fStack pose = pose();
 		pose.pushMatrix();
 		pose.translate(x, y);
 		pose.scale(scale, scale);
@@ -94,14 +142,38 @@ public final class Frame {
 
 	/** Turns what follows by {@code quarterTurns} quarter turns clockwise about ({@code cx}, {@code cy}), which becomes the origin, until {@link #pop}. */
 	public void pushTurn(float cx, float cy, int quarterTurns) {
-		Matrix3x2fStack pose = graphics.pose();
+		Matrix3x2fStack pose = pose();
 		pose.pushMatrix();
 		pose.translate(cx, cy);
 		pose.rotate((float) (Math.PI / 2) * (quarterTurns & 3));
 	}
 
 	public void pop() {
-		graphics.pose().popMatrix();
+		pose().popMatrix();
+	}
+
+	/**
+	 * The pixel box ({@code x}, {@code y}, {@code w}, {@code h}) of the canvas as the transform now in force places it on the screen,
+	 * in whole GUI units, as {x0, y0, x1, y1} (this frame's own array, valid until the next call): for what Minecraft draws apart
+	 * from the pose (its picture-in-picture players, 1.21.6 and later), which must be given where the box really is. A main-menu
+	 * part drawn at another size (Utilities › Menu sizes), moved or zoomed (the blend between the menus) draws at its own origin
+	 * under a moved pose.
+	 */
+	public int[] screenBox(int x, int y, int w, int h) {
+		screenBox(pose(), x, y, w, h, box);
+		return box;
+	}
+
+	/** {@link #screenBox(int, int, int, int)} under {@code pose}, into {@code out}. */
+	public static void screenBox(Matrix3x2f pose, int x, int y, int w, int h, int[] out) {
+		float ax = pose.m00() * x + pose.m10() * y + pose.m20();
+		float ay = pose.m01() * x + pose.m11() * y + pose.m21();
+		float bx = pose.m00() * (x + w) + pose.m10() * (y + h) + pose.m20();
+		float by = pose.m01() * (x + w) + pose.m11() * (y + h) + pose.m21();
+		out[0] = Math.round(Math.min(ax, bx));
+		out[1] = Math.round(Math.min(ay, by));
+		out[2] = Math.round(Math.max(ax, bx));
+		out[3] = Math.round(Math.max(ay, by));
 	}
 
 	/** The screen's size in GUI units. */
@@ -119,7 +191,10 @@ public final class Frame {
 	 * Clips what follows to a rectangle in whole GUI units of the pixel space {@link #beginPixels} set up, until
 	 * {@link #endScissor} (nested clips intersect). Minecraft maps the corners through the pose and floors them.
 	 */
-	public void scissor(int x0, int y0, int x1, int y1, int guiScale) {
+	public void scissor(int x0, int y0, int x1, int y1, float guiScale) {
+		if (silent) {
+			return;
+		}
 		Matrix3x2fStack pose = graphics.pose();
 		pose.pushMatrix();
 		scissorPose(pose, pixelPose, guiScale);
@@ -128,14 +203,18 @@ public final class Frame {
 	}
 
 	public void endScissor() {
+		if (silent) {
+			return;
+		}
 		graphics.disableScissor();
 	}
 
 	/**
 	 * The pose a scissor rectangle in GUI units is given under: the pixel pose with its 1/guiScale undone ({@code (1/g)·g} is
-	 * exactly 1 in float for every GUI scale), so only the transform enclosing the canvas remains.
+	 * exactly 1 in float for a whole GUI scale; a half-step scale uses the same fraction both ways, so it cancels just as well),
+	 * so only the transform enclosing the canvas remains.
 	 */
-	public static void scissorPose(Matrix3x2f out, Matrix3x2f pixelPose, int guiScale) {
+	public static void scissorPose(Matrix3x2f out, Matrix3x2f pixelPose, float guiScale) {
 		out.set(pixelPose);
 		out.scale(guiScale, guiScale);
 	}
@@ -143,11 +222,17 @@ public final class Frame {
 	// ---------- drawing ----------
 
 	public void fill(int x0, int y0, int x1, int y1, int argb) {
+		if (silent) {
+			return;
+		}
 		graphics.fill(x0, y0, x1, y1, argb);
 	}
 
 	/** A rectangle running from {@code top} to {@code bottom}. */
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
+		if (silent) {
+			return;
+		}
 		graphics.fillGradient(x0, y0, x1, y1, top, bottom);
 	}
 
@@ -156,11 +241,17 @@ public final class Frame {
 	 * {@code argb}; a negative {@code sw} or {@code sh} mirrors it (u or v then names the region's far edge).
 	 */
 	public void blit(Texture texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int texW, int texH, int argb) {
+		if (silent) {
+			return;
+		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, texture.id(), x, y, u, v, w, h, sw, sh, texW, texH, argb);
 	}
 
 	/** A run of text with its top-left at ({@code x}, {@code y}) font units, {@code scale} pixels per font unit, without a shadow. */
 	public void text(TextRun run, float x, float y, int scale, int argb) {
+		if (silent) {
+			return;
+		}
 		Matrix3x2fStack pose = graphics.pose();
 		pose.pushMatrix();
 		pose.scale(scale, scale);
@@ -171,6 +262,9 @@ public final class Frame {
 
 	/** What follows is drawn over everything drawn so far (Minecraft's GUI strata). */
 	public void nextLayer() {
+		if (silent) {
+			return;
+		}
 		graphics.nextStratum();
 	}
 
@@ -188,6 +282,10 @@ public final class Frame {
 	 * blurred this frame already, or this screen is drawn under another (whose blur it leaves to that one, {@link #holdBlur}).
 	 */
 	public boolean blurBehind() {
+		if (silent) {
+			// What it would say, with nothing blurred: a rehearsal's backdrop picks its colours as the real opening does.
+			return !blurHeld;
+		}
 		if (blurHeld) {
 			return false;
 		}
@@ -214,12 +312,15 @@ public final class Frame {
 	 * elsewhere the blur covers the screen as before.
 	 */
 	public static void clipBlur() {
+		if (silent) {
+			return;
+		}
 		clipCount = 0;
 	}
 
 	/** Adds a rectangle (window pixels from the top left) to this frame's clipped blur ({@link #clipBlur}); empty ones are left out. */
 	public static void clipBlurTo(int x0, int y0, int x1, int y1) {
-		if (clipCount < 0 || clipCount >= BLUR_CLIPS || x1 <= x0 || y1 <= y0) {
+		if (silent || clipCount < 0 || clipCount >= BLUR_CLIPS || x1 <= x0 || y1 <= y0) {
 			return;
 		}
 		int at = 4 * clipCount++;
@@ -231,6 +332,9 @@ public final class Frame {
 
 	/** Drops a clip that was asked for (the screen that asked it closed before the blur ran). */
 	public static void clipBlurOff() {
+		if (silent) {
+			return;
+		}
 		clipCount = -1;
 	}
 

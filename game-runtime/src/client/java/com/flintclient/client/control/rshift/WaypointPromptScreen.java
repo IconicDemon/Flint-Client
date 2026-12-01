@@ -75,11 +75,6 @@ public final class WaypointPromptScreen extends KitScreen {
 	}
 
 	@Override
-	protected boolean minecraftFont() {
-		return true;
-	}
-
-	@Override
 	protected int minecraftFontScale() {
 		return MenuStyle.pixelScale();
 	}
@@ -175,7 +170,7 @@ public final class WaypointPromptScreen extends KitScreen {
 		}
 		float before = c.opacity();
 		c.setOpacity(before * shown * 0.7F);
-		c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.SCRIM);
+		c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
 		c.setOpacity(before);
 	}
 

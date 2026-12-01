@@ -115,6 +115,7 @@ public final class PerformanceCore {
 	 * so does a server reconfiguring (a proxy switching servers) unless a screen opens while it has no level.
 	 */
 	public static void onScreenSet(@Nullable Screen current, boolean levelLoaded) {
+		com.flintclient.client.control.rshift.MenuRehearsal.screenSet(current, levelLoaded);
 		if (levelLoaded != inWorld) {
 			inWorld = levelLoaded;
 			each(levelLoaded ? PerfModule::onWorldJoined : PerfModule::onWorldLeft);
@@ -132,6 +133,7 @@ public final class PerformanceCore {
 	 */
 	public static void onFrame(long frameNanos) {
 		FlintFrame.advance();
+		com.flintclient.client.control.rshift.MenuRehearsal.loadingFrame();
 		if (FrameStats.record(frameNanos) && frameStatsLog != null) {
 			try {
 				frameStatsLog.afterFrame();

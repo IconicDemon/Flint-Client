@@ -986,6 +986,11 @@
   min-height: 100%;
 }
 
+/* The profile's tabs sit as a compact control under the hero, not a long empty bar. */
+.workspace > .tabs {
+  align-self: flex-start;
+}
+
 .ws-hero {
   position: relative;
   flex: none;
@@ -1048,6 +1053,39 @@
   gap: 20px;
 }
 
+/* The profile's icon beside its name (click to edit it). */
+.ws-hero-id {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  min-width: 0;
+}
+
+.ws-hero-icon {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 28%;
+  background: none;
+  cursor: pointer;
+  transition: transform 220ms var(--ease);
+}
+
+.ws-hero-icon .picon {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ws-hero-icon:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.ws-hero-icon:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .ws-hero-text {
   display: flex;
   flex-direction: column;
@@ -1085,7 +1123,7 @@
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
   color: var(--text-2);
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   transition:
     color var(--t-micro) var(--ease),
@@ -1200,7 +1238,7 @@
   background: var(--surface-4);
   color: var(--text-2);
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .state-pill.state-ready,
@@ -1256,7 +1294,7 @@
   border-radius: 9px;
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   transition: background-color var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
 }
 
@@ -1531,14 +1569,19 @@
   animation: spin 900ms linear infinite;
 }
 
+/* Update all is a quiet secondary action; only its count carries the success tint. */
 .btn.ct-update-all {
-  background: var(--success-soft);
-  box-shadow: inset 0 0 0 1px rgba(var(--success-rgb), 0.3);
-  color: var(--success);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
 }
 
 .btn.ct-update-all:hover:not(:disabled) {
-  background: rgba(var(--success-rgb), 0.2);
+  background: var(--surface-4);
+}
+
+.btn.ct-update-all > svg {
+  color: var(--success);
 }
 
 .ct-update-all .tab-count {
@@ -1710,7 +1753,7 @@
 .upd-to > span {
   display: block;
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .upd-arrow {
@@ -1836,7 +1879,7 @@
   border-radius: var(--r-sm);
   color: var(--text-2);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   transition:
     background var(--t-micro) var(--ease),
     color var(--t-micro) var(--ease);
@@ -1951,7 +1994,7 @@
 
 .upd-batch-title {
   overflow: hidden;
-  font-weight: 550;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2507,74 +2550,170 @@
   background-size: cover;
 }
 
+/* A picture (the player's own, or a modpack's): filtered smoothly when scaled, on its own layer so the rail's hover scale
+   never resamples it blurry, and a faint backing for transparent pack icons. */
 .picon-picture {
   object-fit: cover;
+  image-rendering: auto;
+  background: rgba(var(--ink-rgb), 0.06);
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
-/* The tile: a soft gradient with a light from above, the item drawn pixel-sharp on it. */
+/*
+ * The tile: a mesh of light. A glow (its hue shifted warm) at the top left and a deep pool (shifted the other way) at the
+ * bottom right over a diagonal blend mixed in OKLab (no muddy middle), a sheen from above, an inner rim, and a fine grain
+ * so the large sizes never band.
+ */
 .picon-tile {
-  background: linear-gradient(155deg, var(--tile-a), var(--tile-b));
+  --tile-hi: color-mix(in oklab, var(--tile-a), #fff 30%);
+  --tile-lo: color-mix(in oklab, var(--tile-b), #000 30%);
+  background:
+    radial-gradient(90% 80% at 14% 6%, color-mix(in oklab, var(--tile-hi) 85%, transparent), transparent 62%),
+    radial-gradient(95% 85% at 96% 104%, color-mix(in oklab, var(--tile-lo) 90%, transparent), transparent 66%),
+    linear-gradient(in oklab 150deg, var(--tile-a) 6%, color-mix(in oklab, var(--tile-a), var(--tile-b)) 52%, var(--tile-b) 96%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 -6px 14px -8px rgba(0, 0, 0, 0.35),
+    0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .picon-tile::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    120% 80% at 30% 0%,
-    rgba(255, 255, 255, 0.28),
-    rgba(255, 255, 255, 0) 60%
-  );
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.04) 46%, rgba(255, 255, 255, 0) 52%);
+  pointer-events: none;
+}
+
+/* The grain: a tiny noise picture, blended in at a whisper. */
+.picon-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.6 -0.3'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 96px 96px;
+  mix-blend-mode: overlay;
+  opacity: 0.22;
   pointer-events: none;
 }
 
 .picon-item {
   position: relative;
+  z-index: 1;
   width: 62%;
   height: 62%;
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
 }
 
+/* A drawn icon: white line art, a hair of shadow so it reads on the light tiles too. */
+.picon-glyph {
+  position: relative;
+  z-index: 1;
+  width: 56%;
+  height: 56%;
+  color: #fff;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
+  overflow: visible;
+}
+
 .tile-ember {
-  --tile-a: #ff9a4d;
-  --tile-b: #d9561c;
+  --tile-a: #ffa04a;
+  --tile-b: #e0481c;
+  --tile-hi: #ffd27a;
+  --tile-lo: #c22a3a;
 }
 .tile-amber {
-  --tile-a: #ffd36b;
-  --tile-b: #e09b1d;
+  --tile-a: #ffd76a;
+  --tile-b: #e8920f;
+  --tile-hi: #fff0a8;
+  --tile-lo: #d9661a;
 }
 .tile-crimson {
-  --tile-a: #ff6b6b;
-  --tile-b: #b8203a;
+  --tile-a: #ff6a6f;
+  --tile-b: #b8173d;
+  --tile-hi: #ffa08a;
+  --tile-lo: #7d0f4a;
 }
 .tile-rose {
-  --tile-a: #ff9ccf;
-  --tile-b: #d9468f;
+  --tile-a: #ff9fd0;
+  --tile-b: #d23f8e;
+  --tile-hi: #ffc8c0;
+  --tile-lo: #9b2fb0;
 }
 .tile-violet {
-  --tile-a: #b593ff;
-  --tile-b: #6c3fd9;
+  --tile-a: #b796ff;
+  --tile-b: #6236d8;
+  --tile-hi: #e2a8ff;
+  --tile-lo: #3a2fb8;
 }
 .tile-ocean {
-  --tile-a: #74b6ff;
-  --tile-b: #2f64d6;
+  --tile-a: #6fb4ff;
+  --tile-b: #2a5ad6;
+  --tile-hi: #8ee6ff;
+  --tile-lo: #2b2fa8;
 }
 .tile-teal {
-  --tile-a: #6fe3d3;
-  --tile-b: #1f9a8f;
+  --tile-a: #6fe6d2;
+  --tile-b: #17908a;
+  --tile-hi: #b8ffd8;
+  --tile-lo: #116a86;
 }
 .tile-emerald {
-  --tile-a: #7ee39a;
-  --tile-b: #2a9c55;
+  --tile-a: #7fe89b;
+  --tile-b: #1f9452;
+  --tile-hi: #d6ff8f;
+  --tile-lo: #0f6f5c;
 }
 .tile-slate {
-  --tile-a: #9aa6b8;
-  --tile-b: #4b5566;
+  --tile-a: #a3aec0;
+  --tile-b: #485264;
+  --tile-hi: #d0dbe8;
+  --tile-lo: #2f3747;
 }
 .tile-night {
-  --tile-a: #3a3f4b;
-  --tile-b: #14161b;
+  --tile-a: #3c4250;
+  --tile-b: #121419;
+  --tile-hi: #5a5470;
+  --tile-lo: #08090c;
+}
+.tile-aurora {
+  --tile-a: #5ef0c0;
+  --tile-b: #5b3be0;
+  --tile-hi: #b6ff9a;
+  --tile-lo: #7a2fd0;
+}
+.tile-sunset {
+  --tile-a: #ffc36a;
+  --tile-b: #e0336f;
+  --tile-hi: #ffe39a;
+  --tile-lo: #8a2bb8;
+}
+.tile-lagoon {
+  --tile-a: #5fe0ff;
+  --tile-b: #1b5fd0;
+  --tile-hi: #b0fff0;
+  --tile-lo: #1a3a9a;
+}
+.tile-nebula {
+  --tile-a: #ff7ad9;
+  --tile-b: #3a2a9a;
+  --tile-hi: #ffb0e8;
+  --tile-lo: #1a1a5a;
+}
+.tile-frost {
+  --tile-a: #cfe9ff;
+  --tile-b: #6f95d8;
+  --tile-hi: #ffffff;
+  --tile-lo: #4a6fc0;
+}
+.tile-lava {
+  --tile-a: #ffb03a;
+  --tile-b: #8a1020;
+  --tile-hi: #ffe07a;
+  --tile-lo: #3a0610;
 }
 
 /* ---------- Edit profile: name and icon ---------- */
@@ -2597,7 +2736,8 @@
   place-items: center;
   width: 84px;
   height: 84px;
-  border-radius: 26px;
+  /* No border-radius: the glow has faded out before the corners (it ends 46px from its centre), and a rounded clip on a
+     gradient needs a new GPU shader the first time Edit profile opens (about 100 ms with no frame drawn). */
   background: radial-gradient(
     circle at 50% 40%,
     rgba(var(--ink-rgb), 0.08),
@@ -2627,10 +2767,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px;
-  border-radius: var(--r-md);
-  background: rgba(var(--ink-rgb), 0.035);
-  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 0;
+}
+
+/* Sections are separated by space and a hairline, not boxed inside the dialog. */
+.ep-section + .ep-section {
+  padding-top: 18px;
+  box-shadow: inset 0 1px 0 var(--line);
 }
 
 .ep-section-head {
@@ -2670,7 +2813,55 @@
   display: grid;
   grid-template-columns: 212px minmax(0, 1fr);
   gap: 20px;
-  height: 336px;
+  height: 380px;
+}
+
+/* The curated tiles: eight to a row above the colour graph. */
+.ep-presets {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 5px;
+  margin: 0 0 12px;
+}
+
+.ep-preset {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  cursor: pointer;
+  transition: transform var(--t-micro) var(--ease);
+}
+
+.ep-preset .picon {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.ep-preset:hover {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.ep-preset.is-on {
+  box-shadow:
+    0 0 0 2px var(--surface-2),
+    0 0 0 4px var(--accent);
+}
+
+.ep-preset:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ep-tile-color {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px 4px 2px 2px;
 }
 
 .ep-label {
@@ -2764,7 +2955,12 @@
   position: relative;
   height: 12px;
   border-radius: var(--r-pill);
-  background: linear-gradient(to right, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00);
+  /* The hue wheel's seven stops as two halves of four (the same colours at the same places, cyan under the seam): a
+     seven-stop gradient needs its own GPU shader, built the first time Edit profile opens (about 200 ms with no frame). */
+  background:
+    linear-gradient(to right, #f00, #ff0 34%, #0f0 66%, #0ff) left top / 50% 100% no-repeat,
+    linear-gradient(to right, #0ff, #00f 34%, #f0f 66%, #f00) right top / 50% 100% no-repeat,
+    #0ff;
   cursor: pointer;
   touch-action: none;
 }
@@ -2914,4 +3110,333 @@
   background: rgba(var(--ink-rgb), 0.04);
   outline: 1.5px dashed rgba(var(--ink-rgb), 0.2);
   outline-offset: -1px;
+}
+
+/* Edit profile → Version: the Fabric loader picker (EditProfile.tsx LoaderPicker). */
+.ep-loader-now {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.ep-loader-wait {
+  display: flex;
+  justify-content: center;
+  padding: 14px 0;
+}
+
+.ep-loader-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(220px, 32vh);
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.ep-loader-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "version tags check" "reason reason reason";
+  align-items: center;
+  column-gap: 10px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ep-loader-row:hover:not(:disabled) {
+  background: rgba(var(--ink-rgb), 0.05);
+}
+
+.ep-loader-row:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.7);
+  outline-offset: -2px;
+}
+
+.ep-loader-row.is-on {
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.ep-loader-row:disabled {
+  cursor: default;
+  opacity: 0.62;
+}
+
+.ep-loader-version {
+  grid-area: version;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-loader-tags {
+  grid-area: tags;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ep-loader-check {
+  grid-area: check;
+  color: rgb(var(--accent-rgb));
+}
+
+.ep-loader-reason {
+  grid-area: reason;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- The player's own mod jars: Add from file, drop on the Content tab (AddModFiles.tsx) ---------- */
+
+.content-tab {
+  position: relative;
+}
+
+/* A jar Modrinth doesn't know: the player's own. */
+.ct-custom {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.3);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* Why a jar Flint didn't install can't run here (made for another Minecraft, not a Fabric mod, damaged). */
+.ct-name .ct-issue {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--warning);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ct-name .ct-issue svg {
+  flex: none;
+}
+
+/* Switched on although it can't run: Play will stop on it. */
+.ct-name .ct-issue.is-on {
+  color: var(--danger);
+}
+
+.ct-drop {
+  position: absolute;
+  inset: -6px;
+  z-index: 30;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 120px;
+  border: 2px dashed rgba(var(--accent-rgb), 0.7);
+  border-radius: var(--r-lg);
+  background: rgba(var(--bg-rgb), 0.82);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+
+.ct-drop.is-refused {
+  border-color: rgba(var(--warning-rgb), 0.7);
+}
+
+.ct-drop-card {
+  position: sticky;
+  top: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 26px 30px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--line-strong);
+  color: var(--accent);
+  text-align: center;
+}
+
+.ct-drop.is-refused .ct-drop-card {
+  color: var(--warning);
+}
+
+.ct-drop-card strong {
+  color: var(--fg);
+  font-size: 16px;
+}
+
+.ct-drop-card span {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.ct-added {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.ct-added.is-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+
+.ct-added header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.ct-added header strong {
+  color: var(--fg);
+}
+
+.ct-added header .faint {
+  font-size: 12.5px;
+}
+
+.ct-added-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.ct-added-close:hover {
+  background: var(--surface-1);
+  color: var(--fg);
+}
+
+.ct-added ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ct-added li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+
+.ct-added li > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.ct-added li.is-ok > svg {
+  color: var(--success);
+}
+
+.ct-added li.is-warn > svg {
+  color: var(--warning);
+}
+
+.ct-added li.is-same > svg {
+  color: var(--text-3);
+}
+
+.ct-added li.is-bad > svg {
+  color: var(--danger);
+}
+
+.ct-added li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.ct-added-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ct-added-name strong {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-added-status {
+  flex: none;
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.ct-added li.is-ok .ct-added-status {
+  color: var(--success);
+}
+
+.ct-added li.is-warn .ct-added-status {
+  color: var(--warning);
+}
+
+.ct-added li.is-bad .ct-added-status {
+  color: var(--danger);
+}
+
+.ct-added-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ct-added-reason,
+.ct-added-note {
+  color: var(--text-2);
+}
+
+.ct-added footer {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.ct-added footer p {
+  margin: 4px 0 0;
+}
+
+.ct-added footer .is-warn {
+  color: var(--warning);
 }

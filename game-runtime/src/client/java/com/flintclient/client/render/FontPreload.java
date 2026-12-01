@@ -32,6 +32,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class FontPreload {
 	private static final Preparations<Identifier, GlyphProvider> PREPARED = new Preparations<>();
+	/** Each prepared face's fallback (Inter behind Nunito Sans), by the face's name; kept in step with {@link #PREPARED}. */
+	private static final Preparations<Identifier, GlyphProvider> FALLBACKS = new Preparations<>();
 	private static boolean enabled;
 	private static boolean timing;
 	/** Whether FontManager already has a font set by that name; null until its first reload. */
@@ -59,6 +61,7 @@ public final class FontPreload {
 		if (enabled) {
 			try {
 				PREPARED.expire();
+				FALLBACKS.expire();
 			} catch (RuntimeException | LinkageError e) {
 				turnOff(e);
 			}
@@ -94,6 +97,7 @@ public final class FontPreload {
 		enabled = false;
 		try {
 			PREPARED.expire();
+			FALLBACKS.expire();
 		} catch (RuntimeException | LinkageError ignored) {
 			// Already failing: what's left is closed at shutdown, or not at all.
 		}
@@ -105,9 +109,11 @@ public final class FontPreload {
 		// Flint's main menu and its pages draw at their own size (MenuScale), often a fractional one: their faces too.
 		float menu = com.flintclient.client.ui.MenuScale.pixels();
 		Predicate<Identifier> exists = created;
-		if (exists == null || !PREPARED.switchTo(scale * 10_000 + Math.round(menu * 100.0F))) {
+		int key = scale * 10_000 + Math.round(menu * 100.0F);
+		if (exists == null || !PREPARED.switchTo(key)) {
 			return;
 		}
+		FALLBACKS.switchTo(key);
 		ResourceManager resources = Minecraft.getInstance().getResourceManager();
 		for (FlintFonts role : FlintFonts.values()) {
 			if (!role.menuRole()) {
@@ -128,7 +134,75 @@ public final class FontPreload {
 		// A font set made at this scale before (since the last reload) is still there.
 		if (spec != null && !exists.test(id)) {
 			PREPARED.start(id, () -> spec.loadWithGlyphs(resources), Util.backgroundExecutor());
+			// Its fallback too (null for a face without one: nothing to close).
+			FALLBACKS.start(id, () -> spec.loadFallbackWithGlyphs(resources), Util.backgroundExecutor());
 		}
+	}
+
+	/**
+	 * Prepares {@code faces} too (a screen with sizes of its own, as the Right Shift window's), on workers like the menu
+	 * roles; a face already made, already being prepared, or not one of Flint's TrueType faces is left alone. Render thread.
+	 */
+	public static void prepareFaces(Iterable<FontFace> faces) {
+		Predicate<Identifier> exists = created;
+		if (!enabled || exists == null) {
+			return;
+		}
+		try {
+			ResourceManager resources = Minecraft.getInstance().getResourceManager();
+			for (FontFace face : faces) {
+				if (face.forScale(1).description() instanceof FontDescription.Resource) {
+					start(face.forScale(1), exists, resources);
+				}
+			}
+		} catch (RuntimeException | LinkageError e) {
+			turnOff(e);
+		}
+	}
+
+	/**
+	 * Prepares exactly {@code fonts} (a screen's own sizes, each at the scale it is drawn at) on workers, files, faces and glyphs
+	 * with their fallbacks, unless made or being prepared already. Render thread.
+	 */
+	public static void prepareRefs(Iterable<com.flintclient.client.platform.FontRef> fonts) {
+		Predicate<Identifier> exists = created;
+		if (!enabled || exists == null) {
+			return;
+		}
+		try {
+			ResourceManager resources = Minecraft.getInstance().getResourceManager();
+			for (com.flintclient.client.platform.FontRef font : fonts) {
+				if (font.description() instanceof FontDescription.Resource) {
+					start(font, exists, resources);
+				}
+			}
+		} catch (RuntimeException | LinkageError e) {
+			turnOff(e);
+		}
+	}
+
+	/** Whether {@code font} is one of Flint's TrueType fonts whose font set isn't made yet. */
+	public static boolean unmade(com.flintclient.client.platform.FontRef font) {
+		Predicate<Identifier> exists = created;
+		if (exists == null || !(font.description() instanceof FontDescription.Resource resource)) {
+			return false;
+		}
+		return FontSets.spec(resource.id()) != null && !exists.test(resource.id());
+	}
+
+	/** Whether making {@code font}'s set now finds it prepared (or nothing is being prepared for it, so waiting won't help). */
+	public static boolean ready(com.flintclient.client.platform.FontRef font) {
+		if (!enabled || !(font.description() instanceof FontDescription.Resource resource)) {
+			return true;
+		}
+		Identifier id = resource.id();
+		return (!PREPARED.has(id) || PREPARED.done(id)) && (!FALLBACKS.has(id) || FALLBACKS.done(id));
+	}
+
+	/** Makes {@code font}'s set now, as its first drawing would (measuring one letter in it). Render thread. */
+	public static void make(com.flintclient.client.platform.FontRef font) {
+		com.flintclient.client.platform.TextEngine engine = com.flintclient.client.platform.Frame.measuringText();
+		engine.width(engine.run("A", font));
 	}
 
 	/**
@@ -136,7 +210,51 @@ public final class FontPreload {
 	 * {@code providersToClose}); null when none was prepared or preparing it failed.
 	 */
 	public static @Nullable GlyphProvider take(Identifier id) {
-		return enabled ? PREPARED.take(id) : null;
+		GlyphProvider taken = enabled ? PREPARED.take(id) : null;
+		if (taken == null || PREPARED.lastOutcome() != Preparations.Outcome.READY) {
+			// Its file, face or glyphs read on the render thread (or waited for): the 10-20 ms kind of make.
+			unprepared++;
+			lastUnprepared = id.toString();
+		}
+		return taken;
+	}
+
+	/** Font sets made without a finished preparation so far, and the last one's name (for the menu readying's log). */
+	private static int unprepared;
+	private static String lastUnprepared = "";
+
+	public static int unpreparedMakes() {
+		return unprepared;
+	}
+
+	public static String lastUnprepared() {
+		return lastUnprepared;
+	}
+
+	/** Whether {@code font}'s preparation was started and has finished: making its set now is cheap. */
+	public static boolean prepared(com.flintclient.client.platform.FontRef font) {
+		if (!enabled || !(font.description() instanceof FontDescription.Resource resource)) {
+			return false;
+		}
+		Identifier id = resource.id();
+		return PREPARED.has(id) && PREPARED.done(id) && (!FALLBACKS.has(id) || FALLBACKS.done(id));
+	}
+
+	/** Whether {@code font}'s preparation was started and a worker hasn't finished it yet. */
+	public static boolean preparing(com.flintclient.client.platform.FontRef font) {
+		if (!enabled || !(font.description() instanceof FontDescription.Resource resource)) {
+			return false;
+		}
+		Identifier id = resource.id();
+		return PREPARED.has(id) && !PREPARED.done(id) || FALLBACKS.has(id) && !FALLBACKS.done(id);
+	}
+
+	/**
+	 * The fallback prepared for {@code id}'s face ({@link FontSets.Spec#loadFallbackWithGlyphs}), which the caller now owns;
+	 * null when none was prepared (the caller loads it as before) or the face has none.
+	 */
+	public static @Nullable GlyphProvider takeFallback(Identifier id) {
+		return enabled ? FALLBACKS.take(id) : null;
 	}
 
 	/** One developer timing line for a font set just made. */
@@ -159,6 +277,7 @@ public final class FontPreload {
 		enabled = false;
 		try {
 			PREPARED.shutdown();
+			FALLBACKS.shutdown();
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.warn("Couldn't finish Flint's font preparations at shutdown", e);
 		}

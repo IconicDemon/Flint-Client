@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 /// The jars built by `game-runtime/`, one per Minecraft line (build.rs's RUNTIME_LINES), each with its entries stored
-/// uncompressed and packed by build.rs into one "large window" brotli stream: the lines share most of their classes, so
-/// the seven jars take about a sixth of the size of Gradle's jars in the app.
+/// uncompressed and packed by build.rs into one "large window" brotli stream, each file the lines share in it once
+/// (runtime_pack.rs): the nine jars take well under a sixth of the size of Gradle's jars in the app.
 static PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/flint-runtimes.br"));
 
 /// What [PACKED] holds, in stream order: each line, its jar's size (0 when the app was compiled without it) and SHA-256.
@@ -41,21 +41,15 @@ fn embedded(line: &str) -> &'static [u8] {
     })
 }
 
-/// Reads [PACKED] up to the end of the line's jar (the newest lines are first: a few hundredths of a second, all seven
-/// lines about two tenths) and checks the jar against the SHA-256 build.rs recorded. The decoder takes the stream's large
-/// window; its buffer grows with what it has read, to 32 MiB at most, and is freed once the jar is out.
+/// Reads [PACKED] up to the end of the line's part (the newest lines are first; each file shared between lines is in
+/// the stream once, see runtime_pack.rs) and checks the rebuilt jar against the SHA-256 build.rs recorded. The decoder
+/// takes the stream's large window; its buffer grows with what it has read, to 32 MiB at most, and it and the parts read
+/// before the line's own are freed once the jar is out.
 fn unpack(index: usize) -> Result<&'static [u8], String> {
     use sha2::Digest;
-    use std::io::Read;
     let (_, size, sha256) = PACKED_LINES[index];
-    let before: usize = PACKED_LINES[..index].iter().map(|(_, size, _)| size).sum();
-    let mut stream = brotli::Decompressor::new(PACKED, 64 * 1024);
-    let skipped = std::io::copy(&mut (&mut stream).take(before as u64), &mut std::io::sink()).map_err(|e| e.to_string())?;
-    if skipped != before as u64 {
-        return Err("the packed jars end early".into());
-    }
-    let mut jar = vec![0; size];
-    stream.read_exact(&mut jar).map_err(|e| e.to_string())?;
+    let stream = brotli::Decompressor::new(PACKED, 64 * 1024);
+    let jar = crate::runtime_pack::unpack_part(stream, index, size)?;
     if sha2::Sha256::digest(&jar)[..] != sha256[..] {
         return Err("the jar doesn't match the one the app was built with".into());
     }
@@ -186,6 +180,20 @@ pub fn java_override(enabled: bool, profile: &Profile) -> Option<JavaChoice> {
         .map(|(_, component, major, minimum, fallback)| JavaChoice { component, major: *major, minimum: *minimum, fallback })
 }
 
+/// Mojang's Java runtimes a launch can be raised to, oldest first: (component, major version).
+const MOJANG_JAVAS: [(&str, u64); 3] = [("java-runtime-gamma", 17), ("java-runtime-delta", 21), ("java-runtime-epsilon", 25)];
+
+/// The Java a launch runs on when a mod in the profile is built for a newer Java than `major` (the one the launch would use):
+/// Mojang's oldest runtime that runs it, one of the official launcher's own runtimes (Sarcio and Argentum for 1.8.9 are
+/// built for Java 25 while Flint's 1.8.9 runs on Java 21: without this a player who adds one gets UnsupportedClassVersionError
+/// at start). None: the launch's Java runs every mod (`needed` 0 is "not known").
+pub fn java_for_mods(major: u64, needed: u64) -> Option<JavaChoice> {
+    if needed <= major {
+        return None;
+    }
+    MOJANG_JAVAS.iter().find(|(_, m)| *m >= needed).map(|(component, m)| JavaChoice { component, major: *m, minimum: needed, fallback: component })
+}
+
 /// Installs, updates or removes the runtime so the profile matches the setting and its version, and
 /// with it this launch's config for the runtime. A profile that should have the runtime never starts without it: a build that lacks the line's jar is an
 /// error rather than a silent launch to Minecraft's own menu.
@@ -204,6 +212,25 @@ pub fn warm(state: &AppState, profile: &Profile) {
     if let Want::Runtime(jar) = wanted(enabled(state), profile, embedded) {
         let _ = in_place(&state.paths.profile_dir(&profile.id).join("mods").join(FILE_NAME), jar);
     }
+}
+
+/// What Flint's runtime for this profile requires of `key` (`fabricloader`, `java`, `minecraft`) in its own
+/// fabric.mod.json, when the profile gets the runtime: read from the jar Flint ships, so a new line's minimum is known
+/// without a change here.
+pub fn requirement(state: &AppState, profile: &Profile, key: &str) -> Option<serde_json::Value> {
+    match wanted(enabled(state), profile, embedded) {
+        Want::Runtime(jar) => jar_requirement(jar, key),
+        _ => None,
+    }
+}
+
+fn jar_requirement(jar: &[u8], key: &str) -> Option<serde_json::Value> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(jar)).ok()?;
+    let mut text = String::new();
+    archive.by_name("fabric.mod.json").ok()?.read_to_string(&mut text).ok()?;
+    let json: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    Some(json["depends"][key].clone()).filter(|v| !v.is_null())
 }
 
 /// The last check before the game starts (after everything else that touches the profile's files): the
@@ -228,7 +255,12 @@ fn sync_profile(state: &AppState, profile: &Profile, jar: Option<&[u8]>, tuning:
     sync_dir(&game_dir.join("mods"), jar)?;
     let config = jar.map(|_| {
         let config = crate::perfcore::runtime_config(profile, tuning, crate::perfcore::hardware(), crate::perfcore::frame_stats_log_requested());
-        crate::perfcore::with_ui_theme(config, &crate::data::load_settings(state))
+        let mut config = crate::perfcore::with_ui_theme(config, &crate::data::load_settings(state));
+        // This launch's menu wallpaper, already in the game folder when the game starts.
+        if let Some(name) = crate::wallpaper::prepare(&state.paths.root, &game_dir) {
+            config["ui"]["wallpaper"] = name.into();
+        }
+        config
     });
     crate::perfcore::sync_runtime_config(&game_dir, config.as_ref())
 }
@@ -448,6 +480,18 @@ mod tests {
             assert_eq!(java_override(true, &profile(version, "fabric")), None, "{version} already runs on Java 25");
         }
         assert_eq!(java_override(true, &profile("26.4", "fabric")), None);
+    }
+
+    #[test]
+    fn a_mod_built_for_a_newer_java_raises_the_launch_to_mojangs_runtime_for_it() {
+        let java25 = Some(JavaChoice { component: "java-runtime-epsilon", major: 25, minimum: 25, fallback: "java-runtime-epsilon" });
+        assert_eq!(java_for_mods(21, 25), java25, "Argentum (Java 25) on Flint's 1.8.9 (Java 21)");
+        assert_eq!(java_for_mods(8, 21), Some(JavaChoice { component: "java-runtime-delta", major: 21, minimum: 21, fallback: "java-runtime-delta" }));
+        assert_eq!(java_for_mods(17, 18), Some(JavaChoice { component: "java-runtime-delta", major: 21, minimum: 18, fallback: "java-runtime-delta" }), "the oldest runtime that runs it");
+        for (major, needed) in [(21, 21), (21, 8), (25, 25), (21, 0)] {
+            assert_eq!(java_for_mods(major, needed), None, "Java {major} runs a mod built for {needed}");
+        }
+        assert_eq!(java_for_mods(25, 27), None, "no Mojang runtime runs it yet: the launch keeps its Java, and the game names the mod");
     }
 
     #[test]

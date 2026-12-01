@@ -1,7 +1,6 @@
 package com.flintclient.client.control;
 
 import com.flintclient.client.FlintClient;
-import com.flintclient.client.control.cc.HintGate;
 import com.flintclient.client.control.editor.HudEditor;
 import com.flintclient.client.control.fx.MotionBlur;
 import com.flintclient.client.control.hud.CpsCounter;
@@ -14,7 +13,6 @@ import com.flintclient.client.control.platform.ReleaseLatch;
 import com.flintclient.client.control.platform.UiSounds;
 import com.flintclient.client.control.rshift.HudPageScreen;
 import com.flintclient.client.control.rshift.ModMenuScreen;
-import com.flintclient.client.control.store.ControlSettings;
 import com.mojang.blaze3d.audio.SoundBuffer;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.concurrent.CompletableFuture;
@@ -47,8 +45,6 @@ public final class ControlCenter {
 	private static final HookGuard OPEN = new HookGuard("open", ControlCenter::turnedOff);
 	private static final HookGuard SOUND = new HookGuard("sound", ControlCenter::turnedOff);
 	private static final HookGuard HINT = new HookGuard("hint", ControlCenter::turnedOff);
-	/** Flint's own toast id: a hint lasts a little longer than vanilla's 5 s notices, and is never merged with them. */
-	private static final HintGate HINT_GATE = new HintGate();
 	// Armed when something opens or the screen changes, as the key that did it may still be held.
 	private static final ReleaseLatch OPEN_KEY_HELD = new ReleaseLatch();
 	private static final ReleaseLatch EDITOR_KEY_HELD = new ReleaseLatch();
@@ -120,9 +116,14 @@ public final class ControlCenter {
 			com.flintclient.client.StartupTrace.titleShown();
 			try {
 				com.flintclient.client.control.rshift.ModMenuScreen.warmUp();
-				// Also made ahead on a worker: the open and close sounds' samples and the menu's icon font, which the first
+				// The Right Shift window's own text sizes, made ahead on workers like the menu's: its first opening built every one of
+				// them on the render thread (R13).
+				var window = Minecraft.getInstance().getWindow();
+				com.flintclient.client.render.FontPreload.prepareFaces(
+					com.flintclient.client.control.rshift.ModMenuScreen.menuFonts(window.getWidth(), window.getHeight()));
+				// Also made ahead on the warm-up thread: the open and close sounds' samples and the menu's icon font, which the first
 				// opening otherwise synthesised and read between the key and its first frame (QA, 26.3: a 29-50 ms frame).
-				com.flintclient.client.platform.Services.background(() -> {
+				com.flintclient.client.platform.Services.warmUp(() -> {
 					try {
 						com.flintclient.client.control.sound.ToneSynth.openShared();
 						com.flintclient.client.control.sound.ToneSynth.closeShared();
@@ -307,7 +308,7 @@ public final class ControlCenter {
 	 * Not called while the HUD is hidden (F1) or under the loading screen. Must not allocate.
 	 */
 	public static void renderHud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
-		if (!HUD.on()) {
+		if (!HUD.on() || com.flintclient.client.clips.pov.PovViewer.viewing) {
 			return;
 		}
 		try {
@@ -416,13 +417,14 @@ public final class ControlCenter {
 	}
 
 	/**
-	 * The first-world hint: once, on the first tick with the player in a world and nothing else on screen (so
-	 * never over a loading screen), Flint's toast "Press Right Shift to open the mod menu" with the key actually bound; then it is remembered as shown and the settings are saved once.
-	 * Each tick costs a field read once it has been dealt with. A toast never takes input from the game.
+	 * The menu hint ({@link com.flintclient.client.control.store.MenuHint}: until the menu is first opened, on at most three
+	 * launches): on the first tick with the player in a world and nothing else on screen (so never over a loading screen),
+	 * Flint's small "RShift · Flint menu" toast with the key actually bound; counted and saved at once. Each tick costs a field
+	 * read once it has been dealt with. A toast never takes input from the game.
 	 */
 	private static void tickHint() {
 		// Nothing to advertise while the Right Shift customization is off.
-		if (!BetaFeatures.RIGHT_SHIFT_CUSTOMIZATION || HINT_GATE.settled() || !HINT.on()) {
+		if (!BetaFeatures.RIGHT_SHIFT_CUSTOMIZATION || com.flintclient.client.control.store.MenuHint.settled() || !HINT.on()) {
 			return;
 		}
 		try {
@@ -432,14 +434,9 @@ public final class ControlCenter {
 			}
 			ControlKeys mappings = keys;
 			boolean bound = mappings != null && KEYBINDS.on() && !mappings.controlCenter().isUnbound();
-			ControlSettings settings = ControlState.settings();
-			if (HINT_GATE.poll(settings.hintShown(), true, bound) && mappings != null) {
+			if (com.flintclient.client.control.store.MenuHint.poll(true, bound) && mappings != null) {
 				minecraft.gui.toastManager().addToast(new com.flintclient.client.control.platform.Mc263HintToast(
 					Mc263ControlPlatform.keyName(mappings.controlCenter()).getString()));
-				settings.setHintShown(true);
-				// Saved now, outside the usual moments (closing a screen, a layout action): the hint shows to players
-				// who may never open the Control Center, so waiting for a close could show it again every launch.
-				settings.save();
 			}
 		} catch (RuntimeException | LinkageError e) {
 			HINT.fail(e);

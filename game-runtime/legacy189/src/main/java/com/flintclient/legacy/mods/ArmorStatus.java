@@ -453,7 +453,7 @@ public final class ArmorStatus extends HudBackend {
 				GlStateManager.color4f(1, 1, 1, 1);
 				GuiElement.drawTexture(x + 3, y + 3, 0, 0, 16, 16, 16, 16);
 			}
-			slot(mc, x + 3, y + 3, stack);
+			slot(mc, x + 3, y + 3, stack, arrows(s, mc, stack));
 			if (after && vertical) {
 				x += 22;
 			}
@@ -533,8 +533,33 @@ public final class ArmorStatus extends HudBackend {
 		return true;
 	}
 
-	/** One item as the hotbar draws it: the item and its decorations (bar and count). */
-	private static void slot(Minecraft mc, int x, int y, ItemStack stack) {
+	private static int arrowsCounted = -1;
+	private static String arrowsText = "";
+
+	/**
+	 * With Arrow count on the bow on, on a bow's slot (not in creative): how many arrows you carry, drawn where a stack's count
+	 * goes; else null (the stack's own count).
+	 */
+	private static String arrows(ModuleState s, Minecraft mc, ItemStack stack) {
+		if (stack == null || !(stack.getItem() instanceof BowItem) || mc.player == null || mc.player.abilities.creativeMode
+			|| !s.bool(Armor.BOW_ARROWS)) {
+			return null;
+		}
+		int count = 0;
+		for (ItemStack item : mc.player.inventory.items) {
+			if (item != null && item.getItem() == net.minecraft.item.Items.ARROW) {
+				count += item.size;
+			}
+		}
+		if (count != arrowsCounted) {
+			arrowsCounted = count;
+			arrowsText = Integer.toString(count);
+		}
+		return arrowsText;
+	}
+
+	/** One item as the hotbar draws it: the item and its decorations (bar and count, or {@code count} in its place). */
+	private static void slot(Minecraft mc, int x, int y, ItemStack stack, String count) {
 		if (stack == null) {
 			return;
 		}
@@ -542,7 +567,7 @@ public final class ArmorStatus extends HudBackend {
 		GlStateManager.enableBlend();
 		Lighting.turnOnGui();
 		mc.getItemRenderer().renderGuiItem(stack, x, y);
-		mc.getItemRenderer().renderGuiItemDecorations(mc.textRenderer, stack, x, y, null);
+		mc.getItemRenderer().renderGuiItemDecorations(mc.textRenderer, stack, x, y, count);
 		Lighting.turnOff();
 		GlStateManager.disableRescaleNormal();
 		GlStateManager.disableLighting();

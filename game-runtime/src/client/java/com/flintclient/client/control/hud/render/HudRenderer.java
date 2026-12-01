@@ -197,6 +197,17 @@ public final class HudRenderer {
 			case com.flintclient.client.control.model.mods.UtilityMods.BossBar.ID -> new MoreViews.VanillaSpotView(
 				com.flintclient.client.control.model.mods.UtilityMods.BossBar.ID, surface, false);
 			case com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID -> new MusicPlayerView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.Battery.ID -> new ExtraViews.BatteryView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.CustomText.ID -> new ExtraViews.CustomTextView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.ChunkCounter.ID -> new ExtraViews.ChunksView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.EntityCounter.ID -> new ExtraViews.EntitiesView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.Weather.ID -> new ExtraViews.WeatherView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.BlockAbove.ID -> new ExtraViews.AboveView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.Shape.ID -> new ExtraViews.ShapeView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.AnalogClock.ID -> new ExtraViews.AnalogClockView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.EnderChest.ID -> new ExtraViews.EnderView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.PlayerHead.ID -> new ExtraViews.HeadView(surface);
+			case com.flintclient.client.control.model.mods.ExtraHudMods.Lyrics.ID -> new ExtraViews.LyricsView(surface);
 			default -> throw new IllegalStateException("No renderer for HUD module " + id);
 		};
 	}
@@ -220,12 +231,17 @@ public final class HudRenderer {
 			failed = true;
 			throw e;
 		}
+		// With the HUD drawn: one small step of readying Flint's in-world screens out of sight (nothing when done).
+		com.flintclient.client.control.rshift.MenuRehearsal.frame(frame);
 	}
 
 	private static void draw(Frame frame) {
 		long now = System.nanoTime();
 		hudFrame++;
 		hudFrameAt = now;
+		// The Flint app's font (and theme) reach the HUD at once, not only when a Flint screen next opens: a few comparisons a
+		// frame, the app asked every two seconds off the render thread.
+		com.flintclient.client.control.ThemeSync.tick();
 		FpsMeter.maintain(now);
 		observeSession(now);
 		guardPreview(now);
@@ -455,7 +471,7 @@ public final class HudRenderer {
 			// server's rules keep off (the Minimap on Hypixel).
 			// A module that draws itself from its own hook (Armor) is the editor's only.
 			if (HUD_VIEWS[i] != null && !HUD_VIEWS[i].editorOnly() && layout.modules().get(i).enabled() && layout.modules().get(i).descriptor().status().usable()
-				&& !com.flintclient.client.control.feature.ServerRules.blocked(i)
+				&& !com.flintclient.client.control.feature.ServerRules.blocked(i) && !com.flintclient.client.control.feature.StreamerMode.hidesModule(i)
 				&& com.flintclient.client.control.rshift.Catalog.runs(layout.modules().get(i).descriptor())) {
 				ENABLED[enabledCount++] = i;
 			} else if (HUD_VIEWS[i] != null && HUD_VIEWS[i].editorOnly() && layout.modules().get(i).enabled()
@@ -503,8 +519,11 @@ public final class HudRenderer {
 		int padY = view.panelled() ? s.padY : 0;
 		int w = view.width + 2 * padX;
 		int h = view.height + 2 * padY;
-		float drawnW = (float) w / guiScale;
-		float drawnH = (float) h / guiScale;
+		// Pixels per GUI unit exactly: at a half-step GUI scale (2.5) the whole-number guiScale (3, which sizes the style) would
+		// place every module 1.2x too far from the corner, right- and bottom-anchored ones off screen.
+		float unit = c.guiScaleExact();
+		float drawnW = w / unit;
+		float drawnH = h / unit;
 		HudPlacement placement = state.placement();
 		float left = placement.clampedLeft(screenW, drawnW);
 		float top = placement.clampedTop(screenH, drawnH);
@@ -530,14 +549,14 @@ public final class HudRenderer {
 			left = SPOT[0];
 			top = SPOT[1];
 		}
-		int x = Math.round(left * guiScale);
-		int y = Math.round(top * guiScale);
+		int x = Math.round(left * unit);
+		int y = Math.round(top * unit);
 		if (scene != null) {
-			scene.set(index, HudScene.SHOWN, (float) x / guiScale, (float) y / guiScale, drawnW, drawnH, null, own);
+			scene.set(index, HudScene.SHOWN, x / unit, y / unit, drawnW, drawnH, null, own);
 		}
 		if (hud) {
-			RECTS[4 * index] = (float) x / guiScale;
-			RECTS[4 * index + 1] = (float) y / guiScale;
+			RECTS[4 * index] = x / unit;
+			RECTS[4 * index + 1] = y / unit;
 			RECTS[4 * index + 2] = drawnW;
 			RECTS[4 * index + 3] = drawnH;
 			RECT_FRAME[index] = hudFrame;
@@ -617,7 +636,7 @@ public final class HudRenderer {
 		for (int i = 0; i < MODULES; i++) {
 			ModuleState state = layout.modules().get(i);
 			if (!state.enabled() || HUD_VIEWS[i] == null || !com.flintclient.client.control.rshift.Catalog.runs(state.descriptor())
-				|| com.flintclient.client.control.feature.ServerRules.blocked(i)) {
+				|| com.flintclient.client.control.feature.ServerRules.blocked(i) || com.flintclient.client.control.feature.StreamerMode.hidesModule(i)) {
 				scene.off(i);
 				continue;
 			}
@@ -634,14 +653,15 @@ public final class HudRenderer {
 			view.measure(pen, state);
 			int padX = view.panelled() ? style.padX : 0;
 			int padY = view.panelled() ? style.padY : 0;
-			float w = (float) Math.max(view.width + 2 * padX, guiScale * 24) / guiScale;
-			float h = (float) Math.max(view.height + 2 * padY, guiScale * 11) / guiScale;
-			float left = Math.round(state.placement().clampedLeft(screenW, w) * guiScale) / (float) guiScale;
-			float top = Math.round(state.placement().clampedTop(screenH, h) * guiScale) / (float) guiScale;
+			float unit = c.guiScaleExact();
+			float w = Math.max(view.width + 2 * padX, unit * 24) / unit;
+			float h = Math.max(view.height + 2 * padY, unit * 11) / unit;
+			float left = Math.round(state.placement().clampedLeft(screenW, w) * unit) / unit;
+			float top = Math.round(state.placement().clampedTop(screenH, h) * unit) / unit;
 			boolean own = view.ownSpot(SPOT);
 			if (own) {
-				left = Math.round(SPOT[0] * guiScale) / (float) guiScale;
-				top = Math.round(SPOT[1] * guiScale) / (float) guiScale;
+				left = Math.round(SPOT[0] * unit) / unit;
+				top = Math.round(SPOT[1] * unit) / unit;
 			}
 			scene.set(i, HudScene.OUTLINE, left, top, w, h, reason(view), own);
 		}

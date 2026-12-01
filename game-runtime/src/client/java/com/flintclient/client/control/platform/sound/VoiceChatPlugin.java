@@ -48,6 +48,11 @@ public final class VoiceChatPlugin implements VoicechatPlugin {
 
 	@Override
 	public void registerEvents(EventRegistration registration) {
+		// Anti-tamper: Simple Voice Chat finds this plugin by its own entrypoint, outside Flint's gated init, so an unverified
+		// launch (enforcement on) registers nothing here either — no Flint feature runs on a copied jar.
+		if (!com.flintclient.client.integrity.Integrity.active()) {
+			return;
+		}
 		registration.registerEvent(CreateOpenALContextEvent.class, event -> com.flintclient.client.FlintClient.LOGGER.info(
 			"[Sound Physics - General] Simple Voice Chat made its sound context; its effects are made with its first voice"));
 		registration.registerEvent(OpenALSoundEvent.class, this::onSound);

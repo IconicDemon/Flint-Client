@@ -6,12 +6,14 @@ import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.rshift.FlintFriendsScreen;
 import com.flintclient.client.module.account.LauncherLink;
 import com.flintclient.client.module.social.FriendsClient;
+import com.flintclient.client.module.social.SocialNotices;
 import net.minecraft.client.Minecraft;
 
 /**
  * Flint Friends' notices in game: a friend's message, a friend request, a request accepted, a friend coming online, each as
- * one of Flint's small toasts ({@link Mc263NoticeToast}: no message text, only who and what). While playing, with Friends
- * notifications on (the Friends window's settings, {@link GameOptions#FRIEND_NOTICES}), the Flint app is asked every 15 s
+ * a Friends card ({@link Mc263NoticeToast#showCard}: no message text, only who and what). While playing, with either of
+ * Friends' notification switches on (the Friends window's settings and General › Social: {@link GameOptions#FRIEND_NOTICES},
+ * {@link GameOptions#FRIEND_MESSAGE_NOTICES}, off by default), the Flint app is asked every 15 s
  * ({@link FriendsClient}); never without the game link, and never while the Friends window is open (it shows them already).
  * Fault-isolated: a failure turns the notices off for the session, never the game.
  */
@@ -29,7 +31,8 @@ public final class Mc263FriendNotices {
 		}
 		try {
 			Minecraft minecraft = Minecraft.getInstance();
-			boolean on = ControlState.settings().gameBool(GameOptions.FRIEND_NOTICES);
+			boolean on = SocialNotices.anyOn(ControlState.settings().gameBool(GameOptions.FRIEND_NOTICES),
+				ControlState.settings().gameBool(GameOptions.FRIEND_MESSAGE_NOTICES));
 			FriendsClient client = FriendsClient.existing();
 			if (client == null) {
 				if (!on || minecraft.level == null) {
@@ -46,10 +49,24 @@ public final class Mc263FriendNotices {
 				return;
 			}
 			for (FriendsClient.Notice notice : notices) {
-				Mc263NoticeToast.show(notice.text());
+				post(notice);
 			}
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 		}
+	}
+
+	/**
+	 * The one way a Friends notice reaches the screen on 26.x to 1.19.x: as a card if its switch is on (Message notifications
+	 * for a message, Friend request notifications for the rest) and {@link SocialNotices#gate} lets it through. True if shown.
+	 */
+	public static boolean post(FriendsClient.Notice notice) {
+		boolean friends = ControlState.settings().gameBool(GameOptions.FRIEND_NOTICES);
+		boolean messages = ControlState.settings().gameBool(GameOptions.FRIEND_MESSAGE_NOTICES);
+		if (!SocialNotices.shows(notice, friends, messages)) {
+			return false;
+		}
+		Mc263NoticeToast.showCard(notice);
+		return true;
 	}
 }

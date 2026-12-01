@@ -481,6 +481,28 @@ public class Node {
 
 	// ---------- drawing ----------
 
+	/**
+	 * A paint out of sight in slices ({@link KitScreen#rehearsePaintSlice}): only the nodes numbered {@code sliceFrom} up to
+	 * {@code sliceTo} in drawing order draw themselves (and what goes over their children); the others are only walked. -1: every
+	 * node draws, as always. Render thread.
+	 */
+	private static int sliceFrom = -1;
+	private static int sliceTo;
+	private static int sliceCount;
+
+	/** From now on only nodes {@code from} (inclusive) to {@code to} (exclusive) in drawing order draw. */
+	static void sliceOn(int from, int to) {
+		sliceFrom = Math.max(0, from);
+		sliceTo = to;
+		sliceCount = 0;
+	}
+
+	/** Every node draws again; returns how many nodes were walked since {@link #sliceOn}. */
+	static int sliceOff() {
+		sliceFrom = -1;
+		return sliceCount;
+	}
+
 	/** Eases the states, then draws the node, its children and anything over them. */
 	final void paintTree(Canvas c) {
 		if (!visible) {
@@ -489,9 +511,18 @@ public class Node {
 		hover = Kit.approach(hover, enabled && hovered() ? 1.0F : 0.0F, Motion.HOVER);
 		focus = Kit.approach(focus, keyboardFocused() ? 1.0F : 0.0F, Motion.HOVER);
 		press = Kit.approach(press, held() && hovered() ? 1.0F : 0.0F, Motion.PRESS);
-		paint(c);
+		boolean draws = true;
+		if (sliceFrom >= 0) {
+			int n = sliceCount++;
+			draws = n >= sliceFrom && n < sliceTo;
+		}
+		if (draws) {
+			paint(c);
+		}
 		paintChildren(c);
-		paintOver(c);
+		if (draws) {
+			paintOver(c);
+		}
 	}
 
 	/** Draws the node itself (bounds via {@link #px0} etc.). */

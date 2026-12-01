@@ -36,8 +36,18 @@ export function takeAreas(): Record<string, AreaStats> {
 type CallStats = { count: number; ms: number; maxMs: number };
 const calls = new Map<string, CallStats>();
 
+/** Every backend call since the last takeTimeline(): name, start and end (ms since the webview loaded), for waterfalls. */
+let timeline: { c: string; s: number; e: number }[] = [];
+export function takeTimeline() {
+  const out = timeline;
+  timeline = [];
+  return out;
+}
+
 export function recordCall(command: string, ms: number) {
   if (command === "perf_write") return;
+  const end = performance.now();
+  if (timeline.length < 2000) timeline.push({ c: command, s: round(end - ms), e: round(end) });
   const s = calls.get(command) ?? { count: 0, ms: 0, maxMs: 0 };
   s.count += 1;
   s.ms += ms;

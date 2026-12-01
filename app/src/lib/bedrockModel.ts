@@ -9,39 +9,12 @@
  * (Blockbench's own import, turned to face the camera). Each root bone hangs on the body part its name (or the item's
  * `attach.anchor`) says, so it moves with that part.
  */
-import { BoxGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NearestFilter, SRGBColorSpace, Texture, type Object3D } from "three";
+import { Box3, BoxGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NearestFilter, SRGBColorSpace, Texture, type Object3D } from "three";
 import type { PlayerObject } from "skinview3d";
 import { ANCHORS, type Anchor } from "./cosmeticTypes.ts";
 
-type Vec3 = [number, number, number];
-type FaceUv = { uv?: number[]; uv_size?: number[] };
-type Cube = { origin?: number[]; size?: number[]; uv?: number[] | Record<string, FaceUv>; inflate?: number; mirror?: boolean; pivot?: number[]; rotation?: number[] };
-type Bone = { name?: string; parent?: string; pivot?: number[]; rotation?: number[]; mirror?: boolean; cubes?: Cube[] };
-
-export type ParsedGeometry = { textureWidth: number; textureHeight: number; bones: Bone[] };
-
-/** The most cubes Flint draws for one cosmetic (the Store's limit). */
-export const MAX_CUBES = 160;
-
-const vec = (v: unknown, fallback: Vec3 = [0, 0, 0]): Vec3 =>
-  Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((n) => typeof n === "number" && Number.isFinite(n)) ? [v[0], v[1], v[2]] : fallback;
-
-/** The first geometry of a Bedrock geometry file, or null when it isn't one. */
-export function parseGeometry(text: string): ParsedGeometry | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const list = (json as Record<string, unknown>)?.["minecraft:geometry"];
-  const geometry = Array.isArray(list) ? (list[0] as Record<string, unknown>) : null;
-  if (!geometry || typeof geometry !== "object") return null;
-  const description = (geometry.description ?? {}) as Record<string, unknown>;
-  const size = (n: unknown) => (typeof n === "number" && n > 0 && n <= 4096 ? n : 64);
-  const bones = Array.isArray(geometry.bones) ? (geometry.bones as Bone[]).filter((b) => b && typeof b === "object") : [];
-  return { textureWidth: size(description.texture_width), textureHeight: size(description.texture_height), bones };
-}
+import { MAX_CUBES, parseGeometry, vec, type Cube, type ParsedGeometry, type Vec3 } from "./bedrockGeometry.ts";
+export { MAX_CUBES, parseGeometry, type ParsedGeometry };
 
 /** Where each anchor sits in the skin's space (skinview3d's part groups), to place a root bone on its part. */
 const PART_ORIGIN: Record<Anchor, Vec3> = {
@@ -202,6 +175,31 @@ export function buildModel(geometry: ParsedGeometry, texture: Texture | null, fa
       geometries.forEach((g) => g.dispose());
       material.dispose();
     },
+  };
+}
+
+/** A model standing on its own (not hung on a player): its group, with the box it fills in the skin's space. */
+export type FreeModel = { group: Group; built: BuiltModel; box: { min: Vec3; max: Vec3 } };
+
+/**
+ * The model in one group in the skin's space (neck at y 0), each root where its part would hold it, for drawing it
+ * away from the player's limbs: a pet beside the preview player, or alone in its tile. The box is what it fills there.
+ */
+export function buildFree(geometry: ParsedGeometry, texture: Texture | null, fallback: Anchor, mirrorX = false): FreeModel {
+  const built = buildModel(geometry, texture, fallback, mirrorX);
+  const group = new Group();
+  for (const { anchor, group: root } of built.roots) {
+    const [x, y, z] = PART_ORIGIN[anchor];
+    root.position.set(x, y, z);
+    group.add(root);
+  }
+  group.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(group);
+  const empty = box.isEmpty();
+  return {
+    group,
+    built,
+    box: empty ? { min: [-2, -2, -2], max: [2, 2, 2] } : { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] },
   };
 }
 

@@ -10,6 +10,9 @@
   "license": "GPL-3.0-only",
   "environment": "client",
   "entrypoints": {
+    "preLaunch": [
+      "com.flintclient.legacy.FlintPreLaunch189"
+    ],
     "client": [
       "com.flintclient.legacy.FlintLegacy"
     ]

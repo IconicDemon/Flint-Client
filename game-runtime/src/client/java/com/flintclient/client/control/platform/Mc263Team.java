@@ -119,13 +119,18 @@ public final class Mc263Team {
 				return 0;
 			}
 			double limit = s.bool(TeamTracker.LIMIT) ? s.integer(TeamTracker.DISTANCE) : Double.MAX_VALUE;
-			int n = 0;
+			// Every marked teammate in range, then the nearest ones fill the slots.
+			java.util.List<Entity> near = new java.util.ArrayList<>();
 			for (Entity entity : level.entitiesForRendering()) {
+				if (marked(entity, player, team) && entity.distanceTo(player) <= limit) {
+					near.add(entity);
+				}
+			}
+			near.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(player)));
+			int n = 0;
+			for (Entity entity : near) {
 				if (n == bearings.length) {
 					break;
-				}
-				if (!marked(entity, player, team) || entity.distanceTo(player) > limit) {
-					continue;
 				}
 				double dx = entity.getX() - player.getX();
 				double dz = entity.getZ() - player.getZ();

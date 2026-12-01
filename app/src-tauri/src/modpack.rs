@@ -1,4 +1,4 @@
-use crate::content::MODRINTH_CDN;
+use crate::content::{MODRINTH_CDN, PACK_HOSTS};
 use crate::core::*;
 use crate::data::{load_profiles, save_profiles, Profile};
 use crate::jobs::{self, download_verified, Expected, Fetch};
@@ -8,9 +8,6 @@ use futures_util::TryStreamExt;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
-
-/// Hosts the Modrinth modpack format allows pack files to be downloaded from.
-const PACK_HOSTS: &[&str] = &["cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"];
 
 /// A modpack file checked and ready to download: where it goes, from where, its published hash (SHA-512, else SHA-1) and size cap.
 struct PlannedFile<'a> {
@@ -25,19 +22,28 @@ struct PlannedFile<'a> {
 const MAX_FILE: u64 = 4 * 1024 * 1024 * 1024;
 pub(crate) const MAX_OVERRIDES: u64 = 32 * 1024 * 1024 * 1024;
 
+/// A modpack's (Modrinth or CurseForge) file path inside the profile, or None. Relative, `/`-separated, nothing that climbs
+/// out; then the same rules as a `.flintpack` path (`flintpack::clean_path`): no Windows device names (CON, PRN, AUX, NUL,
+/// COM1–9, LPT1–9, with or without an extension), no part ending in a dot or space, no control characters or `<>:"|?*\`, and
+/// the same length and depth limits.
 pub(crate) fn relative_safe(path: &str) -> Option<PathBuf> {
     let p = Path::new(path);
     if path.is_empty() || path.len() > 400 || p.is_absolute() || path.contains('\\') || path.contains(':') {
         return None;
     }
     let mut out = PathBuf::new();
+    let mut parts = Vec::new();
     for c in p.components() {
         match c {
-            Component::Normal(part) => out.push(part),
+            Component::Normal(part) => {
+                parts.push(part.to_str()?);
+                out.push(part);
+            }
             _ => return None,
         }
     }
-    (!out.as_os_str().is_empty()).then_some(out)
+    crate::flintpack::clean_path(&parts.join("/"))?;
+    Some(out)
 }
 
 /// Files Flint keeps in a profile for itself: its content records (which name the files that roll back,
@@ -238,6 +244,8 @@ async fn run(app: &AppHandle, state: &AppState, job: &str, project_id: &str, ver
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn finish(state: &AppState, staging: PathBuf, id: String, title: &str, name: Option<String>, game_version: String, loader_version: String, record: Value, mod_count: usize) -> CmdResult<Value> {
     let profile_name: String = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| title.to_owned()).chars().take(40).collect();
+    // The pack's own icon as the profile's (the player can change it); a drawn one when it can't be had.
+    let icon = crate::profileicon::modpack_icon(state, &id, record["iconUrl"].as_str(), title).await;
     let mut profile = Profile {
         id: id.clone(),
         name: profile_name,
@@ -250,6 +258,7 @@ pub(crate) async fn finish(state: &AppState, staging: PathBuf, id: String, title
         performance: None,
         memory_mb: None,
         modpack: Some(record),
+        icon: Some(icon),
         ..Profile::default()
     };
     let _guard = state.file_lock.lock().await;
@@ -257,6 +266,7 @@ pub(crate) async fn finish(state: &AppState, staging: PathBuf, id: String, title
     crate::profilefolder::assign(state, &file, &mut profile);
     if let Err(e) = std::fs::rename(&staging, state.paths.profile_dir(&id)) {
         let _ = std::fs::remove_dir_all(&staging);
+        crate::profileicon::remove_picture(state, profile.icon.as_ref());
         return Err(format!("Could not finish the new profile: {e}"));
     }
     file.profiles.push(profile.clone());
@@ -290,6 +300,24 @@ mod tests {
         assert_eq!(relative_safe("config/./a.txt"), Some(PathBuf::from("config/a.txt")));
         for bad in ["", "/etc/passwd", "../outside", "mods/../../x", "C:\\x", "mods\\x.jar", "c:/x"] {
             assert_eq!(relative_safe(bad), None, "{bad:?} must be refused");
+        }
+    }
+
+    /// The `.flintpack` rules too: nothing Windows would refuse or silently change.
+    #[test]
+    fn modpack_paths_follow_the_flintpack_rules() {
+        let long_part = format!("mods/{}.jar", "a".repeat(252));
+        let deep = vec!["d"; 33].join("/");
+        for bad in [
+            "CON", "con.txt", "config/PRN", "mods/aux.jar", "NUL", "nul.tar.gz", "saves/Com1/level.dat", "COM9.txt", "LPT1", "lpt9.log", "resourcepacks/Lpt5.zip",
+            "config/x.", "config/x ", "mods./a.jar", "saves/World /level.dat", "config/a\u{1}b.json", "config/tab\there.json", "mods/a\nb.jar", "mods/a\u{7f}.jar",
+            "mods/a?.jar", "mods/a*.jar", "mods/a|b.jar", "mods/a<b>.jar", "config/\"x\".json", long_part.as_str(), deep.as_str(),
+        ] {
+            assert_eq!(relative_safe(bad), None, "{bad:?} must be refused");
+        }
+        assert_eq!(relative_safe(&"a/".repeat(201)), None, "longer than the length limit");
+        for good in ["config/x.json", "mods/a.jar", "resourcepacks/A Pack.zip", "options.txt", "config/console.json", "mods/com10.jar", "saves/My World/level.dat", "mods/nullable.jar", "shaderpacks/.hidden"] {
+            assert_eq!(relative_safe(good), Some(PathBuf::from(good)), "{good:?} is an ordinary pack path");
         }
     }
 

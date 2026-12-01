@@ -24,6 +24,9 @@ import org.lwjgl.opengl.GL11;
 public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEntity> {
 	private static final int SHIELD = indexOf(CosmeticKind.SHIELD);
 	private static final int AURA = indexOf(CosmeticKind.AURA);
+	private static final int PET = indexOf(CosmeticKind.PET);
+	private static final int GLOVES = indexOf(CosmeticKind.GLOVES);
+	private static final int HEADWEAR = indexOf(CosmeticKind.HEADWEAR);
 	private final PlayerModel model;
 
 	public CosmeticsLayer189(PlayerModel model) {
@@ -54,11 +57,11 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 			return;
 		}
 		boolean self = worn.id.equals(Cosmetics189.selfId());
-		draw(model, worn, distSq, self, player.isSneaking(), player.isSwordBlocking());
+		draw(model, worn, distSq, self, player.isSneaking(), player.isSwordBlocking(), player.inventory.getArmor(3) != null);
 	}
 
 	/** Draws what {@code worn} has on {@code model} (posed already), OpenGL's model view at the model's origin. */
-	static void draw(PlayerModel model, Worn189 worn, double distSq, boolean self, boolean sneaking, boolean blocking) {
+	static void draw(PlayerModel model, Worn189 worn, double distSq, boolean self, boolean sneaking, boolean blocking, boolean helmet) {
 		long began = System.nanoTime();
 		try {
 			boolean animate = distSq < Cosmetics189.ANIMATE_DISTANCE * Cosmetics189.ANIMATE_DISTANCE;
@@ -69,7 +72,7 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 			GlStateManager.enableRescaleNormal();
 			for (int k = 0; k < worn.instances.length; k++) {
 				Worn189.Instance inst = worn.instances[k];
-				if (inst == null || inst.pose == null) {
+				if (inst == null || inst.pose == null || k == HEADWEAR && helmet) {
 					continue;
 				}
 				CosmeticModel m = inst.pose.model;
@@ -102,7 +105,10 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 						// As Minecraft draws a sneaking player's parts (HumanoidModel.render).
 						GlStateManager.translatef(0.0F, 0.2F, 0.0F);
 					}
-					if (k != AURA || a != CosmeticModel.BODY) {
+					if (k == PET && a == CosmeticModel.BODY && inst.pose.seated()) {
+						// A pet sits on the shoulder as a parrot would: on the body's turn and the sneak drop, not the body's lean.
+						GlStateManager.translatef(model.body.x * 0.0625F, model.body.y * 0.0625F, model.body.z * 0.0625F);
+					} else if (k != AURA || a != CosmeticModel.BODY) {
 						part(model, a).transform(0.0625F);
 					}
 					Cosmetics189.vertices += inst.draw(a, detail);
@@ -119,14 +125,59 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 		Cosmetics189.drawNanos += System.nanoTime() - began;
 	}
 
+	/**
+	 * Your gloves on your first-person arm ({@code PlayerRendererCosmeticsMixin}, right after Minecraft drew that arm, posed as
+	 * it drew it: only while the arm shows), OpenGL's model view at the model's origin: the bones that hang from that arm, as
+	 * the model wears them in third person.
+	 */
+	public static void drawHand(PlayerModel model, ClientPlayerEntity player, boolean right) {
+		if (player.isInvisible() || !Cosmetics189.GUARD.on()) {
+			return;
+		}
+		long began = System.nanoTime();
+		try {
+			Worn189 worn = Cosmetics189.worn(player);
+			Worn189.Instance inst = worn == null || GLOVES < 0 ? null : worn.instances[GLOVES];
+			Texture texture = inst == null ? null : inst.loaded.texture;
+			if (inst == null || inst.pose == null || texture == null) {
+				return;
+			}
+			int a = right ? CosmeticModel.RIGHT_ARM : CosmeticModel.LEFT_ARM;
+			if ((inst.pose.model.anchorsUsed & 1 << a) == 0) {
+				return;
+			}
+			pose(inst, worn.motion, began, true);
+			frame(inst, inst.loaded.item, System.currentTimeMillis());
+			GlStateManager.color4f(1, 1, 1, 1);
+			GlStateManager.bindTexture(texture.glId());
+			boolean blend = inst.loaded.translucent;
+			if (blend) {
+				GlStateManager.enableBlend();
+				GlStateManager.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+			}
+			GlStateManager.pushMatrix();
+			(right ? model.rightArm : model.leftArm).transform(0.0625F);
+			Cosmetics189.vertices += inst.draw(a, 0);
+			GlStateManager.popMatrix();
+			if (blend) {
+				GlStateManager.disableBlend();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			Cosmetics189.failed(e);
+		}
+		Cosmetics189.drawNanos += System.nanoTime() - began;
+	}
 	static void pose(Worn189.Instance inst, int motion, long now, boolean animate) {
 		if (inst.pose == null || !inst.animated && inst.posedAt != Long.MIN_VALUE) {
 			return;
 		}
-		if (now - inst.posedAt < 2_000_000L || inst.posedAt != Long.MIN_VALUE && (!animate || !Cosmetics189.mayPose())) {
+		// Never posed yet (posedAt is MIN_VALUE): posed now. "now - MIN_VALUE" overflows to a negative number, which kept every
+		// model in its rest pose: animations never played, only the texture frames changed.
+		if (inst.posedAt != Long.MIN_VALUE && now - inst.posedAt < 2_000_000L || inst.posedAt != Long.MIN_VALUE && (!animate || !Cosmetics189.mayPose())) {
 			return;
 		}
 		inst.posedAt = now;
+		Cosmetics189.poses++;
 		double seconds = inst.seconds(now);
 		inst.pose.pose(motion, seconds, seconds);
 	}

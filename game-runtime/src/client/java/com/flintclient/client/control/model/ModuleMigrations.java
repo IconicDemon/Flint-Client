@@ -122,6 +122,8 @@ public final class ModuleMigrations {
 			case com.flintclient.client.control.model.mods.VisualMods.WavyCapes.ID -> wavyCapes(module, settings);
 			case com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID -> motionBlur(module, settings);
 			case VisualMods.ViewModel.ID -> viewModel(module, settings);
+			case com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID ->
+				com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.migrate(module, settings);
 			case com.flintclient.client.control.model.mods.UtilityMods.ShulkerPreview.ID -> {
 				// Shulker Preview {@code show}: Holding Shift is now the hold switch (the key stays Shift).
 				if ("shift".equals(string(settings, "show")) && !has(settings, com.flintclient.client.control.model.mods.UtilityMods.ShulkerPreview.HOLD)) {
@@ -210,6 +212,7 @@ public final class ModuleMigrations {
 			case VisualMods.ItemPhysics.ID -> ITEM_PHYSICS_RETIRED;
 			case com.flintclient.client.control.model.mods.PlayerMods.Crosshair.ID -> CROSSHAIR_RETIRED;
 			case com.flintclient.client.control.model.mods.MoreHudMods.BlockIndicator.ID -> BLOCK_INDICATOR_RETIRED;
+			case com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID -> com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.RETIRED;
 			default -> NONE;
 		};
 	}

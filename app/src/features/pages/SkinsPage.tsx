@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IdleAnimation, SkinViewer, WalkingAnimation, type PlayerObject } from "skinview3d";
 import { api, errorText, type SkinProfile } from "../../lib/api";
 import type { ShownCape } from "../../lib/capeSource";
-import { createCapeDriver, useDisplayedCape, type CapeDriver } from "../../lib/displayedCape";
+import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
+import { useDisplayedCape } from "../../lib/displayedCape";
 import { bytes } from "../../lib/format";
 import { useT, type Translate } from "../../lib/i18n";
 import { approach, createRenderLoop, motionWanted, pacedDelay, smoothstep, type Next } from "../../lib/renderLoop";
@@ -17,6 +18,19 @@ import { Dropdown, Modal, useToast } from "../../ui/overlays";
 import { Avatar } from "../onboarding/steps";
 import type { Navigate } from "../shell/Shell";
 import { PageHeader } from "./PageHeader";
+import SkinsPageClassic from "./SkinsPageClassic";
+
+/**
+ * Layout switch (owner, 1.0.5 round 7). The owner prefers the CLASSIC right-side cape layout (capes in the column beside
+ * the skin preview) with a premium finish — not the full-width bottom gallery. So the SHIPPED default is the classic
+ * layout (true), polished in pages.css. The full-width revamp (SkinsPageRevamped below) stays intact; flip this to false
+ * to show it again.
+ */
+const USE_CLASSIC_SKINS = true;
+
+export default function SkinsPage({ navigate }: { navigate: Navigate }) {
+  return USE_CLASSIC_SKINS ? <SkinsPageClassic navigate={navigate} /> : <SkinsPageRevamped navigate={navigate} />;
+}
 
 type Variant = "classic" | "slim";
 type Pending = { dataUrl: string; base64: string; name: string; legacy: boolean; detected: Variant | null };
@@ -107,7 +121,7 @@ function readPng(file: File, t: Translate): Promise<Pending> {
   });
 }
 
-export default function SkinsPage({ navigate }: { navigate: Navigate }) {
+function SkinsPageRevamped({ navigate }: { navigate: Navigate }) {
   const t = useT();
   const store = useStore();
   const toast = useToast();
@@ -137,6 +151,9 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
   const accountUuid = account?.uuid ?? null;
   const accountQa = !!account?.qa;
   const profileRequest = useRef(0);
+  /** The account the page shows now, for answers that come back after a switch (they belong to the account they began on). */
+  const shownAccount = useRef(accountUuid);
+  shownAccount.current = accountUuid;
   // The Flint Store cape the account wears, else its Minecraft cape (fresher here once its capes list loaded: the cached skin
   // can lag a cape change), else none. Right after an account switch the list is still the previous account's: not used.
   const ownProfile = profile && account && profile.name.toLowerCase() === account.username.toLowerCase() ? profile : null;
@@ -170,6 +187,11 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
     setPending(null);
     setProfile(null);
     setFileError(null);
+    // A change still out for the previous account no longer holds this one's buttons.
+    setBusy(null);
+    setUploadError(null);
+    setConfirming(false);
+    setResetting(false);
     void loadProfile(false);
   }, [loadProfile]);
 
@@ -204,55 +226,67 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
     },
   };
 
-  const after = async (result: SkinProfile, title: string) => {
-    if (!account) return;
-    profileRequest.current++; // this answer is newer than any load still in flight
-    setProfile(result);
-    await store.refreshSkin(account.uuid).catch(() => null);
+  /**
+   * A change's answer, for the account it was made on (`uuid`). When the active account changed while it was out, the
+   * answer is that other account's: its skin cache is refreshed, but the panel (now the new account's) is left alone.
+   */
+  const after = async (uuid: string, result: SkinProfile, title: string) => {
+    const still = () => shownAccount.current === uuid;
+    if (still()) {
+      profileRequest.current++; // this answer is newer than any load still in flight
+      setProfile(result);
+    }
+    await store.refreshSkin(uuid).catch(() => null);
     await store.reloadAccounts().catch(() => null);
+    if (!still()) return;
     sound.play("success");
     toast({ tone: "success", title });
   };
 
   const upload = async () => {
     if (!account || !pending) return;
+    const uuid = account.uuid;
     setBusy("upload");
     setUploadError(null);
     try {
-      const result = await api.skinUpload(account.uuid, pending.base64, variant);
-      setPending(null);
-      setConfirming(false);
-      await after(result, t("skins.toast.updated"));
+      const result = await api.skinUpload(uuid, pending.base64, variant);
+      if (shownAccount.current === uuid) {
+        setPending(null);
+        setConfirming(false);
+      }
+      await after(uuid, result, t("skins.toast.updated"));
     } catch (e) {
-      setUploadError(errorText(e));
+      if (shownAccount.current === uuid) setUploadError(errorText(e));
     } finally {
-      setBusy(null);
+      if (shownAccount.current === uuid) setBusy(null);
     }
   };
 
   const reset = async () => {
     if (!account) return;
+    const uuid = account.uuid;
     setBusy("reset");
     try {
-      const result = await api.skinReset(account.uuid);
-      setResetting(false);
-      await after(result, t("skins.toast.reset"));
+      const result = await api.skinReset(uuid);
+      if (shownAccount.current === uuid) setResetting(false);
+      await after(uuid, result, t("skins.toast.reset"));
     } catch (e) {
-      toast({ tone: "danger", title: t("skins.toast.resetFailed"), body: errorText(e) });
+      if (shownAccount.current === uuid) toast({ tone: "danger", title: t("skins.toast.resetFailed"), body: errorText(e) });
     } finally {
-      setBusy(null);
+      if (shownAccount.current === uuid) setBusy(null);
     }
   };
 
   const setCape = async (id: string | null) => {
     if (!account) return;
+    const uuid = account.uuid;
     setBusy(`cape:${id ?? "none"}`);
     try {
-      await after(await api.capeSet(account.uuid, id), id ? t("skins.toast.capeEquipped") : t("skins.toast.capeHidden"));
+      await after(uuid, await api.capeSet(uuid, id), id ? t("skins.toast.capeEquipped") : t("skins.toast.capeHidden"));
     } catch (e) {
-      toast({ tone: "danger", title: t("skins.toast.capeFailed"), body: errorText(e) });
+      if (shownAccount.current === uuid) toast({ tone: "danger", title: t("skins.toast.capeFailed"), body: errorText(e) });
     } finally {
-      setBusy(null);
+      if (shownAccount.current === uuid) setBusy(null);
     }
   };
 
@@ -301,7 +335,7 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
         }
       />
 
-      <div className="skins-layout">
+      <div className="skins-layout is-revamp">
         <section className={`skins-stage ${dragging ? "is-drop" : ""}`} {...drop}>
           {pending && <span className="skins-preview-tag">{t("skins.stage.previewTag")}</span>}
           <SkinViewport
@@ -327,7 +361,7 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
           )}
         </section>
 
-        <aside className="skins-panel">
+        <aside className="skins-side">
           <div className="skins-card skins-who">
             <Avatar account={account} size={40} />
             <span>
@@ -434,8 +468,10 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
               }}
             />
           </div>
+        </aside>
 
-          {!previewOnly && (
+        {!previewOnly && (
+          <section className="skins-capes" aria-label={t("skins.capes.title")}>
             <div className="skins-card">
               <h2 className="skins-h">
                 {t("skins.capes.title")}
@@ -497,8 +533,8 @@ export default function SkinsPage({ navigate }: { navigate: Navigate }) {
                 </>
               ) : null}
             </div>
-          )}
-        </aside>
+          </section>
+        )}
       </div>
 
       <Modal

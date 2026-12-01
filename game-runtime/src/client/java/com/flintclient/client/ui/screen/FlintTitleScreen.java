@@ -203,7 +203,8 @@ public final class FlintTitleScreen extends TitleScreen {
 		if (type == FlintTitleScreen.class && (vanillaChosen() || !fits())) {
 			return new TitleScreen();
 		}
-		return screen;
+		// Minecraft's pause menu becomes Flint's pause screen while the player keeps it (platform.PauseHost).
+		return (Screen) com.flintclient.client.platform.PauseHost.swap(screen);
 	}
 
 	/**
@@ -275,7 +276,11 @@ public final class FlintTitleScreen extends TitleScreen {
 		}
 	}
 
+	/** The font setting ({@code render.UiFont#version}) the menu was laid out in. */
+	private int laidOutFont = com.flintclient.client.render.UiFont.version();
+
 	private void layOut() {
+		laidOutFont = com.flintclient.client.render.UiFont.version();
 		// Laid out in menu units: never smaller than Minecraft's automatic GUI scale (see MenuScale).
 		MenuScale.adopt(this);
 		slots.clear();
@@ -291,17 +296,13 @@ public final class FlintTitleScreen extends TitleScreen {
 			multiplayer.tooltip(multiplayerBlocked);
 		}
 		// Discover: the servers and communities Flint partners with (the Flint app's partner feed), with how many servers.
-		discoverShown = !feeds.partners().partners().isEmpty();
-		if (discoverShown) {
-			MenuButton discover = addColumnButton(Component.translatable("flintclient.menu.discover"), Icon.COMPASS, MenuButton.Style.NEUTRAL,
-				() -> minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintDiscoverScreen(this)));
-			discover.count(() -> feeds.partners().servers());
-			discover.tooltip(Component.translatable("flintclient.menu.discover.tooltip"));
-		}
+		// Partnered Servers: always there (its window says when there are none yet).
+		discoverShown = true;
+		MenuButton discover = addColumnButton(Component.translatable("flintclient.menu.discover"), Icon.STAR, MenuButton.Style.NEUTRAL,
+			() -> minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintDiscoverScreen(this)));
+		discover.tooltip(Component.translatable("flintclient.menu.discover.tooltip"));
 		addColumnButton(Component.translatable("flintclient.menu.cosmetics"), Icon.GEM, MenuButton.Style.NEUTRAL,
 			() -> minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintCosmeticsScreen(this)));
-		addColumnButton(Component.translatable("flintclient.menu.screenshots"), Icon.CAMERA, MenuButton.Style.NEUTRAL,
-			() -> minecraft.gui.setScreen(new ScreenshotsScreen(this)));
 		addColumnButton(Component.translatable("flintclient.menu.store"), Icon.BAG, MenuButton.Style.ACCENT, this::openStore);
 		layout.quit = addRenderableWidget(new MenuButton(Component.translatable("flintclient.menu.quit"), null, MenuButton.Style.DANGER, minecraft::stop));
 
@@ -326,7 +327,22 @@ public final class FlintTitleScreen extends TitleScreen {
 		IconButton utilities = addRenderableWidget(new IconButton(Component.translatable("flintclient.menu.utilities"), Icon.GRID,
 			() -> minecraft.gui.setScreen(new UtilitiesScreen(this))));
 		utilities.tooltip(Component.translatable("flintclient.menu.utilities"));
-		layout.topIcons = List.of(friends, settings, utilities);
+		// Screenshots: an icon in this row (owner round 5), before Library and Utilities.
+		IconButton screenshots = addRenderableWidget(new IconButton(Component.translatable("flintclient.menu.screenshots"), Icon.CAMERA,
+			() -> minecraft.gui.setScreen(new ScreenshotsScreen(this))));
+		screenshots.tooltip(Component.translatable("flintclient.menu.screenshots"));
+		// The in-game Library (mods, resource packs and shaders for this profile, from the Flint app), where it is offered: its
+		// own icon just before Utilities (its only place: Utilities has no Library row).
+		if (com.flintclient.client.platform.MenuHost.libraryOffered()) {
+			IconButton library = addRenderableWidget(new IconButton(Component.translatable("flintclient.utilities.library"), Icon.LIBRARY,
+				() -> minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintLibraryScreen(this))));
+			library.tooltip(Component.translatable("flintclient.utilities.library"));
+			layout.topIcons = List.of(friends, settings, screenshots, library, utilities);
+			layout.topTail = 3;
+		} else {
+			layout.topIcons = List.of(friends, settings, screenshots, utilities);
+			layout.topTail = 2;
+		}
 
 		// Quick Play: one shortcut per pinned server; none pinned, no rail.
 		List<QuickPlay.Entry> pinned = pins();
@@ -457,7 +473,7 @@ public final class FlintTitleScreen extends TitleScreen {
 			return;
 		}
 		feedsSeen = feeds.revision();
-		boolean discover = !feeds.partners().partners().isEmpty();
+		boolean discover = true;
 		boolean discord = DiscordCard.shows(feeds.community(playing));
 		List<MenuLink.Slide> slides = feeds.slides(now);
 		if (discover != discoverShown || discord != discordShown || slides.isEmpty() == showcaseShown) {
@@ -951,11 +967,9 @@ public final class FlintTitleScreen extends TitleScreen {
 
 	// ---------- the Store dialog ----------
 
+	/** STORE: the in-game Flint Store (ui/FlintScreens, the one way in from every screen). */
 	private void openStore() {
-		storeOpen = true;
-		WidgetVisibility.set(storeClose, true);
-		WidgetVisibility.set(storeVisit, true);
-		setFocused(storeVisit);
+		com.flintclient.client.ui.FlintScreens.openStore(this);
 	}
 
 	private void closeStore() {
@@ -1211,8 +1225,12 @@ public final class FlintTitleScreen extends TitleScreen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int guiMouseX, int guiMouseY, float partialTick) {
-		// The Flint app's theme, if it changed: the menu's accent follows it.
+		// The Flint app's theme, if it changed: the menu's accent follows it. A new font (its font setting) lays the menu out again.
 		com.flintclient.client.control.ThemeSync.tick();
+		if (laidOutFont != com.flintclient.client.render.UiFont.version()) {
+			laidOutFont = com.flintclient.client.render.UiFont.version();
+			rebuildWidgets();
+		}
 		// Everything below draws in menu units, inside one frame at the menu's scale; nested canvases follow it.
 		Canvas frame = Canvas.beginAtGuiScale(Frame.of(graphics), MenuScale.pixels());
 		try {
@@ -1401,7 +1419,7 @@ public final class FlintTitleScreen extends TitleScreen {
 			int left = (screenW - (markW + gap + wordW)) / 2;
 			c.mark(left, top, markH, 1.0F);
 			// The wordmark's capitals are centred on the mark.
-			c.text(wordmark, left + markW + gap, c.baselineFor(wordmark, top + markH / 2), Palette.TEXT);
+			c.text(wordmark, left + markW + gap, c.baselineFor(wordmark, top + markH / 2), com.flintclient.client.ui.Backdrop.inkOnArt(Palette.TEXT, false));
 		} finally {
 			if (sized) {
 				c.end();
@@ -1418,7 +1436,7 @@ public final class FlintTitleScreen extends TitleScreen {
 			Canvas.beginAtGuiScale(c.frame(), c.unitScale() * layout.footerScale);
 		}
 		try {
-			c.text(footer, (screenW - c.width(footer)) / 2, baseline, Palette.MUTED);
+			c.text(footer, (screenW - c.width(footer)) / 2, baseline, com.flintclient.client.ui.Backdrop.inkOnArt(Palette.MUTED, true));
 		} finally {
 			if (sized) {
 				c.end();

@@ -39,7 +39,9 @@ public final class Mc263GameOptions {
 		}
 		try {
 			Minecraft mc = Minecraft.getInstance();
-			GpuPriority.apply(ControlState.settings().gameBool(GameOptions.SMOOTH_SHARING) && !mc.options.fullscreen().get());
+			// Smooth screen sharing works in a window and in Flint's borderless fullscreen (composed like a window, so a capture can
+			// share the GPU); only exclusive fullscreen keeps the game at full GPU priority.
+			GpuPriority.apply(ControlState.settings().gameBool(GameOptions.SMOOTH_SHARING) && (!mc.options.fullscreen().get() || FullscreenMode.borderlessOn()));
 			FullscreenSync.tick(mc);
 			boolean down = Mc263Features.gameplay() && Mc263Features.keyHeld(ControlState.settings().game(GameOptions.LEAVE_KEY));
 			if (down && !leaveWas) {

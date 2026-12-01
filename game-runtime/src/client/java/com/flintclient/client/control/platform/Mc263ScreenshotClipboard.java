@@ -88,6 +88,35 @@ public final class Mc263ScreenshotClipboard {
 		}));
 	}
 
+	/**
+	 * Puts {@code image} on the system clipboard (any thread; it blocks, so not the render thread): Windows' own (else Java's),
+	 * Java's on Linux, AppleScript on macOS. False when there is no clipboard to put it on.
+	 */
+	public static boolean copyImage(BufferedImage image) {
+		// Windows: straight onto its clipboard (Java's can't always be switched on inside the game); Java's if that fails.
+		if (WinImageClipboard.WINDOWS && WinImageClipboard.copy(image)) {
+			return true;
+		}
+		if (!available()) {
+			return false;
+		}
+		try {
+			if (!MAC) {
+				return copyAwt(image);
+			}
+			Path file = Files.createTempFile("flint-chat-", ".png");
+			try {
+				javax.imageio.ImageIO.write(image, "png", file.toFile());
+				return copyMacFile(file);
+			} finally {
+				Files.deleteIfExists(file);
+			}
+		} catch (Exception | LinkageError e) {
+			FlintClient.LOGGER.warn("Flint: couldn't put the picture on the clipboard", e);
+			return false;
+		}
+	}
+
 	/** Whether there is a clipboard to copy to: macOS's own, or Java's once it may use the window system. */
 	private static boolean available() {
 		if (MAC) {
@@ -140,13 +169,18 @@ public final class Mc263ScreenshotClipboard {
 		Path file = Files.createTempFile("flint-screenshot-", ".png");
 		try {
 			image.writeToFile(file);
-			Process process = new ProcessBuilder("osascript", "-e",
-				"set the clipboard to (read (POSIX file \"" + file.toAbsolutePath() + "\") as «class PNGf»)").redirectErrorStream(true).start();
-			process.getInputStream().readAllBytes();
-			return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
+			return copyMacFile(file);
 		} finally {
 			Files.deleteIfExists(file);
 		}
+	}
+
+	/** macOS: the PNG {@code file} read onto the clipboard by AppleScript. */
+	private static boolean copyMacFile(Path file) throws Exception {
+		Process process = new ProcessBuilder("osascript", "-e",
+			"set the clipboard to (read (POSIX file \"" + file.toAbsolutePath() + "\") as «class PNGf»)").redirectErrorStream(true).start();
+		process.getInputStream().readAllBytes();
+		return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
 	}
 
 	/** Says so as the Notification option asks: chat, the action bar, a popup or nothing (a popup without a world). */

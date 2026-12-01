@@ -14,8 +14,8 @@
       {
         "label": "main",
         "title": "Flint Client",
-        "width": 1440,
-        "height": 900,
+        "width": 1560,
+        "height": 940,
         "minWidth": 1080,
         "minHeight": 660,
         "center": true,
@@ -36,6 +36,7 @@
     "active": true,
     "targets": "all",
     "category": "Game",
+    "publisher": "Flint Client",
     "shortDescription": "A Minecraft: Java Edition launcher.",
     "longDescription": "Flint Client is a lightweight native desktop application for legitimate Minecraft owners.",
     "macOS": {
@@ -64,6 +65,9 @@
       "icons/icon.ico"
     ],
     "copyright": "© 2026 Flint Client",
+    "resources": {
+      "resources/wallpapers/": "wallpapers/"
+    },
     "fileAssociations": [
       {
         "ext": [

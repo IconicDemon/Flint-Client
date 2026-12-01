@@ -9,16 +9,25 @@ export type Hsv = { h: number; s: number; v: number };
 /** A named tile's colour, for the picker to start from (the middle of its two shades in profiles.css). */
 export const NAMED_TILES: Record<string, string> = {
   ember: "#ec7834",
-  amber: "#f0b744",
-  crimson: "#dc4652",
-  rose: "#ec71af",
-  violet: "#9169ec",
-  ocean: "#528dea",
-  teal: "#47beb1",
-  emerald: "#54c078",
-  slate: "#737e8f",
-  night: "#272a33",
+  amber: "#f4b53d",
+  crimson: "#dc4156",
+  rose: "#e96faf",
+  violet: "#8d66ec",
+  ocean: "#4d87eb",
+  teal: "#43bbae",
+  emerald: "#4fbe77",
+  slate: "#768092",
+  night: "#272b35",
+  aurora: "#5d96d0",
+  sunset: "#f07b6d",
+  lagoon: "#3da0e8",
+  nebula: "#9d52ba",
+  frost: "#9fbfec",
+  lava: "#c5602d",
 };
+
+/** The named tiles in the picker's order (the backend's COLORS). */
+export const TILE_NAMES = Object.keys(NAMED_TILES);
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 const byte = (n: number) => Math.round(Math.min(255, Math.max(0, n)));
@@ -72,6 +81,20 @@ export function hsvToHex({ h, s, v }: Hsv): string {
 function mix(hex: string, toward: [number, number, number], amount: number): string {
   const rgb = hexToRgb(hex) ?? [0, 0, 0];
   return rgbToHex(...(rgb.map((c, i) => c + (toward[i] - c) * amount) as [number, number, number]));
+}
+
+function shiftHue(hex: string, degrees: number, sat: number, val: number): string {
+  const hsv = hexToHsv(hex) ?? { h: 0, s: 0, v: 0 };
+  return hsvToHex({ h: hsv.h + degrees, s: clamp01(hsv.s * sat), v: clamp01(hsv.v * val) });
+}
+
+/**
+ * A picked colour's tile, as the named ones are drawn: its two shades, a glow at the top left with the hue turned a little
+ * warmer and lighter, and a deep pool at the bottom right turned the other way (greys stay grey).
+ */
+export function tileStops(hex: string): { a: string; b: string; hi: string; lo: string } {
+  const [a, b] = tileShades(hex);
+  return { a, b, hi: mix(shiftHue(hex, -14, 0.85, 1.12), [255, 255, 255], 0.3), lo: shiftHue(mix(hex, [0, 0, 0], 0.42), 16, 1.05, 1) };
 }
 
 /** A tile's two shades from one colour: lighter at its top left, deeper at its bottom right. */

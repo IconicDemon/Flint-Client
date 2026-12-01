@@ -72,6 +72,12 @@ public final class Cosmetics189 {
 		}
 
 		@Override
+		public Texture uploadModel(String name, int width, int height, int[] argb, boolean smooth) {
+			// HD art: linear filtering; pixel art as Minecraft draws entity textures.
+			return Texture.upload(name, width, height, argb, smooth);
+		}
+
+		@Override
 		public void release(Texture texture) {
 			texture.release();
 		}
@@ -122,6 +128,7 @@ public final class Cosmetics189 {
 			WORN.clear();
 			CosmeticPreview.install(PREVIEW);
 			com.flintclient.client.control.feature.CosmeticPreview.register(Wardrobe189.RENDERER);
+			com.flintclient.client.cosmetics.PetPreview.register(Wardrobe189.RENDERER::animated);
 		}
 		return s;
 	}
@@ -242,6 +249,7 @@ public final class Cosmetics189 {
 		GUARD.fail(e);
 		try {
 			com.flintclient.client.control.feature.CosmeticPreview.register(null);
+			com.flintclient.client.cosmetics.PetPreview.register(null);
 		} catch (RuntimeException | LinkageError ignored) {
 			// Off either way.
 		}
@@ -300,7 +308,7 @@ public final class Cosmetics189 {
 				} else if (inst == null || inst.loaded != l) {
 					w.instances[k] = new Worn189.Instance(l);
 				}
-				if (l != null && l.item.hidesCape()) {
+				if (l != null && l.drawable() && l.item.hidesCape()) {
 					hidesCape = true;
 				}
 			}
@@ -358,11 +366,15 @@ public final class Cosmetics189 {
 	}
 
 	/** Dev tours: the 3D cosmetics' own cost per frame since the last call. */
+	/** Models posed (a new pose worked out): about one a frame per animated model drawn means it moves every frame. */
+	static long poses;
+
 	public static String perf() {
 		long f = Math.max(1, perfFrames);
-		String out = String.format(java.util.Locale.ROOT, "3D cosmetics cost: %.1f us/frame posing+drawing, %d vertices/frame (%d frames)",
-			drawNanos / 1000.0 / f, vertices / f, perfFrames);
+		String out = String.format(java.util.Locale.ROOT, "3D cosmetics: %.2f poses/frame; cost: %.1f us/frame posing+drawing, %d vertices/frame (%d frames)",
+			poses / (double) f, drawNanos / 1000.0 / f, vertices / f, perfFrames);
 		drawNanos = 0;
+		poses = 0;
 		vertices = 0;
 		perfFrames = 0;
 		return out;

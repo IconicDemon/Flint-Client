@@ -31,6 +31,8 @@ export type EquipQueue = {
   pick(slot: StoreSlot, cosmeticId: string | null): void;
   /** The pick shown while the Store answers (the most recent slot's), or null. */
   pending(): Pick | null;
+  /** Every slot's pick still waiting for the Store (an outfit asks for several at once): all of them are shown. */
+  pendingAll(): Pick[];
   /** Whether a request for `slot` is on its way. */
   sending(slot: StoreSlot): boolean;
 };
@@ -81,6 +83,7 @@ export function createEquipQueue<V>(deps: EquipQueueDeps<V>): EquipQueue {
       if (!inFlight.has(slot)) void pump(slot);
     },
     pending,
+    pendingAll: () => [...wanted].map(([slot, cosmeticId]) => ({ slot, cosmeticId })),
     sending: (slot) => inFlight.has(slot),
   };
 }

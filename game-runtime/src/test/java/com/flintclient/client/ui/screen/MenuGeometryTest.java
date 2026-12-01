@@ -114,8 +114,9 @@ class MenuGeometryTest {
 		int cardSide = Math.clamp(Math.round(width * 0.036F), 8, 20);
 		int cardBottom = Math.max(Math.clamp(Math.round(height * 0.066F), 8, 18), in.copyright);
 		int cardW = Math.min(88, width - cardSide - clearRight);
-		int cardY = height - cardBottom - 33;
-		int[] news = {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), 33};
+		// The What's new card is NEWS_H tall since owner round 5 (its summary on two lines).
+		int cardY = height - cardBottom - MenuGeometry.NEWS_H;
+		int[] news = {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), MenuGeometry.NEWS_H};
 		boolean newsShown = cardW >= 64 && cardY >= topBarBottom + 8;
 		cardY -= 33 + 5;
 		int[] rewards = {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), 33};
@@ -181,11 +182,11 @@ class MenuGeometryTest {
 				int cardSide = Math.clamp(Math.round(width * 0.036F), 8, 20);
 				int cardBottom = Math.max(Math.clamp(Math.round(height * 0.066F), 8, 18), copyright);
 				int cardW = Math.min(88, width - cardSide - clearRight);
-				int cardY = height - cardBottom - 33;
+				int cardY = height - cardBottom - MenuGeometry.NEWS_H;
 				String at = width + "×" + height + " clear " + clearRight;
 				boolean newsShown = cardW >= 64 && cardY >= topBarBottom + 8;
 				assertEquals(newsShown, cards[0].shown(), at);
-				assertArrayEquals(new int[] {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), 33}, rect(cards[0]), at);
+				assertArrayEquals(new int[] {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), MenuGeometry.NEWS_H}, rect(cards[0]), at);
 				cardY -= 38;
 				boolean rewardsShown = cardW >= 64 && cardY >= topBarBottom + 8;
 				assertEquals(rewardsShown, cards[1].shown(), at);
@@ -260,7 +261,7 @@ class MenuGeometryTest {
 		assertEquals(Math.round(71 * r.scale(Part.SWITCH)), r.toggle.w(), at);
 		for (Box card : new Box[] {r.news, r.rewards}) {
 			if (card != null && card.shown()) {
-				assertEquals(MenuGeometry.scaled(MenuGeometry.CARD_H, card.scale()), card.h(), at);
+				assertEquals(MenuGeometry.scaled(card == r.news ? MenuGeometry.NEWS_H : MenuGeometry.CARD_H, card.scale()), card.h(), at);
 				assertTrue(card.w() >= MenuGeometry.scaled(MenuGeometry.CARD_MIN_W, card.scale()) - 1, at + ": a card narrower than its least");
 			}
 		}
@@ -406,6 +407,24 @@ class MenuGeometryTest {
 				}
 			}
 		}
+	}
+
+	@Test
+	void libraryStaysRightBeforeUtilitiesWithOtherModsButtonsBeforeThem() {
+		Input in = input(711, 400, 2.7F, 120, 0);
+		in.icons = 4;
+		in.tailIcons = 2;
+		in.externals = 1;
+		Result r = MenuGeometry.compute(in);
+		int gap = MenuGeometry.scaled(MenuGeometry.TOP_GAP, r.scale(Part.TOP_RIGHT));
+		Box settings = r.icons[1];
+		Box library = r.icons[2];
+		Box utilities = r.icons[3];
+		assertEquals(1, r.externals.length);
+		assertEquals(settings.right() + gap, r.externals[0].x(), "other mods' button after Settings");
+		assertEquals(r.externals[0].right() + gap, library.x(), "then Library");
+		assertEquals(library.right() + gap, utilities.x(), "Library right before Utilities");
+		assertTrue(r.pill.x() >= r.toggle.right() + MenuGeometry.CLEAR, "the account clear of the switch");
 	}
 
 	@Test

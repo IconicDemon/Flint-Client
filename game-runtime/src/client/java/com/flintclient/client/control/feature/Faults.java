@@ -108,11 +108,24 @@ public final class Faults {
 		notice(capital(screen) + " closed" + TAIL);
 	}
 
+	/** A notice that isn't an error (a damaged settings file Flint recovered from, say), shown once on its own before any error's. */
+	private static @Nullable String info;
+
+	/** Shows {@code text} once, in the same toast the errors use (the latest such notice wins). */
+	public static synchronized void inform(String text) {
+		info = text;
+	}
+
 	/**
 	 * The notice to show now, or null: several queued at once become one ("Flint turned off Zoom and 2 more after errors"),
 	 * so a version Flint wasn't built for doesn't bury the screen in toasts.
 	 */
 	public static synchronized @Nullable String takeNotice() {
+		String note = info;
+		if (note != null) {
+			info = null;
+			return note;
+		}
 		String first = NOTICES.poll();
 		if (first == null) {
 			return null;

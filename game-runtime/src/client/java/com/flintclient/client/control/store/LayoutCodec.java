@@ -85,7 +85,9 @@ public final class LayoutCodec {
 		if (json == null) {
 			return;
 		}
-		module.setEnabled(Boolean.TRUE.equals(JsonFields.bool(json, "enabled")));
+		// No switch saved: the module's own default (on for a module that starts on, off for every other).
+		Boolean enabled = JsonFields.bool(json, "enabled");
+		module.setEnabled(enabled == null ? module.descriptor().onByDefault() : enabled);
 		JsonObject settings = JsonFields.object(json, "settings");
 		for (SettingDescriptor<?> setting : module.descriptor().settings()) {
 			module.setFromJson(setting, settings == null ? null : settings.get(setting.id()));
@@ -128,6 +130,33 @@ public final class LayoutCodec {
 		}
 		int value = com.flintclient.client.control.model.RgbSetting.parseHex(text);
 		return value < 0 ? null : value;
+	}
+
+	/**
+	 * Takes every secret text ({@code TextSetting.secret}: an API key) out of a layout's JSON, so a profile shared or exported never
+	 * carries it; the saved file on this computer keeps it.
+	 */
+	public static JsonObject withoutSecrets(JsonObject root) {
+		JsonElement modules = root.get("modules");
+		if (modules == null || !modules.isJsonObject()) {
+			return root;
+		}
+		for (com.flintclient.client.control.model.ModuleDescriptor descriptor : com.flintclient.client.control.model.ModuleRegistry.all()) {
+			JsonElement module = modules.getAsJsonObject().get(descriptor.id());
+			if (module == null || !module.isJsonObject()) {
+				continue;
+			}
+			JsonElement settings = module.getAsJsonObject().get("settings");
+			if (settings == null || !settings.isJsonObject()) {
+				continue;
+			}
+			for (SettingDescriptor<?> setting : descriptor.settings()) {
+				if (setting instanceof com.flintclient.client.control.model.TextSetting text && text.isSecret()) {
+					settings.getAsJsonObject().remove(text.id());
+				}
+			}
+		}
+		return root;
 	}
 
 	/** A new object holding {@code layout} (for export, or a first save). */

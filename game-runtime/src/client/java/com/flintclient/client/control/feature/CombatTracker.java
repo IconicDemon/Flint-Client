@@ -5,7 +5,7 @@ package com.flintclient.client.control.feature;
  * <ul>
  * <li>an attack you made: the target and how far it was (eyes to the nearest point of its hitbox), measured as you
  * swing;</li>
- * <li>a hit confirmed by the server: it sends a damage event naming you as the cause;</li>
+ * <li>a hit confirmed by the server: it sends a damage event naming you as the cause; hits in a row on one target make a combo;</li>
  * <li>damage you took and the direction the server gave for it;</li>
  * <li>a death the server announced for an entity you hit in the last {@link #KILL_WINDOW_MS}.</li>
  * </ul>
@@ -26,6 +26,8 @@ public final class CombatTracker {
 	private double reach = Double.NaN;
 	private long reachAt = Long.MIN_VALUE;
 	private int combo;
+	/** The entity the combo is on: a landed hit on another one starts a new combo. */
+	private int comboTarget = Integer.MIN_VALUE;
 	private long lastHitAt = Long.MIN_VALUE;
 	private int lastHitTarget = Integer.MIN_VALUE;
 	private boolean lastHitPlayer;
@@ -43,13 +45,23 @@ public final class CombatTracker {
 		swingAt = now;
 	}
 
+	/**
+	 * Whether you swung at entity {@code target} within the last second: a hurt the server sends with no cause (a server behind a
+	 * version bridge, such as a 1.8 server through ViaVersion, never says who hurt an entity) is then taken as your hit.
+	 */
+	public boolean swungAt(int target, long now) {
+		return target == swingTarget && now >= swingAt && now - swingAt <= CONFIRM_MS;
+	}
+
 	/** The server says entity {@code target} was hurt by you. */
 	public void landed(int target, boolean player, long now) {
 		if (target == swingTarget && now - swingAt <= CONFIRM_MS) {
 			reach = swingDistance;
 			reachAt = now;
 		}
-		combo = now - lastHitAt <= COMBO_TIMEOUT_MS ? combo + 1 : 1;
+		// A combo is hits in a row on one target: another target starts it again at 1.
+		combo = combo > 0 && target == comboTarget && now - lastHitAt <= COMBO_TIMEOUT_MS ? combo + 1 : 1;
+		comboTarget = target;
 		lastHitAt = now;
 		lastHitTarget = target;
 		lastHitPlayer = player;
@@ -83,6 +95,7 @@ public final class CombatTracker {
 		reach = Double.NaN;
 		reachAt = Long.MIN_VALUE;
 		combo = 0;
+		comboTarget = Integer.MIN_VALUE;
 		lastHitAt = Long.MIN_VALUE;
 		lastHitTarget = Integer.MIN_VALUE;
 		hitMarkerAt = Long.MIN_VALUE;

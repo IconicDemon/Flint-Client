@@ -52,6 +52,11 @@ public final class Mc263Tooltips {
 			Vector2ic at = vanilla.position(screenW, screenH, mouseX, mouseY, sw, sh);
 			SCROLL.place(at.x(), at.y(), sw, sh, screenW, screenH, state.bool(ScrollableTooltips.FREE), now,
 				!state.bool(ScrollableTooltips.LINE_SHIFT) && !Kit.reduced());
+			if (state.bool(ScrollableTooltips.ARROW_KEYS)) {
+				SCROLL.keys(Mc263Features.keyHeld("key.keyboard.up"), Mc263Features.keyHeld("key.keyboard.down"),
+					Mc263Features.keyHeld("key.keyboard.left"), Mc263Features.keyHeld("key.keyboard.right"),
+					state.integer(ScrollableTooltips.SCROLL_SPEED), now);
+			}
 			drawX = at.x() + SCROLL.offsetX();
 			drawY = at.y() + SCROLL.offsetY();
 			drawScale = scale;
@@ -86,6 +91,10 @@ public final class Mc263Tooltips {
 			if (Mc263Features.keyHeld(state.text(ScrollableTooltips.SCALE_KEY))) {
 				return SCROLL.zoom(dy != 0 ? dy : dx);
 			}
+			int speed = state.integer(ScrollableTooltips.SCROLL_SPEED);
+			boolean invert = state.bool(ScrollableTooltips.INVERT);
+			dx = TooltipScroll.notches(dx, speed, invert);
+			dy = TooltipScroll.notches(dy, speed, invert);
 			if (Mc263Features.keyHeld(state.text(ScrollableTooltips.HORIZONTAL_KEY))) {
 				return SCROLL.scroll(false, dy != 0 ? dy : dx, lineShift);
 			}

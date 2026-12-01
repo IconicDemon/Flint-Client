@@ -72,6 +72,11 @@ public final class MenuBlur189 {
 	 * {@code n} of them, or the whole window for -1). The frame's pixel projection is current (Frame.beginPixels). True once blurred.
 	 */
 	public static boolean blur(int[] rects, int n) {
+		return blur(rects, n, -1);
+	}
+
+	/** The same at strength {@code forced} (0 to 10; -1: the menu's, or Menu Blur's amount while it is on, else the default). */
+	private static boolean blur(int[] rects, int n, float forced) {
 		if (!GUARD.on()) {
 			return false;
 		}
@@ -102,9 +107,9 @@ public final class MenuBlur189 {
 				texHeight = h;
 			}
 			int override = ControlState.menuBlurOverride();
-			int strength = override >= 0 ? override : DEFAULT_STRENGTH;
+			float strength = forced >= 0 ? forced : override >= 0 ? override : Flint.ready() && Flint.modules().menuBlur.enabled() ? Flint.modules().menuBlur.amount.value() : DEFAULT_STRENGTH;
 			lastRects = n;
-			lastStrength = strength;
+			lastStrength = Math.round(strength);
 			runs++;
 			if (strength <= 0) {
 				return true;
@@ -138,6 +143,69 @@ public final class MenuBlur189 {
 			GUARD.fail(e);
 			return false;
 		}
+	}
+
+	/**
+	 * Menu Blur: a vanilla screen over the world is about to draw its dimmed backdrop; the world behind it is blurred first at
+	 * {@code strength} (the whole window, once a frame), as newer Minecraft's Menu Background Blur does. Sets up its own pixel
+	 * projection and puts Minecraft's GUI projection back.
+	 */
+	public static void behindScreen(float strength) {
+		if (!GUARD.on() || strength <= 0 || blurredThisFrame()) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		GL11.glMatrixMode(GL11.GL_PROJECTION);
+		GL11.glPushMatrix();
+		GL11.glLoadIdentity();
+		GL11.glOrtho(0, mc.width, mc.height, 0, -1, 1);
+		GL11.glMatrixMode(GL11.GL_MODELVIEW);
+		GL11.glPushMatrix();
+		GL11.glLoadIdentity();
+		boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+		GlStateManager.disableDepthTest();
+		try {
+			blur(null, -1, strength);
+		} finally {
+			if (depth) {
+				GlStateManager.enableDepthTest();
+			}
+			GlStateManager.enableAlphaTest();
+			GL11.glMatrixMode(GL11.GL_PROJECTION);
+			GL11.glPopMatrix();
+			GL11.glMatrixMode(GL11.GL_MODELVIEW);
+			GL11.glPopMatrix();
+		}
+	}
+
+	/**
+	 * Menu Blur's Gradient: {@code top} to {@code bottom} (ARGB) over the whole screen, {@code width} by {@code height} GUI units in
+	 * Minecraft's GUI projection, drawn as Minecraft draws its own gradients (smooth shading, blended, untextured). The colour is
+	 * set through GlStateManager and left white, so its record of the colour stays true.
+	 */
+	public static void gradient(int width, int height, int top, int bottom) {
+		GlStateManager.disableTexture();
+		GlStateManager.enableBlend();
+		GlStateManager.disableAlphaTest();
+		GlStateManager.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+		GlStateManager.shadeModel(GL11.GL_SMOOTH);
+		GL11.glBegin(GL11.GL_QUADS);
+		color(top);
+		GL11.glVertex3f(width, 0, 0);
+		GL11.glVertex3f(0, 0, 0);
+		color(bottom);
+		GL11.glVertex3f(0, height, 0);
+		GL11.glVertex3f(width, height, 0);
+		GL11.glEnd();
+		GlStateManager.shadeModel(GL11.GL_FLAT);
+		GlStateManager.color4f(1, 1, 1, 1);
+		GlStateManager.disableBlend();
+		GlStateManager.enableAlphaTest();
+		GlStateManager.enableTexture();
+	}
+
+	private static void color(int argb) {
+		GlStateManager.color4f((argb >> 16 & 0xFF) / 255F, (argb >> 8 & 0xFF) / 255F, (argb & 0xFF) / 255F, (argb >>> 24) / 255F);
 	}
 
 	/** QA: the blur's last run. */

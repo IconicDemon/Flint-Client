@@ -119,6 +119,8 @@ s Lnet/minecraft/client/gui/components/CommandSuggestions;renderSuggestions\(Lco
 file mixin/feature/HudFeatureMixin.java
 s ordinal = 1,(\n\t\ttarget = "Lnet/minecraft/client/gui/Font;drawShadow\(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/network/chat/Component;FFI\)I"\)\)\n\tprivate int flint\$title\() => ordinal = 0,$1
 s ordinal = 2,(\n\t\ttarget = "Lnet/minecraft/client/gui/Font;drawShadow\(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/network/chat/Component;FFI\)I"\)\)\n\tprivate int flint\$subtitle\() => ordinal = 1,$1
+# Titles' Action Bar: its text is 1.19.0's first unshadowed Component draw.
+s (ordinal = 0,\n\t\ttarget = "Lnet/minecraft/client/gui/Font;)drawShadow(\(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/network/chat/Component;FFI\)I"\)\)\n\tprivate int flint\$actionBarText\() => $1draw$2
 
 # ---------- login ----------
 # 1.19.0's connection sends with a Netty listener (1.19.1 has PacketSendListener).

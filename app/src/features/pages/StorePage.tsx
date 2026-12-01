@@ -4,7 +4,7 @@ import meritStar2x from "../../assets/brand/merit-star-46.png";
 import meritStar3x from "../../assets/brand/merit-star-69.png";
 import wallpaper from "../../assets/wallpapers/26_3.jpg";
 import { api, errorText, type Account } from "../../lib/api";
-import { storeLink } from "../../lib/storeLinks";
+import { storeItemLink, storeLink } from "../../lib/storeLinks";
 import { capeNoticeKey, type CapeConflict } from "../../lib/capeConflict";
 import { NO_CAPE, type ShownCape } from "../../lib/capeSource";
 import { joinRewards } from "../../lib/community";
@@ -34,9 +34,13 @@ import type { Navigate } from "../shell/Shell";
 import { CapeConflictDialog } from "../store/CapeConflictDialog";
 import { StoreActivityPanel, type Activity, type ActivityTab } from "../store/StoreActivity";
 import { StoreApproveDialog } from "../store/StoreApprove";
+import { SupportCreator } from "../store/SupportCreator";
 import { useItemCape } from "../store/storeCape";
 import { useCommunity } from "../store/useCommunity";
 import type { Wearing } from "../store/wearing";
+import { createWheelSaver, wheelOf, type WheelEdit } from "../../lib/wardrobe";
+import { kindOf } from "../../lib/cosmeticTypes";
+import { keptStoreInfo, lastViews, preloadStore, storeDataWarm, storeInfo, storeInventoryQuiet } from "../wardrobe/useStoreData";
 import { Wardrobe } from "../wardrobe/Wardrobe";
 
 /**
@@ -50,9 +54,9 @@ import { Wardrobe } from "../wardrobe/Wardrobe";
 export default function StorePage({ navigate }: { navigate: Navigate }) {
   const t = useT();
   const account = useStoreSelect((s) => s.activeAccount);
-  const [info, setInfo] = useState<StoreInfo | null>(null);
+  const [info, setInfo] = useState<StoreInfo | null>(keptStoreInfo);
   useEffect(() => {
-    void api.storeInfo().then(setInfo).catch(() => {});
+    void storeInfo().then(setInfo).catch(() => {});
   }, []);
   // A development or isolated test run: its sign-ins, codes and items are that Store's, not the live one's.
   const test = !!info && !info.production;
@@ -168,21 +172,62 @@ function StoreHero({
 type ActivityState = { data: Activity | null; at: number | null; loading: boolean; error: string | null };
 const NO_ACTIVITY: ActivityState = { data: null, at: null, loading: false, error: null };
 
+/**
+ * The last answers per account, so the page opened again shows them at once (and asks again quietly) instead of a
+ * skeleton and a cascade of late parts. The inventory view (`lastViews`, useStoreData.ts) is also kept across runs;
+ * orders and Merit movements never are.
+ */
+const lastActivity = new Map<string, ActivityState>();
+/** A cold start waits at most this long for the catalog, Home, creators and wallet before showing the page once. */
+const COLD_WAIT_MS = 1500;
+/** Whether the page opens on the account's own cosmetics (Wardrobe.tsx's first mode). */
+const opensOnOwned = (view: StoreView | null) => !!view?.inventory?.owned.some((o) => kindOf(o.kind));
+
 function StoreAccount({ account, info, test, navigate }: { account: Account; info: StoreInfo | null; test: boolean; navigate: Navigate }) {
   const t = useT();
   const toast = useToast();
   const { motionOk } = useSettings();
   const uuid = account.uuid;
   const skin = useStoreSelect((s) => s.skins[uuid] ?? null);
-  const [view, setView] = useState<StoreView | null>(null);
+  const [view, setView] = useState<StoreView | null>(() => lastViews.get(uuid) ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<Wearing>(null);
-  /** The answer shown, for the equip queue and the version check (state is a render behind). */
-  const shownView = useRef<StoreView | null>(null);
+  /** Every slot's pick on its way (an outfit's several), shown on the inventory together. */
+  const [picks, setPicks] = useState<Pick[]>([]);
+  /** The answer shown, for the equip queue and the version check (state is a render behind). One kept from an earlier
+   * run is only a first frame: never a reason to turn this run's answer down as older. */
+  const shownView = useRef<StoreView | null>(lastViews.ofThisRun(uuid) ? view : null);
+  /** What is worn and on the wheel until this run's first answer: the shown copy, even one from an earlier run (an
+   *  unequip compared with nothing was dropped as "already off", and a wheel edit built on an empty wheel cleared it). */
+  const firstView = useRef<StoreView | null>(view);
+  const basis = () => shownView.current ?? firstView.current;
   const [wearError, setWearError] = useState<{ slot: StoreSlot; text: string } | null>(null);
   const refreshSkin = useStore().refreshSkin;
-  const [activity, setActivity] = useState<ActivityState>(NO_ACTIVITY);
+  const [activity, setActivity] = useState<ActivityState>(() => lastActivity.get(uuid) ?? NO_ACTIVITY);
+  // A cold start (nothing kept from an earlier visit) holds one skeleton until the parts are in, so nothing pops in after.
+  const [holding, setHolding] = useState(() => !(lastViews.has(uuid) && storeDataWarm()));
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => live && setHolding(false), COLD_WAIT_MS);
+    void preloadStore().then(() => live && activityReady.current && setHolding(false));
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const activityReady = useRef(!!lastActivity.get(uuid)?.data);
+  useEffect(() => {
+    if (activity.data) {
+      lastActivity.set(uuid, { ...activity, loading: false });
+      if (!activityReady.current) {
+        activityReady.current = true;
+        // The page opens on the account's own cosmetics when it owns any (Wardrobe.tsx): the catalog, Store Home and
+        // creators are the Store tab's, so they don't hold that first view.
+        if (storeDataWarm() || opensOnOwned(shownView.current)) setHolding(false);
+      }
+    }
+  }, [activity, uuid]);
   const [activityRun, setActivityRun] = useState(0);
   const [panel, setPanel] = useState<ActivityTab | null>(null);
   const [approving, setApproving] = useState(false);
@@ -200,6 +245,7 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
       const mine = viewFor(uuid, next);
       if (mine && !isOlderView(mine, shownView.current)) {
         shownView.current = mine;
+        lastViews.set(uuid, mine);
         setView(mine);
         setLoadError(null);
       }
@@ -210,7 +256,8 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   const reload = useCallback(
     async (interactive = false) => {
       try {
-        show(await api.storeInventory(uuid, interactive));
+        // A quiet reload shares the idle prefetch's call when it is still on its way (useStoreData.ts).
+        show(await (interactive ? api.storeInventory(uuid, true) : storeInventoryQuiet(uuid)));
       } catch (e) {
         setLoadError(errorText(e));
       }
@@ -233,7 +280,7 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
-    setActivity((a) => ({ ...a, loading: true }));
+    setActivity((a) => (a.loading ? a : { ...a, loading: true }));
     Promise.all([api.storeWallet(uuid), api.storeOrders(uuid)]).then(
       ([wallet, orders]) => !cancelled && setActivity({ data: { wallet, orders }, at: Date.now(), loading: false, error: null }),
       (e) => !cancelled && setActivity((a) => ({ ...a, loading: false, error: errorText(e) })),
@@ -265,6 +312,8 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
     run("sign-out", async () => {
       try {
         await api.storeSignOut(uuid);
+        lastViews.delete(uuid);
+        lastActivity.delete(uuid);
         setActivity(NO_ACTIVITY);
         setPanel(null);
         await reload(false);
@@ -312,11 +361,30 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   if (!queue.current) {
     queue.current = createEquipQueue<StoreView>({
       send: (slot, cosmeticId) => api.storeEquip(uuid, slot, cosmeticId),
-      worn: (slot) => shownView.current?.inventory?.equipped[slot] ?? null,
+      worn: (slot) => basis()?.inventory?.equipped[slot] ?? null,
       answered: (answer) => show(answer),
-      changed: (next) => setPending(next),
+      changed: (next) => {
+        setPending(next);
+        setPicks(queue.current?.pendingAll() ?? (next ? [next] : []));
+      },
       settled: (pick, error) => settled.current(pick, error),
     });
+  }
+  /** The emote wheel: the Store decides; a refusal is said in a toast and the Store's wheel stays shown. Edits go out one
+   *  save at a time, each on top of the one before (lib/wardrobe.ts `createWheelSaver`). */
+  const wheelSaver = useRef<((edit: WheelEdit) => Promise<void>) | null>(null);
+  if (!wheelSaver.current) {
+    wheelSaver.current = createWheelSaver(
+      () => wheelOf(basis()?.inventory),
+      async (wheel) => {
+        try {
+          show(await api.storeSetEmotes(uuid, wheel));
+        } catch (e) {
+          toast({ tone: "danger", title: t("wardrobe.emotes.failed"), body: errorText(e) });
+          void reload(false);
+        }
+      },
+    );
   }
   const wear = (slot: StoreSlot, cosmeticId: string | null) => {
     setWearError(null);
@@ -324,12 +392,13 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   };
 
   // A kind opens the Store's catalog for it (/cosmetics/?kind=wings), the page a shared link previews; none, the Store's home.
-  const openStore = (kind?: string) =>
+  const openStore = (kind?: string, slug?: string) =>
     void api
-      .openExternal(storeLink(storeUrl, kind))
+      .openExternal(slug ? storeItemLink(storeUrl, slug, kind) : storeLink(storeUrl, kind))
       .catch((e) => toast({ tone: "danger", title: t("store.openFailed"), body: errorText(e) }));
 
-  const inventory = view?.inventory ? (pending ? withEquipped(view.inventory, pending.slot, pending.cosmeticId) : view.inventory) : null;
+  // Every pick still on its way, not only the last: an outfit's other slots used to snap back until their answers came.
+  const inventory = view?.inventory ? picks.reduce((inv, p) => withEquipped(inv, p.slot, p.cosmeticId), view.inventory) : null;
   // Community Rewards: the Store's public list joined with this account's standing (nothing at all from a Store without it).
   const community = useCommunity(uuid, live, version, reload);
   const cards = useMemo(() => joinRewards(community.catalog, community.rewards, inventory), [community.catalog, community.rewards, inventory]);
@@ -350,7 +419,7 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   }, [displayed, wornFlint, wornCape, minecraftCape]);
   const merit = meritShown(view, activity.data ? { balance: activity.data.wallet.balance, at: activity.at ?? 0 } : null);
 
-  if (phase === "loading") return <StoreSkeleton test={test} />;
+  if (phase === "loading" || (holding && (phase === "ready" || phase === "offline"))) return <StoreSkeleton test={test} />;
   if (phase === "error")
     return (
       <>
@@ -415,6 +484,7 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   const header = (
     <StoreHeader test={test}>
       {merit.balance !== null && <MeritPill merit={merit} onOpen={() => setPanel("merit")} />}
+      <SupportCreator />
       <Button variant="secondary" icon="history" onClick={() => setPanel("orders")}>
         {t("store.activity.orders")}
       </Button>
@@ -454,15 +524,7 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
       </>
     );
 
-  /** The emote wheel: the Store decides; a refusal is said in a toast and the Store's wheel stays shown. */
-  const setEmotes = async (wheel: (string | null)[]) => {
-    try {
-      show(await api.storeSetEmotes(uuid, wheel));
-    } catch (e) {
-      toast({ tone: "danger", title: t("wardrobe.emotes.failed"), body: errorText(e) });
-      void reload(false);
-    }
-  };
+  const setEmotes = (edit: WheelEdit) => wheelSaver.current!(edit);
 
   return (
     <>
@@ -498,6 +560,17 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
           onWear={(slot, id) => void wear(slot, id)}
           onSetEmotes={setEmotes}
           onOpenStore={openStore}
+          storeUrl={storeUrl}
+          wallet={activity.data?.wallet ?? null}
+          onOpenUrl={(url) => void api.openExternal(url).catch((e) => toast({ tone: "danger", title: t("store.openFailed"), body: errorText(e) }))}
+          onOpenMerit={() => setPanel("merit")}
+          onBought={() => {
+            // The purchase moves the item to COSMETICS: the inventory and the wallet again now, and once more shortly
+            // after in case the Store's answer is a moment behind.
+            void reload(false);
+            setActivityRun((n) => n + 1);
+            window.setTimeout(() => void reload(false), 1500);
+          }}
           onSkinApplied={async () => {
             await refreshSkin(uuid).catch(() => null);
           }}

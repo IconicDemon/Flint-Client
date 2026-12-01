@@ -193,6 +193,16 @@ public final class Mc263LookMods {
 		return originals[which];
 	}
 
+	/** Glint speed: the glint's clock ({@code time}, Minecraft's own) sped up or slowed down as Glint asks. */
+	public static long glintTime(long time) {
+		if (!GUARD.on() || !Mods.on(GLINT)) {
+			return time;
+		}
+		ModuleState s = Mods.state(GLINT);
+		float speed = s.bool(Glint.OLD_SPEED) ? 2.5F : s.decimal(Glint.SPEED);
+		return speed == 1.0F ? time : (long) (time * (double) speed);
+	}
+
 	/** Whether a potion glints anyway (Glint's Shiny potions). */
 	public static boolean shinyPotion(ItemStack stack) {
 		if (!GUARD.on() || !Mods.on(GLINT) || !Mods.state(GLINT).bool(Glint.SHINY_POTS)) {
@@ -276,13 +286,22 @@ public final class Mc263LookMods {
 		}
 	}
 
-	/** A plain white texture the fill is drawn with (made the first time). */
+	/** The white texture {@link #white} registered (null: none yet). */
+	private static @Nullable DynamicTexture whiteTexture;
+
+	/**
+	 * A plain white texture the fill is drawn with (made the first time). Never looked up before it is registered: a lookup of
+	 * a texture nobody registered makes Minecraft search the resource packs for it ("Missing resource" in the log).
+	 */
 	public static Identifier white() {
 		var textures = mc().getTextureManager();
-		if (!(textures.getTexture(WHITE) instanceof DynamicTexture)) {
+		DynamicTexture made = whiteTexture;
+		if (made == null || textures.getTexture(WHITE) != made) {
 			NativeImage image = new NativeImage(16, 16, false);
 			image.fillRect(0, 0, 16, 16, 0xFFFFFFFF);
-			textures.register(WHITE, new DynamicTexture(WHITE::toString, image));
+			made = new DynamicTexture(WHITE::toString, image);
+			textures.register(WHITE, made);
+			whiteTexture = made;
 		}
 		return WHITE;
 	}

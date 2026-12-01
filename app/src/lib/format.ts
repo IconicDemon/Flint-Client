@@ -4,6 +4,7 @@
  * their locale ("4,2 МБ", "vor 5 Min.").
  */
 import { currentLocale, formatLocale, t } from "./i18n.ts";
+import { dateFormat, listFormat, relativeFormat } from "./intlCache.ts";
 
 const formats = new Map<string, Intl.NumberFormat>();
 function numberFormat(options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
@@ -41,18 +42,18 @@ export const compact = (n: number) => numberFormat({ notation: "compact" }).form
 /** "A, B and C" in the interface language (`or` for alternatives). English writes no serial comma. */
 export function list(items: string[], type: "and" | "or" = "and"): string {
   const locale = currentLocale() === "en" ? "en-GB" : formatLocale();
-  return new Intl.ListFormat(locale, { type: type === "and" ? "conjunction" : "disjunction" }).format(items);
+  return listFormat(locale, { type: type === "and" ? "conjunction" : "disjunction" }).format(items);
 }
 
 /** Accepts an ISO string or Unix seconds. */
 export function shortDate(value?: string | number | null): string {
   if (!value) return "";
   const date = new Date(typeof value === "number" ? value * 1000 : value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(formatLocale(), { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(date.getTime()) ? "" : dateFormat(formatLocale(), { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
 function relative(value: number, unit: Intl.RelativeTimeFormatUnit, style: Intl.RelativeTimeFormatStyle): string {
-  return new Intl.RelativeTimeFormat(formatLocale(), { numeric: "auto", style }).format(-value, unit);
+  return relativeFormat(formatLocale(), { numeric: "auto", style }).format(-value, unit);
 }
 
 /** When a profile was last played, from Unix seconds: "Just now", "5 min ago", "3 h ago", "2 d ago". */
@@ -64,6 +65,15 @@ export function relativeTime(seconds?: number | null): string {
   if (diff < 3600) return english ? `${Math.round(diff / 60)} min ago` : relative(Math.round(diff / 60), "minute", "short");
   if (diff < 86400) return english ? `${Math.round(diff / 3600)} h ago` : relative(Math.round(diff / 3600), "hour", "short");
   return english ? `${Math.round(diff / 86400)} d ago` : relative(Math.round(diff / 86400), "day", "short");
+}
+
+/** Time spent playing, from seconds: "35 min", "14 h" (whole hours from one hour on); null under a minute. */
+export function playTime(seconds?: number | null): string | null {
+  if (!seconds || seconds < 60) return null;
+  const hours = Math.floor(seconds / 3600);
+  const [value, unit] = hours >= 1 ? [hours, "hour" as const] : [Math.floor(seconds / 60), "minute" as const];
+  if (currentLocale() === "en") return `${value} ${unit === "hour" ? "h" : "min"}`;
+  return numberFormat({ style: "unit", unit, unitDisplay: "short" }).format(value);
 }
 
 /** Relative age of an ISO date, e.g. "3 days ago". */

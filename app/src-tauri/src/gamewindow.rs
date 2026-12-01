@@ -1,6 +1,10 @@
 //! What happens to the windows when Minecraft starts: Flint steps aside (minimized, hidden to the tray, or
-//! left open, as Settings → General asks) and the game opens maximized (windowed, filling the work area;
-//! never exclusive fullscreen) unless the player set Minecraft's own fullscreen option.
+//! left open, as Settings → General asks) and the game opens the way it was when it last closed: fullscreen,
+//! maximized, or windowed at the same size and place (kept on a monitor that is still there, never larger than it).
+//! A profile that has never been played opens maximized (windowed, filling the work area; never exclusive
+//! fullscreen) unless the player set Minecraft's own fullscreen option. While the game runs Flint notes where its
+//! window is (a moment after each change, and as it closes) in `flint-window.json` in the profile's game folder,
+//! so a crash keeps the last state too.
 //!
 //! The game's window is found from outside, by its process, so it works the same on every Minecraft
 //! version (GLFW on 1.21.x and 26.1/26.2, SDL3 on 26.3, LWJGL 2 on 1.8.9) without anything in the game.
@@ -61,26 +65,48 @@ pub struct SteppedAside {
     pub hidden: bool,
 }
 
-/// Steps Flint aside as the game starts: on Windows once the game's window shows (maximizing it first when
-/// asked), elsewhere right away. Returns at once; the work happens on its own thread.
-pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, maximize: bool, done: impl FnOnce(SteppedAside) + Send + 'static) {
+/// Steps Flint aside as the game starts: on Windows once the game's window shows (placing it first as `place` says),
+/// elsewhere right away. Returns at once; the work happens on its own thread, which then keeps noting where the game's
+/// window is in `game_dir` until the game ends.
+pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, place: Place, game_dir: &Path, done: impl FnOnce(SteppedAside) + Send + 'static) {
     let app = app.clone();
     #[cfg(windows)]
     if let Some(pid) = pid {
+        let game_dir = game_dir.to_path_buf();
         std::thread::spawn(move || {
             let found = windows::wait_for_game_window(pid, WINDOW_WAIT);
             if let Some(hwnd) = found {
-                if maximize {
-                    windows::maximize(hwnd);
-                }
+                windows::place(hwnd, place);
             }
-            // A game that never showed a window (it failed while loading) leaves Flint where it is.
-            done(if found.is_some() { step_aside(&app, on_start) } else { SteppedAside::default() });
+            // A game that never showed a window (it failed while loading) leaves Flint where it is; so does one whose window
+            // closed again during the placement checks: its exit was already handled with nothing stepped aside,
+            // so minimizing or hiding Flint now would hide the crash message.
+            let open = found.is_some() && (matches!(place, Place::Leave | Place::Fullscreen { .. }) || windows::game_window(pid).is_some());
+            done(if open { step_aside(&app, on_start) } else { SteppedAside::default() });
+            if found.is_some() {
+                windows::keep_noting(pid, &game_dir);
+            }
         });
         return;
     }
-    let _ = (pid, maximize);
+    let _ = (pid, place, game_dir);
     done(step_aside(&app, on_start));
+}
+
+/// After an Instant Swap or Restart now, the new game is the profile's: Flint notes where its window is from then on (the
+/// game put its window back where the old one was itself, so nothing is placed).
+pub fn follow_game(pid: Option<u32>, game_dir: &Path) {
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        let game_dir = game_dir.to_path_buf();
+        std::thread::spawn(move || {
+            if windows::wait_for_game_window(pid, WINDOW_WAIT).is_some() {
+                windows::keep_noting(pid, &game_dir);
+            }
+        });
+        return;
+    }
+    let _ = (pid, game_dir);
 }
 
 fn step_aside(app: &AppHandle, on_start: OnStart) -> SteppedAside {
@@ -132,10 +158,153 @@ pub fn hidden_in_tray(app: &AppHandle) -> bool {
     app.tray_by_id(TRAY_ID).is_some() && app.get_webview_window("main").is_some_and(|w| !w.is_visible().unwrap_or(true))
 }
 
-/// The settings for this launch, read once.
-pub fn launch_choices(state: &AppState, game_dir: &Path) -> (OnStart, bool) {
+/// The settings for this launch, read once, and where the game's window goes: as it was when the game last closed
+/// (`flint-window.json`), else maximized as Settings asks. A saved state's fullscreen is also written into Minecraft's
+/// own options.txt (`fullscreen:`), which every version reads as it opens its window: call before the game starts.
+pub fn launch_choices(state: &AppState, game_dir: &Path) -> (OnStart, Place) {
     let settings = load_settings(state);
-    (OnStart::from_settings(&settings), should_maximize(&settings, game_dir))
+    let saved = read_saved(game_dir);
+    if let Some(saved) = saved {
+        set_fullscreen_option(game_dir, saved.mode == Mode::Fullscreen);
+    }
+    (OnStart::from_settings(&settings), plan(saved, should_maximize(&settings, game_dir)))
+}
+
+/// The inner size (`--width`, `--height`) the game opens its window at for `place`: the saved window's, kept on its
+/// monitor, or the work area's for a maximized one with nothing saved; so the first frame is about the size the window is
+/// then placed at. `None`: Minecraft's own size (fullscreen, or left as the game makes it).
+#[cfg(windows)]
+pub fn opening_size(place: Place) -> Option<(i32, i32)> {
+    windows::opening_size(place)
+}
+
+#[cfg(not(windows))]
+pub fn opening_size(_place: Place) -> Option<(i32, i32)> {
+    None
+}
+
+/// The file in a profile's game folder that keeps how its game window was when the game last closed.
+pub const STATE_FILE: &str = "flint-window.json";
+
+/// How the game's window was: windowed, maximized, or fullscreen (Minecraft's own: exclusive or Flint's borderless).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Normal,
+    Maximized,
+    Fullscreen,
+}
+
+/// The game's window as Flint last saw it: its mode, and its windowed (restored) rectangle in screen pixels, which a
+/// maximized or fullscreen window goes back to when restored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Saved {
+    pub mode: Mode,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// The smallest window Flint restores (anything smaller is a broken record: the window is maximized instead).
+const MIN_W: i32 = 320;
+const MIN_H: i32 = 240;
+
+/// What happens to the game's window once it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Left as the game made it (the player turned "maximized" off and nothing was saved).
+    Leave,
+    /// Minecraft opens fullscreen itself (options.txt says so); leaving fullscreen later gives `normal` when one was saved.
+    Fullscreen { normal: Option<(i32, i32, i32, i32)> },
+    /// Maximized; restoring it later gives `normal` (x, y, width, height) when one was saved.
+    Maximize { normal: Option<(i32, i32, i32, i32)> },
+    /// Windowed at this rectangle (kept on a monitor when placed).
+    Window { x: i32, y: i32, w: i32, h: i32 },
+}
+
+/// Where the window goes for a saved state (`None`: never played, or the file is unreadable) and the Settings choice.
+pub fn plan(saved: Option<Saved>, maximize_by_default: bool) -> Place {
+    let usable = |s: &Saved| s.w >= MIN_W && s.h >= MIN_H;
+    match saved {
+        None if maximize_by_default => Place::Maximize { normal: None },
+        None => Place::Leave,
+        // Minecraft opens fullscreen itself (options.txt says so now).
+        Some(s) if s.mode == Mode::Fullscreen => Place::Fullscreen { normal: usable(&s).then_some((s.x, s.y, s.w, s.h)) },
+        Some(s) if s.mode == Mode::Maximized => Place::Maximize { normal: usable(&s).then_some((s.x, s.y, s.w, s.h)) },
+        Some(s) if usable(&s) => Place::Window { x: s.x, y: s.y, w: s.w, h: s.h },
+        Some(_) => Place::Maximize { normal: None },
+    }
+}
+
+/// A saved window kept on `work` (a monitor's work area: left, top, right, bottom): never larger than it, and moved
+/// inside it when any part would be off it.
+pub fn clamp(x: i32, y: i32, w: i32, h: i32, work: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let (left, top, right, bottom) = work;
+    let w = w.min(right - left).max(1);
+    let h = h.min(bottom - top).max(1);
+    (x.clamp(left, (right - w).max(left)), y.clamp(top, (bottom - h).max(top)), w, h)
+}
+
+pub fn read_saved(game_dir: &Path) -> Option<Saved> {
+    serde_json::from_slice(&std::fs::read(game_dir.join(STATE_FILE)).ok()?).ok()
+}
+
+/// Writes the state through a temporary file, so a crash mid-write never leaves half a file.
+pub fn write_saved(game_dir: &Path, saved: &Saved) {
+    if let Ok(text) = serde_json::to_vec(saved) {
+        let path = game_dir.join(STATE_FILE);
+        let temp = game_dir.join(format!("{STATE_FILE}.tmp"));
+        if std::fs::write(&temp, text).is_ok() && std::fs::rename(&temp, &path).is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+    }
+}
+
+/// options.txt with `fullscreen:` set to `on` (the key every version reads; the other lines, their order and line
+/// endings kept); `None` when it already says so. A missing key is added.
+pub fn with_fullscreen(options: &str, on: bool) -> Option<String> {
+    let value = if on { "true" } else { "false" };
+    let mut found = false;
+    let mut changed = false;
+    let mut out = String::with_capacity(options.len() + 20);
+    // Every other line is copied byte for byte, its own line ending with it.
+    for line in options.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        if let Some(("fullscreen", old)) = body.split_once(':') {
+            found = true;
+            if old.trim() != value {
+                changed = true;
+                out.push_str("fullscreen:");
+                out.push_str(value);
+                out.push_str(&line[body.len()..]);
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    if !found {
+        let end = if options.contains("\r\n") { "\r\n" } else { "\n" };
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push_str(end);
+        }
+        out.push_str("fullscreen:");
+        out.push_str(value);
+        out.push_str(end);
+        changed = true;
+    }
+    changed.then_some(out)
+}
+
+/// Writes the saved fullscreen state into the profile's options.txt, when there is one (a game that has never started
+/// writes its own first).
+fn set_fullscreen_option(game_dir: &Path, on: bool) {
+    let path = game_dir.join("options.txt");
+    // A file that isn't UTF-8 is left as it is (rewriting it would change its other text).
+    let Some(options) = std::fs::read(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok()) else { return };
+    if let Some(text) = with_fullscreen(&options, on) {
+        let _ = std::fs::write(&path, text);
+    }
 }
 
 /// For the self-test: the Minecraft windows on screen (class, maximized) and whether Flint is minimized or
@@ -156,10 +325,14 @@ pub fn report(app: &AppHandle) -> Value {
 #[cfg(windows)]
 mod windows {
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use super::{clamp, write_saved, Mode, Place, Saved};
+    use std::path::Path;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE,
-        WS_EX_TOOLWINDOW,
+        AdjustWindowRectEx, EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+        GWL_STYLE, GW_OWNER, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE, WINDOWPLACEMENT, WS_CAPTION, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
     };
 
     /// The window classes Minecraft's own window has: GLFW (1.21.x, 26.1, 26.2), SDL3 (26.3 and later) and
@@ -200,7 +373,7 @@ mod windows {
     }
 
     /// The game's top-level window, once it is visible.
-    fn game_window(pid: u32) -> Option<HWND> {
+    pub fn game_window(pid: u32) -> Option<HWND> {
         let mut search = Search { pid, found: std::ptr::null_mut() };
         // SAFETY: `visit` only reads `search` through the pointer while EnumWindows runs.
         unsafe { EnumWindows(Some(visit), &mut search as *mut Search as LPARAM) };
@@ -238,21 +411,211 @@ mod windows {
         None
     }
 
-    /// Maximizes the game's window. Minecraft sizes its window once more while it starts on some versions,
-    /// so the maximize is checked again a moment later (unless the player minimized it meanwhile).
-    pub fn maximize(hwnd: HWND) {
-        // SAFETY: ShowWindow and the checks take a window handle; a handle that has since closed fails
-        // harmlessly.
-        unsafe { ShowWindow(hwnd, SW_MAXIMIZE) };
-        for _ in 0..6 {
-            std::thread::sleep(Duration::from_millis(500));
+    fn rect_of(hwnd: HWND) -> Option<RECT> {
+        let mut rect: RECT = unsafe { std::mem::zeroed() };
+        // SAFETY: a handle that has since closed fails harmlessly.
+        (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(rect)
+    }
+
+    /// The work area of the monitor a rectangle is on (the nearest one when none is there any more).
+    fn work_near(rect: &RECT) -> Option<RECT> {
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: the struct is sized as the call is told.
+        let monitor = unsafe { MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST) };
+        (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rcWork)
+    }
+
+    /// The whole area of the monitor a window is on.
+    fn monitor_of(hwnd: HWND) -> Option<RECT> {
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: as above.
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rcMonitor)
+    }
+
+    /// A rectangle (x, y, width, height) kept on the work area of the monitor it is on, or the nearest one.
+    fn on_a_monitor((x, y, w, h): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+        match work_near(&RECT { left: x, top: y, right: x + w, bottom: y + h }) {
+            Some(work) => clamp(x, y, w, h, (work.left, work.top, work.right, work.bottom)),
+            None => (x, y, w, h),
+        }
+    }
+
+    /// See `super::opening_size`: the outer rectangle less a normal window's frame.
+    pub fn opening_size(place: Place) -> Option<(i32, i32)> {
+        let (_, _, w, h) = match place {
+            Place::Leave | Place::Fullscreen { normal: None } => return None,
+            Place::Maximize { normal: Some(rect) } | Place::Fullscreen { normal: Some(rect) } => on_a_monitor(rect),
+            Place::Window { x, y, w, h } => on_a_monitor((x, y, w, h)),
+            Place::Maximize { normal: None } => {
+                let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+                info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                // SAFETY: the struct is sized as the call is told.
+                let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+                if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+                    return None;
+                }
+                let work = info.rcWork;
+                (work.left, work.top, work.right - work.left, work.bottom - work.top)
+            }
+        };
+        let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: a plain rectangle in, the same out.
+        unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0) };
+        Some(((w - (frame.right - frame.left)).max(super::MIN_W), (h - (frame.bottom - frame.top)).max(super::MIN_H)))
+    }
+
+    fn set_rect(hwnd: HWND, (x, y, w, h): (i32, i32, i32, i32)) {
+        // SAFETY: a handle that has since closed fails harmlessly.
+        unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+
+    /// Places the game's window as `place` says. Minecraft sizes its window once more while it starts on some versions, so
+    /// the placement is checked until it holds (unless the player minimized it meanwhile).
+    pub fn place(hwnd: HWND, place: Place) {
+        let (target, maximize) = match place {
+            Place::Leave | Place::Fullscreen { .. } => return,
+            Place::Maximize { normal } => (normal.map(on_a_monitor), true),
+            Place::Window { x, y, w, h } => (Some(on_a_monitor((x, y, w, h))), false),
+        };
+        let apply = || {
+            // The windowed rectangle first, so a maximized window is on that monitor and restores to that size.
+            if let Some(rect) = target {
+                set_rect(hwnd, rect);
+            }
+            if maximize {
+                // SAFETY: as above.
+                unsafe { ShowWindow(hwnd, SW_MAXIMIZE) };
+            }
+        };
+        // Applied until it holds for HOLD (a game still starting can size its window again after it showed, and one whose
+        // thread is busy loading takes the change only once it reads its messages: a fixed few seconds left a slow start
+        // at Minecraft's own small size), at most RETRIES times and never past LIMIT (a window the game keeps at another
+        // size is left to it).
+        const HOLD: Duration = Duration::from_secs(3);
+        const LIMIT: Duration = Duration::from_secs(60);
+        const RETRIES: u32 = 8;
+        let start = Instant::now();
+        let mut held_since: Option<Instant> = None;
+        let mut retries = 0;
+        apply();
+        while start.elapsed() < LIMIT {
+            std::thread::sleep(Duration::from_millis(250));
+            // SAFETY: as above.
             if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
                 return;
             }
-            if unsafe { IsZoomed(hwnd) } == 0 {
-                unsafe { ShowWindow(hwnd, SW_MAXIMIZE) };
+            let zoomed = unsafe { IsZoomed(hwnd) } != 0;
+            // A couple of pixels' rounding (DPI) counts as there.
+            let near = |r: RECT| target.is_none_or(|(x, y, w, h)| (r.left - x).abs() <= 2 && (r.top - y).abs() <= 2 && (r.right - r.left - w).abs() <= 2 && (r.bottom - r.top - h).abs() <= 2);
+            let there = if maximize { zoomed } else { !zoomed && rect_of(hwnd).is_some_and(near) };
+            if there {
+                if held_since.get_or_insert_with(Instant::now).elapsed() >= HOLD {
+                    return;
+                }
+                continue;
+            }
+            held_since = None;
+            if retries == RETRIES {
+                return;
+            }
+            retries += 1;
+            if !maximize && zoomed {
+                // SAFETY: as above.
+                unsafe { ShowWindow(hwnd, SW_RESTORE) };
+            }
+            apply();
+        }
+    }
+
+    /// How the game's window is now; `None` while it is hidden or minimized (the state before that is the one kept).
+    /// `last_normal`: its windowed rectangle as last seen, for a maximized or fullscreen window.
+    fn state_of(hwnd: HWND, last_normal: Option<(i32, i32, i32, i32)>) -> Option<Saved> {
+        // SAFETY: as above.
+        if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
+            return None;
+        }
+        let rect = rect_of(hwnd)?;
+        let (x, y, w, h) = (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let with_normal = |mode: Mode| {
+            // Never seen windowed: the rectangle Windows keeps for a restore (in workspace coordinates, the screen's unless
+            // the taskbar is on the left or top; kept on a monitor when placed).
+            let (x, y, w, h) = last_normal.unwrap_or_else(|| {
+                let mut placement: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+                placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+                // SAFETY: the struct is sized as the call is told.
+                unsafe { GetWindowPlacement(hwnd, &mut placement) };
+                let r = placement.rcNormalPosition;
+                (r.left, r.top, r.right - r.left, r.bottom - r.top)
+            });
+            Saved { mode, x, y, w, h }
+        };
+        // Fullscreen (exclusive, or Flint's borderless window, which can be a pixel wider): no title bar, covering its whole
+        // monitor. Before maximized: a window maximized when it went fullscreen still says it is.
+        // SAFETY: as above.
+        let captioned = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_CAPTION == WS_CAPTION;
+        // 1.8.9 with Pylon (SDL) goes fullscreen as a maximized window without its title bar: fullscreen too.
+        // SAFETY: as above.
+        let zoomed = unsafe { IsZoomed(hwnd) } != 0;
+        if !captioned && (zoomed || monitor_of(hwnd).is_some_and(|m| rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom)) {
+            return Some(with_normal(Mode::Fullscreen));
+        }
+        if zoomed {
+            return Some(with_normal(Mode::Maximized));
+        }
+        Some(Saved { mode: Mode::Normal, x, y, w, h })
+    }
+
+    /// Notes where the game's window is until the game ends: a change once it has held for a second (a drag or a resize is
+    /// one change), and the last one as the game closes. The window is found again each time (1.8.9 makes a new one when it
+    /// goes fullscreen).
+    pub fn keep_noting(pid: u32, game_dir: &Path) {
+        // SAFETY: the handle is checked, only waited on, and closed below.
+        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if process.is_null() {
+            return;
+        }
+        let mut written: Option<Saved> = super::read_saved(game_dir);
+        let mut pending: Option<(Saved, Instant)> = None;
+        // The windowed rectangle the launch placed (or kept for a maximized or fullscreen window): a game that opened
+        // maximized and then went fullscreen (1.8.9 makes a new window then, which Windows knows no restore size for)
+        // still goes back to it.
+        let mut last_normal: Option<(i32, i32, i32, i32)> = written.filter(|s| s.w >= super::MIN_W && s.h >= super::MIN_H).map(|s| (s.x, s.y, s.w, s.h));
+        loop {
+            // SAFETY: as above; a quarter second between looks, and at once when the game ends.
+            let ended = unsafe { WaitForSingleObject(process, 250) } != WAIT_TIMEOUT;
+            if !ended {
+                if let Some(now) = game_window(pid).and_then(|hwnd| state_of(hwnd, last_normal)) {
+                    if now.mode == Mode::Normal {
+                        last_normal = Some((now.x, now.y, now.w, now.h));
+                    }
+                    if Some(now) == written {
+                        pending = None;
+                    } else if pending.is_none_or(|(p, _)| p != now) {
+                        pending = Some((now, Instant::now()));
+                    }
+                }
+            }
+            if let Some((state, since)) = pending {
+                // As the game ends, a change younger than 0.4 s is the window going away, not the player's.
+                let held = since.elapsed();
+                if held >= Duration::from_secs(1) || (ended && held >= Duration::from_millis(400)) {
+                    write_saved(game_dir, &state);
+                    written = Some(state);
+                    pending = None;
+                }
+            }
+            if ended {
+                break;
             }
         }
+        // SAFETY: opened above.
+        unsafe { CloseHandle(process) };
     }
 }
 
@@ -274,6 +637,57 @@ mod tests {
         assert!(!should_maximize(&json!({ "gameMaximized": false }), &dir.0));
         std::fs::write(dir.0.join("options.txt"), "fullscreen:true\n").unwrap();
         assert!(!should_maximize(&json!({}), &dir.0));
+    }
+
+    #[test]
+    fn the_game_opens_as_it_closed() {
+        let saved = |mode, w, h| Some(Saved { mode, x: 100, y: 50, w, h });
+        assert_eq!(plan(None, true), Place::Maximize { normal: None }, "never played: maximized");
+        assert_eq!(plan(None, false), Place::Leave, "never played, maximized turned off");
+        assert_eq!(plan(saved(Mode::Normal, 1600, 900), true), Place::Window { x: 100, y: 50, w: 1600, h: 900 });
+        assert_eq!(plan(saved(Mode::Normal, 1600, 900), false), Place::Window { x: 100, y: 50, w: 1600, h: 900 });
+        assert_eq!(plan(saved(Mode::Maximized, 1600, 900), true), Place::Maximize { normal: Some((100, 50, 1600, 900)) });
+        assert_eq!(plan(saved(Mode::Maximized, 0, 0), true), Place::Maximize { normal: None });
+        assert_eq!(plan(saved(Mode::Fullscreen, 1600, 900), true), Place::Fullscreen { normal: Some((100, 50, 1600, 900)) }, "Minecraft opens fullscreen itself");
+        assert_eq!(plan(saved(Mode::Normal, 10, 10), true), Place::Maximize { normal: None }, "a broken record");
+
+        let dir = TestDir::new();
+        assert_eq!(read_saved(&dir.0), None);
+        let state = Saved { mode: Mode::Maximized, x: -1900, y: 20, w: 1280, h: 720 };
+        write_saved(&dir.0, &state);
+        assert_eq!(read_saved(&dir.0), Some(state));
+        std::fs::write(dir.0.join(STATE_FILE), "{ nonsense").unwrap();
+        assert_eq!(read_saved(&dir.0), None, "an unreadable file is ignored");
+    }
+
+    #[test]
+    fn a_saved_window_stays_on_a_monitor() {
+        let work = (0, 0, 1920, 1040);
+        assert_eq!(clamp(100, 50, 1600, 900, work), (100, 50, 1600, 900), "fits: unchanged");
+        assert_eq!(clamp(1800, 900, 1600, 900, work), (320, 140, 1600, 900), "moved back on");
+        assert_eq!(clamp(-3000, -500, 1600, 900, work), (0, 0, 1600, 900), "a monitor that's gone");
+        assert_eq!(clamp(0, 0, 2560, 1440, work), (0, 0, 1920, 1040), "never larger than the screen");
+        assert_eq!(clamp(-1700, 10, 1000, 700, (-1920, 0, 0, 1080)), (-1700, 10, 1000, 700), "a left monitor");
+    }
+
+    #[test]
+    fn options_txt_gets_the_saved_fullscreen() {
+        assert_eq!(with_fullscreen("version:4671\nfullscreen:false\nguiScale:2\n", true).as_deref(), Some("version:4671\nfullscreen:true\nguiScale:2\n"));
+        assert_eq!(with_fullscreen("invertYMouse:false\r\nfullscreen:true\r\n", false).as_deref(), Some("invertYMouse:false\r\nfullscreen:false\r\n"), "1.8.9 CRLF kept");
+        assert_eq!(with_fullscreen("fullscreen:true\n", true), None, "already so: untouched");
+        assert_eq!(with_fullscreen("version:4671\n", true).as_deref(), Some("version:4671\nfullscreen:true\n"), "added");
+        assert_eq!(with_fullscreen("exclusiveFullscreen:true\nfullscreen:false\n", false), None, "another key left");
+        // Every other byte stays: mixed endings, no final newline, odd spacing, non-ASCII text.
+        let odd = "lastServer:caf\u{e9}.example\r\nfullscreen:false\nkey_key.jump:key.keyboard.space  \r\nresourcePacks:[\"\u{1F525} pack\"]";
+        assert_eq!(with_fullscreen(odd, true).unwrap(), odd.replace("fullscreen:false", "fullscreen:true"));
+        assert_eq!(with_fullscreen("a:1\r\nb:2", true).as_deref(), Some("a:1\r\nb:2\r\nfullscreen:true\r\n"));
+
+        let dir = TestDir::new();
+        set_fullscreen_option(&dir.0, true);
+        assert!(!dir.0.join("options.txt").exists(), "a game that never started writes its own");
+        std::fs::write(dir.0.join("options.txt"), "fullscreen:false\n").unwrap();
+        set_fullscreen_option(&dir.0, true);
+        assert!(wants_fullscreen(&std::fs::read(dir.0.join("options.txt")).unwrap()));
     }
 
     #[test]

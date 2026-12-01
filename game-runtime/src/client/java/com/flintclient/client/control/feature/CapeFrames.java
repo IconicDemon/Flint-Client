@@ -9,9 +9,10 @@ import java.nio.ByteOrder;
  * and one upload of that rectangle.
  *
  * <ul>
- * <li>Scale: the animation's, at most {@link #MAX_SCALE} (16 px per unit, the poster's own cap and the Store's viewers'), then
- * halved while the frames would take more than {@link #MAX_BYTES}: a cape's 10×16-unit front is then at most 160×256 pixels,
- * more than a cape covers on a 1440p screen in first person, so a larger copy would only cost memory and upload time.</li>
+ * <li>Scale: the animation's own, up to {@link #MAX_SCALE} (32 px per unit, the Store's HD animations: a 2048×1024 cape, kept
+ * pixel for pixel, never box-downscaled), halved only while the frames would take more than the budget they are given
+ * ({@link #MAX_BYTES} a cape at the most): a cape seen up close on a 1440p screen covers more than 16 px per unit, so HD art
+ * kept at 16 looked soft.</li>
  * <li>Downscaling is a box filter weighted by alpha (a transparent pixel adds no colour; a pixel whose average alpha rounds to
  * 0 is transparent black, as the Store's own strips keep it).</li>
  * </ul>
@@ -19,12 +20,12 @@ import java.nio.ByteOrder;
  */
 public final class CapeFrames {
 	/** The most pixels per atlas unit frames are kept and drawn at. */
-	public static final int MAX_SCALE = 16;
+	public static final int MAX_SCALE = 32;
 	/**
-	 * The most one cape's frames may take (24 MiB): up to 65 frames at 16 px per unit (a standard animation at full size, an HD
-	 * one halved, as its poster is); a longer one at 8 px per unit (120 frames take 11 MiB there).
+	 * The most one cape's frames may take (96 MiB): up to 65 frames at 32 px per unit (an HD animation at full size: 40 frames
+	 * take 58 MiB) or 260 at 16; a longer one is halved.
 	 */
-	public static final long MAX_BYTES = 24L * 1024 * 1024;
+	public static final long MAX_BYTES = 96L * 1024 * 1024;
 	private static final boolean LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
 
 	/** How frames are kept: the layout an engine's texture writes take. */
@@ -89,6 +90,98 @@ public final class CapeFrames {
 		int height = CapeAnimation.ATLAS_HEIGHT * scale;
 		for (int k = 0; k < count; k++) {
 			out[first + k] = scaled(argb, width, k * height, scale / keptScale, layout);
+		}
+	}
+
+	/**
+	 * {@code src} ({@code sw × sh} pixels in {@code layout}) area-averaged to {@code dw × dh} (each no larger than the source): every
+	 * output pixel the average of exactly the source area under it, partial pixels at its edges weighted by how much of them
+	 * it covers, each colour weighted by alpha (a transparent pixel adds no colour, as {@link #scaled} and the mip levels do).
+	 * Any ratio, not only powers of two: the Cosmetics window's preview player is drawn from frames made this way at the size
+	 * it is shown ({@link StoreCapes#preview}), so it is as sharp as the art allows there, with no mipmap blur and no shimmer.
+	 * Pure; allocates the output and two small tables.
+	 */
+	public static int[] area(int[] src, int sw, int sh, Layout layout, int dw, int dh) {
+		int alphaShift = layout.from(0xFF000000) == 0xFF000000 ? 24 : 0;
+		int firstShift = alphaShift == 24 ? 0 : 8;
+		int[] xs = new int[dw + 1];
+		float[] xw = new float[dw * (sw / dw + 2) + 2];
+		int[] xn = new int[dw];
+		spans(sw, dw, xs, xn, xw);
+		int[] ys = new int[dh + 1];
+		float[] yw = new float[dh * (sh / dh + 2) + 2];
+		int[] yn = new int[dh];
+		spans(sh, dh, ys, yn, yw);
+		int[] out = new int[dw * dh];
+		int ywAt = 0;
+		for (int y = 0; y < dh; y++) {
+			int y0 = ys[y];
+			int ny = yn[y];
+			int xwAt = 0;
+			for (int x = 0; x < dw; x++) {
+				int x0 = xs[x];
+				int nx = xn[x];
+				float a = 0;
+				float c0 = 0;
+				float c1 = 0;
+				float c2 = 0;
+				float area = 0;
+				for (int j = 0; j < ny; j++) {
+					float wy = yw[ywAt + j];
+					int row = (y0 + j) * sw + x0;
+					for (int i = 0; i < nx; i++) {
+						float w = wy * xw[xwAt + i];
+						int p = src[row + i];
+						float pa = (p >>> alphaShift & 0xFF) * w;
+						area += w;
+						a += pa;
+						c0 += (p >>> firstShift & 0xFF) * pa;
+						c1 += (p >>> firstShift + 8 & 0xFF) * pa;
+						c2 += (p >>> firstShift + 16 & 0xFF) * pa;
+					}
+				}
+				xwAt += nx;
+				int alpha = Math.round(a / area);
+				if (alpha <= 0) {
+					continue;
+				}
+				out[y * dw + x] = Math.min(255, alpha) << alphaShift | channel(c0, a) << firstShift | channel(c1, a) << firstShift + 8
+					| channel(c2, a) << firstShift + 16;
+			}
+			ywAt += ny;
+		}
+		return out;
+	}
+
+	private static int channel(float sum, float alpha) {
+		return Math.min(255, Math.round(sum / alpha));
+	}
+
+	/**
+	 * For each of {@code to} output pixels along one axis of {@code from} source pixels: its first source pixel ({@code start}),
+	 * how many it covers ({@code count}) and each one's share (into {@code weights}, one run after the other).
+	 */
+	private static void spans(int from, int to, int[] start, int[] count, float[] weights) {
+		double step = (double) from / to;
+		int at = 0;
+		for (int o = 0; o < to; o++) {
+			double lo = o * step;
+			double hi = Math.min(from, (o + 1) * step);
+			int first = (int) Math.floor(lo);
+			int last = Math.min(from - 1, (int) Math.ceil(hi) - 1);
+			start[o] = first;
+			int n = 0;
+			for (int s = first; s <= last; s++) {
+				double w = Math.min(s + 1, hi) - Math.max(s, lo);
+				if (w > 1e-6) {
+					weights[at + n] = (float) w;
+				} else {
+					weights[at + n] = 0;
+				}
+				n++;
+			}
+			count[o] = n;
+			at += n;
 		}
 	}
 

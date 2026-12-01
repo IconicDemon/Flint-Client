@@ -37,13 +37,23 @@ public final class LibraryLink {
 		return link == null ? null : new LibraryLink(link);
 	}
 
-	/** One thing the profile has (Your mods): its kind, file, name, version, whether it is on, and its icon's address. */
-	public record Item(String kind, String fileName, String title, String version, boolean enabled, @Nullable String icon) {
+	/** A mod added while this game runs ({@code added}) or taken out ({@code removed}): it applies after a restart. */
+	public static final String ADDED = "added";
+	public static final String REMOVED = "removed";
+
+	/**
+	 * One thing the profile has (Your mods): its kind, file, name, version, whether it is on, its icon's address, and for a mod
+	 * changed while this game runs {@link #ADDED} or {@link #REMOVED} (else empty).
+	 */
+	public record Item(String kind, String fileName, String title, String version, boolean enabled, @Nullable String icon, String pending) {
 	}
 
-	/** The profile's counts and what it has. {@code fabric}: it takes mods and shader packs. */
-	public record Counts(String gameVersion, boolean fabric, int mods, int resourcepacks, int shaders, boolean iris, List<Item> items) {
-		public static final Counts NONE = new Counts("", true, -1, -1, -1, false, List.of());
+	/**
+	 * The profile's counts and what it has. {@code fabric}: it takes mods and shader packs. {@code restartChanges}: mods added
+	 * or taken out while this game runs (Restart now applies them).
+	 */
+	public record Counts(String gameVersion, boolean fabric, int mods, int resourcepacks, int shaders, boolean iris, List<Item> items, int restartChanges) {
+		public static final Counts NONE = new Counts("", true, -1, -1, -1, false, List.of(), 0);
 
 		public int of(String kind) {
 			return switch (kind) {
@@ -54,8 +64,11 @@ public final class LibraryLink {
 		}
 	}
 
-	/** What the profile has of a hit: its file. */
-	public record Have(String fileName, boolean enabled) {
+	/** What the profile has of a hit: its file, and {@link #ADDED} or {@link #REMOVED} when that waits for a restart (else empty). */
+	public record Have(String fileName, boolean enabled, String pending) {
+		public Have(String fileName, boolean enabled) {
+			this(fileName, enabled, "");
+		}
 	}
 
 	/** One search hit. {@code icon}: an address on Modrinth's or CurseForge's picture host, to ask {@link #art} for. */
@@ -74,11 +87,8 @@ public final class LibraryLink {
 	public record Part(String title, String kind, String version, boolean root) {
 	}
 
-	/**
-	 * An install's result: the project's file, whether a mod went in (Instant Swap takes over when the Library closes unless
-	 * the mods load live), and the mod files put in, libraries first.
-	 */
-	public record Installed(@Nullable String fileName, List<String> added, boolean swap, List<String> modFiles) {
+	/** An install's result: the project's file, what went in, and whether a mod did (it works after a restart). */
+	public record Installed(@Nullable String fileName, List<String> added, boolean restart) {
 	}
 
 	public Counts counts() throws LinkException {
@@ -95,10 +105,16 @@ public final class LibraryLink {
 			if (icon != null && !(icon.startsWith("https://cdn.modrinth.com/") || icon.startsWith("https://media.forgecdn.net/"))) {
 				icon = null;
 			}
-			items.add(new Item(kind, file, title.isEmpty() ? file : title, text(o, "version", 40), !o.has("enabled") || bool(o, "enabled"), icon));
+			items.add(new Item(kind, file, title.isEmpty() ? file : title, text(o, "version", 40), !o.has("enabled") || bool(o, "enabled"), icon,
+				pending(SocialLink.string(o, "pending"))));
 		}
 		return new Counts(text(r, "gameVersion", 24), bool(r, "fabric"), count(r, "mods"), count(r, "resourcepacks"), count(r, "shaders"), bool(r, "iris"),
-			List.copyOf(items));
+			List.copyOf(items), Math.max(0, count(r, "restartChanges")));
+	}
+
+	/** {@link #ADDED}, {@link #REMOVED}, or empty for anything else. */
+	static String pending(@Nullable String value) {
+		return ADDED.equals(value) ? ADDED : REMOVED.equals(value) ? REMOVED : "";
 	}
 
 	public Page search(String source, String kind, String query, int offset, @Nullable String sort) throws LinkException {
@@ -138,16 +154,7 @@ public final class LibraryLink {
 				}
 			}
 		}
-		List<String> mods = new ArrayList<>();
-		JsonElement modList = reply.get("modFiles");
-		if (modList != null && modList.isJsonArray()) {
-			for (JsonElement e : modList.getAsJsonArray()) {
-				if (e.isJsonPrimitive() && plainName(e.getAsString()) && e.getAsString().endsWith(".jar") && mods.size() < 20) {
-					mods.add(e.getAsString());
-				}
-			}
-		}
-		return new Installed(file != null && plainName(file) ? file : null, List.copyOf(added), bool(reply, "swap"), List.copyOf(mods));
+		return new Installed(file != null && plainName(file) ? file : null, List.copyOf(added), bool(reply, "restart"));
 	}
 
 	/** A mod that needs the one being taken out. */
@@ -155,17 +162,29 @@ public final class LibraryLink {
 	}
 
 	/**
-	 * A removal's answer: done ({@code removed}, and whether a mod changed so Instant Swap takes over when the Library closes),
-	 * or not done because other mods need it ({@code needs}): the player is asked, and {@code also} takes them out together.
+	 * A removal's answer: done ({@code removed}, and {@code restart}: a mod this game has loaded goes after a restart), or not
+	 * done because other mods need it ({@code needs}): the player is asked, and {@code also} takes them out together.
 	 */
-	public record Removed(boolean removed, boolean swap, String title, List<Need> needs) {
+	public record Removed(boolean removed, boolean restart, String title, List<Need> needs) {
 	}
 
 	public Removed remove(String kind, String fileName, boolean also) throws LinkException {
+		return remove(kind, fileName, also, false);
+	}
+
+	/** A mod waiting to be taken out at the next start stays after all. */
+	public Removed keep(String fileName) throws LinkException {
+		return remove("mod", fileName, false, true);
+	}
+
+	private Removed remove(String kind, String fileName, boolean also, boolean keep) throws LinkException {
 		JsonObject fields = new JsonObject();
 		fields.addProperty("kind", kind);
 		fields.addProperty("file", fileName);
 		fields.addProperty("also", also);
+		if (keep) {
+			fields.addProperty("keep", true);
+		}
 		JsonObject reply = link.request("libraryRemove", fields, QUICK_MILLIS, 16 * 1024);
 		List<Need> needs = new ArrayList<>();
 		JsonElement list = reply.get("needs");
@@ -181,7 +200,7 @@ public final class LibraryLink {
 			}
 		}
 		String title = SocialLink.string(reply, "title");
-		return new Removed(bool(reply, "removed"), bool(reply, "swap"), title == null ? "" : SocialLink.clean(title, 60, false), List.copyOf(needs));
+		return new Removed(bool(reply, "removed"), bool(reply, "restart"), title == null ? "" : SocialLink.clean(title, 60, false), List.copyOf(needs));
 	}
 
 	public MenuLink.Art art(String url) throws LinkException {
@@ -190,9 +209,17 @@ public final class LibraryLink {
 		return MenuLink.readArt(link.request("libraryArt", fields, QUICK_MILLIS, MAX_ART_REPLY));
 	}
 
-	// ---------- Instant Swap ----------
+	// ---------- Restart now (the launcher's swap.rs; InstantSwap) ----------
 
-	/** How the new game is coming along: none, preparing, ready (with {@code sequential}), failed (with the reason). */
+	/**
+	 * Restart now: the launcher checks the profile would start with its new mods (else this fails with the reason), then this
+	 * game hands over at its next {@link #swapStatus} and Minecraft starts again where the player was.
+	 */
+	public void restart() throws LinkException {
+		link.request("libraryRestart", new JsonObject(), QUICK_MILLIS, 16 * 1024);
+	}
+
+	/** How the restart is coming along: none, ready (with {@code sequential}), failed (with the reason), handing-over, taken. */
 	public record SwapStatus(String state, boolean sequential, @Nullable String reason, List<String> titles) {
 	}
 
@@ -226,11 +253,6 @@ public final class LibraryLink {
 			fields.add("window", window);
 		}
 		link.request("swapGo", fields, QUICK_MILLIS, 16 * 1024);
-	}
-
-	/** The mods just added were loaded into this game live: the standby game started for them can end. */
-	public void swapDrop() throws LinkException {
-		link.request("swapDrop", new JsonObject(), QUICK_MILLIS, 16 * 1024);
 	}
 
 	/** The standby game is in the world and in front: the old one can end. */
@@ -278,7 +300,8 @@ public final class LibraryLink {
 			if (installed != null && installed.isJsonObject()) {
 				String file = SocialLink.string(installed.getAsJsonObject(), "fileName");
 				if (file != null && plainName(file)) {
-					have = new Have(file, !installed.getAsJsonObject().has("enabled") || bool(installed.getAsJsonObject(), "enabled"));
+					have = new Have(file, !installed.getAsJsonObject().has("enabled") || bool(installed.getAsJsonObject(), "enabled"),
+						pending(SocialLink.string(installed.getAsJsonObject(), "state")));
 				}
 			}
 			hits.add(new Hit(id, text(h, "slug", 64), title, text(h, "author", 40), text(h, "description", 200), Math.max(0, count(h, "downloads")), icon, have));

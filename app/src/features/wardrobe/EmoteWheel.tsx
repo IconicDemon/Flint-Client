@@ -3,7 +3,7 @@ import { EMOTE_SLOTS, kindOf } from "../../lib/cosmeticTypes";
 import { useT } from "../../lib/i18n";
 import { shownName } from "../../lib/storePage";
 import type { StoreInventory, StoreItem } from "../../lib/storeSync";
-import { wheelOf, wheelWith } from "../../lib/wardrobe";
+import { wheelOf, wheelWith, type WheelEdit } from "../../lib/wardrobe";
 import { Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { ItemArt } from "./ItemArt";
@@ -27,7 +27,8 @@ export function EmoteWheel({
   selected: StoreItem | null;
   readOnly: boolean;
   motion: boolean;
-  onSet: (wheel: (string | null)[]) => Promise<void>;
+  /** Saves an edit, made on the wheel as last asked for (quick edits add up; lib/wardrobe.ts `createWheelSaver`). */
+  onSet: (edit: WheelEdit) => Promise<void>;
   onSelect: (item: StoreItem | null) => void;
 }) {
   const t = useT();
@@ -40,7 +41,7 @@ export function EmoteWheel({
   const put = (place: number, id: string | null) => {
     if (readOnly || !supported) return;
     setBusy(place);
-    void onSet(wheelWith(wheel, place, id)).finally(() => setBusy(null));
+    void onSet((asked) => wheelWith(asked, place, id)).finally(() => setBusy((b) => (b === place ? null : b)));
   };
 
   return (

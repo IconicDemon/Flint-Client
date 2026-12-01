@@ -52,6 +52,14 @@ public final class Texture {
 		this.glId = glId;
 	}
 
+	/**
+	 * A view of a texture made elsewhere (a Store cape's: legacy/StoreCapes189), so the menu can draw it; the texture stays its
+	 * maker's (this view is never released).
+	 */
+	public static Texture ofGl(int glId) {
+		return new Texture(glId);
+	}
+
 	/** OpenGL's name for it, for this engine's own drawing. */
 	public int glId() {
 		return glId;
@@ -79,11 +87,16 @@ public final class Texture {
 	 * side by side): written in blocks of rows, so the staging buffer stays small.
 	 */
 	public static Texture uploadFixed(String path, int width, int height, int[] pixels) {
+		return uploadFixed(path, width, height, pixels, false);
+	}
+
+	/** {@link #uploadFixed(String, int, int, int[])}, sampled smoothly when {@code smooth} (a picture drawn larger or smaller). */
+	public static Texture uploadFixed(String path, int width, int height, int[] pixels, boolean smooth) {
 		Texture old = BY_PATH.remove(path);
 		if (old != null) {
 			old.release();
 		}
-		Texture texture = new Texture(create(width, height, false, false));
+		Texture texture = new Texture(create(width, height, smooth, false));
 		int rows = Math.max(1, 256 * 256 / Math.max(1, width));
 		for (int y = 0; y < height; y += rows) {
 			write(texture.glId, 0, y, width, Math.min(rows, height - y), pixels, y * width, width);

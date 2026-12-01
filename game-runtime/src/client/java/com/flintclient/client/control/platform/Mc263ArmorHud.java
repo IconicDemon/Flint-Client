@@ -752,6 +752,31 @@ public final class Mc263ArmorHud {
 			pose.popMatrix();
 		}
 		graphics.itemDecorations(font, stack, x, y);
+		if ((stack.is(Items.BOW) || stack.is(Items.CROSSBOW)) && !player.isCreative() && Mods.state(ARMOR).bool(Armor.BOW_ARROWS)) {
+			// Every arrow you carry, where a stack's count goes (as Minecraft draws it: white with a shadow, over the item).
+			String text = arrowText(player);
+			graphics.text(font, text, x + 17 - font.width(text), y + 9, 0xFFFFFFFF, true);
+		}
+	}
+
+	private static int arrowsCounted = -1;
+	private static String arrowsText = "";
+
+	/** How many arrows (plain, tipped, spectral) are in {@code player}'s inventory, offhand included, as text (made once per count). */
+	private static String arrowText(Player player) {
+		net.minecraft.world.entity.player.Inventory inventory = player.getInventory();
+		int count = 0;
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (stack.getItem() instanceof net.minecraft.world.item.ArrowItem) {
+				count += stack.getCount();
+			}
+		}
+		if (count != arrowsCounted) {
+			arrowsCounted = count;
+			arrowsText = Integer.toString(count);
+		}
+		return arrowsText;
 	}
 
 	/**

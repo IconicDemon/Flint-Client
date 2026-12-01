@@ -304,7 +304,7 @@ public final class Mc263Waypoints {
 		int box = 9 * k;
 		float zoom = want / box;
 		String letters = text ? l.wp.name() : l.wp.label();
-		c.pushZoom(zoom, cx, badgeY);
+		c.pushExactZoom(zoom, cx, badgeY);
 		if (colored) {
 			WaypointBadge.draw(c, l.wp.death(), letters, l.wp.rgb(), cx, badgeY, box, alpha);
 		} else {
@@ -319,7 +319,7 @@ public final class Mc263Waypoints {
 			int dk = Math.max(1, (int) Math.ceil(DISTANCE_FONT * unit));
 			float dz = DISTANCE_FONT * unit / dk;
 			TextLine line = Mc263Minimap.label(WaypointBadge.distanceText(l.distance), PixelFace.fixed(dk));
-			c.pushZoom(dz, cx, dy);
+			c.pushExactZoom(dz, cx, dy);
 			int tw = c.width(line);
 			int bh = Math.round(DISTANCE_BOX / DISTANCE_FONT * dk);
 			int bw = tw + Math.round(1.8F * dk);

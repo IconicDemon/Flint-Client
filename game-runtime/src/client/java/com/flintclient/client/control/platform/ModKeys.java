@@ -30,6 +30,10 @@ final class ModKeys {
 	/** Music Player's keys, held last tick (in {@link MusicPlayer#KEYS} order). */
 	private static final boolean[] MUSIC_KEYS = new boolean[MusicPlayer.KEYS.length];
 	private static final ModuleDescriptor MUSIC = ModuleRegistry.get(MusicPlayer.ID);
+	/** Recap's card (null in a release built without Recap, {@link com.flintclient.client.FlintFeatures#RECAP}). */
+	private static final @org.jspecify.annotations.Nullable ModuleDescriptor RECAP = com.flintclient.client.FlintFeatures.RECAP
+		? ModuleRegistry.get(com.flintclient.client.control.model.mods.ClipMods.Recap.ID) : null;
+	private static boolean recapHeld;
 
 	private ModKeys() {
 	}
@@ -41,7 +45,7 @@ final class ModKeys {
 		}
 		boolean changed = false;
 		// General › Toggle mod keybinds: off, every mod's own toggle key rests.
-		boolean keys = playing && ControlState.settings().gameBool(GameOptions.MOD_KEYS);
+		boolean keys = ControlState.settings().gameBool(GameOptions.MOD_KEYS);
 		for (int i = 0; i < modules.size(); i++) {
 			ModuleState module = modules.get(i);
 			KeySetting key = module.descriptor().modKey();
@@ -49,8 +53,10 @@ final class ModKeys {
 				continue;
 			}
 			String name = module.text(key);
+			// The key is followed while a screen is open too: a key still held from closing a screen (or from typing in one)
+			// isn't a fresh press when the screen goes.
 			boolean down = keys && !name.isEmpty() && Mc263Features.keyHeld(name);
-			if (down && !held[i]) {
+			if (playing && down && !held[i]) {
 				boolean on = !module.enabled();
 				if (module.setEnabled(on)) {
 					changed = true;
@@ -64,6 +70,7 @@ final class ModKeys {
 		}
 		tickStopwatch(playing);
 		tickMusic(playing);
+		tickRecap(playing);
 		if (changed) {
 			try {
 				ControlState.saveAll();
@@ -80,8 +87,8 @@ final class ModKeys {
 		long now = Features.nowMs();
 		for (int i = 0; i < WATCH_KEYS.length; i++) {
 			String name = watch.text(WATCH_KEYS[i]);
-			boolean down = active && !name.isEmpty() && Mc263Features.keyHeld(name);
-			if (down && !WATCH[i]) {
+			boolean down = watch.enabled() && !name.isEmpty() && Mc263Features.keyHeld(name);
+			if (active && down && !WATCH[i]) {
 				switch (i) {
 					case 0 -> Features.STOPWATCH.startStop(now);
 					case 1 -> Features.STOPWATCH.pause(now);
@@ -99,8 +106,8 @@ final class ModKeys {
 		long now = System.nanoTime();
 		for (int i = 0; i < MusicPlayer.KEYS.length; i++) {
 			String name = music.text(MusicPlayer.KEYS[i]);
-			boolean down = active && !name.isEmpty() && Mc263Features.keyHeld(name);
-			if (down && !MUSIC_KEYS[i]) {
+			boolean down = music.enabled() && !name.isEmpty() && Mc263Features.keyHeld(name);
+			if (active && down && !MUSIC_KEYS[i]) {
 				NowPlaying player = NowPlaying.get();
 				player.update(now, music.bool(MusicPlayer.MUSIC_ONLY));
 				long step = music.integer(MusicPlayer.SEEK_STEP) * 1000L;
@@ -114,6 +121,23 @@ final class ModKeys {
 			}
 			MUSIC_KEYS[i] = down;
 		}
+	}
+
+	/** Recap: its settings reach the engine, and its Save clip key (F8) keeps the last moments while you play. */
+	private static void tickRecap(boolean playing) {
+		ModuleDescriptor card = RECAP;
+		if (!com.flintclient.client.FlintFeatures.RECAP || card == null) {
+			return;
+		}
+		com.flintclient.client.control.recap.Recaps.claimSaveKey();
+		com.flintclient.client.control.recap.Recaps.sync();
+		ModuleState recap = ControlState.layout().module(card);
+		String name = recap.text(com.flintclient.client.control.model.mods.ClipMods.Recap.SAVE_KEY);
+		boolean down = recap.enabled() && !name.isEmpty() && Mc263Features.keyHeld(name);
+		if (playing && down && !recapHeld) {
+			com.flintclient.client.control.recap.Recaps.saveClip(Mc263NoticeToast::showRecap);
+		}
+		recapHeld = down;
 	}
 
 	/** The name the Right Shift menu shows for it (its mod's, when a mod has it). */

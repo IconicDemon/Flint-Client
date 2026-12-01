@@ -155,6 +155,57 @@ class StoreCapesAnimatedTest {
 		final List<String> writtenTo = new ArrayList<>();
 		final List<int[]> written = new ArrayList<>();
 		boolean failWrites;
+		/** Keeps each frame on the GPU (as the game does), named after the frame, and copies it into the cape's texture. */
+		boolean frameTextures;
+		final List<String> frameUploads = new ArrayList<>();
+		/** Frame textures made and not released (a frame made again after its release has the same name). */
+		final java.util.Set<String> liveFrames = new java.util.HashSet<>();
+		final List<int[]> framePixels = new ArrayList<>();
+		/** Each copy: the frame copied, and the texture it was copied into. */
+		final List<String> copied = new ArrayList<>();
+		final List<String> copiedInto = new ArrayList<>();
+
+		/** Frame textures made at most (past it, uploadFrame answers null as a GPU out of room would). */
+		int frameTextureLimit = Integer.MAX_VALUE;
+		/** The next copy fails (its frame texture is gone). */
+		boolean failShows;
+		/** Has preview textures ({@link StoreCapes.Textures#uploadPreview}). */
+		boolean previews;
+
+		@Override
+		public String uploadPreview(String name, int width, int height) {
+			if (!previews) {
+				return null;
+			}
+			return upload(name, width, height, new int[width * height]);
+		}
+
+		@Override
+		public String uploadFrame(String name, int[] pixels, int width, int height, String into) {
+			if (!frameTextures || frameUploads.size() >= frameTextureLimit) {
+				return null;
+			}
+			assertTrue(uploaded.contains(into) && !released.contains(into), "a frame for a live texture: " + into);
+			assertEquals(width * height, pixels.length);
+			frameUploads.add(name);
+			liveFrames.add(name);
+			framePixels.add(pixels);
+			return name;
+		}
+
+		@Override
+		public void show(String frame, String into, int width, int height) {
+			if (failShows) {
+				failShows = false;
+				throw new IllegalStateException("the frame's texture is gone");
+			}
+			assertTrue(liveFrames.contains(frame), "only a live frame is copied: " + frame);
+			assertTrue(uploaded.contains(into) && !released.contains(into), "only into a live texture: " + into);
+			int[] size = sizes.get(into);
+			assertTrue(width <= size[0] && height <= size[1], "within the texture");
+			copied.add(frame);
+			copiedInto.add(into);
+		}
 
 		@Override
 		public String upload(String name, int width, int height, int[] argb) {
@@ -181,6 +232,7 @@ class StoreCapesAnimatedTest {
 		@Override
 		public void release(String texture) {
 			released.add(texture);
+			liveFrames.remove(texture);
 		}
 	}
 
@@ -263,6 +315,97 @@ class StoreCapesAnimatedTest {
 	}
 
 	@Test
+	void withGpuFramesEachFrameIsUploadedOnceThenOnlyCopied(@TempDir Path cache) {
+		Game game = wearing(cache, STANDARD);
+		game.gpu.frameTextures = true;
+		game.run(PLAYING);
+		String poster = STANDARD.texture() + "#1";
+		game.frame(EPOCH, STEVE);
+		assertEquals(poster, game.capes.texture(STEVE), "frame 0 is the poster");
+		int[] durations = AnimatedCapeFixture.STANDARD;
+		long t = EPOCH;
+		for (int loop = 0; loop < 3; loop++) {
+			for (int f = 0; f < durations.length; f++) {
+				int copies = game.gpu.copied.size();
+				game.frame(t, STEVE);
+				game.frame(t + durations[f] / 2, STEVE);
+				assertEquals(poster, game.capes.texture(STEVE), "the cape's one texture is drawn: loop " + loop + " frame " + f);
+				if (loop == 0 && f == 0) {
+					assertEquals(0, game.gpu.copied.size(), "frame 0 is the poster");
+				} else {
+					assertEquals(copies + 1, game.gpu.copied.size(), "one copy per frame change: loop " + loop + " frame " + f);
+					assertEquals(STANDARD.texture() + "-f" + f, game.gpu.copied.get(copies));
+					assertEquals(poster, game.gpu.copiedInto.get(copies));
+				}
+				t += durations[f];
+			}
+		}
+		assertTrue(game.gpu.written.isEmpty(), "no frame is written from the CPU");
+		assertEquals(durations.length, game.gpu.frameUploads.size(), "each frame uploaded once, however many loops");
+		for (int i = 0; i < game.gpu.frameUploads.size(); i++) {
+			int f = Integer.parseInt(game.gpu.frameUploads.get(i).substring(game.gpu.frameUploads.get(i).lastIndexOf("-f") + 2));
+			assertArrayEquals(STANDARD.frame(f, 16), game.gpu.framePixels.get(i), "frame " + f);
+		}
+		assertEquals(List.of(poster), game.gpu.uploaded, "the poster stays the only cape texture");
+		game.capes.clear();
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads), "every frame texture is released with the cape");
+		assertNull(game.capes.texture(STEVE));
+	}
+
+	/** A game whose cape played a whole loop and back to frame 0 on frame textures (one per frame, made at its first showing). */
+	private static Game playedOnFrameTextures(Path cache) {
+		Game game = wearing(cache, STANDARD);
+		game.gpu.frameTextures = true;
+		game.run(PLAYING);
+		long t = EPOCH;
+		for (int d : AnimatedCapeFixture.STANDARD) {
+			game.frame(t + d / 2, STEVE);
+			t += d;
+		}
+		game.frame(t + 1, STEVE);
+		assertEquals(AnimatedCapeFixture.STANDARD.length, game.gpu.frameUploads.size());
+		assertTrue(game.gpu.released.isEmpty());
+		return game;
+	}
+
+	private static void assertFrameTexturesGone(Game game, String when) {
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads), "every frame texture is released " + when + ": "
+			+ game.gpu.released);
+		assertEquals(game.gpu.frameUploads.size(), game.gpu.released.stream().filter(game.gpu.frameUploads::contains).count(),
+			"each released once " + when);
+		int copies = game.gpu.copied.size();
+		game.frame(EPOCH + 50_000, STEVE);
+		game.frame(EPOCH + 50_500, STEVE);
+		assertEquals(copies, game.gpu.copied.size(), "a released frame is never copied " + when);
+	}
+
+	@Test
+	void frameTexturesGoWhenTheWearerLeaves(@TempDir Path cache) {
+		Game game = playedOnFrameTextures(cache);
+		game.players = List.of();
+		game.run(2 * 60 + 2);
+		assertFrameTexturesGone(game, "when the wearer leaves");
+		assertNull(game.capes.texture(STEVE));
+	}
+
+	@Test
+	void frameTexturesGoWhenTheAnimationIsUnequipped(@TempDir Path cache) {
+		Game game = playedOnFrameTextures(cache);
+		game.store.wearing.put(STEVE, STANDARD.asset("null"));
+		game.run(3 * 60 + 61);
+		assertFrameTexturesGone(game, "when a static cape replaces it");
+		assertEquals("store-capes/" + STANDARD.posterSha() + "#2", game.capes.texture(STEVE));
+	}
+
+	@Test
+	void frameTexturesGoWhenStoreCapesAreTurnedOff(@TempDir Path cache) {
+		Game game = playedOnFrameTextures(cache);
+		game.capes.update(game.now, false, List.of(STEVE));
+		assertFrameTexturesGone(game, "when Store capes are off");
+		assertNull(game.capes.texture(STEVE));
+	}
+
+	@Test
 	void aCapeNotDrawnForASecondIsntAdvanced(@TempDir Path cache) {
 		Game game = wearing(cache, STANDARD);
 		game.run(PLAYING);
@@ -301,20 +444,24 @@ class StoreCapesAnimatedTest {
 	}
 
 	@Test
-	void anHdCapeIsHalvedIntoItsPostersTexture(@TempDir Path cache) {
+	void anHdCapePlaysAtItsOwn32PxPerUnitInATextureOfItsOwn(@TempDir Path cache) {
 		Game game = wearing(cache, HD);
 		game.run(PLAYING);
-		String texture = HD.texture() + "#1";
-		assertEquals(texture, game.capes.texture(STEVE));
-		assertArrayEquals(new int[] {1024, 512}, game.gpu.sizes.get(texture), "the poster is 16 px per unit");
+		String poster = HD.texture() + "#1";
+		String texture = HD.texture() + "-32#2";
+		assertArrayEquals(new int[] {1024, 512}, game.gpu.sizes.get(poster), "the Store's poster is 16 px per unit");
+		assertEquals(texture, game.capes.texture(STEVE), "the frames play in a texture at their own scale");
+		assertArrayEquals(new int[] {2048, 1024}, game.gpu.sizes.get(texture), "64x32 at 32 px per unit: full HD");
 		assertEquals(3, game.store.stripDownloads(), "8 HD frames in strips of 3");
-		assertEquals(CapeFrames.bytes(8, 16), game.capes.framesInMemory(), "kept at the poster's scale, not HD's");
+		assertEquals(CapeFrames.bytes(8, 32), game.capes.framesInMemory(), "kept at HD's own scale, never box-filtered");
+		int before = game.gpu.written.size();
 		game.frame(EPOCH, STEVE);
 		game.frame(EPOCH + 60, STEVE);
 		game.frame(EPOCH + 180, STEVE);
-		assertEquals(2, game.gpu.written.size());
-		assertArrayEquals(HD.frame(1, 16), game.gpu.written.get(0), "box-filtered to 16 px per unit");
-		assertArrayEquals(HD.frame(2, 16), game.gpu.written.get(1));
+		assertEquals(before + 2, game.gpu.written.size());
+		int last = game.gpu.written.size();
+		assertArrayEquals(HD.frame(1, 32), game.gpu.written.get(last - 2), "pixel for pixel, 32 px per unit");
+		assertArrayEquals(HD.frame(2, 32), game.gpu.written.get(last - 1));
 	}
 
 	@Test
@@ -516,7 +663,10 @@ class StoreCapesAnimatedTest {
 		game.players = List.of(STEVE, ALEX, NOTCH);
 		game.run(5);
 		assertNotNull(game.capes.texture(STEVE), "Steve's back: his poster again");
-		assertEquals(CapeFrames.bytes(7, 4), game.capes.framesInMemory(), "and his animation waits for room");
+		long inMemory = game.capes.framesInMemory();
+		// He is you: your cape takes its room from another player's in view (back to its poster), never waits behind them.
+		assertTrue(inMemory == CapeFrames.bytes(6, 4) || inMemory == CapeFrames.bytes(5, 4), "your animation plays: " + inMemory);
+		assertTrue(inMemory <= CapeFrames.bytes(7, 4), "within the budget");
 	}
 
 	@Test
@@ -532,9 +682,7 @@ class StoreCapesAnimatedTest {
 		assertEquals(1, queue.size(), "Steve's poster");
 		drain(queue);
 		game.run(1);
-		assertTrue(queue.isEmpty());
-		game.run(1);
-		assertEquals(1, queue.size(), "his first strip, queued once his poster is up");
+		assertEquals(1, queue.size(), "his first strip, queued the tick his poster is up");
 		queue.poll().run();
 		assertEquals(1, queue.size(), "then his second strip");
 		game.players = List.of(STEVE, ALEX);
@@ -545,11 +693,38 @@ class StoreCapesAnimatedTest {
 		for (URI uri : store.downloads) {
 			order.add(uri.toString());
 		}
-		assertEquals(List.of(HD.posterUrl(), HD.stripUrls().get(0), HD.stripUrls().get(1), other.posterUrl(), HD.stripUrls().get(2)), order,
-			"Alex's poster before Steve's last strip");
+		// Once his first strip is here, the next ones download ahead of their decode (owner round 13); his decodes still take
+		// turns with Alex's poster on the loader.
+		assertEquals(List.of(HD.posterUrl(), HD.stripUrls().get(0), HD.stripUrls().get(1), HD.stripUrls().get(2), other.posterUrl()), order,
+			"Steve's strips ahead, then Alex's poster");
 		game.run(2);
-		assertEquals(CapeFrames.bytes(8, 16), game.capes.framesInMemory());
+		assertEquals(CapeFrames.bytes(8, 32), game.capes.framesInMemory());
 		assertNotNull(game.capes.texture(ALEX));
+	}
+
+	@Test
+	void anAnimatedCapePlaysOnceItsFirstStripIsInHoldingTheLatestFrameWhileTheRestStreamIn(@TempDir Path cache) {
+		ArrayDeque<Runnable> queue = new ArrayDeque<>();
+		Store store = new Store();
+		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		store.wear(STEVE, HD);
+		game.run(3);
+		drain(queue);
+		game.run(1);
+		queue.poll().run();
+		game.run(1);
+		String texture = HD.texture() + "-32#2";
+		assertEquals(texture, game.capes.texture(STEVE), "plays with only its first strip in (owner round 13)");
+		assertEquals(1, queue.size(), "the rest still loading");
+		// Frame 4 (420-465 ms) is in strip 1, not in yet: the latest frame that is in (2) shows (the first frame marks it drawn).
+		game.frame(EPOCH + 425, STEVE);
+		game.frame(EPOCH + 430, STEVE);
+		assertArrayEquals(HD.frame(2, 32), game.gpu.written.get(game.gpu.written.size() - 1));
+		drain(queue);
+		game.run(1);
+		game.frame(EPOCH + 905 + 430, STEVE);
+		assertArrayEquals(HD.frame(4, 32), game.gpu.written.get(game.gpu.written.size() - 1), "then its own frame");
+		assertEquals(CapeFrames.bytes(8, 32), game.capes.framesInMemory());
 	}
 
 	private static void drain(ArrayDeque<Runnable> queue) {
@@ -570,7 +745,7 @@ class StoreCapesAnimatedTest {
 		queue.poll().run();
 		game.capes.update(game.now, false, List.of());
 		drain(queue);
-		assertEquals(1, store.stripDownloads(), "cancelled between strips");
+		assertEquals(2, store.stripDownloads(), "cancelled between strips (the second was downloaded ahead, never decoded)");
 		assertEquals(0, game.capes.framesInMemory());
 	}
 
@@ -619,48 +794,59 @@ class StoreCapesAnimatedTest {
 	}
 
 	@Test
-	void otherPlayersPlayTheCardPreviewAndYouTheFullStrips(@TempDir Path cache) {
+	void otherPlayersPlayTheFullStripsWhileThereIsRoomAndThePreviewPastIt(@TempDir Path cache) {
 		int n = STANDARD.durations().length;
 		List<byte[]> previewStrips = AnimatedCapeFixture.strips(8, n);
 		String animation = AnimatedCapeFixture.withPreview(STANDARD.animation(),
 			AnimatedCapeFixture.previewJson(8, n, previewStrips, AnimatedCapeFixture.BUCKET));
-		Game game = new Game(cache);
-		game.store.serve(STANDARD);
 		List<String> previewUrls = new ArrayList<>();
 		for (byte[] strip : previewStrips) {
-			String url = AnimatedCapeFixture.BUCKET + "animated/" + StoreCapes.sha256(strip) + ".png";
-			game.store.files.put(url, strip);
-			previewUrls.add(url);
+			previewUrls.add(AnimatedCapeFixture.BUCKET + "animated/" + StoreCapes.sha256(strip) + ".png");
+		}
+		// Room: another player's cape plays the full strips, at the quality you see on yourself.
+		Game game = new Game(cache);
+		game.store.serve(STANDARD);
+		for (int k = 0; k < previewStrips.size(); k++) {
+			game.store.files.put(previewUrls.get(k), previewStrips.get(k));
 		}
 		game.store.wearing.put(ALEX, STANDARD.asset(animation));
 		game.players = List.of(STEVE, ALEX);
 		game.run(PLAYING);
 		assertNotNull(game.capes.texture(ALEX));
 		List<String> fetched = game.store.downloads.stream().map(URI::toString).toList();
-		assertTrue(fetched.containsAll(previewUrls), "another player's cape: the preview strips " + fetched);
-		for (String full : STANDARD.stripUrls()) {
-			assertFalse(fetched.contains(full), "never the full strips for someone else");
+		assertTrue(fetched.containsAll(STANDARD.stripUrls()), "another player's cape: the full strips " + fetched);
+		for (String preview : previewUrls) {
+			assertFalse(fetched.contains(preview), "not the smaller preview while there is room");
 		}
-		assertEquals(CapeFrames.bytes(n, 8), game.capes.framesInMemory(), "kept at the preview's scale");
+		assertEquals(CapeFrames.bytes(n, 16), game.capes.framesInMemory(), "kept at the full scale");
 		game.frame(EPOCH, ALEX);
 		game.frame(EPOCH + AnimatedCapeFixture.STANDARD[0], ALEX);
-		assertArrayEquals(STANDARD.frame(1, 8), game.gpu.written.get(game.gpu.written.size() - 1), "the same frames, on the same clock");
+		assertArrayEquals(STANDARD.frame(1, 16), game.gpu.written.get(game.gpu.written.size() - 1), "the same frames, on the same clock");
 
-		// You wear it too: yours plays the full strips (as the Cosmetics window shows it), theirs stays the preview.
+		// You wear it too: one texture and one set of frames for both.
 		Game both = new Game(cache.resolve("both"));
 		both.store.serve(STANDARD);
-		for (int k = 0; k < previewStrips.size(); k++) {
-			both.store.files.put(previewUrls.get(k), previewStrips.get(k));
-		}
 		both.store.wearing.put(STEVE, STANDARD.asset(animation));
 		both.store.wearing.put(ALEX, STANDARD.asset(animation));
 		both.players = List.of(STEVE, ALEX);
 		both.run(PLAYING + 1);
-		List<String> got = both.store.downloads.stream().map(URI::toString).toList();
-		assertTrue(got.containsAll(STANDARD.stripUrls()) && got.containsAll(previewUrls), got.toString());
-		assertEquals(1, got.stream().filter(u -> u.equals(STANDARD.posterUrl())).count(), "one poster download for both");
-		assertNotEquals(both.capes.texture(STEVE), both.capes.texture(ALEX));
-		assertEquals(CapeFrames.bytes(n, 16) + CapeFrames.bytes(n, 8), both.capes.framesInMemory());
+		assertEquals(1, both.store.downloads.stream().filter(u -> u.toString().equals(STANDARD.posterUrl())).count(), "one poster download for both");
+		assertEquals(both.capes.texture(STEVE), both.capes.texture(ALEX));
+		assertEquals(CapeFrames.bytes(n, 16), both.capes.framesInMemory());
+
+		// No room beside one cape of yours: another player's plays the Store's smaller preview.
+		long full = CapeFrames.bytes(n, 16);
+		Game tight = new Game(cache.resolve("tight"), new Store(), Runnable::run, full + CapeFrames.bytes(n, 8), full);
+		tight.store.serve(STANDARD);
+		for (int k = 0; k < previewStrips.size(); k++) {
+			tight.store.files.put(previewUrls.get(k), previewStrips.get(k));
+		}
+		tight.store.wearing.put(ALEX, STANDARD.asset(animation));
+		tight.players = List.of(STEVE, ALEX);
+		tight.run(PLAYING);
+		List<String> got = tight.store.downloads.stream().map(URI::toString).toList();
+		assertTrue(got.containsAll(previewUrls), "past the budget: the preview strips " + got);
+		assertEquals(CapeFrames.bytes(n, 8), tight.capes.framesInMemory(), "kept at the preview's scale");
 	}
 
 	@Test
@@ -702,5 +888,268 @@ class StoreCapesAnimatedTest {
 		game.store.files.put(url.toString(), file);
 		assertArrayEquals(file, game.capes.file(cdn, url, sha, 1000, "3D file"), "the CDN fails: the url");
 		assertEquals(List.of(cdn, cdn, url), game.store.downloads);
+	}
+	@Test
+	void theWardrobePreviewPlaysTheCapeAndEquippingItWearsThatTextureAtOnce(@TempDir Path cache) throws Exception {
+		CapeChoices.clear();
+		Game game = new Game(cache);
+		game.store.serve(STANDARD);
+		game.capes.update(game.now, true, List.of(STEVE), STEVE);
+		CapePng.Image poster = CapePng.decode(STANDARD.poster(), 4096, 2048);
+		CapeAnimation animation = STANDARD.parsed();
+		String texture = STANDARD.texture() + "#1";
+		assertEquals(texture, game.capes.preview(STANDARD.posterSha(), poster, animation, EPOCH), "the poster, up in the same frame");
+		assertEquals(texture, game.capes.preview(STANDARD.posterSha(), poster, animation, EPOCH), "its frames attached the next");
+		assertEquals(CapeFrames.bytes(10, 16), game.capes.framesInMemory(), "every frame cut");
+		game.capes.preview(STANDARD.posterSha(), poster, animation, EPOCH + AnimatedCapeFixture.STANDARD[0]);
+		assertEquals(1, game.gpu.written.size(), "the preview plays at the wall clock's frame");
+		assertArrayEquals(STANDARD.frame(1, 16), game.gpu.written.get(0));
+		assertNull(game.capes.texture(STEVE), "nothing on you yet");
+
+		long serial = CapeChoices.choose(STEVE, STANDARD.posterSha(), poster, animation);
+		game.capes.upload(1);
+		assertEquals(texture, game.capes.texture(STEVE), "equipped: on you in the same tick, the very texture the preview plays");
+		assertEquals(List.of(texture), game.gpu.uploaded, "nothing uploaded again");
+		assertEquals(2, game.store.stripDownloads(), "the strips were read once");
+		game.frame(EPOCH + AnimatedCapeFixture.STANDARD[0] + AnimatedCapeFixture.STANDARD[1], STEVE);
+		assertArrayEquals(STANDARD.frame(2, 16), game.gpu.written.get(game.gpu.written.size() - 1), "and it plays on you");
+		CapeChoices.settled(STEVE, serial, false);
+		game.capes.upload(1);
+		assertNull(game.capes.texture(STEVE), "refused: what the Store says (nothing) again");
+	}
+
+	// ---------- frames on the GPU only: their heap copies freed ----------
+
+	/** {@link #STANDARD}'s frames at 16 px per unit. */
+	private static final long ALL = CapeFrames.bytes(10, 16);
+	/** A wall clock {@code loops} whole loops of {@link #STANDARD} after {@link #EPOCH}. */
+	private static long loopStart(int loops) {
+		long loop = 0;
+		for (int d : AnimatedCapeFixture.STANDARD) {
+			loop += d;
+		}
+		return EPOCH + loops * loop;
+	}
+
+	/** One loop from {@code t} (a loop's start), each frame drawn once mid-way, by {@code drawn}; answers the next loop's start. */
+	private static long loop(Game game, long t, UUID... drawn) {
+		for (int d : AnimatedCapeFixture.STANDARD) {
+			game.frame(t + d / 2, drawn);
+			t += d;
+		}
+		return t;
+	}
+
+	/** Each frame uploaded since upload {@code from} was {@link #STANDARD}'s frame of its name. */
+	private static void assertFrameUploadsAreTheFrames(Game game, int from) {
+		for (int i = from; i < game.gpu.frameUploads.size(); i++) {
+			String name = game.gpu.frameUploads.get(i);
+			int f = Integer.parseInt(name.substring(name.lastIndexOf("-f") + 2));
+			assertArrayEquals(STANDARD.frame(f, 16), game.gpu.framePixels.get(i), "frame " + f + " uploaded as it is");
+		}
+	}
+
+	@Test
+	void onTheGpuTheHeapCopiesAreFreedOnceEveryFrameIsUp(@TempDir Path cache) {
+		Game game = wearing(cache, STANDARD);
+		game.gpu.frameTextures = true;
+		game.run(PLAYING);
+		assertEquals(ALL, game.capes.framesInMemory());
+		int n = AnimatedCapeFixture.STANDARD.length;
+		long t = loop(game, EPOCH, STEVE);
+		assertEquals(n - 1, game.gpu.frameUploads.size(), "frame 0 is the poster's picture: not up yet");
+		assertEquals(ALL, game.capes.framesInMemory(), "every frame stays on the heap until every one is on the GPU");
+		game.frame(t + 1, STEVE);
+		assertEquals(n, game.gpu.frameUploads.size());
+		assertEquals(0, game.capes.framesInMemory(), "every frame on the GPU: the heap's copies are freed");
+		assertEquals(ALL, game.capes.framesOnGpu());
+		assertTrue(game.capes.describe().contains("0 MiB of frames, ") && game.capes.describe().contains("3 MiB of frames on the GPU"),
+			game.capes.describe());
+
+		// It plays on, the same frames on the same clock: copies only.
+		int copies = game.gpu.copied.size();
+		for (int loop = 0; loop < 2; loop++) {
+			long start = t;
+			for (int f = 0; f < n; f++) {
+				game.frame(t + AnimatedCapeFixture.STANDARD[f] / 2, STEVE);
+				if (loop > 0 || f > 0) {
+					assertEquals(STANDARD.texture() + "-f" + f, game.gpu.copied.get(game.gpu.copied.size() - 1), "loop " + loop + " frame " + f);
+				}
+				t += AnimatedCapeFixture.STANDARD[f];
+			}
+			assertTrue(t > start);
+		}
+		assertEquals(copies + 2 * n - 1, game.gpu.copied.size(), "one copy per frame change");
+		assertEquals(n, game.gpu.frameUploads.size(), "nothing uploaded again");
+		assertTrue(game.gpu.written.isEmpty(), "nothing written from the heap");
+		assertFrameUploadsAreTheFrames(game, 0);
+		assertEquals(0, game.capes.framesInMemory());
+		game.capes.clear();
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads), "the frame textures go with the cape");
+		assertEquals(0, game.capes.framesOnGpu());
+	}
+
+	@Test
+	void withoutGpuFramesEveryFrameStaysOnTheHeapAndIsWritten(@TempDir Path cache) {
+		Game game = wearing(cache, STANDARD);
+		game.run(PLAYING);
+		long t = EPOCH;
+		for (int loop = 0; loop < 3; loop++) {
+			t = loop(game, t, STEVE);
+		}
+		game.frame(t + 1, STEVE);
+		assertEquals(ALL, game.capes.framesInMemory(), "frames written from the heap: all kept");
+		assertEquals(0, game.capes.framesOnGpu());
+		assertEquals(3 * AnimatedCapeFixture.STANDARD.length, game.gpu.written.size());
+		assertArrayEquals(STANDARD.frame(0, 16), game.gpu.written.get(game.gpu.written.size() - 1));
+	}
+
+	@Test
+	void anUploadThatFailsPartwayKeepsEveryFrameOnTheHeapAndWritesThem(@TempDir Path cache) {
+		Game game = wearing(cache, STANDARD);
+		game.gpu.frameTextures = true;
+		game.gpu.frameTextureLimit = 4;
+		game.run(PLAYING);
+		long t = loop(game, EPOCH, STEVE);
+		assertEquals(4, game.gpu.frameUploads.size());
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads), "the frames already on the GPU go: written from now on");
+		assertEquals(ALL, game.capes.framesInMemory(), "every frame still on the heap");
+		int writes = game.gpu.written.size();
+		for (int loop = 0; loop < 2; loop++) {
+			for (int f = 0; f < AnimatedCapeFixture.STANDARD.length; f++) {
+				game.frame(t + AnimatedCapeFixture.STANDARD[f] / 2, STEVE);
+				assertArrayEquals(STANDARD.frame(f, 16), game.gpu.written.get(game.gpu.written.size() - 1), "loop " + loop + " frame " + f);
+				t += AnimatedCapeFixture.STANDARD[f];
+			}
+		}
+		assertEquals(writes + 2 * AnimatedCapeFixture.STANDARD.length, game.gpu.written.size());
+		assertEquals(ALL, game.capes.framesInMemory());
+		assertEquals(0, game.capes.framesOnGpu());
+	}
+
+	@Test
+	void aFrameLostFromTheGpuAfterTheHeapCopiesWentIsDecodedAgainAndPlays(@TempDir Path cache) {
+		Game game = playedOnFrameTextures(cache);
+		assertEquals(0, game.capes.framesInMemory());
+		int strips = (int) game.store.stripDownloads();
+		int uploads = game.gpu.frameUploads.size();
+		String poster = STANDARD.texture() + "#1";
+		game.gpu.failShows = true;
+		long t = loopStart(10);
+		game.frame(t + AnimatedCapeFixture.STANDARD[0] / 2, STEVE);
+		game.frame(t + AnimatedCapeFixture.STANDARD[0] + 1, STEVE);
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads), "its frame textures go");
+		assertEquals(poster, game.capes.texture(STEVE), "the cape stays (the frame it shows)");
+		game.run(1);
+		assertEquals(strips, game.store.stripDownloads(), "decoded again from the disk cache");
+		assertEquals(ALL, game.capes.framesInMemory(), "on the heap again, and kept this time");
+		t = loopStart(20);
+		int copies = game.gpu.copied.size();
+		for (int loop = 0; loop < 2; loop++) {
+			t = loop(game, t, STEVE);
+		}
+		game.frame(t + 1, STEVE);
+		assertEquals(uploads + AnimatedCapeFixture.STANDARD.length, game.gpu.frameUploads.size(), "each frame on the GPU again");
+		assertFrameUploadsAreTheFrames(game, uploads);
+		assertTrue(game.gpu.copied.size() > copies, "and copied from there");
+		assertEquals(STANDARD.texture() + "-f0", game.gpu.copied.get(game.gpu.copied.size() - 1));
+		assertEquals(poster, game.gpu.copiedInto.get(game.gpu.copiedInto.size() - 1));
+		assertEquals(ALL, game.capes.framesInMemory(), "a second failure could still write them");
+		assertEquals(poster, game.capes.texture(STEVE));
+	}
+
+	@Test
+	void aCapeMadeAgainAfterItsHeapCopiesWentIsDecodedAgainAndPlays(@TempDir Path cache) {
+		Game game = playedOnFrameTextures(cache);
+		assertEquals(0, game.capes.framesInMemory());
+		long strips = game.store.stripDownloads();
+		int uploads = game.gpu.frameUploads.size();
+		// Every texture goes (Store capes off), then is made again.
+		game.capes.update(game.now, false, List.of(STEVE));
+		assertTrue(game.gpu.released.containsAll(game.gpu.frameUploads));
+		game.run(PLAYING);
+		String texture = game.capes.texture(STEVE);
+		assertNotNull(texture);
+		assertNotEquals(STANDARD.texture() + "#1", texture, "a new texture");
+		assertEquals(strips, game.store.stripDownloads(), "its strips decoded again from the disk cache");
+		assertEquals(ALL, game.capes.framesInMemory());
+		long t = loop(game, loopStart(30), STEVE);
+		game.frame(t + 1, STEVE);
+		assertEquals(uploads + AnimatedCapeFixture.STANDARD.length, game.gpu.frameUploads.size());
+		assertFrameUploadsAreTheFrames(game, uploads);
+		assertEquals(0, game.capes.framesInMemory(), "freed again once every frame is up");
+		t = loop(game, t, STEVE);
+		assertEquals(texture, game.gpu.copiedInto.get(game.gpu.copiedInto.size() - 1), "plays in the new texture");
+		assertTrue(game.gpu.written.isEmpty());
+	}
+
+	@Test
+	void anAnimationOnTheGpuOnlyLeavesTheHeapBudgetToTheNext(@TempDir Path cache) {
+		// Room for one animation's frames and a half: before, a second one waited for the first to go.
+		Cape other = Cape.of("other", 16, new int[] {70, 80, 90, 100, 110, 120, 130, 140, 150, 160});
+		for (boolean gpuFrames : new boolean[] {false, true}) {
+			Game game = new Game(cache.resolve("gpu-" + gpuFrames), new Store(), Runnable::run, ALL * 3 / 2, ALL);
+			game.gpu.frameTextures = gpuFrames;
+			game.store.wear(STEVE, STANDARD);
+			game.store.wear(ALEX, other);
+			game.players = List.of(STEVE, ALEX);
+			game.run(PLAYING);
+			assertEquals(ALL, game.capes.framesInMemory(), "one fits");
+			long t = loop(game, EPOCH, STEVE);
+			game.frame(t + 1, STEVE);
+			game.run(2);
+			if (gpuFrames) {
+				assertEquals(ALL, game.capes.framesOnGpu(), "yours on the GPU only");
+				assertEquals(ALL, game.capes.framesInMemory(), "the other's on the heap: it plays too");
+				assertNotEquals(game.capes.texture(STEVE), game.capes.texture(ALEX));
+				int copies = game.gpu.copied.size();
+				t = loop(game, loopStart(40), STEVE, ALEX);
+				assertTrue(game.gpu.copied.size() > copies, "both play");
+			} else {
+				assertEquals(ALL, game.capes.framesInMemory(), "written from the heap: the other waits, as before");
+			}
+		}
+	}
+
+	/** The preview's own frame (shown small) for frame 1, the cape played a loop first, with or without frames on the GPU. */
+	private static int[] previewFrame(Path cache, boolean gpuFrames) throws Exception {
+		CapeChoices.clear();
+		Game game = new Game(cache);
+		game.gpu.frameTextures = gpuFrames;
+		game.gpu.previews = true;
+		game.store.serve(STANDARD);
+		game.capes.update(game.now, true, List.of(STEVE), STEVE);
+		CapePng.Image poster = CapePng.decode(STANDARD.poster(), 4096, 2048);
+		CapeAnimation animation = STANDARD.parsed();
+		String sha = STANDARD.posterSha();
+		long t = EPOCH;
+		game.capes.preview(sha, poster, animation, t, 0);
+		game.capes.preview(sha, poster, animation, t, 0);
+		for (int d : AnimatedCapeFixture.STANDARD) {
+			game.capes.preview(sha, poster, animation, t + d / 2, 0);
+			t += d;
+		}
+		game.capes.preview(sha, poster, animation, t + 1, 0);
+		assertEquals(gpuFrames ? 0 : ALL, game.capes.framesInMemory());
+		long at = t + AnimatedCapeFixture.STANDARD[0] + AnimatedCapeFixture.STANDARD[1] / 2;
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (true) {
+			String shown = game.capes.preview(sha, poster, animation, at, 4F);
+			if (shown != null && shown.startsWith("store-capes/preview-")) {
+				int[] frame = game.gpu.written.get(game.gpu.written.size() - 1);
+				assertEquals(CapeAnimation.ATLAS_WIDTH * 4 * CapeAnimation.ATLAS_HEIGHT * 4, frame.length);
+				CapeChoices.clear();
+				return frame;
+			}
+			assertTrue(System.nanoTime() < deadline, "the preview's frames are made");
+			Thread.sleep(10);
+		}
+	}
+
+	@Test
+	void thePreviewOfAnAnimationOnTheGpuOnlyIsDecodedAgainTheSameAsFromTheHeap(@TempDir Path cache) throws Exception {
+		int[] fromHeap = previewFrame(cache.resolve("heap"), false);
+		int[] decodedAgain = previewFrame(cache.resolve("gpu"), true);
+		assertArrayEquals(fromHeap, decodedAgain, "the same preview");
 	}
 }

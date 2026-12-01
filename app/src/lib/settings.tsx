@@ -5,9 +5,20 @@ import { sound } from "./sound";
 import { DOWNLOAD_LIMITS, limitSetting } from "./storage";
 
 export type ThemeId = "ember" | "icecream" | "moss" | "bloodstone" | "dusk" | "aurora";
-export type FontId = "default" | "minecraft";
+export type FontId = "default" | "minecraft" | "gothic";
 export type EffectsLevel = "full" | "balanced" | "minimal";
 export type GameStartBehavior = "minimize" | "keep" | "tray";
+/** Settings → Appearance → Accent colour: the theme's own accent, or one of a few curated ones (tokens.css [data-accent]). */
+export type AccentId = "theme" | "amber" | "rose" | "mint" | "sky" | "violet";
+
+export const ACCENTS: { id: AccentId; swatch: string | null }[] = [
+  { id: "theme", swatch: null },
+  { id: "amber", swatch: "#cd8b3e" },
+  { id: "rose", swatch: "#e07a93" },
+  { id: "mint", swatch: "#3eb489" },
+  { id: "sky", swatch: "#569ce6" },
+  { id: "violet", swatch: "#9276ba" },
+];
 
 export const THEMES: { id: ThemeId; name: string; note: string; swatch: [string, string, string] }[] = [
   { id: "ember", name: "Orange", note: "Slate black, white and orange", swatch: ["#0c0b0a", "#2a2724", "#cd8b3e"] },
@@ -24,8 +35,9 @@ export const THEMES: { id: ThemeId; name: string; note: string; swatch: [string,
 const THEME_ALIASES: Record<string, ThemeId> = { obsidian: "icecream", mono: "icecream", slate: "icecream", frost: "icecream" };
 
 export const FONTS: { id: FontId; name: string; note: string; display: string; body: string }[] = [
-  { id: "default", name: "Flint Default", note: "Outfit headings, Inter text", display: "Outfit", body: "Inter" },
-  { id: "minecraft", name: "Minecraft", note: "Pixel headings, clear text", display: "Monocraft", body: "Inter" },
+  { id: "default", name: "Flint Default", note: "Clean, modern text in Flint and in game", display: "Poppins", body: "Poppins" },
+  { id: "minecraft", name: "Minecraft", note: "Minecraft's pixel text in Flint and in game", display: "Monocraft", body: "Monocraft" },
+  { id: "gothic", name: "Gothic", note: "A premium gothic display face in Flint and in game", display: "Grenze Gotisch", body: "Grenze Gotisch" },
 ];
 
 export const EFFECTS: { id: EffectsLevel; name: string; note: string }[] = [
@@ -46,6 +58,8 @@ export const SMOOTH_MIN_HEAP_MB = 4096;
 
 export type Settings = {
   theme: ThemeId;
+  /** The launcher's accent: "theme" follows the theme. Launcher only; the game keeps its theme's own. */
+  accent: AccentId;
   font: FontId;
   sounds: boolean;
   volume: number;
@@ -103,10 +117,13 @@ export type Settings = {
   /** Friends: the soft sounds for messages, requests and friends coming online (and sending). */
   friendsSounds: boolean;
   fontVersion: 2;
+  /** The player picked a font themselves (1.0.5): only then does the game follow it; before, Flint's in-game menus keep Minecraft's font. */
+  fontChosen?: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "ember",
+  accent: "theme",
   font: "default",
   sounds: true,
   volume: 0.5,
@@ -157,6 +174,7 @@ const prefersReduced = () => window.matchMedia?.("(prefers-reduced-motion: reduc
 export function applyAppearance(s: Settings, systemReduced: boolean) {
   const root = document.documentElement;
   root.dataset.theme = s.theme;
+  root.dataset.accent = s.accent;
   root.dataset.font = s.font;
   root.dataset.motion = !s.animations || s.effects === "minimal" || systemReduced ? "reduced" : "full";
   root.dataset.effects = s.effects;
@@ -197,6 +215,17 @@ export function SettingsProvider({ initial, children }: { initial: Settings; chi
     [update],
   );
 
+  // A font the player picked in the game (its Theme page's Font option): the app takes it too, one font everywhere. Marked
+  // as an explicit pick, exactly as choosing it in the app's own Font picker does.
+  useEffect(
+    () =>
+      subscribe<{ font?: string }>("font-changed", (e) => {
+        const font = FONTS.find((f) => f.id === e?.font)?.id;
+        if (font) update({ font, fontChosen: true });
+      }),
+    [update],
+  );
+
   const value = useMemo(
     () => ({
       settings,
@@ -220,6 +249,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   const s = { ...DEFAULT_SETTINGS, ...raw } as Settings;
   s.theme = THEME_ALIASES[s.theme] ?? s.theme;
   if (!THEMES.some((t) => t.id === s.theme)) s.theme = "ember";
+  if (!ACCENTS.some((a) => a.id === s.accent)) s.accent = "theme";
   if (!EFFECTS.some((e) => e.id === s.effects)) s.effects = raw.reducedEffects === true ? "minimal" : "full";
   delete (s as Record<string, unknown>).reducedEffects;
   s.wallpaperDim = Math.min(1, Math.max(0, Number.isFinite(Number(s.wallpaperDim)) ? Number(s.wallpaperDim) : DEFAULT_SETTINGS.wallpaperDim));

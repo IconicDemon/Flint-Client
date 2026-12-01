@@ -40,6 +40,15 @@ public final class TextLine {
 	private @Nullable TextLine fit;
 	private int fitMaxPx = -1;
 	private int fitScale = -1;
+	/** The copy drawn under a zoom ({@link #zoomed}): this text rasterised for its zoomed size. */
+	private @Nullable TextLine zoomed;
+	/** Pixels per unit (scale × zoom) this line was last asked to draw at under a zoom, and the frame it was first asked. */
+	private float zoomSeen = -1;
+	private int zoomSince;
+	/** Whether {@link #zoomSeen} held from one frame to the next (a zoom at rest, not an animation). */
+	private boolean zoomSteady;
+	/** For a zoomed copy: the zoom it is drawn at; a fixed Minecraft-font scale is multiplied by it, to a whole number. */
+	private float pixelZoom = 1;
 
 	public TextLine(FontFace face, String text) {
 		this(face, text, 0.0F);
@@ -84,7 +93,11 @@ public final class TextLine {
 	private static int key(float guiScale) {
 		int mode = PixelFace.everywhere();
 		int base = whole(guiScale) ? Math.round(guiScale) : 10_000 + Math.round(guiScale * 100.0F);
-		return mode == PixelFace.OFF ? base : base + 100_000 * (mode + 1);
+		// Minecraft's font is cached by its mode; Flint's own road (OFF) has two faces, the default and the gothic, with their own metrics.
+		if (mode != PixelFace.OFF) {
+			return base + 100_000 * (mode + 1);
+		}
+		return UiFont.gothic() ? base + 50_000_000 : base;
 	}
 
 	/**
@@ -116,6 +129,10 @@ public final class TextLine {
 		}
 		scale = key;
 		FontFace face = PixelFace.shown(this.face);
+		if (pixelZoom != 1.0F && face instanceof PixelFace pixels && pixels.fixedScale() > 0) {
+			// Minecraft's font at a fixed scale, zoomed: a whole scale, so it stays a bitmap drawn crisp.
+			face = PixelFace.fixed(zoomedPixelScale(pixels.fixedScale(), pixelZoom));
+		}
 		int at = Math.max(1, Math.round(guiScale));
 		if (!whole(guiScale)) {
 			FontFace exact = atScale(face, guiScale);
@@ -161,6 +178,57 @@ public final class TextLine {
 	 */
 	static int fallbackScale(float faceCapPx) {
 		return Math.max(1, Math.round(faceCapPx / MC_CAP_UNITS));
+	}
+
+	/**
+	 * This text rasterised for drawing at {@code scale × zoom} pixels per unit, for a {@code Canvas#pushZoom} at rest: drawn
+	 * without the zoom, at its zoomed size and on whole pixels, it is as crisp as unzoomed text. Glyphs rasterised for
+	 * {@code scale} and enlarged by the zoom are drawn with nearest filtering, so at 1.25x every fourth pixel came out twice
+	 * (soft, blocky headings: the Daily Rewards title). Null while the zoom is still changing ({@code frame}: the canvas's frame
+	 * count): an animation keeps the enlarged glyphs, so it never makes a font per frame; the zoom it settles at gets its own.
+	 */
+	@Nullable TextLine zoomed(float scale, float zoom, int frame, TextEngine engine) {
+		float at = scale * zoom;
+		if (Math.abs(at - zoomSeen) > 0.0005F) {
+			zoomSeen = at;
+			zoomSince = frame;
+			zoomSteady = false;
+			return null;
+		}
+		if (!zoomSteady) {
+			if (frame == zoomSince) {
+				return null;
+			}
+			zoomSteady = true;
+		}
+		TextLine copy = zoomed;
+		if (copy == null) {
+			copy = new TextLine(face, text, trackingEm);
+			zoomed = copy;
+		}
+		copy.set(text);
+		if (copy.pixelZoom != zoom) {
+			copy.pixelZoom = zoom;
+			copy.scale = -1;
+		}
+		copy.prepare(at, engine);
+		return copy;
+	}
+
+	/**
+	 * The whole pixel scale for Minecraft's font at {@code fixedScale} zoomed by {@code zoom}: the nearest, unless that is more than
+	 * a tenth larger than the zoomed size (2 at 1.25x: 3 is 2.5 plus a fifth, and the line would run into what the layout put
+	 * beside it), then the one below; at least 1. Pure.
+	 */
+	static int zoomedPixelScale(int fixedScale, float zoom) {
+		float exact = fixedScale * zoom;
+		int nearest = Math.round(exact);
+		return Math.max(1, nearest > exact * 1.1F ? (int) Math.floor(exact) : nearest);
+	}
+
+	/** Cap height in pixels as last prepared. */
+	float preparedCapPx() {
+		return capPx;
 	}
 
 	/** Whether this line was last prepared in Minecraft's font because the face lacks some of its characters. */

@@ -14,7 +14,7 @@
 //! below are never written, and an import never extracts a path that isn't listed, safe and inside
 //! its section.
 
-use crate::content::{ContentEntry, MODRINTH_CDN};
+use crate::content::{ContentEntry, MODRINTH_CDN, PACK_HOSTS};
 use crate::core::*;
 use crate::data::{clean_name, find_profile, load_profiles, save_profiles, validate_version, Profile};
 use crate::jobs::{self, download_verified, part_path, Expected, Fetch, PART_SUFFIX};
@@ -32,7 +32,20 @@ use tauri_plugin_opener::OpenerExt;
 pub const EXTENSION: &str = "flintpack";
 pub const MANIFEST_NAME: &str = "flintpack.json";
 pub const FORMAT: &str = "flintpack";
-pub const FORMAT_VERSION: u32 = 1;
+/// The newest format this Flint reads. 1: downloads only from Modrinth's CDN; 2: format 1, plus downloads from the hosts
+/// Modrinth allows in a .mrpack (`content::PACK_HOSTS`: GitHub, GitLab). A pack is written as 1 unless it needs 2.
+pub const FORMAT_VERSION: u32 = 2;
+
+/// The hosts a pack of `format_version` may name in its downloads.
+fn download_hosts(format_version: u32) -> &'static [&'static str] {
+    if format_version >= 2 { PACK_HOSTS } else { MODRINTH_CDN }
+}
+
+/// The format a pack with these files is written as: 1 unless a download is from beyond Modrinth's CDN.
+fn format_for(files: &[PackFile]) -> u32 {
+    let beyond = files.iter().filter_map(|f| f.download.as_ref()).any(|d| jobs::host_allowed(&d.url, MODRINTH_CDN).is_err());
+    if beyond { 2 } else { 1 }
+}
 const OVERRIDES: &str = "overrides/";
 
 const MAX_MANIFEST: u64 = 16 * 1024 * 1024;
@@ -328,7 +341,7 @@ pub fn write_pack(out: &Path, profile: PackProfile, sections: Vec<Section>, cont
         }
         let manifest = Manifest {
             format: FORMAT.into(),
-            format_version: FORMAT_VERSION,
+            format_version: format_for(&files),
             generator: format!("Flint Client {}", env!("CARGO_PKG_VERSION")),
             created_at: now_secs(),
             profile,
@@ -398,7 +411,7 @@ pub fn validate(manifest: &Manifest) -> CmdResult<()> {
             return Err("The pack lists a file that is unexpectedly large.".into());
         }
         if let Some(d) = &file.download {
-            if !section.downloadable() || !is_hex(&d.sha512, 128) || jobs::host_allowed(&d.url, MODRINTH_CDN).is_err() {
+            if !section.downloadable() || !is_hex(&d.sha512, 128) || jobs::host_allowed(&d.url, download_hosts(manifest.format_version)).is_err() {
                 return Err("The pack points to a download Flint doesn't trust.".into());
             }
         }
@@ -713,6 +726,29 @@ async fn run_export(app: &AppHandle, state: &AppState, job: &str, profile: Profi
     Ok(json!({ "path": dest.display().to_string(), "size": size, "files": count, "downloads": downloads }))
 }
 
+/// A referenced pack file that will be fetched from Modrinth: where it goes, where it comes from, its published SHA-512 and
+/// its size cap. One per [`PackFile`] that carries a `download`, in the manifest's order.
+struct PlannedImport<'a> {
+    target: PathBuf,
+    url: &'a str,
+    sha512: &'a str,
+    cap: u64,
+}
+
+/// Plans the referenced-file downloads for an import: every `PackFile` with a `download`, in order, with its target inside
+/// `staging`, its CDN address, its SHA-512 and its size cap. Carried files (no `download`) are left out — they come out of
+/// the archive, not the network. The planning is identical whether the fetches then run one at a time or several at once.
+fn plan_imports<'a>(files: &'a [PackFile], staging: &Path) -> Vec<PlannedImport<'a>> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let d = file.download.as_ref()?;
+            let target = file.path.split('/').fold(staging.to_path_buf(), |p, part| p.join(part));
+            Some(PlannedImport { target, url: &d.url, sha512: &d.sha512, cap: jobs::listed_cap(Some(file.size)) })
+        })
+        .collect()
+}
+
 async fn run_import(app: &AppHandle, state: &AppState, job: &str, path: PathBuf, name: Option<String>) -> CmdResult<Value> {
     state.jobs.update(app, job, false, |j| {
         j.state = "running".into();
@@ -739,18 +775,36 @@ async fn run_import(app: &AppHandle, state: &AppState, job: &str, path: PathBuf,
         })
         .await?;
 
-        let downloads: Vec<&PackFile> = manifest.files.iter().filter(|f| f.download.is_some()).collect();
-        let total = downloads.len();
-        for (i, file) in downloads.into_iter().enumerate() {
-            let Some(d) = &file.download else { continue };
-            state.jobs.update(app, job, false, |j| {
-                j.stage = format!("Downloading mods and packs ({} of {total})", i + 1);
-                j.items_done = i;
-                j.items_total = total;
-            });
-            let target = file.path.split('/').fold(staging.clone(), |p, part| p.join(part));
-            download_verified(app, state, job, Fetch { url: &d.url, expected: Expected::Sha512(&d.sha512), max_bytes: jobs::listed_cap(Some(file.size)), allowed_hosts: MODRINTH_CDN, quiet: false }, &target).await?;
-        }
+        // The referenced files are independent fetches into distinct targets, so they download a few at a time (Settings →
+        // Storage, at most `storage::MODRINTH_MAX`) instead of one after another — the win for a pack of many small mods.
+        // Each file is still verified against its SHA-512 and host, the import is still all-or-nothing (a single failure
+        // stops it and the staging folder is removed), and the job now counts finished files rather than one file's bytes.
+        use futures_util::TryStreamExt;
+        let planned = plan_imports(&manifest.files, &staging);
+        let hosts = download_hosts(manifest.format_version);
+        let total = planned.len();
+        let parallel = crate::storage::modrinth_download_limit(&crate::data::load_settings(state));
+        state.jobs.update(app, job, false, |j| {
+            j.stage = format!("Downloading mods and packs (0 of {total})");
+            j.file = None;
+            j.items_done = 0;
+            j.items_total = total;
+        });
+        let finished = std::sync::atomic::AtomicUsize::new(0);
+        futures_util::stream::iter(planned.iter().map(Ok::<&PlannedImport, String>))
+            .try_for_each_concurrent(parallel, |p| {
+                let finished = &finished;
+                async move {
+                    download_verified(app, state, job, Fetch { url: p.url, expected: Expected::Sha512(p.sha512), max_bytes: p.cap, allowed_hosts: hosts, quiet: true }, &p.target).await?;
+                    let n = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    state.jobs.update(app, job, true, |j| {
+                        j.stage = format!("Downloading mods and packs ({n} of {total})");
+                        j.items_done = n;
+                    });
+                    Ok(())
+                }
+            })
+            .await?;
         state.jobs.update(app, job, false, |j| {
             j.stage = "Creating the profile".into();
             j.items_done = total;
@@ -1212,6 +1266,33 @@ mod tests {
     }
 
     #[test]
+    fn import_plan_covers_every_referenced_file_in_order() {
+        let cdn = |n: &str| format!("https://cdn.modrinth.com/data/x/versions/y/{n}");
+        let files = vec![
+            // Carried (no download) — comes from the archive, never the network.
+            PackFile { path: "mods/own.jar".into(), size: 10, sha1: "a".repeat(40), download: None },
+            PackFile { path: "mods/sodium.jar".into(), size: 20, sha1: "b".repeat(40), download: Some(Download { url: cdn("sodium.jar"), sha512: "1".repeat(128) }) },
+            PackFile { path: "options.txt".into(), size: 5, sha1: "c".repeat(40), download: None },
+            PackFile { path: "resourcepacks/Faithful.zip".into(), size: 30, sha1: "d".repeat(40), download: Some(Download { url: cdn("Faithful.zip"), sha512: "2".repeat(128) }) },
+        ];
+        let staging = Path::new("C:/stage");
+        let plan = plan_imports(&files, staging);
+
+        // Exactly the files that carry a download are fetched — carried files are left out — and the manifest's order holds.
+        assert_eq!(plan.len(), 2, "both carried files are excluded");
+        assert_eq!(plan[0].url, cdn("sodium.jar"));
+        assert_eq!(plan[0].sha512, "1".repeat(128), "the published checksum is carried through unchanged");
+        assert_eq!(plan[0].cap, jobs::listed_cap(Some(20)), "the size cap matches the listed size");
+        assert_eq!(plan[0].target, staging.join("mods").join("sodium.jar"), "staged at its `/`-split path");
+        assert_eq!(plan[1].url, cdn("Faithful.zip"));
+        assert_eq!(plan[1].target, staging.join("resourcepacks").join("Faithful.zip"));
+
+        // No downloads at all plans nothing (an all-carried pack never touches the network).
+        let carried_only: Vec<PackFile> = files.iter().filter(|f| f.download.is_none()).cloned().collect();
+        assert!(plan_imports(&carried_only, staging).is_empty());
+    }
+
+    #[test]
     fn imported_names_never_clash() {
         let taken = vec!["PvP".to_owned(), "pvp (2)".to_owned(), "Survival".to_owned()];
         assert_eq!(unique_name("Creative", &taken), "Creative");
@@ -1241,5 +1322,66 @@ mod tests {
         assert_eq!(file_stem_for("CON"), "Flint profile");
         assert_eq!(with_extension(PathBuf::from("/tmp/a")), PathBuf::from("/tmp/a.flintpack"));
         assert_eq!(with_extension(PathBuf::from("/tmp/a.FLINTPACK")), PathBuf::from("/tmp/a.FLINTPACK"));
+    }
+
+    #[test]
+    fn format_2_packs_may_download_from_github_and_gitlab() {
+        let dir = TestDir::new();
+        let with = |version: u32, url: &str, sha512: &str| {
+            let mut m = manifest_with(json!([{ "path": "mods/b.jar", "size": 1, "sha1": "0".repeat(40), "download": { "url": url, "sha512": sha512 } }]));
+            m["formatVersion"] = json!(version);
+            read_pack(&raw_pack(&dir.0, &m, &[]))
+        };
+        let sha = "0".repeat(128);
+        let github = "https://github.com/someone/mod/releases/download/v1/b.jar";
+        // Format 1 stays Modrinth-only.
+        assert!(with(1, github, &sha).is_err(), "a format 1 pack may not download from GitHub");
+        assert!(with(1, "https://cdn.modrinth.com/data/x/versions/y/b.jar", &sha).is_ok());
+        // Format 2: Modrinth's CDN, GitHub, raw GitHub and GitLab, over https, each with a full SHA-512.
+        for url in [github, "https://raw.githubusercontent.com/someone/mod/main/b.jar", "https://gitlab.com/someone/mod/-/releases/v1/downloads/b.jar", "https://cdn.modrinth.com/data/x/versions/y/b.jar"] {
+            assert!(with(2, url, &sha).is_ok(), "{url} must be accepted in format 2");
+        }
+        for url in ["https://evil.example/b.jar", "http://github.com/someone/mod/releases/download/v1/b.jar", "https://objects.githubusercontent.com/b.jar", "https://github.com.evil.example/b.jar"] {
+            assert!(with(2, url, &sha).is_err(), "{url} must be refused");
+        }
+        assert!(with(2, github, "abc").is_err(), "a bad SHA-512 is refused");
+        assert!(with(2, github, &"z".repeat(128)).is_err(), "a non-hex SHA-512 is refused");
+        assert!(with(3, github, &sha).unwrap_err().contains("newer Flint"));
+        // GitHub's release downloads land on its asset hosts after a redirect: the download client follows those.
+        for host in PACK_HOSTS.iter().chain(&["objects.githubusercontent.com", "release-assets.githubusercontent.com"]) {
+            assert!(crate::core::DOWNLOAD_REDIRECT_HOSTS.contains(host), "{host} must pass the redirect check");
+        }
+    }
+
+    #[test]
+    fn packs_are_written_as_format_1_unless_they_need_2() {
+        let file = |url: Option<&str>| PackFile { path: "mods/a.jar".into(), size: 1, sha1: "0".repeat(40), download: url.map(|u| Download { url: u.into(), sha512: "0".repeat(128) }) };
+        assert_eq!(format_for(&[]), 1);
+        assert_eq!(format_for(&[file(None), file(Some("https://cdn.modrinth.com/data/x/versions/y/a.jar"))]), 1);
+        assert_eq!(format_for(&[file(None), file(Some("https://github.com/a/b/releases/download/v1/a.jar"))]), 2);
+    }
+
+    /// QA only (ignored): reads every .flintpack in FLINTPACK_QA_DIR through the real read and check path (the import
+    /// preview's `read_pack`: format version, paths, checksums, download hosts and SHA-512), then the Minecraft version check
+    /// an import makes, and prints PASS or FAIL with the reason per file.
+    ///   FLINTPACK_QA_DIR=... cargo test --no-default-features qa_validate_external_packs -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn qa_validate_external_packs() {
+        let dir = std::env::var("FLINTPACK_QA_DIR").expect("set FLINTPACK_QA_DIR to a folder of .flintpack files");
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir).expect("FLINTPACK_QA_DIR can't be read").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION))).collect();
+        paths.sort();
+        println!("[qa] {} .flintpack file(s) in {dir}", paths.len());
+        for path in &paths {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match read_pack(path).and_then(|m| validate_version(&m.profile.game_version, &m.profile.loader).map(|_| m)) {
+                Ok(m) => {
+                    let downloads: Vec<&str> = m.files.iter().filter_map(|f| f.download.as_ref()).map(|d| d.url.as_str()).collect();
+                    let hosts: std::collections::BTreeSet<String> = downloads.iter().filter_map(|u| url::Url::parse(u).ok()?.host_str().map(str::to_owned)).collect();
+                    println!("[qa] PASS {name}: formatVersion {}, Minecraft {} {}, {} files ({} downloads from {:?})", m.format_version, m.profile.game_version, m.profile.loader, m.files.len(), downloads.len(), hosts);
+                }
+                Err(e) => println!("[qa] FAIL {name}: {e}"),
+            }
+        }
     }
 }

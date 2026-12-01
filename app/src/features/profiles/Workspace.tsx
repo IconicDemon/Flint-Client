@@ -22,23 +22,28 @@ import { sound } from "../../lib/sound";
 import { countEntries, crashDescription, filterLines, parseLog, type LevelFilter } from "../../lib/logLines";
 import { UNKNOWN_LIMITS, effectiveMemory, gbLabel, limitsFrom, type MemoryLimits } from "../../lib/memory";
 import { useSettings } from "../../lib/settings";
+import { DOUBLE_CLICK_MS, mayPause, type LaunchAction } from "../../lib/launchClick";
 import { isBusy, jobActive, stateOf, useStoreSelect } from "../../lib/store";
 import { loaderLabel, versionMeta } from "../../lib/versions";
+import { ProfileIcon } from "./ProfileIcon";
+import { AddedPanel, DropArea, useAddModFiles } from "./AddModFiles";
 import { Badge, Button, Checkbox, EmptyState, IconButton, Segmented, Spinner, Switch, Tabs } from "../../ui/controls";
 import { FlintMark } from "../../ui/FlintMark";
 import { Icon } from "../../ui/Icon";
 import { MemorySlider } from "../../ui/MemorySlider";
 import { Dropdown, Menu, Modal, Popover, Tooltip, useToast } from "../../ui/overlays";
-import { InstallDialog, PERFORMANCE_PRESET, ProjectIcon, type InstallTarget } from "../library/InstallDialog";
+import { InstallDialog, ProjectIcon, performancePreset, type InstallTarget } from "../library/InstallDialog";
 import { SourceTag } from "../library/SourceTag";
 import type { Navigate } from "../shell/Shell";
 import { STATE_LABEL, type ProfileActions } from "./ProfilesPage";
+import { ScreenshotsTab } from "./ScreenshotsTab";
+import { ShareLog } from "./ShareLog";
 import { UpdateDialog } from "./UpdateDialog";
 import { usePinToggle } from "./usePinToggle";
 
 const FlintAI = lazy(() => import("../library/FlintAI"));
 
-export type WorkspaceTab = "content" | "files" | "worlds" | "logs";
+export type WorkspaceTab = "content" | "files" | "worlds" | "screenshots" | "logs";
 type Filter = "all" | "mod" | "resourcepack" | "shader" | "datapack";
 type Sort = "name" | "recent" | "size";
 
@@ -108,12 +113,17 @@ export function Workspace({
   const selected = store.selectedId === profile.id;
   const meta = versionMeta(profile.gameVersion);
 
+  // The last Play click, so a double-click neither starts a second launch nor pauses the first.
+  const launched = useRef<LaunchAction | null>(null);
   const play = async () => {
+    const recent = launched.current;
+    if (recent && Date.now() - recent.at < DOUBLE_CLICK_MS && !mayPause(s.state, recent, Date.now()) && s.state !== "running") return;
     try {
       if (!selected) await store.selectProfile(profile.id);
       if (s.state === "running") return void (await api.stop(profile.id));
-      if (pausable) return void api.cancelInstall(profile.id);
+      if (pausable) return void api.cancelInstall(profile.id).catch(() => {});
       if (s.state === "ready") {
+        launched.current = { kind: "launch", seq: 0, profileId: profile.id, at: Date.now() };
         sound.play("launch");
         await api.launch(profile.id);
       } else if (!isBusy(s)) {
@@ -135,6 +145,10 @@ export function Workspace({
             <Icon name="chevronLeft" size={16} /> {t("workspace.back")}
           </button>
           <div className="ws-hero-row">
+            <div className="ws-hero-id">
+            <button type="button" className="ws-hero-icon" aria-label={t("workspace.menu.edit")} title={t("workspace.menu.edit")} onClick={() => actions.rename(profile)}>
+              <ProfileIcon profile={profile} size={72} />
+            </button>
             <div className="ws-hero-text">
               <h1 title={profile.name}>{profile.name}</h1>
               <p>
@@ -151,6 +165,7 @@ export function Workspace({
                 </span>
                 <ProfileMemory key={profile.id} profile={profile} navigate={navigate} />
               </span>
+            </div>
             </div>
             <div className="ws-hero-actions">
               {!selected && (
@@ -220,6 +235,7 @@ export function Workspace({
           { value: "content", label: t("workspace.tabs.content") },
           { value: "files", label: t("workspace.tabs.files") },
           { value: "worlds", label: t("workspace.tabs.worlds") },
+          { value: "screenshots", label: t("workspace.tabs.screenshots") },
           { value: "logs", label: t("workspace.tabs.logs") },
         ]}
       />
@@ -227,6 +243,7 @@ export function Workspace({
         {tab === "content" && <ContentTabView profile={profile} navigate={navigate} />}
         {tab === "files" && <FilesTabView profile={profile} />}
         {tab === "worlds" && <WorldsTabView profile={profile} />}
+        {tab === "screenshots" && <ScreenshotsTab profileId={profile.id} />}
         {tab === "logs" && <LogsTabView profile={profile} />}
       </div>
     </div>
@@ -252,6 +269,132 @@ const ContentTabView = memo(ContentTab);
 const FilesTabView = memo(FilesTab);
 const WorldsTabView = memo(WorldsTab);
 const LogsTabView = memo(LogsTab);
+
+/**
+ * Minecraft 1.8.9's opt-in Argentum renderer (content.rs ENHANCED_RENDERING_189), beside Flint's performance mods: a button
+ * saying On or Off, opening a small panel that says what it is and switches it. On installs Argentum and Pylon from Modrinth (a
+ * visible install job); off takes them out, and the profile plays exactly as before. Not while the game runs (mods change at
+ * its next start).
+ */
+function ArgentumRenderer({ profile, running }: { profile: Profile; running: boolean }) {
+  const t = useT();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState<boolean | null>(null);
+  // Whether this profile can have it (content.rs enhanced_available: Fabric 1.8.9, on Windows, where it was run).
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  // The job's title is content.rs set_enhanced_rendering's.
+  const installing = useStoreSelect((s) => s.jobs.some((j) => j.profileId === profile.id && j.title === "Argentum renderer" && jobActive(j)));
+
+  const refresh = useCallback(() => {
+    void api
+      .enhancedRendering(profile.id)
+      .then((r) => {
+        setAvailable(r.available);
+        setOn(r.available && r.on);
+      })
+      .catch(() => setOn(false));
+  }, [profile.id]);
+  // Again once an install job ends (its mods are then in the folder).
+  useEffect(refresh, [refresh, installing]);
+
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await api.setEnhancedRendering(profile.id, next);
+      setOn(next);
+    } catch (e) {
+      toast({ tone: "danger", title: t("workspace.argentum.failed"), body: errorText(e) });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = on === true;
+  if (!available) return null;
+  return (
+    <>
+      <Button ref={anchor} icon="sparkle" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t("workspace.argentum.title")}>
+        <span>
+          {t("workspace.argentum.chip")} <span className="faint">{installing ? <Spinner size={10} /> : t(shown ? "workspace.argentum.on" : "workspace.argentum.off")}</span>
+        </span>
+      </Button>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("workspace.argentum.title")} className="ws-memory">
+        <div className="ws-memory-head">
+          <strong>{t("workspace.argentum.title")}</strong>
+          <Switch checked={shown} onChange={(v: boolean) => void change(v)} label={t("workspace.argentum.toggle")} disabled={on === null || busy || installing || running} />
+        </div>
+        <p className="muted">{t("workspace.argentum.body")}</p>
+        <p className="muted">{t(running ? "workspace.argentum.running" : "workspace.argentum.java")}</p>
+      </Popover>
+    </>
+  );
+}
+
+/**
+ * The opt-in "Resource pack features" set (content/packfeatures.rs): the mods that let OptiFine-format resource packs work on
+ * Fabric (connected textures, custom entity models and textures, animated and custom item textures), from Modrinth for this
+ * Minecraft version. A button saying On or Off opens a small panel that says what it is and switches it; on is a visible
+ * install job, off takes the mods out. Not while the game runs (mods change at its next start).
+ */
+function PackFeatures({ profile, running }: { profile: Profile; running: boolean }) {
+  const t = useT();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState<boolean | null>(null);
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  // The job's title is content/packfeatures.rs JOB_TITLE.
+  const installing = useStoreSelect((s) => s.jobs.some((j) => j.profileId === profile.id && j.title === "Resource pack features" && jobActive(j)));
+
+  const refresh = useCallback(() => {
+    void api
+      .packFeatures(profile.id)
+      .then((r) => {
+        setAvailable(r.available);
+        setOn(r.available && r.on);
+      })
+      .catch(() => setOn(false));
+  }, [profile.id]);
+  useEffect(refresh, [refresh, installing]);
+
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await api.setPackFeatures(profile.id, next);
+      setOn(next);
+    } catch (e) {
+      toast({ tone: "danger", title: t("workspace.packFeatures.failed"), body: errorText(e) });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = on === true;
+  if (!available) return null;
+  return (
+    <>
+      <Button ref={anchor} icon="sparkle" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t("workspace.packFeatures.title")}>
+        <span>
+          {t("workspace.packFeatures.chip")} <span className="faint">{installing ? <Spinner size={10} /> : t(shown ? "workspace.packFeatures.on" : "workspace.packFeatures.off")}</span>
+        </span>
+      </Button>
+      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("workspace.packFeatures.title")} className="ws-memory">
+        <div className="ws-memory-head">
+          <strong>{t("workspace.packFeatures.title")}</strong>
+          <Switch checked={shown} onChange={(v: boolean) => void change(v)} label={t("workspace.packFeatures.toggle")} disabled={on === null || busy || installing || running} />
+        </div>
+        <p className="muted">{t("workspace.packFeatures.body")}</p>
+        {running && <p className="muted">{t("workspace.packFeatures.running")}</p>}
+      </Popover>
+    </>
+  );
+}
 
 /**
  * This profile's memory: the launcher-wide setting unless the profile has its own value. A chip in
@@ -404,6 +547,14 @@ function ContentTab({ profile, navigate }: { profile: Profile; navigate: Navigat
     }
   }, [profile.id]);
 
+  // The player's own mod jars, resource packs and shader packs: Add from file, or dropped on this tab from the file manager.
+  const takesMods = profile.loader === "fabric";
+  const reload = useCallback(() => {
+    forgetCheck(profile.id);
+    void load();
+  }, [profile.id, load]);
+  const files = useAddModFiles(profile, reload);
+
   useEffect(() => {
     void load();
   }, [load, revision]);
@@ -529,12 +680,13 @@ function ContentTab({ profile, navigate }: { profile: Profile; navigate: Navigat
     try {
       await fn();
       if (done) toast({ tone: "success", title: done });
-      await load();
     } catch (e) {
       toast({ tone: "danger", title: t("workspace.toast.failed"), body: errorText(e) });
-    } finally {
-      setBusy(false);
     }
+    // Re-read the list either way: a batch that failed partway (a locked or missing file) already changed the items before it.
+    // `load` reports its own errors and never throws.
+    await load();
+    setBusy(false);
   };
 
   /** Enabled mods that require any of these items and aren't being changed themselves. */
@@ -611,21 +763,31 @@ function ContentTab({ profile, navigate }: { profile: Profile; navigate: Navigat
         {/* The ways to add content stay together at the end of the bar, and move to a line of their own as one group. */}
         <div className="ct-toolbar-actions">
           {profile.loader === "fabric" && (
-            <Button icon="gauge" onClick={() => setPreset(PERFORMANCE_PRESET)} disabled={running}>
+            <Button icon="gauge" onClick={() => setPreset(performancePreset(profile.gameVersion))} disabled={running}>
               {t("workspace.content.performance")}
             </Button>
           )}
+          {profile.loader === "fabric" && profile.gameVersion === "1.8.9" && <ArgentumRenderer key={`ar-${profile.id}`} profile={profile} running={running} />}
+          {profile.loader === "fabric" && profile.gameVersion !== "1.8.9" && <PackFeatures key={`pf-${profile.id}`} profile={profile} running={running} />}
           {flintAssist && (
-            <button type="button" className="lib-ai" aria-expanded={assisting} onClick={() => (sound.play(assisting ? "tap" : "open"), setAssisting((a) => !a))}>
+            <button type="button" className="lib-ai" aria-expanded={assisting} onClick={() => setAssisting((a) => !a)}>
               <FlintMark size={20} />
               {t("workspace.content.findWithAi")}
             </button>
           )}
+          <Tooltip label={t(takesMods ? "workspace.content.addFromFileHint" : "workspace.content.addFromFileHintVanilla")}>
+            <Button icon="upload" onClick={() => void files.pick()} disabled={files.adding}>
+              {t("workspace.content.addFromFile")}
+            </Button>
+          </Tooltip>
           <Button variant="primary" icon="plus" onClick={() => navigate("library", `${profile.id}:${filter === "all" ? "mod" : filter}`)}>
             {t("workspace.content.add")}
           </Button>
         </div>
       </div>
+
+      {files.dragging && <DropArea profile={profile} takesMods={takesMods} />}
+      <AddedPanel adding={files.adding} result={files.result} onClose={files.close} />
 
       {flintAssist && assisting && (
         <Suspense fallback={null}>
@@ -914,11 +1076,22 @@ function ContentRow({
           <span className="ct-title">
             <strong title={item.title}>{item.title}</strong>
             <SourceTag projectId={item.projectId} />
+            {item.custom && (
+              <span className="ct-custom" title={t("workspace.row.customHint")}>
+                {t("workspace.row.custom")}
+              </span>
+            )}
           </span>
           <span className="faint" title={item.fileName}>
             {item.kind !== "mod" ? `${t(KIND_NAME[item.kind])}${item.world ? ` · ${item.world}` : ""} · ` : ""}
             {item.fileName}
           </span>
+          {item.issue && (
+            <span className={`ct-issue ${item.enabled ? "is-on" : ""}`} title={item.issue}>
+              <Icon name="alert" size={12} />
+              {item.issue}
+            </span>
+          )}
         </span>
       </span>
       <span role="cell" className="ct-version">
@@ -942,6 +1115,10 @@ function ContentRow({
       <span role="cell" className="ct-status">
         {item.missing ? (
           <Badge tone="danger">{t("workspace.row.fileMissing")}</Badge>
+        ) : isMod && item.pendingAdd ? (
+          <span className="faint" title={t("library.install.nextStartMods")}>{t("workspace.row.nextStart")}</span>
+        ) : isMod && item.pendingRemoval ? (
+          <span className="faint" title={t("workspace.row.removedNextStartHint")}>{t("workspace.row.removedNextStart")}</span>
         ) : isMod ? (
           <Switch checked={item.enabled} onChange={onToggle} label={t(item.enabled ? "workspace.row.disable" : "workspace.row.enable", { name: item.title })} disabled={locked} />
         ) : item.kind === "resourcepack" || item.kind === "shader" ? (
@@ -1033,15 +1210,30 @@ const FOLDERS: { id: FolderKind; label: MessageKey; note: MessageKey }[] = [
   { id: "logs", label: "workspace.files.folder.logs", note: "workspace.files.note.logs" },
 ];
 
+/**
+ * The Files and Worlds tabs' last answers per profile this run: going back to a tab shows them at once and checks again
+ * quietly (a lived-in profile's sizes take a moment to add up), instead of a spinner on every visit (R13).
+ */
+const shownFiles = new Map<string, ProfileFiles>();
+const shownWorlds = new Map<string, ProfileContent["worlds"]>();
+
 function FilesTab({ profile }: { profile: Profile }) {
   const t = useT();
-  const [files, setFiles] = useState<ProfileFiles | null>(null);
+  const [files, setFiles] = useState<ProfileFiles | null>(() => shownFiles.get(profile.id) ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    let live = true;
+    setFiles(shownFiles.get(profile.id) ?? null);
     void api
       .profileFiles(profile.id)
-      .then(setFiles)
-      .catch((e) => setError(errorText(e)));
+      .then((got) => {
+        shownFiles.set(profile.id, got);
+        if (live) setFiles(got);
+      })
+      .catch((e) => live && setError(errorText(e)));
+    return () => {
+      live = false;
+    };
   }, [profile.id]);
   if (error) return <EmptyState icon="alert" title={t("workspace.files.readFailed")} body={error} />;
   if (!files) return <div className="ws-loading"><Spinner /></div>;
@@ -1077,12 +1269,20 @@ function FilesTab({ profile }: { profile: Profile }) {
 
 function WorldsTab({ profile }: { profile: Profile }) {
   const t = useT();
-  const [worlds, setWorlds] = useState<ProfileContent["worlds"] | null>(null);
+  const [worlds, setWorlds] = useState<ProfileContent["worlds"] | null>(() => shownWorlds.get(profile.id) ?? null);
   useEffect(() => {
+    let live = true;
+    setWorlds(shownWorlds.get(profile.id) ?? null);
     void api
       .worlds(profile.id)
-      .then(setWorlds)
-      .catch(() => setWorlds([]));
+      .then((got) => {
+        shownWorlds.set(profile.id, got);
+        if (live) setWorlds(got);
+      })
+      .catch(() => live && setWorlds((w) => w ?? []));
+    return () => {
+      live = false;
+    };
   }, [profile.id]);
   if (!worlds) return <div className="ws-loading"><Spinner /></div>;
   if (worlds.length === 0) return <EmptyState icon="globe" title={t("workspace.worlds.none")} body={t("workspace.worlds.noneBody")} />;
@@ -1161,7 +1361,7 @@ function LogsTab({ profile }: { profile: Profile }) {
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const measure = () => setView((v) => ({ ...v, height: el.clientHeight }));
+    const measure = () => setView((v) => (v.height === el.clientHeight ? v : { ...v, height: el.clientHeight }));
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
@@ -1266,6 +1466,7 @@ function LogsTab({ profile }: { profile: Profile }) {
                 .then(() => toast({ tone: "success", title: t("workspace.logs.copied"), body: t("workspace.logs.copiedLines", { count: shown?.length ?? 0 }) }));
             }}
           />
+          <ShareLog profileId={profile.id} log={open} />
           <IconButton icon="folder" label={t("workspace.logs.openFolder")} size="sm" onClick={() => void api.revealFolder(open?.folder === "crash-reports" ? "profile" : "logs", profile.id)} />
         </div>
         <div ref={scroller} className="log-scroll scroll" onScroll={onScroll} role="log" aria-label={open?.name}>

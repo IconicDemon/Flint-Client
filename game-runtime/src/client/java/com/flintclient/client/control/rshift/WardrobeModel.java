@@ -56,6 +56,24 @@ final class WardrobeModel {
 	 * picks on their way included).
 	 */
 	static List<Item> items(@Nullable Cosmetics c, Category category, String query, Sort sort, Filter filter, Function<Item, Boolean> worn) {
+		return all(c, category, query, sort, filter, worn);
+	}
+
+	/**
+	 * What the wardrobe lists for a kind: in the Owned view ({@code owned}) what the account owns of it, else (the sidebar's kind)
+	 * only what it doesn't own yet, the Store's locked items: nothing is listed twice. {@code filter}: All or Animated.
+	 */
+	static List<Item> items(@Nullable Cosmetics c, Category category, boolean owned, String query, Sort sort, Filter filter,
+		Function<Item, Boolean> worn) {
+		List<Item> list = items(c, category, query, sort, owned ? Filter.OWNED : Filter.LOCKED, worn);
+		if (filter == Filter.ANIMATED) {
+			list.removeIf(item -> !animated(item));
+		}
+		return list;
+	}
+
+	/** The general list (every filter) the views are made of. */
+	private static List<Item> all(@Nullable Cosmetics c, Category category, String query, Sort sort, Filter filter, Function<Item, Boolean> worn) {
 		List<Item> out = new ArrayList<>();
 		if (c == null || !category.store()) {
 			return out;
@@ -113,6 +131,95 @@ final class WardrobeModel {
 			}
 		}
 		return n;
+	}
+
+	/**
+	 * The Store kinds the wardrobe shows, in the sidebar's order (and the Owned view's chips): Capes, Wings, Hats, Auras, Pets,
+	 * Shields, Gloves, Emotes. Bodywear isn't one (the Store has none to sell).
+	 */
+	static final List<Category> KINDS = List.of(Category.CAPES, Category.WINGS, Category.HEADWEAR, Category.AURAS, Category.PETS,
+		Category.SHIELDS, Category.GLOVES, Category.EMOTES);
+
+	/** Everything the account owns of {@link #KINDS} ("Owned cosmetics"' count). */
+	static int ownedTotal(@Nullable Cosmetics c) {
+		int n = 0;
+		for (Category k : KINDS) {
+			n += count(c, k);
+		}
+		return n;
+	}
+
+	/** What the sidebar's kind lists: the Store's items of {@code category} the account doesn't own. */
+	static int forSale(@Nullable Cosmetics c, Category category) {
+		int n = 0;
+		if (c != null) {
+			for (Item item : c.shop()) {
+				n += CosmeticKinds.categoryOf(item.kind()) == category && !owns(c, item.id()) ? 1 : 0;
+			}
+		}
+		return n;
+	}
+
+	/**
+	 * A locked item's price in words, for its card and the detail panel: its money price in the player's {@code locale} and its
+	 * Merit price ("$4.99 · 1615 Merit"), either one alone when it has only that, or null when it has neither (or is owned).
+	 */
+	static @Nullable String priceText(Item item, Locale locale) {
+		if (item.owned()) {
+			return null;
+		}
+		String money = money(item.priceMinor(), item.currency(), locale);
+		String merit = item.price() >= 0 ? item.price() + " Merit" : null;
+		if (money != null && merit != null) {
+			return money + " · " + merit;
+		}
+		return money != null ? money : merit;
+	}
+
+	/**
+	 * {@code minor} units of {@code currency} (ISO 4217) as {@code locale} writes money ("$4.99", "4,99 $US", "US$4.99"), or null
+	 * when there is no such price. Spaces the locale puts in are plain spaces (Minecraft's font has no narrow no-break space).
+	 */
+	static @Nullable String money(long minor, @Nullable String currency, Locale locale) {
+		if (minor < 0 || currency == null) {
+			return null;
+		}
+		java.util.Currency cur;
+		try {
+			cur = java.util.Currency.getInstance(currency);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+		int digits = Math.max(0, cur.getDefaultFractionDigits());
+		java.text.NumberFormat format = java.text.NumberFormat.getCurrencyInstance(locale);
+		format.setCurrency(cur);
+		format.setMinimumFractionDigits(digits);
+		format.setMaximumFractionDigits(digits);
+		String text = format.format(java.math.BigDecimal.valueOf(minor, digits));
+		return text.replace(' ', ' ').replace(' ', ' ');
+	}
+
+	/**
+	 * Minecraft's language code ("en_us", "fr_fr", "pt_br") as a Java locale for money and numbers; a code Java doesn't know a
+	 * language of (Minecraft's own "lol_us", "en_pt") is US English.
+	 */
+	static Locale locale(@Nullable String minecraftCode) {
+		if (minecraftCode == null || !minecraftCode.matches("[a-z]{2,3}_[a-z0-9]{2,3}")) {
+			return Locale.US;
+		}
+		int at = minecraftCode.indexOf('_');
+		String language = minecraftCode.substring(0, at);
+		String country = minecraftCode.substring(at + 1).toUpperCase(Locale.ROOT);
+		for (Locale known : java.text.NumberFormat.getAvailableLocales()) {
+			if (known.getLanguage().equals(language)) {
+				try {
+					return new Locale.Builder().setLanguage(language).setRegion(country).build();
+				} catch (java.util.IllformedLocaleException e) {
+					return new Locale.Builder().setLanguage(language).build();
+				}
+			}
+		}
+		return Locale.US;
 	}
 
 	/** Whether something of {@code category} is worn (the sidebar's green dot); the emote wheel counts when it has any. */

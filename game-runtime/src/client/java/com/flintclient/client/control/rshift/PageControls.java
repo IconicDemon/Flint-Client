@@ -77,6 +77,14 @@ final class PageControls {
 		private final IntConsumer pick;
 		private final float[] eased;
 		private int hot = -1;
+		/** A choice whose text changes while it is shown (Render quality's "Auto 1.5x"), or null. */
+		private java.util.function.@org.jspecify.annotations.Nullable IntFunction<String> live;
+
+		/** The texts that change while shown: {@code live} gives a choice's text now (null keeps it). */
+		Segmented live(java.util.function.IntFunction<String> texts) {
+			live = texts;
+			return this;
+		}
 
 		Segmented(String[] options, IntSupplier selected, IntConsumer pick) {
 			super(null);
@@ -153,6 +161,14 @@ final class PageControls {
 			float rad = MenuStyle.radius();
 			float left = x;
 			int chosen = selected.getAsInt();
+			if (live != null) {
+				for (int i = 0; i < labels.length; i++) {
+					String now = live.apply(i);
+					if (now != null && !now.equals(labels[i].text())) {
+						labels[i].set(now);
+					}
+				}
+			}
 			for (int i = 0; i < labels.length; i++) {
 				float sw = segment(c, i);
 				eased[i] = MenuStyle.ease(eased[i], i == chosen);

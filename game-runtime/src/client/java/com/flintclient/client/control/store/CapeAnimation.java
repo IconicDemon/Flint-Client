@@ -1,5 +1,6 @@
 package com.flintclient.client.control.store;
 
+import com.flintclient.client.control.feature.CapePng;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -51,12 +52,22 @@ public final class CapeAnimation {
 	private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
 	/**
-	 * One PNG of frames stacked top to bottom: download {@code cdnUrl} when given (Flint's CDN, the same file), else or when that
-	 * fails {@code url}; check its {@code bytes} and {@code sha256}.
+	 * One picture of frames stacked top to bottom: download {@code cdnUrl} when given (Flint's CDN, the same file), else or when
+	 * that fails {@code url}; check its {@code bytes} and {@code sha256}. A PNG, or (with {@code png}, its twin) the Store's
+	 * lossless WebP copy of that PNG: the same pixels in a smaller file (Store {@code animation.webp}), the PNG to fall back on.
 	 */
-	public record Strip(URI url, String sha256, int bytes, int frames, @Nullable URI cdnUrl) {
+	public record Strip(URI url, String sha256, int bytes, int frames, @Nullable URI cdnUrl, @Nullable Strip png) {
+		public Strip(URI url, String sha256, int bytes, int frames, @Nullable URI cdnUrl) {
+			this(url, sha256, bytes, frames, cdnUrl, null);
+		}
+
 		public Strip(URI url, String sha256, int bytes, int frames) {
-			this(url, sha256, bytes, frames, null);
+			this(url, sha256, bytes, frames, null, null);
+		}
+
+		/** Whether this is a lossless WebP copy (of {@link #png}). */
+		public boolean webp() {
+			return png != null;
 		}
 	}
 
@@ -255,7 +266,13 @@ public final class CapeAnimation {
 		if (bytes > MAX_TOTAL_STRIP_BYTES) {
 			return null;
 		}
-		CapeAnimation preview = preview(a.get("preview"), scale.intValue(), durations, endpoint);
+		// Lossless WebP copies of the strips when the Store has them (smaller downloads, the same pixels); else the PNGs.
+		JsonObject webp = a.get("webp") != null && a.get("webp").isJsonObject() ? a.getAsJsonObject("webp") : null;
+		List<Strip> copies = webp == null ? null : webpStrips(webp.get("strips"), strips, endpoint);
+		if (copies != null) {
+			strips = copies;
+		}
+		CapeAnimation preview = preview(a.get("preview"), webp == null ? null : webp.get("preview"), scale.intValue(), durations, endpoint);
 		return new CapeAnimation(scale.intValue(), durations, per, strips, preview);
 	}
 
@@ -264,7 +281,8 @@ public final class CapeAnimation {
 	 * below the animation's, its frame size, {@code frames_per_strip} and strips laid out as the full ones (every frame, the
 	 * same durations), each strip checked as a full one.
 	 */
-	private static @Nullable CapeAnimation preview(@Nullable JsonElement json, int fullScale, int[] durations, StoreEndpoint endpoint) {
+	private static @Nullable CapeAnimation preview(@Nullable JsonElement json, @Nullable JsonElement webpJson, int fullScale, int[] durations,
+		StoreEndpoint endpoint) {
 		if (json == null || !json.isJsonObject()) {
 			return null;
 		}
@@ -303,7 +321,43 @@ public final class CapeAnimation {
 		if (bytes > MAX_TOTAL_STRIP_BYTES) {
 			return null;
 		}
+		// Its WebP copies (Store animation.webp.preview), as the full strips'.
+		if (webpJson != null && webpJson.isJsonObject()) {
+			List<Strip> copies = webpStrips(webpJson.getAsJsonObject().get("strips"), strips, endpoint);
+			if (copies != null) {
+				strips = copies;
+			}
+		}
 		return new CapeAnimation(scale.intValue(), durations, per, strips, null);
+	}
+
+	/**
+	 * The lossless WebP copies of {@code pngs} (Store {@code animation.webp}: one per PNG strip, in the same order with the same
+	 * frame count and pixels), each with its PNG twin to fall back on; null when absent or not exactly that (the PNGs play).
+	 */
+	private static @Nullable List<Strip> webpStrips(@Nullable JsonElement json, List<Strip> pngs, StoreEndpoint endpoint) {
+		if (json == null || !json.isJsonArray() || json.getAsJsonArray().size() != pngs.size()) {
+			return null;
+		}
+		JsonArray array = json.getAsJsonArray();
+		List<Strip> out = new ArrayList<>(pngs.size());
+		long bytes = 0;
+		for (int s = 0; s < pngs.size(); s++) {
+			JsonElement e = array.get(s);
+			Strip copy = e != null && e.isJsonObject() ? strip(e.getAsJsonObject(), endpoint) : null;
+			Strip png = pngs.get(s);
+			if (copy == null || copy.frames() != png.frames()) {
+				return null;
+			}
+			bytes += copy.bytes();
+			out.add(new Strip(copy.url(), copy.sha256(), copy.bytes(), copy.frames(), copy.cdnUrl(), png));
+		}
+		return bytes > MAX_TOTAL_STRIP_BYTES ? null : out;
+	}
+
+	/** Strip {@code s}'s pixels from its {@code bytes} (its WebP copy or its PNG), which must be {@code width} x {@code height}. */
+	public static CapePng.Image decode(Strip s, byte[] bytes, int width, int height) throws CapePng.Refused {
+		return s.webp() ? WebpLossless.decode(bytes, width, height) : CapePng.decode(bytes, width, height);
 	}
 
 	private static @Nullable Strip strip(JsonObject s, StoreEndpoint endpoint) {
@@ -366,7 +420,8 @@ public final class CapeAnimation {
 			text.append(d).append(',');
 		}
 		for (Strip s : strips) {
-			text.append(':').append(s.sha256());
+			// The PNG's hash for a WebP copy: the same frames, the same key (and the same cached textures).
+			text.append(':').append(s.png() != null ? s.png().sha256() : s.sha256());
 		}
 		try {
 			byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8));

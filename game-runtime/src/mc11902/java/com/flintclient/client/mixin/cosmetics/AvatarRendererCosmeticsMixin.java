@@ -1,9 +1,11 @@
 package com.flintclient.client.mixin.cosmetics;
 
+import com.flintclient.client.compat.state.SubmitNodeCollector;
 import com.flintclient.client.cosmetics.platform.CosmeticsLayer;
 import com.flintclient.client.cosmetics.platform.Mc263Cosmetics;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -34,5 +36,12 @@ abstract class AvatarRendererCosmeticsMixin extends LivingEntityRenderer<Abstrac
 	private void flint$cosmetics(AbstractClientPlayer player, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light,
 		CallbackInfo callback) {
 		Mc263Cosmetics.extract(player, partialTick);
+	}
+
+	/** Your gloves on your first-person arm, right after Minecraft drew it (so only while it shows: CosmeticsLayer.submitHand). */
+	@Inject(method = "renderHand", at = @At("TAIL"))
+	private void flint$handGloves(PoseStack poseStack, MultiBufferSource buffers, int light, AbstractClientPlayer player, ModelPart arm, ModelPart sleeve,
+		CallbackInfo callback) {
+		CosmeticsLayer.submitHand(poseStack, new SubmitNodeCollector(buffers), light, arm, arm == getModel().rightArm);
 	}
 }

@@ -8,6 +8,7 @@ import type { CapeAnimation } from "./capeAnimation.ts";
 import { STORE_SLOTS, slotOf, type StoreSlot } from "./cosmeticTypes.ts";
 import { number } from "./format.ts";
 import { formatLocale, t } from "./i18n.ts";
+import { numberFormat } from "./intlCache.ts";
 
 // The kinds, slots and their names live in lib/cosmeticTypes.ts (one place, so a Store rename is a one-line change).
 export { SLOT_LABELS, STORE_SLOTS, type StoreSlot } from "./cosmeticTypes.ts";
@@ -41,7 +42,94 @@ export type StoreAsset = {
   hasTexture?: boolean;
 };
 
-export type StoreItem = {
+/** A cosmetic the Store's public catalog lists for sale (`store_shop`, src-tauri/src/store/shop.rs). */
+export type StoreShopItem = {
+  cosmeticId: string;
+  slug: string;
+  kind: string;
+  slot?: StoreSlot | null;
+  name: string;
+  priceCoins?: number | null;
+  /** The card price in the currency's minor unit (499 is $4.99), with its ISO 4217 currency; none when not sold for money. */
+  directPriceMinor?: number | null;
+  directCurrency?: string | null;
+  asset?: StoreAsset | null;
+} & ShopExtras;
+
+/** Who made a cosmetic (null: Flint's own). */
+export type StoreCreatorRef = { handle: string; displayName: string; avatarUrl?: string | null };
+
+/**
+ * The Store 1.0.5 catalog's additions (FlintQA/release-105/store-api-105.md). An older Store sends none of them: each has
+ * a default (no creator, no sale, nothing flagged), so the page looks the same, only plainer.
+ */
+export type ShopExtras = {
+  description?: string | null;
+  creator?: StoreCreatorRef | null;
+  releasedAt?: string | null;
+  listPriceCoins?: number | null;
+  listDirectPriceMinor?: number | null;
+  markdownPercent?: number;
+  animated?: boolean;
+  hd?: boolean;
+  limitedEdition?: boolean;
+  seasonal?: boolean;
+  seasonLabel?: string | null;
+  tags?: string[];
+  /** The Store collections it belongs to (slugs; `store_shop`'s top-level `collections` names them). */
+  collections?: string[];
+};
+
+/** A creator as `store_creators` lists them (src-tauri/src/store/creators.rs). */
+export type StoreCreator = {
+  handle: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  accent?: string | null;
+  bio?: string | null;
+  links: { url: string; label: string }[];
+  itemCount: number;
+  previewItems: StoreShopItem[];
+};
+export type StoreCreators = { available: boolean; creators: StoreCreator[] };
+export type StoreCreatorPage = { creator: StoreCreator; cosmetics: StoreShopItem[]; featured: string[]; sections: { title: string; cosmeticIds: string[] }[] };
+/** `store_buy_merit`'s answer (`error`: insufficient_coins, price_changed, already_owned, not_for_sale, signed_out, offline, unavailable, invalid, gift_requires_cart…). */
+export type StoreBuyResult = { ok: boolean; replay: boolean; orderId: string | null; balance: number | null; priceCoins: number | null; error: string | null };
+
+/** A catalog item as the wardrobe shows it: locked, with its prices. */
+export function shopItem(s: StoreShopItem): StoreItem {
+  return {
+    description: s.description ?? null,
+    creator: s.creator ?? null,
+    releasedAt: s.releasedAt ?? null,
+    listPriceCoins: s.listPriceCoins ?? null,
+    listDirectPriceMinor: s.listDirectPriceMinor ?? null,
+    markdownPercent: Math.max(0, Math.min(99, Math.round(s.markdownPercent ?? 0))) || 0,
+    animated: !!s.animated,
+    hd: !!s.hd,
+    limitedEdition: !!s.limitedEdition,
+    seasonal: !!s.seasonal,
+    seasonLabel: s.seasonLabel ?? null,
+    tags: s.tags ?? [],
+    collections: s.collections ?? [],
+    cosmeticId: s.cosmeticId,
+    slug: s.slug,
+    kind: s.kind,
+    slot: s.slot ?? null,
+    name: s.name,
+    test: false,
+    gift: false,
+    asset: s.asset ?? null,
+    listed: true,
+    shop: true,
+    priceCoins: s.priceCoins ?? null,
+    directPriceMinor: s.directPriceMinor ?? null,
+    directCurrency: s.directCurrency ?? null,
+  };
+}
+
+export type StoreItem = ShopExtras & {
   cosmeticId: string;
   slug: string;
   /** The Store's kind (lib/cosmeticTypes.ts `CosmeticKind`), or one a newer Store sends that Flint doesn't know yet. */
@@ -61,12 +149,18 @@ export type StoreItem = {
    * `event`, `first_launch`, `creator`, `test`, `discord_member`, `discord_booster`. Never the catalog's `origin`.
    */
   obtainedVia?: string | null;
+  /** The account's own creation (its creator is linked to this account): shown with no badge at all. */
+  ownCreation?: boolean;
   /** `conditional`: counts only while its requirement holds (a Discord reward). Rust reads every reward as conditional. */
   permanence?: "permanent" | "conditional" | null;
   /** `unavailable`: conditional, and Discord can't be checked right now (still usable during the grace period). */
   state?: "owned" | "eligible" | "unavailable" | null;
-  /** Launcher only: a reward listed in the community catalog, not owned; its art comes from the catalog (lib/community.ts). */
+  /**
+   * Launcher only: not owned, listed by the Store: a reward in the community catalog (its art comes from there,
+   * lib/community.ts), or with `shop`, a cosmetic for sale in the Store's public catalog (`store_shop`).
+   */
   listed?: boolean;
+  shop?: boolean;
   /** Cosmetics v2 catalog fields, when the Store sends them. `rarity` isn't in the v2 contract yet: sorted by only if sent. */
   priceCoins?: number | null;
   directPriceMinor?: number | null;
@@ -251,10 +345,24 @@ export function reasonText(code: string | null | undefined): string {
 
 /** `499, USD` → `$4.99`; nothing when the Store sent no amount. */
 export function moneyText(amountMinor: number | null | undefined, currency: string | null | undefined): string {
-  if (typeof amountMinor !== "number" || !currency) return "";
+  if (typeof amountMinor !== "number" || !Number.isFinite(amountMinor) || !currency) return "";
   try {
-    return new Intl.NumberFormat(formatLocale(), { style: "currency", currency }).format(amountMinor / 100);
+    const format = numberFormat(formatLocale(), { style: "currency", currency });
+    // Minor units follow the currency: cents for USD, none for JPY, thousandths for KWD.
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+    return format.format(amountMinor / 10 ** digits);
   } catch {
     return `${(amountMinor / 100).toFixed(2)} ${currency}`;
   }
+}
+
+/**
+ * A locked item's prices, as the wardrobe shows them: "$4.99 · 1,615 Merits" (the card price in the player's language and
+ * the item's currency, then Merit); either alone when it has only that one; null when the Store gives it no price.
+ */
+export function priceText(item: Pick<StoreItem, "priceCoins" | "directPriceMinor" | "directCurrency">): string | null {
+  const money = moneyText(item.directPriceMinor, item.directCurrency);
+  const merit = typeof item.priceCoins === "number" && item.priceCoins >= 0 ? meritText(item.priceCoins) : null;
+  const parts = [money, merit].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
 }

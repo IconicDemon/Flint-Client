@@ -80,7 +80,7 @@ class ControlSettingsTest {
 		settings.setFavorite("armor", true);
 		settings.recordChange("cps");
 		settings.recordChange("ping");
-		settings.setHintShown(true);
+		settings.setOnboarding(2, true);
 		settings.setActiveLayout("pvp-2");
 		assertTrue(settings.dirty());
 		assertTrue(settings.save());
@@ -98,6 +98,8 @@ class ControlSettingsTest {
 		assertEquals(List.of("fps", "armor"), read.favorites());
 		assertEquals(List.of("ping", "cps"), read.recents());
 		assertTrue(read.hintShown());
+		assertEquals(2, read.hintShows());
+		assertTrue(read.menuOpened());
 		assertEquals("pvp-2", read.activeLayout());
 
 		JsonObject json = saved();
@@ -112,6 +114,8 @@ class ControlSettingsTest {
 	void gameOptionsRoundTripAndAreWrittenOnlyOnceChanged() throws IOException {
 		ControlSettings settings = settings();
 		assertFalse(settings.gameBool(GameOptions.NO_HOTBAR_LOOPING));
+		assertFalse(settings.gameBool(GameOptions.SMOOTH_SHARING),
+			"Smooth screen sharing is off by default: Flint never lowers the game's own GPU priority (and its FPS) unless the player turns it on");
 		assertEquals(30, settings.gameInt(GameOptions.INACTIVE_FPS));
 		assertTrue(settings.save());
 		assertFalse(Files.exists(file()), "nothing changed: nothing written");
@@ -132,6 +136,43 @@ class ControlSettingsTest {
 		assertFalse(read.gameBool(GameOptions.CLOCK_24H), "untouched options keep their defaults (a 12-hour menu clock)");
 		assertEquals(120, saved().getAsJsonObject("game").get("inactiveFps").getAsInt());
 		assertThrows(IllegalArgumentException.class, () -> read.game(ControlSettings.SOUNDS), "not a game option");
+	}
+
+	@Test
+	void messageNotificationsAreOffForANewPlayerAndFriendRequestsOn() {
+		ControlSettings settings = settings();
+		assertFalse(settings.gameBool(GameOptions.FRIEND_MESSAGE_NOTICES), "messages: off by default (owner, 1.0.5)");
+		assertTrue(settings.gameBool(GameOptions.FRIEND_NOTICES), "friend requests and online: on, as before");
+	}
+
+	@Test
+	void aFileFromBeforeMessageNotificationsGetsTheNewDefaultAndKeepsAnOffChoice() throws IOException {
+		// 1.0.4 wrote every game option once any one changed: friendNotices true there is the old default, not a choice.
+		write("{\"schema\":1,\"game\":{\"friendNotices\":true,\"flintBadge\":false,\"clock12hDefault\":true}}");
+		ControlSettings read = settings();
+		assertFalse(read.gameBool(GameOptions.FRIEND_MESSAGE_NOTICES), "the new default: off");
+		assertTrue(read.gameBool(GameOptions.FRIEND_NOTICES));
+		assertFalse(read.gameBool(GameOptions.FLINT_BADGE), "other choices untouched");
+
+		// A player who had turned Friends notifications off keeps every Friends card off.
+		write("{\"schema\":1,\"game\":{\"friendNotices\":false,\"clock12hDefault\":true}}");
+		read = settings();
+		assertFalse(read.gameBool(GameOptions.FRIEND_NOTICES));
+		assertFalse(read.gameBool(GameOptions.FRIEND_MESSAGE_NOTICES));
+	}
+
+	@Test
+	void turningMessageNotificationsOnIsKept() throws IOException {
+		ControlSettings settings = settings();
+		assertTrue(settings.setGame(GameOptions.FRIEND_MESSAGE_NOTICES, true));
+		assertTrue(settings.save());
+		assertTrue(saved().getAsJsonObject("game").get("friendMessageNotices").getAsBoolean());
+		ControlSettings read = settings();
+		assertTrue(read.gameBool(GameOptions.FRIEND_MESSAGE_NOTICES), "on stays on");
+		assertTrue(read.gameBool(GameOptions.FRIEND_NOTICES));
+		assertTrue(read.setGame(GameOptions.FRIEND_MESSAGE_NOTICES, false));
+		assertTrue(read.save());
+		assertFalse(settings().gameBool(GameOptions.FRIEND_MESSAGE_NOTICES), "and off again");
 	}
 
 	@Test
@@ -196,6 +237,33 @@ class ControlSettingsTest {
 			+ "using defaults.", settings.notice());
 		assertTrue(Files.exists(file().resolveSibling("control-center.damaged-20261015-101500.json")));
 		assertFalse(settings.readOnly());
+		assertEquals("Flint's settings file was damaged · A copy was kept; settings are back to defaults", settings.damageToast());
+	}
+
+	@Test
+	void aFileCutShortKeepsEverySettingThatIsWhole() throws IOException {
+		String whole = "{\"schema\": 1, \"sounds\": {\"enabled\": false, \"volume\": 0.25}, \"accessibility\": {\"highContrast\": true}, "
+			+ "\"library\": {\"favorites\": [\"fps\", \"zoom\"]}, \"motion\": {\"animations\": false, \"transitionBlur\": 0.6";
+		write(whole);
+		ControlSettings settings = settings();
+		assertFalse(settings.soundsEnabled());
+		assertEquals(25, settings.soundVolumePercent());
+		assertTrue(settings.highContrast());
+		assertTrue(settings.isFavorite("fps") && settings.isFavorite("zoom"));
+		assertEquals("control-center.json was damaged. Flint saved a copy as control-center.damaged-20261015-101500.json and kept the "
+			+ "settings it could read.", settings.notice());
+		assertEquals("Flint's settings file was damaged · A copy was kept; every setting it could read is back", settings.damageToast());
+		assertFalse(settings.dirty(), "nothing is written until something changes");
+		assertEquals(whole, Files.readString(file()), "the original stays until a deliberate save");
+		assertEquals(whole, Files.readString(file().resolveSibling("control-center.damaged-20261015-101500.json")));
+	}
+
+	@Test
+	void aValueCutShortIsNotTakenAsAnotherValue() throws IOException {
+		write("{\"schema\": 1, \"accessibility\": {\"highContrast\": true}, \"sounds\": {\"volume\": 0");
+		ControlSettings settings = settings();
+		assertTrue(settings.highContrast());
+		assertEquals(60, settings.soundVolumePercent(), "0.6 cut to 0 isn't read as silence");
 	}
 
 	@Test
@@ -245,11 +313,11 @@ class ControlSettingsTest {
 		byte[] latin1 = "{\"schema\": 1, \"note\": \"Café\", \"sounds\": {\"enabled\": false}}".getBytes(StandardCharsets.ISO_8859_1);
 		Files.write(file(), latin1);
 		ControlSettings settings = settings();
-		assertDefaults(settings);
+		assertFalse(settings.soundsEnabled(), "read as Latin-1, every setting in it is kept");
 		assertFalse(settings.readOnly(), "not stuck read-only");
-		assertEquals("control-center.json couldn't be read. Flint saved a copy as control-center.damaged-20261015-101500.json and is "
-			+ "using defaults.", settings.notice());
-		settings.setHintShown(true);
+		assertEquals("control-center.json was damaged. Flint saved a copy as control-center.damaged-20261015-101500.json and kept the "
+			+ "settings it could read.", settings.notice());
+		settings.setOnboarding(2, true);
 		assertTrue(settings.save(), "the hint being shown is remembered");
 		assertTrue(settings().hintShown());
 		assertNull(settings.notice());

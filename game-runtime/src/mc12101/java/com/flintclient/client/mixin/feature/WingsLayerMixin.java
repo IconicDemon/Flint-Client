@@ -52,6 +52,13 @@ abstract class WingsLayerMixin {
 	@Inject(method = RENDER, at = @At("HEAD"))
 	private void flint$capeWingsBegin(PoseStack poseStack, MultiBufferSource buffers, int light, LivingEntity entity, float limbSwing,
 		float limbSwingAmount, float partialTick, float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo callback) {
+		if (flint$capeWings) {
+			// The last draw threw before its end: the shared model goes back to Minecraft's wings first (a "finally" for it), so the
+			// next elytra (another player's) never draws with the cape-wings shape.
+			flint$capeWings = false;
+			ElytraModelWingsAccessor wings = (ElytraModelWingsAccessor) elytraModel;
+			Mc263CapeElytra.setup(wings.flint$leftWing(), wings.flint$rightWing(), false);
+		}
 		boolean on = false;
 		try {
 			on = capeWings(entity);

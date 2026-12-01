@@ -25,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aotPlan, buildCache } from "./aot_cache.mjs";
+import { attestEnv } from "./tools/attest.mjs";
 import { cachedJavaRuntime, fetchBytes, download, resolve, rulesAllow, mavenPath, libraryKey, sha1Matches, sha1Of } from "./mc_cache.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -273,7 +274,9 @@ function argv(game, natives, out, script, args, files) {
 	const { vanilla, fabric } = files;
 	const jvm = ["-Xmx2G", "-Xms512M", `-Djava.library.path=${natives}`, "-Dminecraft.launcher.brand=flint-qa", ...(fabric.arguments?.jvm ?? []),
 		...(process.env.FLINTQA_JVM ? process.env.FLINTQA_JVM.split(" ").filter(Boolean) : []),
-		`-Dflintqa.script=${script}`, `-Dflintqa.out=${out}`, "-cp", files.jars.join(";")];
+		`-Dflintqa.script=${script}`, `-Dflintqa.out=${out}`,
+		// FLINTQA_CP: extra jars on the class path (the launcher-provisioned Recap encoder, say), ";"-separated (as run_qa_windows.mjs).
+		"-cp", [...files.jars, ...(process.env.FLINTQA_CP ? process.env.FLINTQA_CP.split(";").filter(Boolean) : [])].join(";")];
 	const game_ = ["--username", "FlintQA", "--version", fabric.id, "--gameDir", game, "--assetsDir", files.assetsDir,
 		"--assetIndex", vanilla.assetIndex.id, "--uuid", "f1e7a00000004000800000000000f1a7", "--accessToken", "0", "--userProperties", "{}",
 		"--userType", "legacy"];
@@ -311,7 +314,9 @@ async function main() {
 	process.on("exit", releaseLock);
 	const logFd = fs.openSync(logPath, "w");
 	log(`launching ${run} in ${game}`);
-	const proc = spawn(java, javaArgs, { cwd: game, stdio: ["ignore", logFd, logFd], windowsHide: false });
+	// A genuine Flint launch (signed right after the lock: a signature is only accepted for 10 minutes); FLINTQA_ATTEST=off: foreign.
+	const env = attestEnv(game, "1.8.9");
+	const proc = spawn(java, javaArgs, { cwd: game, env, stdio: ["ignore", logFd, logFd], windowsHide: false });
 	let exited = null;
 	proc.on("exit", (code) => (exited = code));
 	// FLINTQA_PRIORITY=idle: a standby game's priority, below normal as the launcher now starts one (swap.rs; idle starved it).

@@ -33,6 +33,8 @@ type Db = {
 };
 const blank = (): Db => ({ settings: {}, onboarding: { completed: false }, accounts: [], active: null, profiles: [], selected: null, mods: {} });
 let db: Db = params.has("reset") ? blank() : { ...blank(), ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+/** A modpack's icon in the browser preview: Fabulously Optimized's, as Modrinth serves it. */
+const MOCK_PACK_ICON = "https://cdn.modrinth.com/data/1KVo5zza/d8152911f8fd5d7e9a8c499fe89045af81fe816e_96.webp";
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 if (params.has("reset")) save();
 // `?demo`: a signed-in player with a 26.2 profile that has logs and a crash report (to look at pages without clicking
@@ -41,10 +43,20 @@ if (params.has("demo")) {
   const player = { uuid: "069a79f444e94726a5befca90e38aaf5", username: "IconicDemon", addedAt: Date.now() / 1000 };
   db = { ...blank(), onboarding: { completed: true }, accounts: [player as Account], active: player.uuid, selected: "demo262",
     profiles: [
-      { id: "demo262", name: "Minecraft 26.2", gameVersion: "26.2", loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true } as Profile,
+      { id: "demo262", name: "Minecraft 26.2", gameVersion: "26.2", loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true, lastPlayed: Date.now() / 1000 - 7200, playSeconds: 15 * 3600 + 1200 } as Profile,
       { id: "demoiconic", name: "Iconic", gameVersion: "26.3", loader: "fabric", loaderVersion: "0.19.5", createdAt: Date.now() / 1000 - 86_400 * 3, installed: true, origin: { launcher: "modrinth", key: importKey("modrinth", "Iconic"), importedAt: Date.now() / 1000 - 86_400 * 3 } } as Profile,
     ],
     mods: { demo262: demoContent() } };
+  // `?demo&owner`: the owner's 1.21.11 profile on Fabric Loader 0.19.2, selected (Repair and the loader picker; with ?fail=loader its start fails).
+  if (params.has("owner")) {
+    db.profiles = [{ id: "owner12111", name: "PvP 1.21.11", gameVersion: "1.21.11", loader: "fabric", loaderVersion: "0.19.2", createdAt: Date.now() / 1000, installed: true } as Profile, ...db.profiles];
+    db.selected = "owner12111";
+  }
+  if (params.get("theme")) db.settings = { ...db.settings, theme: params.get("theme") };
+  // `?demo&argentum`: a Fabric 1.8.9 profile (Ornithe), for the Content tab's Argentum renderer switch.
+  if (params.has("argentum")) {
+    db.profiles = [...db.profiles, { id: "demo189", name: "PvP 1.8.9", gameVersion: "1.8.9", loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true } as Profile];
+  }
   // `?demo&rail`: six profiles (three pinned) and the sidebar's profile list open, to look at the rail.
   if (params.has("rail")) {
     const now = Date.now() / 1000;
@@ -52,6 +64,11 @@ if (params.has("demo")) {
       (name, i) => ({ id: `rail${i}`, name, gameVersion: i % 2 ? "26.2" : "1.21.11", loader: "fabric", loaderVersion: "0.19.5", createdAt: now - 86_400 * (i + 4), installed: true, ...(i < 3 ? { pinnedAt: now - i } : {}) }) as Profile,
     );
     db.profiles = [...db.profiles, ...more];
+    // `?demo&rail&icons`: drawn icons on the profiles (to look at the icons and tiles in the rail and the header).
+    if (params.has("icons")) {
+      const looks: [string, string][] = [["flame", "ember"], ["dragon", "aurora"], ["bolt", "nebula"], ["crown", "sunset"], ["planet", "lagoon"], ["skull", "night"]];
+      db.profiles = db.profiles.map((p, i) => ({ ...p, icon: { kind: "glyph", name: looks[i % looks.length][0], color: looks[i % looks.length][1] }, ...(i < 4 ? { pinnedAt: now - i } : { pinnedAt: null }) }));
+    }
     db.settings = { ...db.settings, sidebarProfilesOpen: true };
   }
   // `?demo&alt`: a second account (Kestrel) to switch to, with no Minecraft cape and no Store sign-in.
@@ -63,20 +80,20 @@ if (params.has("demo")) {
   }
 }
 // `?demo&capes`: Cosmetica (it shows capes of its own) is on in the 26.2 profile, so wearing a Flint cape on the Store
-// page (`&store=in`) says it can hide the cape there; the Capes mod beside it doesn't count (Flint decides after it). `&capes=2`: Essential is on in Iconic too, beside a switched-off MinecraftCapes
-// (which doesn't count). The mock's `modId` stands in for the jar's fabric.mod.json id (src-tauri/src/capemods.rs).
+// page (`&store=in`) says it can hide the cape there; the Capes mod beside it doesn't count (Flint decides after it). `&capes=2`: MoreCosmetics is on in Iconic too,
+// beside Essential (Flint's cosmetics win over it, so it doesn't count) and a switched-off MinecraftCapes (which doesn't count). The mock's `modId` stands in for the jar's fabric.mod.json id (src-tauri/src/capemods.rs).
 if (params.has("demo") && params.has("capes")) {
   const mod = (title: string, fileName: string, modId: string, enabled = true) => ({
     kind: "mod", title, projectId: `mock-${modId}`, fileName, versionNumber: "1.0.0", versionId: `v-${modId}`, iconUrl: null, source: "manual", size: 90_000, enabled, missing: false, tracked: false, identified: true, requires: [], modId,
   });
   db.mods.demo262 = [...(db.mods.demo262 ?? []), mod("Cosmetica", "cosmetica-26.2.jar", "cosmetica"), mod("Capes", "capes-1.5.11+26.2.jar", "capes")];
   if (params.get("capes") === "2") {
-    db.mods.demoiconic = [mod("Essential", "Essential (fabric_26.3).jar", "essential-container"), mod("MinecraftCapes", "minecraftcapes-fabric-26.3-1.1.0.jar", "minecraftcapes", false)];
+    db.mods.demoiconic = [mod("MoreCosmetics", "morecosmetics-26.3.jar", "morecosmetics"), mod("Essential", "Essential (fabric_26.3).jar", "essential-container"), mod("MinecraftCapes", "minecraftcapes-fabric-26.3-1.1.0.jar", "minecraftcapes", false)];
     db.profiles = db.profiles.map((p) => (p.id === "demoiconic" ? { ...p, lastPlayed: Date.now() / 1000 - 3600 } : p));
   }
 }
 /** The mock's cape mods by id (the real list: src-tauri/src/capemods.rs `CAPE_MODS`). */
-const MOCK_CAPE_MODS: Record<string, string> = { cosmetica: "Cosmetica", "essential-container": "Essential", minecraftcapes: "MinecraftCapes" };
+const MOCK_CAPE_MODS: Record<string, string> = { cosmetica: "Cosmetica", morecosmetics: "MoreCosmetics", minecraftcapes: "MinecraftCapes" };
 /** `cape_mod_conflicts` over the mock's profiles: Fabric ones, the selected first, then the latest played. */
 function capeModConflicts() {
   const order = [...db.profiles].filter((p) => p.loader === "fabric").sort((a, b) => Number(b.id === db.selected) - Number(a.id === db.selected) || (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0));
@@ -237,7 +254,11 @@ function syncOverview() {
     lastSync: enabled && mode !== "waiting" && profiles[0] ? { at: Date.now() / 1000 - 600, profile: profiles[0].id } : undefined,
   };
 }
-const JAVA_PLAN = ["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
+/** Profiles with the 1.8.9 Argentum renderer on (content.rs enhanced_rendering). */
+const argentumOn = new Set<string>();
+/** Profiles with Resource pack features on (content/packfeatures.rs pack_features). */
+const packFeaturesOn = new Set<string>();
+const JAVA_PLAN =["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
   const own = version.startsWith("26.") ? { component: "java-runtime-epsilon", major: 25, minimum: 25 } : version === "1.8.9" ? { component: "jre-legacy", major: 8, minimum: 8 } : version.startsWith("1.19") ? { component: "java-runtime-gamma", major: 17, minimum: 17 } : { component: "java-runtime-delta", major: 21, minimum: 21 };
   const withMenu = version.startsWith("26.") || version.startsWith("1.19") ? own : { component: "java-runtime-epsilon", major: 25, minimum: 21, fallback: 21 };
   return { version, withMenu, withoutMenu: own };
@@ -707,6 +728,13 @@ function importStart(request: { launcher: string; folder?: string | null; keys: 
 async function launchMock(id: string) {
   const p = db.profiles.find((x) => x.id === id);
   if (!p?.installed) await install(id);
+  // `?fail=loader`: the owner's case, a 1.21.11 profile on Fabric Loader 0.19.2 that Flint's runtime refuses (Repair fixes it).
+  if (fail === "loader" && (p?.loaderVersion ?? "0.19.2") !== "0.19.5") {
+    setState({ profileId: id, state: "launching", label: "Starting Minecraft" });
+    await sleep(700);
+    setState({ profileId: id, state: "error", message: "Fabric couldn't start this profile: Flint Client requires version 0.19.5 or later of fabricloader, but only the wrong version is present: 0.19.2." } as ProfileState);
+    return;
+  }
   setState({ profileId: id, state: "launching", label: "Starting Minecraft" });
   await sleep(900);
   setState({ profileId: id, state: "running" });
@@ -719,14 +747,51 @@ const cfMock = curseforgeMock(params);
 const showcaseMock = createShowcaseMock(params);
 const partnersMock = createPartnersMock(params, () => db.profiles, () => Object.values(states).filter((s) => s.state === "running").map((s) => s.profileId), launchMock);
 
+// Files dropped from the file manager, in the browser preview: `window.flintMockDrop("over" | "drop" | "leave", paths)`.
+(window as unknown as { flintMockDrop: (type: string, paths?: string[]) => void }).flintMockDrop = (type, paths = []) => emit("file-drop", { type, paths });
+
+/** The player's own jars in the browser preview (custommods.rs): what the real check says for these test files. */
+function mockAddFiles(profileId: string, paths: string[]) {
+  const profile = db.profiles.find((p) => p.id === profileId);
+  const game = profile?.gameVersion ?? "26.3";
+  const results = paths.map((source) => {
+    const fileName = source.split(/[\\/]/).pop() ?? source;
+    const lower = fileName.toLowerCase();
+    if (!lower.endsWith(".jar")) return { source, status: "refused", reason: "Only Fabric mod .jar files can be added here.", notes: [] };
+    if (lower.includes("quilt")) return { source, status: "refused", reason: "It's a Quilt-only mod (quilt.mod.json, no fabric.mod.json). Fabric can't load it: look for its Fabric build.", notes: [] };
+    if (lower.includes("forge")) return { source, status: "refused", reason: "It's a Forge mod. Flint runs Fabric, which can't load Forge mods: look for its Fabric build.", notes: [] };
+    if (lower.includes("broken")) return { source, status: "refused", reason: "It isn't a readable .jar file. It may be damaged or not fully downloaded: download it again.", notes: [] };
+    if (lower.includes("library")) return { source, status: "refused", reason: "It isn't a Fabric mod (it has no fabric.mod.json). It may be a library another mod bundles, or a tool that isn't a mod.", notes: [] };
+    const old = lower.includes("1.20.1") || (lower.includes("1.12.0") && game !== "1.21.3");
+    const name = lower.includes("baritone") ? "Baritone" : lower.includes("odd") ? "R8 Odd GitHub Build" : lower.includes("hello") ? "R8 Hello Custom Mod" : fileName.replace(/\.jar$/i, "");
+    const version = lower.includes("odd") ? "2.3.4-beta.1+build.77" : (fileName.match(/(\d+\.\d+(\.\d+)?)/)?.[1] ?? "1.0.0");
+    const issue = old ? `Made for Minecraft ${lower.includes("1.20.1") ? "1.20.1 or a compatible newer one" : "1.21.2 or 1.21.3"}, and this profile is Minecraft ${game}.` : null;
+    db.mods[profileId] = [
+      ...(db.mods[profileId] ?? []).filter((m: any) => m.fileName !== fileName),
+      { kind: "mod", title: name, fileName, versionNumber: version, source: "manual", custom: true, issue, identified: false, tracked: false, enabled: !old, missing: false, requires: [], size: 48_000, modified: Date.now() / 1000 },
+    ];
+    return { source, fileName, name, version, status: old ? "off" : "added", reason: issue ? `${issue} It's in the profile switched off; switch it on if you know it works.` : null, notes: [] };
+  });
+  save();
+  return { results, loader: null, installed: [], missing: [], restart: false };
+}
+
+/**
+ * `?net`: answers that go over the network in the real app (Mojang, Modrinth, the Store, Friends) take as long as they
+ * typically do from home (`?net=ms` sets that, default 450 ms); local ones (files, settings) 15 ms. For measuring what a
+ * page shows while it waits (the R13 "snappy" sweep), not for looking at pages.
+ */
+const NET_MS = params.has("net") ? Number(params.get("net")) || 450 : 0;
+const NETWORK = /^(skin_profile|library_search|curseforge_search|project_|store_|social_|partners_|showcase_|badge_|news|content_updates|check_updates|modrinth)/;
+
 export async function invoke(cmd: string, args: Record<string, any> = {}): Promise<unknown> {
-  await sleep(40);
+  await sleep(NET_MS ? (NETWORK.test(cmd) ? NET_MS : 15) : 40);
   if (cmd.startsWith("social_")) return socialMock(cmd, args);
   if (cmd.startsWith("partners_")) return partnersMock(cmd, args);
   if (cmd.startsWith("showcase_")) return showcaseMock(cmd, args);
   switch (cmd) {
     case "app_info":
-      return { version: appPackage.version, build: null, commit: null, platform: params.get("platform") ?? "macos", arch: "aarch64", dataDir: "~/Library/Application Support/Flint Client", qa: params.has("qa"), forceOnboarding: params.has("onboarding"), gatewayConfigured: fail !== "ai", discordUrl: "https://discord.gg/flintclient", qaStartPage: params.get("page") ?? undefined };
+      return { version: appPackage.version, build: null, commit: null, platform: params.get("platform") ?? "macos", arch: "aarch64", dataDir: "~/Library/Application Support/Flint Client", qa: params.has("qa"), forceOnboarding: params.has("onboarding"), gatewayConfigured: fail !== "ai", discordUrl: "https://discord.gg/flintclient", qaStartPage: params.get("page") ?? undefined, perfRun: params.get("perfRun") ?? undefined };
     case "settings_get":
       return db.settings;
     case "settings_set":
@@ -759,6 +824,8 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       save();
       return qa;
     }
+    case "auth_status":
+      return { state: "ok", username: db.accounts.find((a: { uuid: string }) => a.uuid === db.active)?.username };
     case "accounts_list":
       return { active: db.active, accounts: db.accounts };
     case "accounts_set_active":
@@ -773,11 +840,11 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "skin_texture": {
       const applied = appliedSkin(args.uuid);
       if (applied) return { ...applied, capeUrl: null };
-      if (demoSkin(args.uuid)) return { dataUrl: demoSkin(args.uuid), model: "classic", capeUrl: null };
-      if (communitySkin(args.uuid)) return { dataUrl: communitySkin(args.uuid), model: "classic", capeUrl: null };
+      if (demoSkin(args.uuid)) return { dataUrl: demoSkin(args.uuid), model: params.has("slim") ? "slim" : "classic", capeUrl: null };
+      if (communitySkin(args.uuid)) return { dataUrl: communitySkin(args.uuid), model: params.has("slim") ? "slim" : "classic", capeUrl: null };
       // The Minecraft cape Mojang has active for the demo account (Skins → Capes), as Flint caches it with the skin.
       const active = CAPE_COLORS.find(([id]) => id === capeActive);
-      return args.uuid === NOTCH.uuid ? { dataUrl: await skinData(), model: "classic", capeUrl: active ? capeArt(active[2]) : null } : { dataUrl: null, model: "classic" };
+      return args.uuid === NOTCH.uuid ? { dataUrl: await skinData(), model: params.has("slim") ? "slim" : "classic", capeUrl: active ? capeArt(active[2]) : null } : { dataUrl: null, model: params.has("slim") ? "slim" : "classic" };
     }
     case "profiles_list":
       return { selected: db.selected, profiles: db.profiles };
@@ -792,10 +859,95 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, name: args.name } : p));
       save();
       return db.profiles.find((p) => p.id === args.id);
+    case "enhanced_rendering": {
+      // content.rs: the Argentum renderer, on Fabric 1.8.9 profiles only (here: on while the mock says so).
+      const p = db.profiles.find((x) => x.id === args.profileId);
+      const available = p?.gameVersion === "1.8.9" && p?.loader === "fabric" && params.get("platform") === "windows";
+      return { available, on: available && argentumOn.has(args.profileId as string) };
+    }
+    case "set_enhanced_rendering":
+      await sleep(400);
+      if (args.on) argentumOn.add(args.profileId as string);
+      else argentumOn.delete(args.profileId as string);
+      return null;
+    case "pack_features": {
+      // content/packfeatures.rs: Fabric profiles on 1.19 and newer (not 1.8.9).
+      const p = db.profiles.find((x) => x.id === args.profileId);
+      const available = p?.loader === "fabric" && p?.gameVersion !== "1.8.9";
+      return { available, on: available && packFeaturesOn.has(args.profileId as string) };
+    }
+    case "set_pack_features":
+      await sleep(400);
+      if (args.on) packFeaturesOn.add(args.profileId as string);
+      else packFeaturesOn.delete(args.profileId as string);
+      return null;
     case "profiles_set_memory":
       db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, memoryMb: args.memoryMb ?? null } : p));
       save();
       return db.profiles.find((p) => p.id === args.id);
+    case "profile_loader_versions": {
+      // Fabric's meta for the profile's version (cut to recent versions), checked against Flint's runtime minimum
+      // (>=0.19.5 on 1.19+ lines, >=0.20.1 on 1.8.9) as loader.rs does.
+      await sleep(250);
+      const p = db.profiles.find((x) => x.id === args.id);
+      const min = p?.gameVersion === "1.8.9" ? "0.20.1" : "0.19.5";
+      const list: [string, boolean][] = [["0.20.2-beta.1", false], ["0.20.1", true], ["0.20.0", true], ["0.19.5", true], ["0.19.4", true], ["0.19.3", true], ["0.19.2", true], ["0.18.4", true], ["0.17.3", true], ["0.16.14", true]];
+      const cmp = (a: string, b: string) => {
+        const x = a.split(/[.-]/).map(Number), y = b.split(/[.-]/).map(Number);
+        for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+        return 0;
+      };
+      const current = p?.loaderVersion ?? "0.19.2";
+      let recommended = false;
+      const versions = list.map(([version, stable]) => {
+        const allowed = cmp(version, min) >= 0;
+        const rec = allowed && stable && !recommended;
+        if (rec) recommended = true;
+        return { version, stable, allowed, reason: allowed ? undefined : `Flint Client needs ${min} or newer`, recommended: rec, current: version === current };
+      });
+      return { loader: p?.gameVersion === "1.8.9" ? "Ornithe (Fabric for 1.8.9)" : "Fabric", current, versions, running: false };
+    }
+    case "profile_repair": {
+      // As repair.rs answers: its steps, then what it changed. `?repair=none` is a failure the rules can't read.
+      for (const step of ["read", "check", "fix", "verify"]) {
+        emit("repair-step", { profileId: args.id, step });
+        await sleep(step === "fix" ? 900 : 350);
+      }
+      const p = db.profiles.find((x) => x.id === args.id);
+      if (params.get("repair") === "none")
+        return { fixed: [], remaining: [], logSays: "Minecraft crashed: Rendering overlay (exit code -1).", logFile: { folder: "logs", name: "flint-launch.log" }, details: "" };
+      const from = p?.loaderVersion ?? "0.19.2";
+      db.profiles = db.profiles.map((x) => (x.id === args.id ? { ...x, loaderVersion: "0.19.5" } : x));
+      save();
+      setState({ profileId: args.id, state: "ready" });
+      return {
+        fixed: [
+          { kind: "loader", name: "Fabric Loader", from, to: "0.19.5", reason: "Flint Client needs 0.19.5 or newer", undo: { kind: "loader", version: from } },
+          ...(params.get("repair") === "more"
+            ? [
+                { kind: "installed", name: "Fabric API", reason: "needed by AppleSkin", undo: null },
+                { kind: "disabled", name: "Old HUD", reason: "made for Minecraft 1.20 or 1.20.1, and no build of it for Minecraft 1.21.11 was found", undo: { kind: "enable", file: "oldhud-1.0.jar" } },
+              ]
+            : []),
+        ],
+        remaining: [],
+        logSays: null,
+        logFile: { folder: "logs", name: "flint-launch.log" },
+        details: "",
+      };
+    }
+    case "profile_repair_undo":
+      await sleep(300);
+      if (args.undo?.kind === "loader") db.profiles = db.profiles.map((x) => (x.id === args.id ? { ...x, loaderVersion: args.undo.version } : x));
+      save();
+      return;
+    case "profile_set_loader": {
+      await sleep(600);
+      const before = db.profiles.find((p) => p.id === args.id);
+      db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, loaderVersion: args.version } : p));
+      save();
+      return { previous: before?.loaderVersion ?? null, version: args.version, nextLaunch: false };
+    }
     case "profiles_set_icon":
       db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, icon: args.icon ?? null } : p));
       save();
@@ -805,11 +957,26 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       save();
       return db.profiles.find((p) => p.id === args.id);
     case "profiles_choose_icon_picture":
-    case "profiles_icon_picture":
       return null;
+    case "profiles_icon_picture": {
+      const p = db.profiles.find((x) => x.id === args.id);
+      const url = p?.icon?.kind === "image" ? p.modpack?.iconUrl : null;
+      if (!url) return null;
+      try {
+        const blob = await (await fetch(url)).blob();
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        return null;
+      }
+    }
     case "profile_icon_textures":
       // The browser preview has no Minecraft to read pictures from.
-      return { groups: [], icons: [], colors: ["ember", "amber", "crimson", "rose", "violet", "ocean", "teal", "emerald", "slate", "night"], textures: {} };
+      return { groups: [], icons: [], colors: ["ember", "amber", "crimson", "rose", "violet", "ocean", "teal", "emerald", "slate", "night", "aurora", "sunset", "lagoon", "nebula", "frost", "lava"], textures: {} };
     case "profiles_select":
       db.selected = args.id;
       return save();
@@ -846,7 +1013,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       const q = p.query.toLowerCase();
       const hits = pool
         .filter(([, , title]) => !q || title.toLowerCase().includes(q))
-        .map(([projectId, slug, title, description], i) => ({ projectId, slug, title, description, iconUrl: null, author: "dev", downloads: 9_000_000 - i * 1_200_000, follows: 30_000 - i * 3000, categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
+        .map(([projectId, slug, title, description], i) => ({ projectId, slug, title, description, iconUrl: p.kind === "modpack" ? MOCK_PACK_ICON : null, author: "dev", downloads: 9_000_000 - i * 1_200_000, follows: 30_000 - i * 3000, categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
       return { hits, offset: p.offset, limit: p.limit, total: hits.length, stale: false, staging: true, rateLimit: { limit: 300, remaining: 297, resetIn: 42 } };
     }
     case "curseforge_search":
@@ -922,13 +1089,37 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       await run();
       return { installed: items.map((i) => i.versionId), failed: [] };
     }
-    case "modpack_install":
-      return "job-modpack";
+    case "modpack_install": {
+      // The backend's modpack.rs: a new profile with the pack's own icon (here read back from the pack's icon address).
+      const jobId = `job-modpack-${Date.now().toString(36)}`;
+      const packTitle = String(args.title ?? "Modpack").replace(/^Installing /, "");
+      const job: any = { id: jobId, kind: "modpack", profileId: null, title: args.title ?? "Installing a modpack", state: "running", stage: "Downloading pack files", bytesDone: 0, bytesTotal: null, itemsDone: 0, itemsTotal: 3, createdAt: Date.now() / 1000 };
+      jobs.unshift(job);
+      void (async () => {
+        await sleep(600);
+        const id = `pack${Date.now().toString(36)}`;
+        const iconUrl = cfMock.owns(args.projectId) ? null : MOCK_PACK_ICON;
+        const profile = { id, name: (args.name as string | null) ?? packTitle, gameVersion: "26.3", loader: "fabric", loaderVersion: "0.19.5", createdAt: Date.now() / 1000, installed: false, pinnedAt: Math.floor(Date.now() / 1000), modpack: { projectId: args.projectId, versionId: args.versionId ?? "v1", title: packTitle, versionNumber: "6.2.0", iconUrl }, icon: iconUrl ? { kind: "image", file: `${id}-1.png` } : { kind: "glyph", name: "rocket", color: "lagoon" } } as Profile;
+        db.profiles = [...db.profiles, profile];
+        save();
+        job.state = "done";
+        job.profileId = id;
+        job.itemsDone = 3;
+        job.result = { profile, mods: 42 };
+        emit("job", { ...job });
+      })();
+      return jobId;
+    }
     case "content_list": {
       const all = (db.mods[args.profileId] ?? []) as any[];
       const by = (k: string) => all.filter((m) => (m.kind ?? "mod") === k);
       return { profileId: args.profileId, mods: by("mod"), resourcepacks: by("resourcepack"), shaders: by("shader"), datapacks: by("datapack"), worlds: [], running: states[args.profileId]?.state === "running", irisInstalled: false };
     }
+    case "content_pick_mod_files":
+      return ["C:\\Users\\you\\Downloads\\r8-hello-1.0.0.jar"];
+    case "content_add_files":
+      await sleep(500);
+      return mockAddFiles(args.profileId, args.paths);
     case "content_identify":
       return { identified: 0 };
     case "content_set_enabled":
@@ -1014,6 +1205,21 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
         { name: "crash-2026-10-30_17.48.13-client.txt", folder: "crash-reports", kind: "crash", size: 29_000, modified: Date.now() / 1000 - (params.get("demo") === "log" ? 3000 : 300) },
         { name: "latest.log", folder: "logs", kind: "log", size: 29_000, modified: Date.now() / 1000 - 900 },
       ];
+    case "play_sessions": {
+      const now = Math.floor(Date.now() / 1000);
+      return [5, 3, 2, 1, 0].map((daysAgo, i) => ({ profileId: db.profiles[0]?.id ?? "demo", started: now - daysAgo * 86400 - 3600, seconds: 1200 + i * 900 }));
+    }
+    case "profile_screenshots":
+      return [
+        { name: "2026-11-29_21.14.03.png", size: 2_310_000, modified: Math.floor(Date.now() / 1000) - 3600 },
+        { name: "2026-11-27_18.02.41.png", size: 1_980_000, modified: Math.floor(Date.now() / 1000) - 3 * 86400 },
+      ];
+    case "profile_screenshot_picture":
+      throw new Error("No preview in the browser preview.");
+    case "profile_screenshot_open":
+      return;
+    case "profile_log_share":
+      return { url: "https://mclo.gs/demo123", shortened: false };
     case "profile_log_read":
       return String(args.name).startsWith("crash-") ? DEMO_CRASH : DEMO_LOG;
     case "jobs_list":
@@ -1274,17 +1480,29 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "store_changes":
     case "store_asset":
     case "store_cape_strip":
+    case "store_shop":
+    case "store_shop_asset":
+    case "store_shop_strip":
     case "store_wallet":
+    case "store_creators":
+    case "store_creator":
+    case "store_home":
+    case "store_buy":
     case "store_orders":
     case "store_approve_link":
     case "store_set_emotes":
     case "store_model_file":
+    case "store_creator_link":
+    case "store_supported_creator":
+    case "store_support_creator":
+    case "store_forget_supported_creator":
     case "badge_list":
     case "badge_set":
       return storeMock(cmd, args);
     // The wardrobe's skin changer: devMockWardrobe.ts (never a real account; Apply is only recorded).
     case "skin_library_list":
     case "skin_library_add":
+    case "skin_library_upload":
     case "skin_library_remove":
     case "skin_library_png":
     case "skin_library_apply":

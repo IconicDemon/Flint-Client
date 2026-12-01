@@ -722,6 +722,26 @@ public final class FlintQa implements ClientModInitializer {
 					fail("no module " + c[1]);
 				} else if (c[0].equals("mod")) {
 					log("mod " + c[1] + " " + c[2] + " -> " + module.getClass().getMethod("setEnabled", boolean.class).invoke(module, c[2].equals("on")));
+				} else if (c[2].equals("place")) {
+					// set MODULE place ANCHOR X Y: where the HUD puts the module (as the HUD editor would), e.g. TOP_LEFT 0 112.
+					Class<?> anchorType = Class.forName("com.flintclient.client.control.hud.Anchor");
+					Class<?> placementType = Class.forName("com.flintclient.client.control.hud.HudPlacement");
+					@SuppressWarnings({"unchecked", "rawtypes"})
+					Object anchor = Enum.valueOf((Class) anchorType, c[3]);
+					Object placement = placementType.getMethod("of", anchorType, float.class, float.class).invoke(null, anchor,
+						Float.parseFloat(c[4]), Float.parseFloat(c[5]));
+					log("place " + c[1] + " -> " + module.getClass().getMethod("setPlacement", placementType).invoke(module, placement));
+				} else if (c[2].startsWith("look.")) {
+					// set MODULE look.FIELD VALUE: the module's own HUD look ("#RRGGBB" for a colour, a number, true/false).
+					Class<?> appearance = Class.forName("com.flintclient.client.control.model.Appearance");
+					Class<?> descriptorType = Class.forName("com.flintclient.client.control.model.SettingDescriptor");
+					Object field = appearance.getMethod("field", String.class).invoke(null, c[2].substring(5));
+					String v = rest(c, 3);
+					Object value = v.startsWith("#") ? (Object) Integer.parseInt(v.substring(1), 16) : v.equals("true") || v.equals("false")
+						? (Object) Boolean.valueOf(v) : (Object) Integer.valueOf(v);
+					Object next = appearance.getMethod("with", descriptorType, Object.class).invoke(module.getClass().getMethod("appearance").invoke(module),
+						field, value);
+					log("set " + c[1] + "/" + c[2] + " " + v + " -> " + module.getClass().getMethod("setAppearance", appearance).invoke(module, next));
 				} else {
 					Object descriptor = module.getClass().getMethod("descriptor").invoke(module);
 					Object setting = descriptor.getClass().getMethod("setting", String.class).invoke(descriptor, c[2]);
@@ -762,9 +782,29 @@ public final class FlintQa implements ClientModInitializer {
 				QaInput.mouseButton(mc, button, c[2].equals("down"));
 				log("stray-mouse " + c[1] + " " + c[2]);
 			}
+			case "hover-guest", "hover-layer" -> {
+				// hover-guest N / hover-layer DX DY: the real pointer (Minecraft's mouse handler position, as the window's cursor callback
+				// sets it) over the shown screen's hosted mod widget N, or over its mod layer DX DY of the layer's units from its anchor;
+				// then "mouse left down" / "mouse left up" press it through Minecraft's own button handler, as a real click.
+				Class<?> host = Class.forName("com.flintclient.client.platform.HostScreen");
+				double[] at = c[0].equals("hover-guest")
+					? (double[]) host.getMethod("qaGuestPoint", int.class).invoke(null, Integer.parseInt(c[1]))
+					: (double[]) host.getMethod("qaLayerPoint", int.class, int.class).invoke(null, Integer.parseInt(c[1]), Integer.parseInt(c[2]));
+				if (at == null) {
+					fail(c[0] + " " + rest(c, 1) + ": nothing there on " + name(screen));
+				} else {
+					double scale = pixelsPerGui(mc);
+					QaNames.field(net.minecraft.client.MouseHandler.class, "xpos").setDouble(mc.mouseHandler, at[0] * scale);
+					QaNames.field(net.minecraft.client.MouseHandler.class, "ypos").setDouble(mc.mouseHandler, at[1] * scale);
+					if (screen != null) {
+						screen.mouseMoved(at[0], at[1]);
+					}
+					log(c[0] + " " + rest(c, 1) + " at " + Math.round(at[0] * 10) / 10.0 + "," + Math.round(at[1] * 10) / 10.0);
+				}
+			}
 			case "hover" -> {
 				// hover X Y: the pointer at GUI coordinates, where Minecraft looks for it (tooltips), without clicking.
-				double scale = mc.getWindow().getGuiScale();
+				double scale = pixelsPerGui(mc);
 				for (String field : new String[] {"xpos", "ypos"}) {
 					Field f = QaNames.field(net.minecraft.client.MouseHandler.class, field);
 					f.setDouble(mc.mouseHandler, Double.parseDouble(field.equals("xpos") ? c[1] : c[2]) * scale);
@@ -788,7 +828,7 @@ public final class FlintQa implements ClientModInitializer {
 					double perUi = (double) found[1] / ((float) n.getMethod("x").invoke(node) + (float) n.getMethod("width").invoke(node) / 2);
 					double x = ((float) n.getMethod("x").invoke(node) + fx * (float) n.getMethod("width").invoke(node)) * perUi;
 					double y = ((float) n.getMethod("y").invoke(node) + fy * (float) n.getMethod("height").invoke(node)) * perUi;
-					double scale = mc.getWindow().getGuiScale();
+					double scale = pixelsPerGui(mc);
 					QaNames.field(net.minecraft.client.MouseHandler.class, "xpos").setDouble(mc.mouseHandler, x * scale);
 					QaNames.field(net.minecraft.client.MouseHandler.class, "ypos").setDouble(mc.mouseHandler, y * scale);
 					screen.mouseMoved(x, y);
@@ -812,7 +852,7 @@ public final class FlintQa implements ClientModInitializer {
 					double k = menuToGui(mc, screen);
 					double x = (found.getX() + found.getWidth() * Double.parseDouble(c[1])) * k;
 					double y = (found.getY() + found.getHeight() / 2.0) * k;
-					double scale = mc.getWindow().getGuiScale();
+					double scale = pixelsPerGui(mc);
 					QaNames.field(net.minecraft.client.MouseHandler.class, "xpos").setDouble(mc.mouseHandler, x * scale);
 					QaNames.field(net.minecraft.client.MouseHandler.class, "ypos").setDouble(mc.mouseHandler, y * scale);
 					screen.mouseMoved(x, y);
@@ -996,6 +1036,8 @@ public final class FlintQa implements ClientModInitializer {
 			}
 			case "sweep" -> {
 				// sweep title|mods [WxH]|pause|rshift|net|summary: the crash sweep (QaSweep), driven by Flint's registries.
+				QaSweep.shooter = n -> Screenshot.grab(out.toFile(), n + ".png", QaGame.mainRenderTarget(mc), 1, m -> {
+				});
 				return QaSweep.step(mc, c, (s, x, y) -> {
 					MouseButtonEvent e = new MouseButtonEvent(x, y, new MouseButtonInfo(QaInput.LEFT, 0));
 					s.mouseMoved(x, y);
@@ -1031,7 +1073,7 @@ public final class FlintQa implements ClientModInitializer {
 		}
 		try {
 			double pixels = ((Number) Class.forName("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
-			return pixels / (double) Math.max(1, mc.getWindow().getGuiScale());
+			return pixels / pixelsPerGui(mc);
 		} catch (ReflectiveOperationException e) {
 			return 1.0;
 		}
@@ -1064,8 +1106,8 @@ public final class FlintQa implements ClientModInitializer {
 			if (!kit.isInstance(screen)) {
 				return out;
 			}
-			double perUi = (int) kit.getMethod("uiScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
-			walk(kit.getMethod("root").invoke(screen), perUi, out);
+			double perUi = (int) kit.getMethod("uiScale").invoke(screen) / pixelsPerGui(Minecraft.getInstance());
+			walk(kit.getMethod("inputRoot").invoke(screen), perUi, out);
 		} catch (ReflectiveOperationException e) {
 			LOG.error("QA could not read the kit screen", e);
 		}
@@ -1152,5 +1194,11 @@ public final class FlintQa implements ClientModInitializer {
 			}
 		}
 		fail("no static method " + target + "/" + args.length);
+	}
+
+	/** Window pixels per GUI unit exactly (the fraction at a half-step GUI scale, where getGuiScale() is the whole step above). */
+	static double pixelsPerGui(Minecraft mc) {
+		int units = mc.getWindow().getGuiScaledWidth();
+		return units > 0 ? (double) mc.getWindow().getWidth() / units : Math.max(1, mc.getWindow().getGuiScale());
 	}
 }

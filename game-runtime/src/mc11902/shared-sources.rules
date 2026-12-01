@@ -154,7 +154,7 @@ skip mixin/bridge/DebugScreenOverlayAccessor.java
 # Flint draws every tooltip on 1.19.2 (compat/Tooltips, with Scrollable Tooltips and Glint's backgrounds in it).
 skip mixin/feature/GuiGraphicsTooltipMixin.java
 skip mixin/feature/GlintBackgroundMixin.java
-# Menu blur (1.20.5): 1.19.2's menus have none (menu_blur says so, compat/ModuleAvailability).
+# Menu blur (1.20.5): 1.19.2 has no blur option; Menu Blur blurs its menus itself (mixin/feature/ScreenContainerAnimationMixin).
 skip mixin/feature/OptionsFeatureMixin.java
 
 # ---------- advancements: 1.20.2's tree over 1.19.2's list (compat/AdvancementTree), an advancement is its own holder ----------
@@ -289,8 +289,7 @@ s \bstack\.is\(net\.minecraft\.tags\.ItemTags\.ARMOR_ENCHANTABLE\) => (stack.get
 
 # ---------- Java 17: Java 21's sequenced-collection methods on lists (compat/J17; a Deque has its own) ----------
 s-in {ui/kit/KitScreen.java,ui/kit/Dialog.java,ui/widget/NewsCard.java,ui/FlintTooltip.java,control/store/ControlSettings.java,control/feature/ChatStack.java,control/platform/Mc263ChatHeads.java,control/platform/Mc263ChatScreen.java,control/platform/EntityIcons.java,control/platform/Mc263OriginalHud.java} \b([\w.]+(?:\(\))?)\.(getFirst|getLast|removeFirst|removeLast)\(\) => com.flintclient.client.compat.J17.$2($1)
-s-in control/feature/ChatStack.java \b(\w+)\.addFirst\( => com.flintclient.client.compat.J17.addFirst($1, 
-s-in ** \bMath\.ceilDiv\( => com.flintclient.client.compat.J17.ceilDiv(
+s-in control/feature/ChatStack.java \b(\w+)\.addFirst\( => com.flintclient.client.compat.J17.addFirst($1,
 
 # ---------- sounds: 1.19.2's sound events are made with a constructor and its SoundEvents are events, not holders ----------
 s-in ** \bSoundEvent\.createVariableRangeEvent\( => new SoundEvent(
@@ -346,7 +345,7 @@ s import net\.minecraft\.world\.scores\.PlayerScoreEntry;\n => import net.minecr
 s (?s)\t/\*\* \{@code Hud\.SCORE_DISPLAY_ORDER\}.*?String\.CASE_INSENSITIVE_ORDER\);\n\n =>
 s DisplaySlot slot = (com\.flintclient\.client\.compat\.McCompat\.teamSidebar\(team\));\n(\t+)if \(slot != null\) \{ => int slot = $1;\n$2if (slot >= 0) {
 s DisplaySlot\.SIDEBAR => Scoreboard.DISPLAY_SLOT_SIDEBAR
-s (?s)\t\tList<PlayerScoreEntry> shown = new ArrayList<>\(\);\n.*?\t\treturn new int\[\] \{widest, lines\};\n => \t\tjava.util.Collection<Score> scores = scoreboard.getPlayerScores(objective);\n\t\tList<Score> shown = new ArrayList<>();\n\t\tfor (Score score : scores) {\n\t\t\tif (score.getOwner() != null && !score.getOwner().startsWith("#")) {\n\t\t\t\tshown.add(score);\n\t\t\t}\n\t\t}\n\t\tif (shown.size() > 15) {\n\t\t\tshown = shown.subList(Math.min(shown.size(), scores.size() - 15), shown.size());\n\t\t}\n\t\tint lines = shown.size();\n\t\tif (lines == 0) {\n\t\t\treturn null;\n\t\t}\n\t\tFont font = minecraft.font;\n\t\tint widest = font.width(objective.getDisplayName());\n\t\tint spacer = font.width(": ");\n\t\tfor (Score score : shown) {\n\t\t\tComponent name = PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(score.getOwner()), Component.literal(score.getOwner()));\n\t\t\twidest = Math.max(widest, font.width(name) + spacer + font.width(Integer.toString(score.getScore())));\n\t\t}\n\t\treturn new int[] {widest, lines};\n
+s (?s)\t\tList<PlayerScoreEntry> shown = new ArrayList<>\(\);\n.*?\t\treturn new int\[\] \{widest, lines, \(int\) Math\.floor\(left\), \(int\) Math\.ceil\(right\)\};\n => \t\tjava.util.Collection<Score> scores = scoreboard.getPlayerScores(objective);\n\t\tList<Score> shown = new ArrayList<>();\n\t\tfor (Score score : scores) {\n\t\t\tif (score.getOwner() != null && !score.getOwner().startsWith("#")) {\n\t\t\t\tshown.add(score);\n\t\t\t}\n\t\t}\n\t\tif (shown.size() > 15) {\n\t\t\tshown = shown.subList(Math.min(shown.size(), scores.size() - 15), shown.size());\n\t\t}\n\t\tint lines = shown.size();\n\t\tif (lines == 0) {\n\t\t\treturn null;\n\t\t}\n\t\tFont font = minecraft.font;\n\t\tint widest = font.width(objective.getDisplayName());\n\t\tint spacer = font.width(": ");\n\t\tfor (Score score : shown) {\n\t\t\tComponent name = PlayerTeam.formatNameForTeam(scoreboard.getPlayersTeam(score.getOwner()), Component.literal(score.getOwner()));\n\t\t\twidest = Math.max(widest, font.width(name) + spacer + font.width(Integer.toString(score.getScore())));\n\t\t}\n\t\t// What the title really draws (a server's logo after negative spacing), as on the newer lines.\n\t\tComponent title = objective.getDisplayName();\n\t\tint titleWidth = font.width(title);\n\t\tfloat[] extent = new float[2];\n\t\tdrawnExtent(font, title, extent);\n\t\tint left = Math.min(0, (int) Math.floor(widest / 2 - titleWidth / 2 + extent[0]));\n\t\tint right = Math.max(widest, (int) Math.ceil(widest / 2 - titleWidth / 2 + extent[1]));\n\t\treturn new int[] {widest, lines, left, right};\n
 # 1.19.2's worlds always run at 20 ticks a second (1.20.3 let servers change the tick rate).
 s \t\tClientLevel level = Minecraft\.getInstance\(\)\.level;\n\t\treturn level == null \? 20\.0F : level\.tickRateManager\(\)\.tickrate\(\); => \t\t// 1.19.2's worlds always run at 20 ticks a second (1.20.3 let servers change it).\n\t\treturn 20.0F;
 
@@ -601,23 +600,43 @@ file platform/MenuHost.java
 s net\.minecraft\.client\.multiplayer\.ServerData\.Type\.OTHER\) => false)
 s (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)
 
-# ---------- the hot loader (hotload/HotLoader) on 1.19.x ----------
-# As on 1.21.x (whose overlay has these rules too: s* here, so they do nothing once the 1.21.11 overlay's have run): Fabric API's
-# key registry is the key binding one, Minecraft's fields have intermediary names at run time (the key list is set through
-# mixin/bridge/OptionsKeysAccessor), a key is found by its name in the list and pressed by its saved name.
-file hotload/HotLoader.java
-s* net\.fabricmc\.fabric\.impl\.client\.keymapping\.KeyMappingRegistryImpl => net.fabricmc.fabric.impl.client.keybinding.KeyBindingRegistryImpl
-s* field\(net\.minecraft\.client\.Options\.class, "keyMappings"\)\.set\(mc\.options, next\) => ((com.flintclient.client.mixin.bridge.OptionsKeysAccessor) mc.options).flint\$keyMappings(next)
-s* KeyMapping key = KeyMapping\.get\(name\); => KeyMapping key = Arrays.stream(Minecraft.getInstance().options.keyMappings).filter(k -> k.getName().equals(name)).findFirst().orElse(null);
-s* \(com\.mojang\.blaze3d\.platform\.InputConstants\.Key\) field\(KeyMapping\.class, "key"\)\.get\(key\) => com.mojang.blaze3d.platform.InputConstants.getKey(key.saveString())
-s* \} catch \(ReflectiveOperationException e\) \{\n(\t+)return "failed " => } catch (RuntimeException e) {\n$1return "failed "
-# The hook (thirdparty/mixin/HotLoadKeyMappingMixin) is this overlay's own file; it applies when Fabric API's key binding module is there.
-file thirdparty/ThirdPartyMixinPlugin.java
-s* "fabric-key-mapping-api-v1" => "fabric-key-binding-api-v1"
-
 # ---------- Sodium on 1.19.x ----------
 # Sodium 0.4.4 (1.19.2's) overwrites SingleQuadParticle.render (MixinBillboardParticle), which Mixin won't inject into: the
 # game crashed at start with it. Particle Changer's opacity hook (mixin/feature/ParticleOpacityMixin) is left out while Sodium
 # is loaded (its particles are drawn by Sodium's own writer then).
 file FlintMixinPlugin.java
-s public boolean shouldApplyMixin\(String targetClassName, String mixinClassName\) \{\n(\t+)return true; => public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {\n$1return !mixinClassName.endsWith(".ParticleOpacityMixin") || !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium");
+s (\t+)return com\.flintclient\.client\.integrity\.Integrity\.active\(\); => $1return com.flintclient.client.integrity.Integrity.active()\n$1	&& (!mixinClassName.endsWith(".ParticleOpacityMixin") || !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium"));
+
+# Clip POV: not on 1.19.x yet (an older engine: no stream codecs, entity data values or GuiGraphics); PovViewer.available() is false here.
+skip clips/pov/platform/Mc263Pov.java
+skip clips/pov/platform/Mc263PovViewer.java
+skip clips/pov/platform/PovCompat.java
+skip clips/pov/platform/PovScreen.java
+skip mixin/pov/PovBiomeAccessor.java
+skip mixin/pov/PovBlockMixin.java
+skip mixin/pov/PovChunkLoadMixin.java
+skip mixin/pov/PovEntityDataMixin.java
+skip mixin/pov/PovFrameMixin.java
+skip mixin/pov/PovHudHideMixin.java
+skip mixin/pov/PovHandStateAccessor.java
+skip mixin/pov/PovGameModeAccessor.java
+skip mixin/pov/PovLiveHudMixin.java
+skip mixin/pov/PovWalkAccessor.java
+skip mixin/pov/PovLevelAccessor.java
+skip mixin/pov/PovLevelMixin.java
+skip mixin/pov/PovListenerAccessor.java
+skip mixin/pov/PovMinecraftMixin.java
+skip mixin/pov/PovPlayerInfoMixin.java
+skip mixin/pov/PovTimeMixin.java
+skip clips/pov/platform/PovSound.java
+skip clips/pov/platform/PovSoundMix.java
+skip mixin/pov/PovSoundInstanceAccessor.java
+skip mixin/pov/PovSoundMixin.java
+skip mixin/pov/PovSoundLevelMixin.java
+skip mixin/pov/PovSoundPacketMixin.java
+skip mixin/pov/PovExportMixin.java
+skip clips/pov/platform/PovParticles.java
+skip mixin/pov/PovParticleMixin.java
+skip mixin/pov/PovDestroyMixin.java
+skip mixin/pov/PovAttackAccessor.java
+skip mixin/pov/PovToastHideMixin.java

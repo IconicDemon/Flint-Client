@@ -315,4 +315,20 @@ class FriendsClientTest {
 		assertEquals("failed unreachable", got.get());
 		assertEquals(Reach.LOADING, client.reach());
 	}
+
+	@Test
+	void aCallbackThatThrowsNeverStopsTheOthersOrTheNotices() {
+		List<Runnable> queued = new ArrayList<>();
+		FriendsClient deferred = new FriendsClient((who, chat) -> friends("ready", ""), queued::add, () -> now, () -> playing);
+		AtomicReference<String> got = new AtomicReference<>();
+		// A page closed while its action ran: its callback throws on the render thread.
+		deferred.run(() -> "sent", done -> {
+			throw new IllegalStateException("closed page");
+		}, code -> got.set("failed " + code));
+		deferred.run(() -> "second", got::set, code -> got.set("failed " + code));
+		queued.remove(0).run();
+		queued.remove(0).run();
+		deferred.tick();
+		assertEquals("second", got.get(), "the next answer still arrives, and tick doesn't throw");
+	}
 }

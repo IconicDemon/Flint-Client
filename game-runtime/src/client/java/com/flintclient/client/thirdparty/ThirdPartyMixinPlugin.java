@@ -14,6 +14,12 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  *
  * <p>Walksy Lib ({@code walksylib}): its "&lt;mod&gt; &lt;version&gt; is out" toast is not shown (the update stays listed in
  * Walksy Lib's own panel, where it is installed), and on Flint's main menu its other toasts start below the menu's top bar.
+ *
+ * <p>Dynamic FPS ({@code dynamic_fps}): a visible game set to "no limit" while unfocused or hovered draws as when focused
+ * ({@link com.flintclient.client.perf.DynamicFpsVisible}).
+ * <p>Essential ({@code essential}, from its {@code essential-container} jar): a player's Flint items come first; Essential's item
+ * in the same slot isn't drawn on them ({@code EssentialCosmeticsMixin}, in its own config added once Essential's classes are
+ * there: {@link EssentialMixins}).
  */
 public final class ThirdPartyMixinPlugin implements IMixinConfigPlugin {
 	@Override
@@ -27,12 +33,24 @@ public final class ThirdPartyMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		if (mixinClassName.endsWith(".HotLoadKeyMappingMixin")) {
-			// Hot loading (com.flintclient.client.hotload.HotLoader): a hot-loaded mod's keys go in.
-			return FabricLoader.getInstance().isModLoaded("fabric-key-mapping-api-v1");
+		// Anti-tamper: these third-party-compat hooks only matter when Flint itself is running, so an unverified launch
+		// (enforcement on) skips them too, same as Flint's own mixins.
+		if (!com.flintclient.client.integrity.Integrity.active()) {
+			return false;
 		}
 		if (mixinClassName.contains(".Walksy")) {
 			return FabricLoader.getInstance().isModLoaded("walksylib");
+		}
+		if (mixinClassName.contains(".DynamicFps")) {
+			// Every line, 26.1 (Dynamic FPS 3.11.7) too. For "no limit" with VSync off both hooks hand Dynamic FPS the very
+			// values it uses without them (260 and false), so its state, VSync and frame limit never change; a focused game
+			// only reads targetFrameRate once a frame (checkForRender) and never enableVsync. The 26.1 slowdown that gated
+			// them on 11-27 (706dde04) was the PC's load: those QA games were focused on their hidden desktop.
+			return FabricLoader.getInstance().isModLoaded("dynamic_fps");
+		}
+		if (mixinClassName.contains(".Essential")) {
+			FabricLoader loader = FabricLoader.getInstance();
+			return loader.isModLoaded("essential") || loader.isModLoaded("essential-container");
 		}
 		return false;
 	}

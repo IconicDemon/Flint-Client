@@ -52,6 +52,23 @@ public abstract class FullscreenMixin {
 	private void flint$startBorderless(CallbackInfo ci) {
 		if (BorderlessWindow189.tick()) {
 			flint$takeWindowSize();
+			return;
+		}
+		Minecraft mc = (Minecraft) (Object) this;
+		if (BorderlessWindow189.switchedWhileFullscreen(mc.options.fullscreen)) {
+			// Flint's switch changed while fullscreen: what Minecraft's toggleFullscreen would make now, without a windowed step.
+			try {
+				if (BorderlessWindow189.wanted()) {
+					BorderlessWindow189.setFullscreen(true);
+				} else {
+					BorderlessWindow189.setFullscreen(false);
+					((MinecraftDisplayModeInvoker) mc).flint$updateDisplayMode();
+					Display.setFullscreen(true);
+				}
+				flint$takeWindowSize();
+			} catch (LWJGLException | RuntimeException e) {
+				org.apache.logging.log4j.LogManager.getLogger("Flint").warn("Flint: couldn't switch Borderless fullscreen while fullscreen", e);
+			}
 		}
 	}
 

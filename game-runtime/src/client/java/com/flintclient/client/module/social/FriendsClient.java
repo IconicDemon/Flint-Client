@@ -72,10 +72,36 @@ public final class FriendsClient {
 		READY
 	}
 
-	/** Something worth a toast: {@code text} for the player, about {@code friend} (a UUID, or null). */
-	public record Notice(Kind kind, String text, @Nullable String friend) {
+	/**
+	 * Something worth a toast: {@code text} for the player (one line, for the log and the plain notice), about {@code friend}
+	 * (a UUID, or null) called {@code name}; {@code count}: how many messages (1 for the other kinds). The card shows
+	 * {@link #name} over {@link #subtitle}.
+	 */
+	public record Notice(Kind kind, String text, @Nullable String friend, String name, int count) {
 		public enum Kind {
 			REQUEST, ACCEPTED, ONLINE, MESSAGE
+		}
+
+		public static Notice of(Kind kind, String name, @Nullable String friend, int count) {
+			return new Notice(kind, name + " " + lower(subtitle(kind, count)), friend, name, count);
+		}
+
+		/** The card's second line: what happened ("Sent you 3 messages"). Never a message's own text. */
+		public String subtitle() {
+			return subtitle(kind, count);
+		}
+
+		static String subtitle(Kind kind, int count) {
+			return switch (kind) {
+				case MESSAGE -> count <= 1 ? "Sent you a message" : "Sent you " + count + " messages";
+				case REQUEST -> "Wants to be friends";
+				case ACCEPTED -> "Accepted your friend request";
+				case ONLINE -> "Is online";
+			};
+		}
+
+		private static String lower(String s) {
+			return Character.toLowerCase(s.charAt(0)) + s.substring(1);
 		}
 	}
 
@@ -261,7 +287,8 @@ public final class FriendsClient {
 		}
 		List<Notice> out = List.copyOf(notices);
 		notices.clear();
-		return out;
+		// Streamer Mode: no pop-up says who wrote or invited you on stream; it all waits in the Friends window.
+		return com.flintclient.client.control.feature.StreamerMode.hideFriendPopups() ? List.of() : out;
 	}
 
 	// ---------- the render thread's step ----------
@@ -269,7 +296,12 @@ public final class FriendsClient {
 	/** Takes the worker's answers and starts the next poll when one is due and wanted. Render thread, every frame or tick. */
 	public void tick() {
 		for (Runnable answer; (answer = answers.poll()) != null;) {
-			answer.run();
+			try {
+				answer.run();
+			} catch (RuntimeException e) {
+				// One callback that throws (a page closed while its action ran) is its own failure: the other answers and the
+				// in-game notices, whose hook guard would otherwise switch them off for the session, carry on.
+			}
 		}
 		Source asked = source;
 		if (asked == null) {
@@ -449,7 +481,7 @@ public final class FriendsClient {
 		}
 		for (Request request : after.incoming()) {
 			if (!knownRequests.contains(request.key())) {
-				out.add(new Notice(Notice.Kind.REQUEST, request.name() + " wants to be friends", request.uuid()));
+				out.add(Notice.of(Notice.Kind.REQUEST, request.name(), request.uuid(), 1));
 			}
 		}
 		Map<String, Friend> was = new HashMap<>();
@@ -462,7 +494,7 @@ public final class FriendsClient {
 		}
 		for (Request request : before.outgoing()) {
 			if (!stillOut.contains(request.key()) && !was.containsKey(request.uuid()) && after.friend(request.uuid()) != null) {
-				out.add(new Notice(Notice.Kind.ACCEPTED, request.name() + " accepted your friend request", request.uuid()));
+				out.add(Notice.of(Notice.Kind.ACCEPTED, request.name(), request.uuid(), 1));
 			}
 		}
 		for (Friend friend : after.friends()) {
@@ -471,12 +503,11 @@ public final class FriendsClient {
 				continue;
 			}
 			if (!earlier.online() && friend.online()) {
-				out.add(new Notice(Notice.Kind.ONLINE, friend.name() + " is online", friend.uuid()));
+				out.add(Notice.of(Notice.Kind.ONLINE, friend.name(), friend.uuid(), 1));
 			}
 			int fresh = friend.unread() - earlier.unread();
 			if (fresh > 0) {
-				out.add(new Notice(Notice.Kind.MESSAGE, fresh == 1 ? friend.name() + " sent you a message" : friend.name() + " sent you " + fresh + " messages",
-					friend.uuid()));
+				out.add(Notice.of(Notice.Kind.MESSAGE, friend.name(), friend.uuid(), fresh));
 			}
 		}
 		return out;

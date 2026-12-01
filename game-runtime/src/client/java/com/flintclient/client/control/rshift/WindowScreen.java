@@ -51,6 +51,19 @@ abstract class WindowScreen extends KitScreen {
 	protected void step() {
 	}
 
+	/**
+	 * Whether the content draws its own window (the Cosmetics wardrobe's Feather layout: its own title row, tabs and close
+	 * button): no block, no back button, the content gets the whole screen.
+	 */
+	protected boolean bare() {
+		return false;
+	}
+
+	/** Goes back to where the window was opened from (as Escape or the back button). */
+	final void closeWindow() {
+		closeRequested();
+	}
+
 	/** The screen this window goes back to. */
 	protected final @Nullable Object parent() {
 		return parent;
@@ -59,7 +72,7 @@ abstract class WindowScreen extends KitScreen {
 	@Override
 	protected void build(Node root) {
 		try {
-			window = root.add(new Window(content(), this::closeRequested, maxW, maxH));
+			window = root.add(new Window(content(), this::closeRequested, maxW, maxH, bare()));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
@@ -80,11 +93,6 @@ abstract class WindowScreen extends KitScreen {
 	@Override
 	protected float tooltipScale() {
 		return MenuStyle.tooltipScale();
-	}
-
-	@Override
-	protected boolean minecraftFont() {
-		return true;
 	}
 
 	@Override
@@ -215,7 +223,7 @@ abstract class WindowScreen extends KitScreen {
 			}
 			float previous = c.opacity();
 			c.setOpacity(previous * shown);
-			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.SCRIM);
+			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
 			c.setOpacity(previous);
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
@@ -256,20 +264,31 @@ abstract class WindowScreen extends KitScreen {
 		private final Node page;
 		private final float maxW;
 		private final float maxH;
+		private final boolean bare;
 		private float winX;
 		private float winY;
 		private float winW;
 		private float winH;
 
-		Window(Node page, Runnable onClose, float maxW, float maxH) {
+		Window(Node page, Runnable onClose, float maxW, float maxH, boolean bare) {
 			this.maxW = maxW;
 			this.maxH = maxH;
+			this.bare = bare;
 			back = add(new Parts.Square(Glyph.CHEVRON_LEFT, "Back", onClose));
+			back.setVisible(!bare);
 			this.page = add(page);
 		}
 
 		@Override
 		protected void layout() {
+			if (bare) {
+				winX = x;
+				winY = y;
+				winW = w;
+				winH = h;
+				page.setBounds(x, y, w, h);
+				return;
+			}
 			float side = d(BACK) + d(GAP);
 			winW = Math.min(w - 2 * d(EDGE) - 2 * side, d(maxW));
 			winX = x + (w - winW) / 2;
@@ -281,6 +300,9 @@ abstract class WindowScreen extends KitScreen {
 
 		@Override
 		protected void paint(Canvas c) {
+			if (bare) {
+				return;
+			}
 			MenuStyle.block(c, winX, winY, winW, winH, MenuStyle.radius(), 0, 0);
 		}
 	}

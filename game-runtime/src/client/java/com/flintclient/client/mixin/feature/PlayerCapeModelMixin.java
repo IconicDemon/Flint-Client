@@ -11,12 +11,20 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Wavy Capes: right before a cape is drawn (Minecraft sets its model up just before), the cloth takes its box's place. */
+/**
+ * Wavy Capes: right before a cape is drawn (Minecraft sets its model up just before), the cloth takes its box's place. Animations:
+ * No cape lean and No cape swing, before the model is set up.
+ */
 @Mixin(PlayerCapeModel.class)
 abstract class PlayerCapeModelMixin {
 	@Shadow
 	@Final
 	private ModelPart cape;
+
+	@Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("HEAD"))
+	private void flint$capeAngles(AvatarRenderState state, CallbackInfo callback) {
+		com.flintclient.client.control.platform.Mc263Animations.cape(state);
+	}
 
 	@Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
 	private void flint$wavyCape(AvatarRenderState state, CallbackInfo callback) {

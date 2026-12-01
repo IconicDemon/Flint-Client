@@ -53,7 +53,7 @@
 }
 
 .modal-label {
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text);
 }
 
@@ -103,7 +103,7 @@
   padding: 0 12px;
   border-radius: var(--r-sm);
   color: var(--text-2);
-  font-weight: 550;
+  font-weight: 500;
   text-align: left;
   transition:
     background var(--t-micro) var(--ease),
@@ -184,7 +184,7 @@
 
 .settings-row-text strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .settings-row-text .muted {
@@ -217,7 +217,7 @@
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.24);
   color: var(--text-2);
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -319,7 +319,7 @@
   color: var(--text-2);
   font-family: var(--font-ui);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -437,8 +437,8 @@
 
 .skins-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 20px;
   flex: 1;
   min-height: 520px;
 }
@@ -534,19 +534,22 @@
 .skins-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  overflow: auto;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
 }
 
+/* A premium, softly top-lit card: a 1px line, a faint light from above, and a quiet lift off the page. */
 .skins-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
-  border-radius: 18px;
+  padding: 16px 18px;
+  border-radius: 16px;
   background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .skins-card.skins-who {
@@ -585,19 +588,18 @@
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: 4px 14px;
-  padding: 16px;
-  border-radius: 16px;
-  background:
-    radial-gradient(ellipse 80% 120% at 0% 0%, rgba(var(--accent-rgb), 0.1), transparent 60%),
-    var(--surface-2);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+  /* Part of its card, not a box inside it: an outline appears only while a file is dragged over. */
+  padding: 4px 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  box-shadow: none;
   transition:
     box-shadow var(--t-fast) var(--ease),
     background-color var(--t-fast) var(--ease);
 }
 
 .skins-upload.is-over {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: 0 0 0 8px var(--accent-soft), 0 0 0 9px var(--accent-line);
   background-color: var(--accent-soft);
 }
 
@@ -607,9 +609,8 @@
   place-items: center;
   width: 46px;
   height: 46px;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
   color: var(--accent-text);
 }
 
@@ -672,9 +673,17 @@
 }
 
 .skins-h {
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.skins-h .faint {
+  text-transform: none;
+  letter-spacing: 0;
   font-weight: 600;
-  color: var(--text);
 }
 
 .skins-label {
@@ -742,71 +751,167 @@
   margin-top: 4px;
 }
 
+/* A clean three-up gallery that fills the panel; the panel itself scrolls, so there's no nested scrollbar. */
 .cape-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 8px;
-  max-height: 336px;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
   margin: -2px;
   padding: 2px;
-  overflow: auto;
-  scrollbar-width: thin;
 }
 
+/* A premium cape card: a crisp thumbnail in a framed well, a quiet lift on hover, an accent ring when chosen. */
 .cape-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 10px 6px 8px;
-  border-radius: var(--r-md);
-  background: var(--surface-3);
+  gap: 9px;
+  padding: 12px 8px 10px;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(var(--ink-rgb), 0.05), transparent 46%),
+    var(--surface-3);
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-2);
-  transition: box-shadow var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease);
+  cursor: pointer;
+  transition: transform var(--t-micro) var(--ease), box-shadow var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
 }
 
+/* The cape name in full: up to two lines, centred, with every tile in a row the same height (the reserved two-line box).
+   A name longer than two lines still ellipsises, and the tile's title attribute is the tooltip fallback. */
 .cape-tile > span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   max-width: 100%;
+  min-height: 2.6em;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .cape-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
   background: var(--surface-4);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, var(--line)),
+    0 6px 16px rgba(0, 0, 0, 0.3);
+  color: var(--fg);
+}
+
+.cape-tile:disabled {
+  cursor: default;
 }
 
 .cape-tile.is-active {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-3));
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--fg);
 }
 
 .cape-art {
-  width: 40px;
-  height: 64px;
-  border-radius: 3px;
-  background-color: var(--surface-4);
+  width: 50px;
+  height: 80px;
+  border-radius: 4px;
+  background-color: var(--surface-1);
   background-repeat: no-repeat;
-  background-size: 256px 128px;
-  background-position: -4px -4px;
+  background-size: 320px 160px;
+  background-position: -5px -5px;
   image-rendering: pixelated;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
 .cape-none {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 64px;
-  border-radius: 3px;
+  width: 50px;
+  height: 80px;
+  border-radius: 4px;
   box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--text-3);
+}
+
+/* ---- Skins page revamp (1.0.5 round 7): the stage and the skin-change panel sit on one row, and the owned capes become a
+   full-width gallery below with larger thumbnails — a bigger showcase that needs far less scrolling. The classic layout
+   (SkinsPageClassic, revert flag off) keeps the plain .skins-layout rules above, untouched. ---- */
+.skins-layout.is-revamp {
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-areas:
+    "stage side"
+    "capes capes";
+  grid-template-rows: minmax(440px, 1fr) auto;
+  align-items: stretch;
+}
+
+.skins-layout.is-revamp > .skins-stage {
+  grid-area: stage;
+}
+
+.skins-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.skins-capes {
+  grid-area: capes;
+  min-width: 0;
+}
+
+.skins-capes .skins-card {
+  padding: 18px 20px;
+}
+
+.skins-capes .cape-grid {
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 12px;
+  max-height: none;
+  overflow: visible;
+}
+
+.skins-capes .cape-tile {
+  padding: 14px 8px 10px;
+  gap: 9px;
+  font-size: 12px;
+}
+
+.skins-capes .cape-art,
+.skins-capes .cape-none {
+  width: 50px;
+  height: 80px;
+  border-radius: 4px;
+}
+
+.skins-capes .cape-art {
+  background-size: 320px 160px;
+  background-position: -5px -5px;
 }
 
 @media (max-width: 1100px) {
   .skins-layout {
     grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .skins-layout.is-revamp {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}
+
+@media (max-width: 860px) {
+  .skins-layout.is-revamp {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "stage"
+      "side"
+      "capes";
+    grid-template-rows: minmax(360px, 56vh) auto auto;
   }
 }
 
@@ -870,7 +975,7 @@
 
 .java-plan-java strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 /* Settings → Syncing: the profiles that take part */
@@ -906,7 +1011,7 @@
   align-items: center;
   gap: 8px;
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .sync-profile-text .faint {
@@ -951,7 +1056,7 @@
 .skins-drop.is-hint {
   background: transparent;
   color: var(--text-2);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .skins-drop.is-hint .faint {
@@ -1076,7 +1181,7 @@
 .storage-legend-name {
   color: var(--fg);
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .storage-legend-text .faint,
@@ -1115,7 +1220,7 @@
   gap: 8px;
   width: fit-content;
   color: var(--text-2);
-  font-weight: 550;
+  font-weight: 500;
   list-style: none;
   cursor: pointer;
 }
@@ -1173,7 +1278,7 @@
 .storage-profile-text strong {
   overflow: hidden;
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1243,7 +1348,7 @@
 
 .cleanup-list strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -1314,7 +1419,7 @@
 
 .backup-text strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .backup-text .faint {
@@ -1373,7 +1478,7 @@
 .errors-head strong {
   color: var(--fg);
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .errors-head time {
@@ -1497,7 +1602,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -1638,4 +1743,73 @@
 
 .unlink-copy p {
   margin: 0;
+}
+
+/* Settings → Appearance → Accent colour: round swatches; the first is the theme's own accent. */
+.accent-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.accent-swatch {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  transition: transform var(--t-micro) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.accent-swatch.is-theme {
+  background: conic-gradient(from 210deg, var(--accent) 0 50%, var(--surface-4) 50% 100%);
+}
+
+.accent-swatch:hover {
+  transform: scale(1.08);
+}
+
+.accent-swatch.is-active {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--line-focus);
+}
+
+.accent-swatch svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+}
+
+/* Settings → General → Sidebar: the optional pages side by side, each a label and its switch. */
+.sidebar-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* "Open this link?" (features/shell/ExternalLinkConfirm.tsx). */
+.link-confirm {
+  display: grid;
+  gap: 10px;
+}
+
+.link-confirm-url {
+  overflow: hidden;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
 }

@@ -49,11 +49,6 @@ public final class KeybindSearchScreen extends KitScreen {
 		return MenuStyle.tooltipScale();
 	}
 
-	@Override
-	protected boolean minecraftFont() {
-		return true;
-	}
-
 	/** Dawn's tooltip: a #2C3033 panel with 8 corners, no edge, the title in white over grey lines. */
 	@Override
 	protected TooltipLook tooltipLook() {

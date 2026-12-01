@@ -1,0 +1,72 @@
+// The mixin audit (tools/mixin_audit), part of every line's build: the built jar's mixin hooks are checked against the Minecraft
+// it runs on (in the names the jar uses), and the build fails when a hook targets a method, field or call this Minecraft doesn't
+// have, unless tools/mixin_audit/allowlist.txt allows it for this line with a reason. Flint's mixin configs have
+// "defaultRequire": 0, so such a hook would otherwise be skipped at run time without a word (round 12: the watermark on
+// 1.21.11). Applied by build.gradle, legacy/build.gradle and legacy189/build.gradle after Loom is set up; ext.mixinAuditJarTask
+// names the jar task to check (jar, or remapJar where the jar is remapped). Up to date when neither the jar nor the list changed.
+def auditRoot = new File(buildscript.sourceFile.parentFile.parentFile, "tools/mixin_audit")
+def auditLine = project.minecraft_version.toString()
+def auditJarTask = tasks.named(project.ext.has("mixinAuditJarTask") ? project.ext.mixinAuditJarTask : "jar")
+def loomMaven = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/minecraftMaven/net/minecraft")
+def asmJars = configurations.detachedConfiguration(dependencies.create("org.ow2.asm:asm:9.10.1"))
+def javaExe = new File(System.getProperty("java.home"), "bin/java" + (System.getProperty("os.name").toLowerCase().contains("win") ? ".exe" : "")).absolutePath
+def stamp = layout.buildDirectory.file("mixin-audit/result.txt")
+
+// The Minecraft jar in the jar's names: 26.x is unobfuscated (Mojang's names), 1.21.x/1.19.x run on intermediary, 1.8.9 on
+// Ornithe's calamus intermediary.
+def mcJar = providers.provider {
+	def found = null
+	def pick = { String dir, String prefix ->
+		def base = new File(loomMaven, dir)
+		if (base.isDirectory()) {
+			base.eachFileRecurse { f ->
+				if (found == null && f.name.endsWith(".jar") && f.name.startsWith(prefix) && !f.name.contains("sources")) {
+					found = f
+				}
+			}
+		}
+	}
+	if (auditLine.startsWith("26.")) {
+		pick("minecraft-merged-deobf/" + auditLine, "minecraft-merged-deobf-" + auditLine + ".jar")
+	} else if (auditLine == "1.8.9") {
+		pick("minecraft-merged-calamus-gen2-intermediary-v2-intermediary", "minecraft-merged-calamus-gen2-intermediary-v2-intermediary-1.8.9-")
+	} else {
+		pick("minecraft-merged-intermediary", "minecraft-merged-intermediary-" + auditLine + "-")
+	}
+	found?.absolutePath ?: ""
+}
+
+def audit = tasks.register("mixinAudit", Exec) {
+	group = "verification"
+	description = "Fails when a Flint mixin hook targets something this Minecraft doesn't have (tools/mixin_audit)."
+	dependsOn auditJarTask
+	def jarFile = auditJarTask.flatMap { it.archiveFile }
+	inputs.file(jarFile)
+	inputs.file(new File(auditRoot, "allowlist.txt"))
+	inputs.file(new File(auditRoot, "MixinAudit.java"))
+	inputs.property("mc", mcJar)
+	outputs.file(stamp)
+	def asmPath = asmJars.elements.map { it.collect { e -> e.asFile.absolutePath }.join(File.pathSeparator) }
+	def script = new File(auditRoot, "MixinAudit.java").absolutePath
+	def allow = new File(auditRoot, "allowlist.txt").absolutePath
+	def line = auditLine
+	def out = stamp
+	doFirst {
+		def mc = mcJar.get()
+		if (mc.isEmpty()) {
+			throw new GradleException("mixinAudit: no Minecraft ${line} jar in Loom's cache (${loomMaven})")
+		}
+		out.get().asFile.parentFile.mkdirs()
+		standardOutput = new FileOutputStream(out.get().asFile)
+		commandLine javaExe, "-cp", asmPath.get(), script, "--line", line, "--allow", allow, jarFile.get().asFile.absolutePath, mc
+	}
+	ignoreExitValue = true
+	doLast {
+		def text = out.get().asFile.text
+		text.readLines().findAll { it.startsWith("MISS") || it.startsWith("ALLOWED") || it.startsWith("SUMMARY") }.each { logger.lifecycle("mixinAudit ${line}: ${it}") }
+		if (executionResult.get().exitValue != 0) {
+			throw new GradleException("mixinAudit ${line}: Flint mixin hooks target what Minecraft ${line} doesn't have (see above; ${out.get().asFile})")
+		}
+	}
+}
+tasks.named("assemble") { dependsOn audit }

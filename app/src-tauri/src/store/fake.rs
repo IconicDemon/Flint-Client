@@ -107,11 +107,31 @@ pub struct World {
     /// its Merit price from `prices`. Off by default (a 404, as before the route existed).
     pub catalog: bool,
     pub prices: HashMap<String, i64>,
+    /// Card prices (minor units, currency) the catalog lists, by cosmetic id.
+    pub money: HashMap<String, (i64, String)>,
     /// Role badges (`GET /me/` `badges`/`badge`, `PUT /me/badge/`), by dashed UUID: (owned, chosen). Empty: today's Store,
     /// whose `/me/` has no badge fields and no badge route.
     pub badges: HashMap<String, (Vec<String>, String)>,
     /// `PUT /me/badge/` calls per dashed UUID (more than 10 answer 429, as the Store's limit per minute).
     pub badge_puts: HashMap<String, usize>,
+
+    // ---- the 1.0.5 Store pages (store-api-105.md) ----
+    /// More catalog fields per cosmetic id (`creator`, `released_at`, `markdown_percent`…), merged into its catalog item.
+    pub listing: HashMap<String, Value>,
+    /// `GET /api/v1/creators/`'s creators as the Store sends them; none: the route is a 404 (today's production Store).
+    pub creators: Option<Vec<Value>>,
+    /// `GET /api/v1/creators/<handle>/` by handle: `{creator, cosmetics, featured, sections}` (`schema` is added).
+    pub creator_pages: HashMap<String, Value>,
+    /// `POST /api/v1/me/coins/buy/`: every idempotency key sent, and each key's order id.
+    pub buy_keys: Vec<String>,
+    pub orders_by_key: HashMap<String, String>,
+    /// The bodies of the purchases asked for.
+    pub buy_bodies: Vec<Value>,
+    /// The catalog's top-level `collections` (store-api-105.md 7).
+    pub collections: Vec<Value>,
+    /// `GET /api/v1/catalog/featured/`'s answer (`schema` is added); none: a 404. `featured_down`: a 503.
+    pub featured: Option<Value>,
+    pub featured_down: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -579,9 +599,16 @@ impl World {
                     .iter()
                     .filter(|(id, _)| !rewards.contains(id))
                     .map(|(id, c)| json!({ "cosmetic_id": id, "slug": c.slug, "kind": c.kind, "name": c.name, "price_coins": self.prices.get(id),
+                        "direct_price_minor": self.money.get(id).map(|m| m.0), "direct_currency": self.money.get(id).map(|m| m.1.clone()),
                         "animated": c.animation.is_some(), "asset": self.asset_json(id) }))
+                    .map(|mut item| {
+                        if let Some(Value::Object(extra)) = item["cosmetic_id"].as_str().and_then(|id| self.listing.get(id)) {
+                            item.as_object_mut().unwrap().extend(extra.clone());
+                        }
+                        item
+                    })
                     .collect();
-                let body = json!({ "schema": 1, "items": items });
+                let body = json!({ "schema": 1, "items": items, "collections": self.collections });
                 let etag = format!("\"k1-{}\"", &hex::encode(Sha256::digest(body.to_string().as_bytes()))[..32]);
                 if request.headers.get("if-none-match") == Some(&etag) {
                     return Reply { status: 304, headers: vec![("ETag".into(), etag)], body: Vec::new() };
@@ -599,6 +626,31 @@ impl World {
                 let mut reply = Reply::json(200, body);
                 reply.headers.push(("ETag".into(), etag));
                 reply
+            }
+            ("GET", "/api/v1/catalog/featured/") if self.featured_down => Reply::json(503, json!({ "error": "unavailable" })),
+            ("GET", "/api/v1/catalog/featured/") if self.featured.is_some() => {
+                let mut body = self.featured.clone().unwrap_or_default();
+                body["schema"] = json!(1);
+                Reply::json(200, body)
+            }
+            ("GET", "/api/v1/creators/") if self.creators.is_some() => {
+                let body = json!({ "schema": 1, "creators": self.creators });
+                let etag = format!("\"cr-{}\"", &hex::encode(Sha256::digest(body.to_string().as_bytes()))[..32]);
+                if request.headers.get("if-none-match") == Some(&etag) {
+                    return Reply { status: 304, headers: vec![("ETag".into(), etag)], body: Vec::new() };
+                }
+                Reply::json(200, body).header("ETag", &etag)
+            }
+            ("GET", path) if path.starts_with("/api/v1/creators/") && self.creators.is_some() => {
+                let handle = path.trim_start_matches("/api/v1/creators/").trim_end_matches('/');
+                match self.creator_pages.get(handle) {
+                    Some(page) => {
+                        let mut body = page.clone();
+                        body["schema"] = json!(1);
+                        Reply::json(200, body)
+                    }
+                    None => Reply::json(404, json!({ "error": "not_found" })),
+                }
             }
             (method, path) if path.starts_with("/api/v1/me/") || path == "/api/v1/store-link/approve/" => {
                 let Some(uuid) = self.resolve(&request.headers) else {
@@ -701,6 +753,7 @@ impl World {
                 200,
                 json!({ "orders": [{ "id": uuid_v4(), "kind": "cosmetic", "status": "paid", "payment_method": "tebex", "test_mode": true, "item": "TEST · Ember", "coins": null, "amount_minor": "499", "currency": "USD", "created_at": rfc3339(now()), "gift": false, "reference": "FL-7Q2M-K4" }] }),
             ),
+            ("POST", "/api/v1/me/coins/buy/") => self.buy(uuid, body),
             ("POST", "/api/v1/store-link/approve/") => {
                 let code = body["code"].as_str().unwrap_or_default().trim().to_ascii_uppercase();
                 match self.links.get_mut(&code) {
@@ -714,6 +767,41 @@ impl World {
             _ if self.community => self.community_route(method, path, uuid),
             _ => Reply::json(404, json!({ "error": "not_found" })),
         }
+    }
+
+    /// `POST /api/v1/me/coins/buy/` as store-api-105.md describes it.
+    fn buy(&mut self, uuid: &str, body: &Value) -> Reply {
+        self.buy_bodies.push(body.clone());
+        let key = body["idempotencyKey"].as_str().unwrap_or_default().to_owned();
+        let id = body["cosmeticId"].as_str().unwrap_or_default().to_owned();
+        if !(8..=128).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') || id.is_empty() {
+            return Reply::json(400, json!({ "error": "invalid" }));
+        }
+        self.buy_keys.push(key.clone());
+        if let Some(order) = self.orders_by_key.get(&key) {
+            return Reply::json(200, json!({ "ok": true, "replay": true, "order_id": order, "status": "paid" }));
+        }
+        let Some(price) = self.prices.get(&id).copied().filter(|_| self.cosmetics.contains_key(&id)) else {
+            return Reply::json(409, json!({ "error": "not_for_sale" }));
+        };
+        if self.owns(uuid, &id) {
+            return Reply::json(409, json!({ "error": "already_owned" }));
+        }
+        if body["expectedPrice"].as_i64().is_some_and(|p| p != price) {
+            return Reply::json(409, json!({ "error": "price_changed", "price_coins": price }));
+        }
+        let balance = self.players.get(uuid).map(|p| p.balance).unwrap_or(0);
+        if balance < price {
+            return Reply::json(409, json!({ "error": "insufficient_coins", "balance": balance }));
+        }
+        let order = uuid_v4();
+        self.orders_by_key.insert(key, order.clone());
+        let player = self.player(uuid);
+        player.balance -= price;
+        player.owned.push(id);
+        player.version += 1;
+        let balance = player.balance;
+        Reply::json(200, json!({ "ok": true, "replay": false, "order_id": order, "balance": balance, "price_coins": price, "coupons": [] }))
     }
 
     /// The private routes of docs/connections-rewards-api-v1.md.

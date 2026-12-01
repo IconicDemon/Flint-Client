@@ -4,6 +4,7 @@ import com.flintclient.client.FlintClient;
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.feature.CapeChoices;
 import com.flintclient.client.control.feature.CapeFrames;
+import com.flintclient.client.control.feature.OfflineIdentities;
 import com.flintclient.client.control.feature.StoreCapes;
 import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.store.AssetCache;
@@ -74,11 +75,13 @@ public final class Mc263StoreCapes {
 	 * The launcher's handoff is looked at every this many ticks (one {@code stat}); when it changed, players are gathered and
 	 * asked about at once instead of at the next second, and every tick while that lookup for you waits or is out.
 	 */
-	private static final int HANDOFF_EVERY = 5;
+	private static final int HANDOFF_EVERY = 1;
 	private static final int UPLOADS = 2;
 	private static final int MAX_PLAYERS = 200;
 	private static final List<UUID> WANTED = new ArrayList<>();
 	private static final List<AbstractClientPlayer> NEAR = new ArrayList<>();
+	/** A player's UUID in the world to the account their cosmetics are looked up as (offline-mode servers only). */
+	private static final Map<UUID, UUID> ALIASES = new HashMap<>();
 	private static final Map<UUID, Skinned> SKINS = new HashMap<>();
 	/** {@link #SKINS} by the skin they hand out (the very object a render state carries): the elytra finds its cape here. */
 	private static final Map<PlayerSkin, Skinned> BY_SKIN = new IdentityHashMap<>();
@@ -113,12 +116,37 @@ public final class Mc263StoreCapes {
 	private static final StoreCapes.Textures<Texture> TEXTURES = new StoreCapes.Textures<>() {
 		@Override
 		public Texture upload(String name, int width, int height, int[] argb) {
-			return Texture.upload(name, width, height, argb, false);
+			// With mipmaps: an HD cape stays sharp up close and doesn't sparkle far away.
+			return Texture.uploadMipmapped(name, width, height, argb);
+		}
+
+		@Override
+		public Texture upload(String name, int width, int height, int[] argb, boolean smooth) {
+			// HD art magnified smoothly, pixel art as crisp squares (StoreCapes decided which from its pixels); mipmaps either way.
+			return Texture.uploadMipmapped(name, width, height, argb, smooth);
+		}
+
+		@Override
+		public int[] prepare(int[] frame, int width, int height) {
+			// The mipmap levels made once on the loader thread: a frame change (an opponent's animated cape in a fight, ~9 a
+			// second) no longer halves ~128k pixels on the render thread (measured: 1.2-2.7 ms each, up to 90 ms).
+			return Texture.withMips(frame, width, height);
 		}
 
 		@Override
 		public void write(Texture texture, int[] pixels, int width, int height) {
 			texture.writeTopLeft(pixels, width, height);
+		}
+
+		@Override
+		public @Nullable Texture uploadFrame(String name, int[] pixels, int width, int height, Texture into) {
+			// Once per frame, at its first showing: every frame change after that is a copy on the GPU, nothing uploaded.
+			return Texture.uploadFrame(name, width, height, pixels, into);
+		}
+
+		@Override
+		public void show(Texture frame, Texture into, int width, int height) {
+			frame.copyInto(into, width, height);
 		}
 
 		@Override
@@ -129,6 +157,17 @@ public final class Mc263StoreCapes {
 		@Override
 		public CapeFrames.Layout frameLayout() {
 			return CapeFrames.Layout.RGBA_BYTES;
+		}
+
+		@Override
+		public Texture uploadPreview(String name, int width, int height) {
+			// The Cosmetics window's preview player only: no mipmaps, linear, clamped (its frames are made at the size it shows).
+			return Texture.upload(name, width, height, new int[width * height], true);
+		}
+
+		@Override
+		public void writePreview(Texture texture, int[] pixels, int width, int height) {
+			texture.writeTopLeft(pixels, width, height);
 		}
 	};
 
@@ -169,12 +208,24 @@ public final class Mc263StoreCapes {
 			}
 			Minecraft mc = Minecraft.getInstance();
 			User user = mc.getUser();
-			UUID self = user == null ? null : user.getProfileId();
+			UUID account = user == null ? null : user.getProfileId();
+			UUID self = account;
 			WANTED.clear();
+			ALIASES.clear();
 			LocalPlayer player = mc.player;
 			ClientLevel level = mc.level;
+			long now = System.nanoTime();
+			// An offline-mode server gives every player a name-based UUID: yours is looked up as your account, another
+			// player's as the account of their name once Flint proves that account is playing (OfflineIdentities).
+			OfflineIdentities ids = OfflineIdentities.get();
+			ids.begin(now, account, player == null ? null : player.getUUID(), player == null ? null : player.getScoreboardName());
 			if (player != null) {
 				self = player.getUUID();
+				UUID as = ids.account(self, player.getScoreboardName(), now);
+				if (as != null) {
+					ALIASES.put(self, as);
+					self = as;
+				}
 			}
 			if (self != null) {
 				// Yours first, even before a world (the title screen fetches it ahead).
@@ -189,13 +240,29 @@ public final class Mc263StoreCapes {
 				}
 				NEAR.sort(Comparator.comparingDouble(other -> other.distanceToSqr(player)));
 				for (int i = 0; i < NEAR.size() && WANTED.size() < MAX_PLAYERS; i++) {
-					WANTED.add(NEAR.get(i).getUUID());
+					AbstractClientPlayer other = NEAR.get(i);
+					UUID id = other.getUUID();
+					UUID as = ids.account(id, other.getScoreboardName(), now);
+					if (as != null) {
+						ALIASES.put(id, as);
+						id = as;
+					}
+					WANTED.add(id);
 				}
 				NEAR.clear();
 			}
+			ids.tick(now);
 			service = handoff(service, self);
-			service.update(System.nanoTime(), ControlState.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
-			SKINS.keySet().removeIf(id -> capes == null || !capes.wears(id));
+			service.alias(ALIASES);
+			service.update(now, ControlState.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
+			// A player who left (or took the cape off) goes from both maps: BY_SKIN would otherwise keep every skin ever seen.
+			SKINS.entrySet().removeIf(e -> {
+				if (capes != null && capes.wears(e.getKey())) {
+					return false;
+				}
+				BY_SKIN.remove(e.getValue().skin());
+				return true;
+			});
 		} catch (RuntimeException | LinkageError e) {
 			failed(e);
 		}
@@ -262,7 +329,23 @@ public final class Mc263StoreCapes {
 		if (equipped && self != null) {
 			service.refresh(self);
 		}
+		// An equip in the launcher on its way: on you at once (and released when the launcher clears it).
+		com.flintclient.client.control.rshift.LauncherWearing.handoff(service, h.wearing(), self);
 		return service;
+	}
+
+	/**
+	 * Whether {@code id} is you, playing in first person with no screen open: your cape can't be on screen then, though your
+	 * skin is still asked for every frame (your hand), so your animated cape isn't advanced (measured on a simulated 2-core PC:
+	 * an HD frame change cost the render thread ~2 ms, ~9 times a second, for a cape nobody sees). F5, the inventory's doll or
+	 * any other screen counts as drawn, as does an ask off the render thread; the frame catches up the moment it is drawn.
+	 */
+	private static boolean hiddenSelf(UUID id) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!mc.isSameThread() || mc.gui.screen() != null || mc.player == null || !id.equals(mc.player.getUUID())) {
+			return false;
+		}
+		return mc.options.getCameraType().isFirstPerson();
 	}
 
 	/**
@@ -277,7 +360,7 @@ public final class Mc263StoreCapes {
 		}
 		try {
 			UUID id = info.getProfile().id();
-			Texture texture = id == null ? null : service.texture(id);
+			Texture texture = id == null ? null : service.texture(id, !hiddenSelf(id));
 			if (texture == null) {
 				return skin;
 			}
@@ -363,6 +446,7 @@ public final class Mc263StoreCapes {
 	/** One line for the dev tour: what the Store capes know and show. */
 	public static String describe() {
 		StoreCapes<Texture> service = capes;
-		return service == null ? "Store capes: not started" : service.describe();
+		return (service == null ? "Store capes: not started" : service.describe()) + "; " + OfflineIdentities.get().describe()
+			+ "; aliases " + ALIASES;
 	}
 }

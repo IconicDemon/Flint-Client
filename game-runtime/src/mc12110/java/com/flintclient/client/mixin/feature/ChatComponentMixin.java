@@ -147,7 +147,7 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	/** ...and each message line's (drawn from the first pass's lambda), fading in with a new message. */
 	@WrapOperation(method = "method_71992", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ARGB;color(FI)I", ordinal = 0))
 	private int flint$lineBackground(float alpha, int color, Operation<Integer> original, @Local(argsOnly = true) GuiMessage.Line line) {
-		return Mc263Chat.background(original.call(alpha * Mc263Chat.fade(line), color));
+		return com.flintclient.client.control.platform.Mc263ChatShot.lineBackground(Mc263Chat.background(original.call(alpha * Mc263Chat.fade(line), color)), line);
 	}
 
 	/** Chat Heads: a line moved right by Offset non-player text gets that much more background. */
@@ -176,5 +176,28 @@ abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	@Inject(method = "logChatMessage", at = @At("RETURN"))
 	private void flint$logEnd(CallbackInfo callback) {
 		com.flintclient.client.control.platform.Mc263ChatHeads.insideLog(false);
+	}
+
+	/** Chat peek: while its key is held, the HUD draws chat as the open chat does (every recent line, no fading). */
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private boolean flint$peek(boolean focused) {
+		return focused || Mc263Chat.peeking();
+	}
+
+	/** Chat peek: no pointer over the peeked chat (the mouse is the camera's while playing). */
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private int flint$peekMouseX(int x) {
+		return Mc263Chat.peeking() ? -10_000 : x;
+	}
+
+	@ModifyVariable(method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIIZ)V", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+	private int flint$peekMouseY(int y) {
+		return Mc263Chat.peeking() ? -10_000 : y;
+	}
+
+	/** Chat peek: while its key is held, the HUD chat shows the peek's count of the newest lines. */
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "getLinesPerPage", at = @At("RETURN"))
+	private int flint$peekLines(int lines) {
+		return Mc263Chat.peekLines(lines);
 	}
 }

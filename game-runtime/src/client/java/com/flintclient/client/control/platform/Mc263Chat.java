@@ -1,6 +1,7 @@
 package com.flintclient.client.control.platform;
 
 import com.flintclient.client.FlintClient;
+import com.flintclient.client.control.feature.ChatStamps;
 import com.flintclient.client.control.feature.ChatStack;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.model.ModuleState;
@@ -70,7 +71,12 @@ public final class Mc263Chat {
 		contents = Mc263ChatHeads.incoming(contents);
 		UUID headOwner = Mc263ChatHeads.lastSenderId();
 		Component body = decorated(contents, shown);
-		body = Mc263ChatHeads.beforeLine(body);
+		Component wrapped = Mc263ChatHeads.beforeLine(body);
+		if (wrapped != body) {
+			// The head before the line wraps what stacking remembered: a repeat must find the wrapper in the chat.
+			STACK.reshown(body, wrapped);
+			body = wrapped;
+		}
 		if (headOwner != null) {
 			if (OWNERS.size() > 200) {
 				OWNERS.clear();
@@ -88,6 +94,8 @@ public final class Mc263Chat {
 		if (GUARD.on() && Mods.on(CHAT) && Mods.state(CHAT).bool(UtilityMods.Chat.NO_BRACKETS)) {
 			contents = withoutBrackets(contents);
 		}
+		// Mentions look for your real name, before Streamer Mode or Nick Hider hide it.
+		String unmasked = contents.getString();
 		contents = Mc263Overlay.chatLine(contents);
 		contents = Mc263WaypointShare.incoming(contents);
 		if (!GUARD.on() || !Mods.on(CHAT)) {
@@ -114,7 +122,7 @@ public final class Mc263Chat {
 			if (count > 1) {
 				body = contents.copy().append(Component.literal(" (" + count + ")").withColor(0x8A8A8A));
 			}
-			if (chat.bool(UtilityMods.Chat.MENTIONS) && mentionsMe(plain)) {
+			if (chat.bool(UtilityMods.Chat.MENTIONS) && mentionsMe(unmasked)) {
 				int rgb = chat.rgb(UtilityMods.Chat.MENTION_COLOR);
 				body = body.copy().withStyle(style -> style.withColor(TextColor.fromRgb(rgb)));
 			}
@@ -124,7 +132,8 @@ public final class Mc263Chat {
 					case 2 -> SECONDS;
 					default -> H24;
 				};
-				MutableComponent line = Component.literal("[" + LocalTime.now().format(format) + "] ").withColor(chat.rgb(UtilityMods.Chat.TIME_COLOR));
+				String stamp = ChatStamps.wrap(LocalTime.now().format(format), chat.option(UtilityMods.Chat.TIME_BRACKETS));
+				MutableComponent line = Component.literal(stamp + " ").withColor(chat.rgb(UtilityMods.Chat.TIME_COLOR));
 				body = line.append(body);
 			}
 			if (chat.bool(UtilityMods.Chat.STACK) && !plain.isBlank()) {
@@ -161,12 +170,16 @@ public final class Mc263Chat {
 	/** From the client tick: the Toggle chat key (only while playing), and re-wrapping when what shows changed. */
 	public static void tick() {
 		tickFilters();
+		Mc263ChatShot.tick();
 		Minecraft mc = Minecraft.getInstance();
 		if (!GUARD.on() || !Mods.on(CHAT)) {
 			hidden = false;
 			toggleWas = false;
+			peeking = false;
 			return;
 		}
+		String peek = Mods.state(CHAT).text(UtilityMods.Chat.PEEK_KEY);
+		peeking = !peek.isEmpty() && mc.gui.screen() == null && Mc263Features.keyHeld(peek);
 		String key = Mods.state(CHAT).text(UtilityMods.Chat.TOGGLE_KEY);
 		boolean held = !key.isEmpty() && mc.gui.screen() == null && Mc263Features.keyHeld(key);
 		if (held && !toggleWas) {
@@ -178,9 +191,30 @@ public final class Mc263Chat {
 		}
 	}
 
-	/** Whether the chat on the HUD is hidden by the Toggle chat key (an open chat screen always shows it). */
+	/** Whether the chat on the HUD is hidden by the Toggle chat key (an open chat screen, or peeking, always shows it). */
 	public static boolean hideOnHud() {
-		return hidden && !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen);
+		return hidden && !peeking && !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen);
+	}
+
+	/** The peek key is held (read each client tick): the HUD draws chat as the open chat does, with no box and no pointer. */
+	private static boolean peeking;
+
+	/** Whether the HUD chat is peeked open now (never while a screen is open). */
+	public static boolean peeking() {
+		return peeking && Minecraft.getInstance().gui.screen() == null;
+	}
+
+	/** How many lines the chat shows: the peek's own count while peeking, else Minecraft's ({@code vanilla}). */
+	public static int peekLines(int vanilla) {
+		if (!peeking()) {
+			return vanilla;
+		}
+		try {
+			return Mods.state(CHAT).integer(UtilityMods.Chat.PEEK_LINES);
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+			return vanilla;
+		}
 	}
 
 	/** The chat background's colour at Minecraft's opacity (none at all when it is Transparent). */
@@ -420,9 +454,8 @@ public final class Mc263Chat {
 		if (lower.contains(" whispers to you: ") || lower.contains("you whisper to ") || lower.contains(" -> me]") || lower.contains("[me -> ")) {
 			return true;
 		}
-		// After a timestamp, if there is one.
-		int stamp = lower.startsWith("[") ? lower.indexOf("] ") : -1;
-		int at = stamp > 0 && stamp < 12 ? stamp + 2 : 0;
+		// After a timestamp, if there is one (any of the bracket styles).
+		int at = ChatStamps.after(lower);
 		return named && (lower.startsWith("from ", at) || lower.startsWith("to ", at));
 	}
 
@@ -448,6 +481,9 @@ public final class Mc263Chat {
 			clipped = false;
 		}
 		drawing = g;
+		if (g != null && Mc263ChatShot.busy()) {
+			Mc263ChatShot.drawn();
+		}
 		if (g != null && on() && slide() > 0) {
 			// New lines slide in from below the chat's bottom edge, not over the hotbar.
 			g.enableScissor(0, 0, g.guiWidth(), bottomEdge(g.guiHeight()));
@@ -604,13 +640,84 @@ public final class Mc263Chat {
 		return row < 0 || row >= visible ? null : all.get(row + scroll).parent();
 	}
 
+	/**
+	 * The box {x0, y0, x1, y1} (GUI pixels) the open chat draws {@code message}'s shown lines in, their background's, into
+	 * {@code out}; false when none of its lines shows. The same layout as {@link #messageAt}.
+	 */
+	public static boolean area(GuiMessage message, float[] out) {
+		Minecraft mc = Minecraft.getInstance();
+		ChatComponent chat = com.flintclient.client.compat.McCompat.hud().getChat();
+		if (!(chat instanceof Lines lines)) {
+			return false;
+		}
+		double scale = mc.options.chatScale().get();
+		int chatBottom = Mth.floor((mc.getWindow().getGuiScaledHeight() - 40) / scale);
+		int entry = (int) (9 * (mc.options.chatLineSpacing().get() + 1));
+		List<GuiMessage.Line> all = lines.flint$lines();
+		int scroll = lines.flint$scroll();
+		int visible = Math.min(all.size() - scroll, chat.getLinesPerPage());
+		int first = -1;
+		int last = -1;
+		for (int row = 0; row < visible; row++) {
+			if (all.get(row + scroll).parent() == message) {
+				if (first < 0) {
+					first = row;
+				}
+				last = row;
+			}
+		}
+		if (first < 0) {
+			areaBelow = null;
+			return false;
+		}
+		// The line under the message: the message's underlines and shadows reach one pixel into it.
+		areaBelow = first > 0 ? all.get(first - 1 + scroll) : null;
+		float down = slide() - movedUp();
+		out[0] = movedRight();
+		out[1] = (float) ((chatBottom - (last + 1) * entry) * scale) + down;
+		// Up to the scroll bar (open chat draws it in the background's last 4 pixels when there is more to scroll).
+		out[2] = rightEdge() + (float) ((Mc263ChatHeads.widthDifference() - 4) * scale);
+		out[3] = (float) ((chatBottom - first * entry + (areaBelow != null ? 1 : 0)) * scale) + down;
+		return true;
+	}
+
+	/** Null: none. */
+	private static GuiMessage.Line areaBelow;
+
+	/** The line just under the last {@link #area}'s message (its top pixel row is in the box), or null. */
+	public static GuiMessage.Line areaBelow() {
+		return areaBelow;
+	}
+
+	/** Joined a world or a server (the packet listener's login, game thread): Session markers puts a line in chat with the time. */
+	public static void sessionStarted() {
+		if (!on()) {
+			return;
+		}
+		try {
+			ModuleState chat = Mods.state(CHAT);
+			if (!chat.bool(UtilityMods.Chat.SESSION_MARKERS)) {
+				return;
+			}
+			DateTimeFormatter format = switch (chat.option(UtilityMods.Chat.TIME_FORMAT)) {
+				case 1 -> H12;
+				case 2 -> SECONDS;
+				default -> H24;
+			};
+			Component line = Component.literal(ChatStamps.sessionLine(LocalTime.now().format(format))).withColor(0x8A8A8A);
+			com.flintclient.client.compat.McCompat.hud().getChat().addClientSystemMessage(line);
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+		}
+	}
+
 	/** {@code message}'s text as it was sent: without the timestamp or repeat count Flint added. */
 	public static String plainText(GuiMessage message) {
 		String plain = message.content().getString();
 		if (on()) {
 			ModuleState chat = Mods.state(CHAT);
 			if (chat.bool(UtilityMods.Chat.TIMESTAMPS)) {
-				plain = plain.replaceFirst("^\\[[0-9: APM]{4,11}\\] ", "");
+				plain = ChatStamps.strip(plain, chat.option(UtilityMods.Chat.TIME_BRACKETS));
 			}
 			if (chat.bool(UtilityMods.Chat.STACK)) {
 				plain = plain.replaceFirst(" \\(\\d+\\)$", "");

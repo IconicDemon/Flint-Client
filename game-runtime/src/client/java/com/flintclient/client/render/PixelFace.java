@@ -20,11 +20,13 @@ public final class PixelFace implements FontFace {
 	public static final int OFF = -1;
 	/** Every face in Minecraft's font, each at the scale nearest its own size. */
 	public static final int BY_SIZE = 0;
+	/** No scope of its own: the font setting decides ({@link UiFont}: {@link #BY_SIZE} with Minecraft's font, else {@link #OFF}). */
+	private static final int FOLLOW = -2;
 	/**
-	 * Whether every face is drawn as Minecraft's font (the Right Shift menu's screens): {@link #OFF}, {@link #BY_SIZE}, or
-	 * a pixel scale every face is drawn at. Render thread.
+	 * Whether every face is drawn as Minecraft's font (a screen's own scope, {@link UiFont#begin(int)}): {@link #OFF},
+	 * {@link #BY_SIZE}, a pixel scale every face is drawn at, or {@link #FOLLOW} outside any scope. Render thread.
 	 */
-	private static int everywhere = OFF;
+	private static int everywhere = FOLLOW;
 
 	private final float size;
 	/** Screen pixels per font pixel whatever the size, or 0 for the scale nearest {@link #size}. */
@@ -46,17 +48,22 @@ public final class PixelFace implements FontFace {
 		everywhere = was;
 	}
 
-	/** The mode faces are drawn in now ({@link #OFF} when each is its own). */
+	/** The mode faces are drawn in now ({@link #OFF} when each is its own); outside any scope, the font setting's. */
 	public static int everywhere() {
-		return everywhere;
+		int mode = everywhere;
+		return mode != FOLLOW ? mode : UiFont.minecraft() ? BY_SIZE : OFF;
 	}
 
-	/** The face to draw {@code face} with now: itself, or Minecraft's font while {@link #everywhere()} is on. */
+	/**
+	 * The face to draw {@code face} with now: itself, or Minecraft's font while {@link #everywhere()} is on. Outside a scope
+	 * a face that is Minecraft's font already (the HUD's) stays as it is: the setting only changes Flint's own faces.
+	 */
 	public static FontFace shown(FontFace face) {
-		if (everywhere == OFF || face instanceof PixelFace) {
+		int mode = everywhere();
+		if (mode == OFF || face instanceof PixelFace || everywhere == FOLLOW && face.minecraft()) {
 			return face;
 		}
-		return everywhere == BY_SIZE ? of(face.size()) : fixed(everywhere);
+		return mode == BY_SIZE ? of(face.size()) : fixed(mode);
 	}
 
 	/** Minecraft's font where Flint's would be {@code size} units (shared per size). */
@@ -78,6 +85,11 @@ public final class PixelFace implements FontFace {
 	@Override
 	public FontRef forScale(int scale) {
 		return FontRef.MINECRAFT;
+	}
+
+	@Override
+	public boolean minecraft() {
+		return true;
 	}
 
 	@Override

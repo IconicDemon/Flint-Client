@@ -39,6 +39,11 @@ s-in control/fx/ColorGrade.java pass\.bindTexture\("InSampler", (\w+), RenderSys
 s-in control/fx/MotionBlur.java pass\.bindTexture\(name, view, RenderSystem\.getSamplerCache\(\)\.getClampToEdge\(filter\)\); => view.texture().setTextureFilter(filter, false);\n\t\tview.texture().setAddressMode(com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE);\n\t\tpass.bindSampler(name, view);
 
 file compat/McCompat.java
+# A cape's mipmapped texture: 1.21.10 keeps filtering and edge mode on the texture itself (no samplers), so it gets no
+# anisotropic cape sampler either: the cape keeps nearest filtering between its levels, as before (HD art, smooth: linear,
+# trilinear between its levels; no level-of-detail bias).
+s (?s)\n\t/\*\* The most anisotropic samples a cape texture takes.*?\n\t\treturn made;\n\t\} =>
+s this\.sampler = capeSampler\(smooth\); => this.texture.setTextureFilter(smooth ? FilterMode.LINEAR : FilterMode.NEAREST, true);\n\t\t\tthis.texture.setAddressMode(com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE);
 s MINECRAFT = "1\.21\.11" => MINECRAFT = "1.21.10"
 # 1.21.10 still builds item models with gaps: Model Gap Fix works (mixin.feature.ModelGapFixMixin, ModelGapSpriteMixin).
 s ITEM_MODEL_GAPS = false => ITEM_MODEL_GAPS = true
@@ -134,3 +139,7 @@ file mixin/cosmetics/ItemInHandLayerCosmeticsMixin.java
 # 1.21.10's held-item submit has no item stack (1.21.11 added it).
 s ItemStackRenderState item, ItemStack stack, HumanoidArm arm => ItemStackRenderState item, HumanoidArm arm
 s original\.call\(state, item, stack, arm => original.call(state, item, arm
+
+file mixin/feature/EquipmentOverlayMixin.java
+# Armor hurt color: 1.21.10 keeps RenderType and its factories in renderer/ (1.21.11 moved them to renderer/rendertype/).
+s client/renderer/rendertype/ => client/renderer/

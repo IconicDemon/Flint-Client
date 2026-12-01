@@ -68,6 +68,35 @@ class LibraryFitTest {
 		int shown = LibraryPage.buttonsShown(cardW, 18, 76, 260, 10, new float[] {130, 240, 260});
 		assertTrue(shown >= 1, at);
 		assertTrue(cardW - 2 * 18 - 76 - 18 - 130 >= 260, at + ": the name has room beside Install");
+		// The header: the title, Restart now (while mod changes wait for a restart) and the source, side by side.
+		float title = 40 + "LIBRARY".length() * 6 * pixel / d * 1.5F;
+		float restart = Math.max(150, "Restart now".length() * 6 * pixel / d + 2 * 16 + 14 + 8);
+		float source = Math.max(150, "CurseForge".length() * 6 * pixel / d + 56);
+		assertTrue(title + 16 + restart + 10 + source <= inner, at + ": the header keeps Restart now beside the source (" + (title + 16 + restart + 10 + source) + " for " + inner + ")");
+		// The pop-up after a mod change ("This mod will work after you restart Minecraft"): on the whole screen, Close and
+		// Restart now side by side with their words whole, inside the card.
+		float screenW = w / d;
+		float popW = LibraryConfirm.cardWidth(screenW);
+		assertTrue(popW <= screenW - 2 * 24 + 0.01F && popW > 0, at + ": the pop-up is inside the screen");
+		float restartText = "Restart now".length() * 6 * pixel / d;
+		float closeText = "Close".length() * 6 * pixel / d;
+		float[] buttons = LibraryConfirm.buttonWidths(popW, restartText + 2 * 16 + 14 + 8, closeText + 2 * 16);
+		assertTrue(2 * LibraryConfirm.PAD + buttons[0] + LibraryConfirm.BUTTON_GAP + buttons[1] <= popW + 0.5F, at + ": both buttons fit the pop-up");
+		assertTrue(buttons[0] >= restartText + 14 + 8 + 8, at + ": Restart now keeps its words (" + buttons[0] + ")");
+		assertTrue(buttons[1] >= closeText + 8, at + ": Close keeps its word");
+		// Its words: the sentence has room for a few words a line beside the icon.
+		assertTrue(popW - 2 * LibraryConfirm.PAD - LibraryConfirm.ICON - 18 >= 160, at + ": the sentence has room (" + popW + ")");
+	}
+
+	@Test
+	void thePopUpButtonsNarrowTogetherOnlyWhenTheyMust() {
+		float[] wide = LibraryConfirm.buttonWidths(600, 170, 90);
+		assertEquals(170, wide[0], 0.01F, "as wanted");
+		assertEquals(LibraryConfirm.CANCEL_MIN, wide[1], 0.01F, "at least the least width");
+		float[] narrow = LibraryConfirm.buttonWidths(300, 200, 150);
+		assertEquals(300 - 2 * LibraryConfirm.PAD - LibraryConfirm.BUTTON_GAP, narrow[0] + narrow[1], 0.01F, "narrowed to the card exactly");
+		assertEquals(200 / 150F, narrow[0] / narrow[1], 0.01F, "by the same share");
+		assertEquals(LibraryConfirm.W, LibraryConfirm.cardWidth(4000), 0.01F, "at most 600 wide");
 	}
 
 	@Test

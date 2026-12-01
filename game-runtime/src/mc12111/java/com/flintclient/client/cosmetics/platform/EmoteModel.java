@@ -14,6 +14,28 @@ public final class EmoteModel {
 	private static final float[] PARTS = new float[EmotePose.PARTS * EmotePose.STRIDE];
 	private static PlayerModel lastModel;
 	private static ModelPart[] lastParts = new ModelPart[0];
+	/**
+	 * Models an emote moved: put back to rest before Minecraft poses them again (1.19's and 1.21.1's setup leaves the head's
+	 * roll and offset and the legs' spread as they were, and the model is shared by every player drawn).
+	 */
+	private static final java.util.Set<Object> MOVED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+	/** Before Minecraft poses {@code model} (setupAnim's head): an emote's last pose on it taken off. */
+	public static void beforeSetup(PlayerModel model) {
+		if (MOVED.remove(model)) {
+			model.head.resetPose();
+			model.body.resetPose();
+			model.rightArm.resetPose();
+			model.leftArm.resetPose();
+			model.rightLeg.resetPose();
+			model.leftLeg.resetPose();
+		}
+	}
+
+	/** Whether an emote posed {@code model} this time (since its setupAnim began). */
+	public static boolean moved(Object model) {
+		return MOVED.contains(model);
+	}
 
 	private EmoteModel() {
 	}
@@ -41,6 +63,7 @@ public final class EmoteModel {
 			for (int p = 0; p < parts.length; p++) {
 				write(parts[p], p);
 			}
+			MOVED.add(model);
 		} catch (RuntimeException | LinkageError e) {
 			Mc263Cosmetics.failed(e);
 		}

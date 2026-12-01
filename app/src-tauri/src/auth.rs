@@ -477,7 +477,8 @@ pub async fn sign_in(app: &AppHandle, state: &AppState, activate: bool) -> CmdRe
     let pending = begin_sign_in(state).await?;
     emit_stage(app, "browser");
     if let Err(e) = app.opener().open_url(pending.url.as_str(), None::<&str>) {
-        state.sign_in_cancel.lock().unwrap().take();
+        drop(pending);
+        clear_ended_sign_in(state);
         return Err(format!("Could not open your browser: {e}"));
     }
     finish_sign_in(app, state, pending, activate).await
@@ -530,11 +531,21 @@ pub async fn begin_sign_in(state: &AppState) -> CmdResult<PendingSignIn> {
     Ok(PendingSignIn { url: authorize.into(), v4, v6, redirect_uri, verifier, expected_state, cancel: cancel_rx })
 }
 
+/// Forgets the waiting sign-in's cancel handle once that sign-in has ended (its receiver is gone). A newer sign-in that
+/// already replaced it keeps its handle: taking it here would drop its sender, which reads as "cancelled" on its side,
+/// so a second Add account started while the first waited ended both.
+fn clear_ended_sign_in(state: &AppState) {
+    let mut slot = state.sign_in_cancel.lock().unwrap();
+    if slot.as_ref().is_some_and(|tx| tx.is_closed()) {
+        slot.take();
+    }
+}
+
 /// Waits for Microsoft's redirect (up to five minutes), then exchanges the code and signs in to Minecraft.
 pub async fn finish_sign_in(app: &AppHandle, state: &AppState, pending: PendingSignIn, activate: bool) -> CmdResult<StoredAccount> {
     let PendingSignIn { v4, v6, redirect_uri, verifier, expected_state, cancel, .. } = pending;
     let code = wait_for_callback(v4, v6, expected_state, cancel).await;
-    state.sign_in_cancel.lock().unwrap().take();
+    clear_ended_sign_in(state);
     let code = code?;
 
     emit_stage(app, "exchange");
@@ -698,12 +709,26 @@ pub fn renew_ahead(app: &AppHandle) {
     });
 }
 
+/// Keeps a renewed session, unless the account was signed out while the renewal ran (a second or more with Microsoft):
+/// then the renewal's own saves (the rotated sign-in in the keychain, the token for this run) are undone instead of the
+/// signed-out account coming back with a working saved sign-in.
+fn remember_renewal(state: &AppState, session: &MinecraftSession) -> CmdResult<StoredAccount> {
+    let uuid = session.account.uuid.as_str();
+    if !load_accounts(state).accounts.iter().any(|a| a.uuid == uuid) {
+        let _ = state.credentials.delete(&state.keyring_service, &credential_account(uuid));
+        state.minecraft_tokens.lock().unwrap().remove(uuid);
+        state.refresh_tokens.lock().unwrap().remove(uuid);
+        return Err("That account isn't signed in to Flint any more.".into());
+    }
+    remember(state, session, false)
+}
+
 async fn token_for_account(app: &AppHandle, state: &AppState, uuid: &str, explicit: bool) -> CmdResult<String> {
     state
         .token_refresh
         .run(uuid, || cached_token(state, uuid), || async {
             let session = refresh_session(app, state, uuid, explicit).await?;
-            remember(state, &session, false)?;
+            remember_renewal(state, &session)?;
             Ok(session.access_token)
         })
         .await
@@ -802,6 +827,32 @@ fn offline_session(account: &StoredAccount) -> Option<crate::gamelink::GameSessi
     })
 }
 
+/// What a failed renewal says about the active account's sign-in, for the launcher's status chip: `signedOut` when the saved
+/// sign-in is gone or Microsoft rejected it, `unreachable` when Microsoft, Xbox Live or Minecraft's sign-in services didn't
+/// answer or answered with a server error, else `unknown` (nothing is shown for it).
+fn sign_in_trouble(error: &str) -> &'static str {
+    if error.contains("expired") || error.contains("needs to sign in again") {
+        "signedOut"
+    } else if error.contains("timed out") || error.contains("could not connect") || error.contains("Couldn't reach") || error.contains("HTTP 5") {
+        "unreachable"
+    } else {
+        "unknown"
+    }
+}
+
+/// Whether the active account can still play: its Minecraft token for this run (renewed only where reading the saved
+/// sign-in never asks the player anything; see `minecraft_token_quiet`). Answers `none` without an account and for the
+/// offline QA identity. No network request is made while a token from this run is still valid.
+#[tauri::command]
+pub async fn auth_status(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Value> {
+    let Some(account) = active_account(&state).filter(|a| !a.qa) else { return Ok(json!({ "state": "none" })) };
+    let health = match minecraft_token_quiet(&app, &state, &account.uuid).await {
+        Ok(_) => "ok",
+        Err(error) => sign_in_trouble(&error),
+    };
+    Ok(json!({ "state": health, "username": account.username }))
+}
+
 #[tauri::command]
 pub async fn accounts_refresh(
     app: AppHandle,
@@ -823,7 +874,7 @@ pub async fn accounts_refresh(
         .token_refresh
         .run(&uuid, || None, || async {
             let session = refresh_session(&app, &state, &uuid, true).await?;
-            remember(&state, &session, false)
+            remember_renewal(&state, &session)
         })
         .await?;
     let active = file.active.clone();
@@ -905,6 +956,18 @@ mod tests {
         assert!(!refresh_failure_message(503).contains("expired"));
         assert!(refresh_failure_message(503).contains("503"));
         assert!(refresh_failure_message(429).contains("limiting"));
+    }
+
+    #[test]
+    fn sign_in_trouble_tells_a_lost_sign_in_from_unreachable_services() {
+        assert_eq!(sign_in_trouble(&refresh_failure_message(400)), "signedOut");
+        assert_eq!(sign_in_trouble("This account needs to sign in again."), "signedOut");
+        assert_eq!(sign_in_trouble(&refresh_failure_message(503)), "unreachable");
+        assert_eq!(sign_in_trouble("Couldn't reach Microsoft to renew your sign-in: the request timed out"), "unreachable");
+        assert_eq!(sign_in_trouble("Xbox Live sign-in failed: could not connect (check your internet connection)"), "unreachable");
+        // Rate limits and the keychain not being read yet aren't shown.
+        assert_eq!(sign_in_trouble(&refresh_failure_message(429)), "unknown");
+        assert_eq!(sign_in_trouble("Flint hasn't read this account's saved sign-in yet."), "unknown");
     }
 
     #[test]
@@ -1210,6 +1273,46 @@ mod tests {
         // Cancel (the card's Cancel, through the link) stops the one waiting.
         assert!(state.sign_in_cancel.lock().unwrap().is_some());
         cancel_sign_in(&state);
+        assert!(state.sign_in_cancel.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_renewal_finishing_after_sign_out_does_not_bring_the_account_back() {
+        let (_dir, state, store) = state_with_store();
+        let session = MinecraftSession {
+            account: StoredAccount { uuid: "u1".into(), username: "Steve".into(), ..Default::default() },
+            access_token: "access".into(),
+            expires_in: 86_400,
+        };
+        remember(&state, &session, true).unwrap();
+        // Signed out while the renewal talked to Microsoft; the renewal then saved its rotated sign-in again.
+        assert!(remove_account(&state, "u1").unwrap());
+        store_refresh_token(&state, "u1", "rotated").unwrap();
+        assert!(remember_renewal(&state, &session).is_err());
+        assert!(load_accounts(&state).accounts.is_empty());
+        assert!(!store.secrets.lock().unwrap().contains_key(&credential_account("u1")));
+        assert!(cached_token(&state, "u1").is_none());
+        // A renewal of an account that is still signed in is kept as before.
+        remember(&state, &session, true).unwrap();
+        assert_eq!(remember_renewal(&state, &session).unwrap().uuid, "u1");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_sign_in_ending_keeps_the_newer_ones_handle() {
+        let (_dir, state, _store) = state_with_store();
+        let first = begin_sign_in(&state).await.unwrap();
+        // A second Add account while the first waits: the first is told to stop...
+        let second = begin_sign_in(&state).await.unwrap();
+        let PendingSignIn { cancel: mut first_cancel, .. } = first;
+        assert!(first_cancel.try_recv().is_ok());
+        drop(first_cancel);
+        // ...and its ending must not take the second one's handle (dropping it would cancel the second too).
+        clear_ended_sign_in(&state);
+        let PendingSignIn { cancel: mut second_cancel, .. } = second;
+        assert!(state.sign_in_cancel.lock().unwrap().is_some());
+        assert!(second_cancel.try_recv().is_err_and(|e| e == tokio::sync::oneshot::error::TryRecvError::Empty));
+        drop(second_cancel);
+        clear_ended_sign_in(&state);
         assert!(state.sign_in_cancel.lock().unwrap().is_none());
     }
 

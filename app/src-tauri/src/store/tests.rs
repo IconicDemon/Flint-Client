@@ -146,6 +146,21 @@ async fn equipping_is_the_stores_decision_and_a_running_game_hears_of_it() {
     assert_eq!(view.inventory.as_ref().unwrap().equipped.get("cape"), Some(&rig.ember));
     let handoff: Value = read_json(&rig.state.paths.profile_dir("p1").join(handoff::FILE));
     assert!(handoff["equipRevision"].as_u64().unwrap() > 0, "{handoff}");
+    assert!(handoff.get("wearing").is_none(), "answered: nothing on its way any more");
+    // While the Store is asked, running games already see the wear.
+    handoff::wearing(&rig.state, Some(handoff::Wearing { uuid: "abc".into(), slot: "cape".into(), cosmetic_id: Some(rig.ember.clone()) }));
+    let on_its_way: Value = read_json(&rig.state.paths.profile_dir("p1").join(handoff::FILE));
+    assert_eq!(on_its_way["wearing"], json!({ "uuid": "abc", "slot": "cape", "cosmeticId": rig.ember }));
+    // An outfit asks for several slots at once: the cape's answer doesn't clear the head's pick that replaced it.
+    let cape = handoff::Wearing { uuid: "abc".into(), slot: "cape".into(), cosmetic_id: Some(rig.ember.clone()) };
+    let head = handoff::Wearing { uuid: "abc".into(), slot: "head".into(), cosmetic_id: None };
+    handoff::wearing(&rig.state, Some(head.clone()));
+    handoff::wear_answered(&rig.state, &cape);
+    let still: Value = read_json(&rig.state.paths.profile_dir("p1").join(handoff::FILE));
+    assert_eq!(still["wearing"]["slot"], "head", "{still}");
+    handoff::wear_answered(&rig.state, &head);
+    let answered: Value = read_json(&rig.state.paths.profile_dir("p1").join(handoff::FILE));
+    assert!(answered.get("wearing").is_none(), "{answered}");
 
     // What the Store refuses changes nothing.
     let refused = equip(&rig.state, STEVE, "cape", Some(&rig.frost)).await.unwrap_err();
@@ -813,6 +828,33 @@ fn a_games_cosmetics_get_the_manifest_back_as_the_store_wrote_it() {
     assert!(anim::manifest(&unknown).is_none(), "no address, no animation: the poster shows still");
 }
 
+#[test]
+fn a_capes_lighter_preview_has_the_same_frames_and_timing_at_a_smaller_scale() {
+    let preview_strips: Vec<Value> = (0..1)
+        .map(|s| json!({ "url": format!("https://cdn.example/p{s}.png"), "sha256": format!("{:0>64}", 9), "bytes": 500, "frames": 10 }))
+        .collect();
+    let mut m = manifest(10);
+    m["preview"] = json!({ "scale": 8, "width": 176, "height": 136, "frames_per_strip": 15, "strips": preview_strips });
+    let parsed = anim::parse(&m).expect("the animation with its preview");
+    let preview = parsed.preview.as_deref().expect("the preview is read");
+    assert_eq!((preview.scale, preview.width, preview.height, preview.frames_per_strip, preview.frame_count), (8, 176, 136, 15, 10));
+    assert_eq!(preview.durations_ms, parsed.durations_ms, "the same timing");
+    assert_eq!(anim::pick(&parsed, true).unwrap().scale, 8);
+    assert_eq!(anim::pick(&parsed, false).unwrap().scale, 16);
+    // The game gets it back as the Store wrote it.
+    let written = anim::manifest(&parsed).unwrap();
+    assert_eq!(written["preview"]["strips"][0]["url"], "https://cdn.example/p0.png");
+    assert_eq!(anim::parse(&written), Some(parsed.clone()));
+    // A preview that isn't one, or isn't smaller, is left out; the animation still plays.
+    let mut bad = m.clone();
+    bad["preview"]["frames_per_strip"] = json!(7);
+    assert!(anim::parse(&bad).is_some_and(|a| a.preview.is_none()));
+    let mut same = m.clone();
+    same["preview"] = json!({ "scale": 16, "width": 352, "height": 272, "frames_per_strip": 7, "strips": manifest(10)["strips"].clone() });
+    assert!(anim::parse(&same).is_some_and(|a| a.preview.is_none()));
+    assert!(anim::pick(&anim::parse(&manifest(10)).unwrap(), true).is_err(), "no preview to give");
+}
+
 type Mistake = (&'static str, Box<dyn Fn(&mut Value)>);
 
 #[test]
@@ -914,43 +956,43 @@ async fn an_animated_capes_strips_are_served_only_when_they_match_the_stores_has
     assert_eq!((animation.scale, animation.frame_count, animation.frames_per_strip), (32, 8, 3));
 
     for (i, (bytes, _)) in strips.iter().enumerate() {
-        assert_eq!(&anim::strip(&rig.state, STEVE, &cape, i).await.unwrap(), bytes);
+        assert_eq!(&anim::strip(&rig.state, STEVE, &cape, i, false).await.unwrap(), bytes);
     }
     // Cached by SHA-256 in the shared cache, and served from there.
     let cache = asset_cache::dir(&rig.state);
     let sha = hex::encode(Sha256::digest(&strips[0].0));
     let file = asset_cache::file(&cache, &sha);
     assert_eq!(std::fs::read(&file).unwrap(), strips[0].0);
-    anim::strip(&rig.state, STEVE, &cape, 0).await.unwrap();
+    anim::strip(&rig.state, STEVE, &cape, 0, false).await.unwrap();
     assert_eq!(rig.fake.with(|w| w.count(&format!("GET /assets/animated/{sha}.png 200"))), 1);
     // A cached copy that changed on disk is fetched again.
     std::fs::write(&file, png(704, 3 * 544, "edited")).unwrap();
-    assert_eq!(anim::strip(&rig.state, STEVE, &cape, 0).await.unwrap(), strips[0].0);
+    assert_eq!(anim::strip(&rig.state, STEVE, &cape, 0, false).await.unwrap(), strips[0].0);
     assert_eq!(rig.fake.with(|w| w.count(&format!("GET /assets/animated/{sha}.png 200"))), 2);
 
     // Bytes that aren't the ones the Store hashed are refused and never kept.
     let sha2 = hex::encode(Sha256::digest(&strips[2].0));
     std::fs::remove_file(asset_cache::file(&cache, &sha2)).unwrap();
     rig.fake.with(|w| w.files.insert(format!("/assets/animated/{sha2}.png"), png(704, 2 * 544, "zz")));
-    assert_eq!(anim::strip(&rig.state, STEVE, &cape, 2).await.unwrap_err(), HASH_MISMATCH);
+    assert_eq!(anim::strip(&rig.state, STEVE, &cape, 2, false).await.unwrap_err(), HASH_MISMATCH);
     // Nor is more than the Store listed read at all.
     rig.fake.with(|w| w.files.insert(format!("/assets/animated/{sha2}.png"), png(704, 2 * 544, "longer")));
-    assert!(anim::strip(&rig.state, STEVE, &cape, 2).await.unwrap_err().contains("completely"));
+    assert!(anim::strip(&rig.state, STEVE, &cape, 2, false).await.unwrap_err().contains("completely"));
     assert!(!asset_cache::file(&cache, &sha2).exists());
     // A strip that isn't the size the manifest lists is refused too.
-    assert!(anim::strip(&rig.state, STEVE, &wrong_size, 0).await.unwrap_err().contains("size"));
+    assert!(anim::strip(&rig.state, STEVE, &wrong_size, 0, false).await.unwrap_err().contains("size"));
 
     // Only this account's items, only strips the manifest lists, only animated items.
-    assert!(anim::strip(&rig.state, STEVE, &cape, 3).await.is_err());
-    assert!(anim::strip(&rig.state, ALEX, &cape, 0).await.is_err());
+    assert!(anim::strip(&rig.state, STEVE, &cape, 3, false).await.is_err());
+    assert!(anim::strip(&rig.state, ALEX, &cape, 0, false).await.is_err());
     rig.grant(STEVE, &rig.ember);
     rig.view(STEVE).await;
-    assert!(anim::strip(&rig.state, STEVE, &rig.ember, 0).await.is_err());
+    assert!(anim::strip(&rig.state, STEVE, &rig.ember, 0, false).await.is_err());
 
     // Signing out forgets the account's Store copy: its strips are no longer served for it (the public files stay in the
     // shared cache, by hash, for anyone who wears them).
     sign_out(&rig.state, STEVE).await;
-    assert!(anim::strip(&rig.state, STEVE, &cape, 0).await.is_err());
+    assert!(anim::strip(&rig.state, STEVE, &cape, 0, false).await.is_err());
 }
 
 // ---------- Flint's shared cache of verified files, and the CDN first ----------
@@ -1351,4 +1393,80 @@ fn badges_answer_is_checked() {
     let b = badges::parse(&json!({ "badges": ["staff", "default", "staff", 7], "badge": "owner" })).unwrap();
     assert_eq!(b.badges, vec!["default", "staff"], "default first and once");
     assert_eq!(b.badge, "default", "a chosen badge that isn't owned shows the Flint mark");
+}
+
+/// A lossless WebP's RIFF header and VP8L size bits (what Flint reads of a WebP strip before the interface decodes it).
+pub(super) fn webp(width: u32, height: u32, tag: &str) -> Vec<u8> {
+    let bits = (width - 1) | (height - 1) << 14 | 1 << 28;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend_from_slice(&100u32.to_le_bytes());
+    bytes.extend_from_slice(b"WEBPVP8L");
+    bytes.extend_from_slice(&50u32.to_le_bytes());
+    bytes.push(0x2f);
+    bytes.extend_from_slice(&bits.to_le_bytes());
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.extend_from_slice(tag.as_bytes());
+    bytes
+}
+
+#[test]
+fn webp_strips_are_read_beside_the_png_ones_and_only_in_the_same_layout() {
+    // Their size, from the header: lossless (VP8L), extended (VP8X).
+    assert_eq!(anim::webp_size(&webp(352, 7 * 272, "a")), Some((352, 1904)));
+    assert_eq!(anim::webp_size(&webp(704, 3 * 544, "b")), Some((704, 1632)));
+    let mut extended = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x10\0\0\0".to_vec();
+    extended.extend_from_slice(&[0x5f, 0x01, 0x00, 0x6f, 0x07, 0x00]);
+    assert_eq!(anim::webp_size(&extended), Some((352, 1904)));
+    assert_eq!(anim::webp_size(&png(352, 1904, "c")), None, "a PNG isn't a WebP");
+
+    let webp_strips = |frames: &[u32]| -> Value {
+        frames
+            .iter()
+            .enumerate()
+            .map(|(s, f)| json!({ "url": format!("https://cdn.example/{s}.webp"), "sha256": format!("{:0>64}", s + 5), "bytes": 400, "frames": f }))
+            .collect()
+    };
+    let mut m = manifest(10);
+    m["webp"] = json!({ "strips": webp_strips(&[7, 3]) });
+    let parsed = anim::parse(&m).expect("the animation with its WebP strips");
+    let webp_list = parsed.webp.as_ref().expect("the WebP strips are read");
+    assert_eq!((webp_list.len(), webp_list[1].frames, webp_list[1].url.as_str()), (2, 3, "https://cdn.example/1.webp"));
+    // Strips and their hashes stay in Rust; a game still gets the PNG manifest.
+    assert!(!serde_json::to_string(&parsed).unwrap().contains(".webp"));
+    assert!(anim::manifest(&parsed).unwrap().get("webp").is_none());
+    // Another layout (a strip short, or other frame counts): left out, the PNG strips play.
+    m["webp"] = json!({ "strips": webp_strips(&[7]) });
+    assert!(anim::parse(&m).is_some_and(|a| a.webp.is_none()));
+    m["webp"] = json!({ "strips": webp_strips(&[5, 5]) });
+    assert!(anim::parse(&m).is_some_and(|a| a.webp.is_none()));
+    // The 16 px-per-unit stage copy of an HD cape (Store 1.0.5) is read as a preview, with its own WebP strips.
+    let mut hd = manifest(10);
+    let hd_strips: Vec<Value> = (0..4)
+        .map(|s| json!({ "url": format!("https://cdn.example/h{s}.png"), "sha256": format!("{:0>64}", s + 20), "bytes": 3000, "frames": 3.min(10 - s * 3) }))
+        .collect();
+    hd["scale"] = json!(32);
+    hd["width"] = json!(704);
+    hd["height"] = json!(544);
+    hd["frames_per_strip"] = json!(3);
+    hd["strips"] = json!(hd_strips);
+    let mut stage = json!({ "scale": 16, "width": 352, "height": 272, "frames_per_strip": 7, "strips": manifest(10)["strips"].clone() });
+    stage["webp"] = json!({ "strips": webp_strips(&[7, 3]) });
+    hd["preview"] = stage;
+    let parsed = anim::parse(&hd).expect("an HD cape with its 16 px copy");
+    let preview = parsed.preview.as_deref().expect("the 16 px copy");
+    assert_eq!((preview.scale, preview.frames_per_strip, preview.strips.len()), (16, 7, 2));
+    assert_eq!(preview.webp.as_ref().map(Vec::len), Some(2));
+    assert_eq!(anim::pick(&parsed, true).unwrap().scale, 16);
+}
+
+#[test]
+fn emote_wheel_refusals_say_the_wheels_words() {
+    // Backend 7860 answers the general codes; the player reads the emote wheel's text, not the item-ownership one.
+    for code in ["not_emote", "invalid", "not_owned"] {
+        let text = failure_text(&emote_failure(Failure::Refused { status: 400, code: code.into() }));
+        assert_eq!(text, "That emote can't go on your emote wheel.", "{code}");
+    }
+    assert_eq!(emote_failure(Failure::SignedOut), Failure::SignedOut);
+    let other = failure_text(&emote_failure(Failure::Refused { status: 429, code: "rate-limited".into() }));
+    assert!(other.starts_with("Too many attempts"));
 }

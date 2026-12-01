@@ -7,6 +7,7 @@ import com.flintclient.client.platform.KeyInput;
 import com.flintclient.client.platform.Keys;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.PixelFace;
+import com.flintclient.client.render.UiFont;
 import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.FlintFrame;
 import java.util.ArrayList;
@@ -77,6 +78,8 @@ public abstract class KitScreen extends HostScreen {
 	private float mouseX = -1;
 	private float mouseY = -1;
 	private final PaintMeter meter = new PaintMeter();
+	/** Readied out of sight ({@link #rehearseOpen}): no pointer, nothing shown or played. */
+	private boolean rehearsing;
 
 	/** {@code minWidth × minHeight}: the smallest layout in UI units, which the interface scale keeps in the window. */
 	protected KitScreen(String title, int minWidth, int minHeight) {
@@ -148,6 +151,80 @@ public abstract class KitScreen extends HostScreen {
 	@Override
 	protected void closeRequested() {
 		hostCloseNow();
+	}
+
+	// ---------- out of sight ({@code control.rshift.MenuRehearsal}) ----------
+
+	/**
+	 * Builds this screen out of sight at the window's size, as its opening would (Minecraft's set-up, {@link #build}), without
+	 * showing it: no focus, sound or narration, and the pointer is nowhere. Render thread.
+	 */
+	public final void rehearseOpen() {
+		rehearsing = true;
+		hostRehearse();
+	}
+
+	/** Whether this screen is only being readied out of sight. */
+	protected final boolean rehearsing() {
+		return rehearsing;
+	}
+
+	/** Whether readying it failed (it is then dropped; the real opening reports a failure as always). */
+	public final boolean rehearsalBroken() {
+		return hostBroken();
+	}
+
+	/** Its interface scale and the shared style for it again, and its layout now (what its first frame would do first). */
+	public final void rehearseLayout() {
+		refreshScale();
+		layoutIfNeeded();
+	}
+
+	/** Its backdrop into a silent frame ({@code Frame.silent}), as its first frame draws it (a step of its own: less per frame). */
+	public final void rehearseBackdrop(Frame frame) {
+		paintBackground(frame);
+	}
+
+	/**
+	 * Its content into a silent frame ({@code Frame.silent}) as it looks once its opening has finished (fully shown, in place).
+	 * Render thread.
+	 */
+	public final void rehearsePaint(Frame frame) {
+		setOpacity(1);
+		setContentShift(0);
+		setContentZoom(1);
+		paint(frame);
+	}
+
+	/**
+	 * As {@link #rehearsePaint}, but only the nodes numbered {@code from} (inclusive) to {@code to} (exclusive) in drawing order
+	 * draw; the rest are walked and skipped, so a screen's first paint can be spread over frames. Returns how many nodes the
+	 * screen has (a slice past the end drew none). Render thread.
+	 */
+	public final int rehearsePaintSlice(Frame frame, int from, int to) {
+		Node.sliceOn(from, to);
+		try {
+			rehearsePaint(frame);
+		} catch (RuntimeException | Error e) {
+			// Never left on: every later paint, seen or not, draws every node.
+			Node.sliceOff();
+			throw e;
+		}
+		return Node.sliceOff();
+	}
+
+	/**
+	 * Its interface scale and the shared style for it again (another screen's may have been applied since), keeping its
+	 * layout when the scale and size came out the same, so a step doesn't lay the whole screen out again. Render thread.
+	 */
+	public final void rehearseStyle() {
+		int scale = uiScale;
+		float w = uiWidth;
+		float h = uiHeight;
+		updateScale();
+		if (scale != uiScale || w != uiWidth || h != uiHeight) {
+			invalidateLayout();
+		}
 	}
 
 	/** Recomputes the interface scale (the preferences or window changed). */
@@ -224,11 +301,19 @@ public abstract class KitScreen extends HostScreen {
 		return toUiY(guiY) - (modals.isEmpty() ? (float) shiftPx() / uiScale : 0);
 	}
 
+	/** The font setting ({@link UiFont#version}) the layout was made in. */
+	private int laidOutFont = UiFont.version();
+
 	void invalidateLayout() {
 		layoutDirty = true;
 	}
 
 	private void layoutIfNeeded() {
+		// The font setting changed since the last layout: every width was measured in the other font.
+		if (laidOutFont != UiFont.version()) {
+			laidOutFont = UiFont.version();
+			layoutDirty = true;
+		}
 		if (!layoutDirty) {
 			return;
 		}
@@ -387,7 +472,7 @@ public abstract class KitScreen extends HostScreen {
 		}
 	}
 
-	/** Called when a control is activated: Minecraft's button click, unless a subclass changes it. */
+	/** Called when a control is activated: silent ({@link Kit#clickSound}), unless a subclass changes it. */
 	protected void playClick() {
 		Kit.clickSound();
 	}
@@ -430,6 +515,11 @@ public abstract class KitScreen extends HostScreen {
 
 	private Node scope() {
 		return modals.isEmpty() ? root : modals.getLast();
+	}
+
+	/** Where input goes now: the top dialog over the screen, else its root (QA tours find their buttons here). */
+	public Node inputRoot() {
+		return scope();
 	}
 
 	private ArrayList<Node> collectFocusable() {
@@ -521,6 +611,12 @@ public abstract class KitScreen extends HostScreen {
 
 	/** Hover from the pointer's exact position (the draw call's arguments are whole GUI units). */
 	private void updatePointer() {
+		if (rehearsing) {
+			mouseX = -1_000_000;
+			mouseY = -1_000_000;
+			hovered = null;
+			return;
+		}
 		mouseX = toUiX(hostMouseX());
 		mouseY = localY(hostMouseY());
 		if (captured != null) {
@@ -578,11 +674,12 @@ public abstract class KitScreen extends HostScreen {
 	}
 
 	/**
-	 * Whether every piece of text on this screen is drawn in Minecraft's own font (the Right Shift menu), Flint's faces
-	 * standing in at their sizes; measured the same way while it handles input, so a caret lands where it is drawn.
+	 * Whether every piece of text on this screen is drawn in Minecraft's own font, Flint's faces standing in at their sizes;
+	 * measured the same way while it handles input, so a caret lands where it is drawn. The font setting's choice
+	 * ({@link UiFont}) unless a screen keeps a font of its own.
 	 */
 	protected boolean minecraftFont() {
-		return false;
+		return UiFont.minecraft();
 	}
 
 	/** Whether this screen's tooltips are in Minecraft's font even though the rest of it is not (see {@link #minecraftFont()}). */
@@ -824,9 +921,17 @@ public abstract class KitScreen extends HostScreen {
 			if (acceptsInput() && focused != null && focused.acceptsText() && focused.enabled()) {
 				return focused.charTyped(codepoint);
 			}
-			return false;
+			return acceptsInput() && focused == null && modals.isEmpty() && typedUnfocused(codepoint);
 		} finally {
 			PixelFace.end(font);
 		}
+	}
+
+	/**
+	 * A character typed while nothing has focus and no dialog is open: a screen with a search may start it ("type to
+	 * search"). Nothing by default.
+	 */
+	protected boolean typedUnfocused(int codepoint) {
+		return false;
 	}
 }

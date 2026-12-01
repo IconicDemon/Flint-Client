@@ -138,6 +138,10 @@ public final class ParityReasons {
 		if (fair != null) {
 			return fair;
 		}
+		if (setting == VisualMods.MenuBlur.INVENTORIES && com.flintclient.client.compat.McCompat.OFFHAND) {
+			// Newer Minecraft blurs every screen with its own Menu Background Blur, which this mod sets.
+			return "Minecraft 1.8.9 only: newer versions blur every screen alike";
+		}
 		if (setting == LookMods.MobOverlay.ALWAYS) {
 			// The outline is Minecraft's glow, seen through walls: only ever on the mob you look at.
 			return module.option(LookMods.MobOverlay.MODE) == 0 ? "Outlines show on the mob you look at only" : null;
@@ -158,6 +162,12 @@ public final class ParityReasons {
 			// Falling Leaves reads the season from Fabric Seasons or Serene Seasons, neither of which this Minecraft has.
 			return "Needs a seasons mod";
 		}
+		if (setting == VisualMods.VisualPolish.SHARPNESS) {
+			return module.bool(VisualMods.VisualPolish.SHARP) ? null : "Turn on Sharp textures at a slant first";
+		}
+		if (setting == VisualMods.VisualPolish.PACING && !com.flintclient.client.compat.McCompat.FRAME_PACER) {
+			return com.flintclient.client.compat.McCompat.OFFHAND ? "This Minecraft already paces frames evenly" : "Minecraft 1.8.9 keeps its own frame cap";
+		}
 		if (VisualMods.ModelGapFix.ID.equals(module.id())) {
 			if (!com.flintclient.client.compat.McCompat.ITEM_MODEL_GAPS) {
 				return "This Minecraft has no item model gaps to fix";
@@ -169,6 +179,9 @@ public final class ParityReasons {
 		}
 		if (PlayerMods.Crosshair.ID.equals(module.id())) {
 			return crosshair(module, setting);
+		}
+		if (setting == LookMods.Glint.SPEED && module.bool(LookMods.Glint.OLD_SPEED)) {
+			return "1.8 glint speed sets the speed while it's on";
 		}
 		if (setting == VisualMods.ParticleChanger.OPACITY || setting == VisualMods.ParticleChanger.OPACITY_DISTANCE) {
 			return module.bool(VisualMods.ParticleChanger.OPACITY_ON) ? null : "Turn on Particle opacity first";
@@ -332,10 +345,11 @@ public final class ParityReasons {
 	}
 
 	private static @Nullable String hitbox(ModuleState m, SettingDescriptor<?> s) {
-		if (s == PlayerMods.Hitbox.EYE_COLOR || s == PlayerMods.Hitbox.EYE_OPACITY) {
+		if (s == PlayerMods.Hitbox.EYE_COLOR || s == PlayerMods.Hitbox.EYE_OPACITY || s == PlayerMods.Hitbox.EYE_WIDTH) {
 			return m.bool(PlayerMods.Hitbox.EYE_LEVEL) ? null : "Turn on Render eye height first";
 		}
-		if (s == PlayerMods.Hitbox.LOOK_LINE || s == PlayerMods.Hitbox.LOOK_COLOR || s == PlayerMods.Hitbox.LOOK_OPACITY) {
+		if (s == PlayerMods.Hitbox.LOOK_LINE || s == PlayerMods.Hitbox.LOOK_COLOR || s == PlayerMods.Hitbox.LOOK_OPACITY
+			|| s == PlayerMods.Hitbox.LOOK_WIDTH) {
 			return m.bool(PlayerMods.Hitbox.LOOK) ? null : "Turn on Render look direction first";
 		}
 		if (s == PlayerMods.Hitbox.TARGET_COLOR || s == PlayerMods.Hitbox.TARGET_OPACITY) {

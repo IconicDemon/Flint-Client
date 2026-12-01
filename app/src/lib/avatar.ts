@@ -15,6 +15,28 @@ function hatIsUsable(image: HTMLImageElement): boolean {
   return false;
 }
 
+/**
+ * The canvas as an image address. toBlob encodes the PNG off the main thread (toDataURL encoded it on it: a few
+ * milliseconds a head, a long task with a full friends list); the address lives as long as the cache entry, for the run.
+ */
+function encode(canvas: HTMLCanvasElement): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob ? URL.createObjectURL(blob) : fallback(canvas)), "image/png");
+    } catch {
+      resolve(fallback(canvas));
+    }
+  });
+}
+
+function fallback(canvas: HTMLCanvasElement): string | null {
+  try {
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
 type Part = [sx: number, sy: number, w: number, h: number, dx: number, dy: number, mirror?: boolean];
 
 /** Flat front view of the whole player, used when 3D is turned off. */
@@ -62,7 +84,7 @@ export function bodyFromSkin(dataUrl: string, slim: boolean, scale = 14): Promis
           ctx.drawImage(image, sx, sy, w, h, dx * scale, dy * scale, w * scale, h * scale);
         }
       }
-      resolve(canvas.toDataURL("image/png"));
+      void encode(canvas).then(resolve);
     };
     image.onerror = () => resolve(null);
     image.src = dataUrl;
@@ -86,7 +108,7 @@ export function headFromSkin(dataUrl: string, size = 64): Promise<string | null>
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(image, 8, 8, 8, 8, 0, 0, size, size);
       if (hatIsUsable(image)) ctx.drawImage(image, 40, 8, 8, 8, 0, 0, size, size);
-      resolve(canvas.toDataURL("image/png"));
+      void encode(canvas).then(resolve);
     };
     image.onerror = () => resolve(null);
     image.src = dataUrl;

@@ -274,12 +274,14 @@ public final class HudMods {
 		public static final BoxStyle STYLE = new BoxStyle(60, 13);
 		public static final OptionSetting LABEL = labelMode("Prefix: Combo 4. Suffix: 4 hits.");
 		public static final BoolSetting NO_COMBO = new BoolSetting("renderNoCombo", "Show “No combo”", "When you have no combo", false);
+		public static final IntSetting MIN_HITS = new IntSetting("minHits", "Show from", "The combo shows once it reaches this many hits", 1, 1, 10, 1,
+			" hits");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Combo Counter", "Display number of consecutive hits")
 			.keywords("combo", "hits", "streak", "pvp").icon(IconId.MOUSE).category(Category.COMBAT)
-			.section(STYLE.section("Style")).section("Combo Display", LABEL, NO_COMBO).section(STYLE.detailSection()).style(STYLE)
+			.section(STYLE.section("Style")).section("Combo Display", LABEL, NO_COMBO, MIN_HITS).section(STYLE.detailSection()).style(STYLE)
 			.hud(HudPlacement.of(Anchor.BOTTOM_RIGHT, 4, 95)).needs(Requirement.WORLD)
-			.note("Counts your hits that the game shows landing (the target flashes hurt) without you being hit in between; it ends after "
-				+ "2 seconds without a hit or when you take damage.").build();
+			.note("Counts your hits on one target that the game shows landing (the target flashes hurt) without you being hit in between; it "
+				+ "ends after 2 seconds without a hit, when you take damage, or starts again at 1 when you hit someone else.").build();
 	}
 
 	public static final class Cooldowns {

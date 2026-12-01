@@ -48,6 +48,10 @@ public final class LookMods {
 		public static final RgbSetting ARMOR_COLOR = new RgbSetting("armorColor", "Armor color", null, 0x8040CC);
 		public static final OptionSetting ITEM_MODE = mode("item", "Item glint");
 		public static final RgbSetting ITEM_COLOR = new RgbSetting("itemColor", "Item color", null, 0x8040CC);
+		public static final FloatSetting SPEED = new FloatSetting("glintSpeed", "Glint speed", "How fast the glint moves, times Minecraft's own", 1, 0.1F,
+			8, 0.1F, "×");
+		public static final BoolSetting OLD_SPEED = new BoolSetting("oldGlintSpeed", "1.8 glint speed",
+			"The glint sweeps as fast as it did in 1.8 (about 2.5 times today's), whatever Glint speed says", false);
 		// The glint mod's enchanted tooltips.
 		public static final BoolSetting RARITY_STYLES = new BoolSetting("enableRarityTooltipStyles", "Style all items by rarity",
 			"Items without enchantments get their rarity's tooltip colors", true);
@@ -60,10 +64,13 @@ public final class LookMods {
 		public static final BoolSetting GLOW = new BoolSetting("enableGlowEffect", "Glow effect", "A soft glow around the tooltip", true);
 		public static final OptionSetting INTENSITY = new OptionSetting("tooltipStyleIntensity", "Style intensity",
 			"How strong the tooltip's colors and glow are", 1, "low", "Low", "normal", "Normal", "high", "High");
+		public static final BoolSetting NUMERIC_LEVELS = new BoolSetting("numericEnchantLevels", "Numbers for levels",
+			"Sharpness 5 instead of Sharpness V (and readable levels past 10)", false);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Glint", "Change the enchantment glint on items and armor")
 			.keywords("glint", "enchantment", "shine", "foil", "chroma", "tooltip", "rarity").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("General", SHINY_POTS).section("Armor", ARMOR_MODE, ARMOR_COLOR).section("Item", ITEM_MODE, ITEM_COLOR)
+			.section("General", SHINY_POTS, SPEED, OLD_SPEED).section("Armor", ARMOR_MODE, ARMOR_COLOR).section("Item", ITEM_MODE, ITEM_COLOR)
 			.section("Tooltips", RARITY_STYLES, BORDERS, BACKGROUNDS, ICONS, GLOW, INTENSITY)
+			.section("Enchantment Names", NUMERIC_LEVELS)
 			.note("Armor covers worn armor and elytras; items cover everything held, dropped or in menus. Tooltips are the glint mod's: an "
 				+ "enchanted item's tooltip takes its main enchantment's colors (mending first, then sharpness, fire aspect, protection, "
 				+ "efficiency, fortune, silk touch, unbreaking), with an icon by each enchantment; other items take their rarity's. "

@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
  * preview player wears what it says while it is drawn ({@link Mc263Cosmetics#extract} reads {@link CosmeticPreview#wearing}).
  */
 final class Mc263WardrobeRenderer implements CosmeticPreview.Renderer {
-	static final int CELL = 64;
+	/** A turntable cell: sharp in a Cosmetics or Store tile at 1080p (64 was stretched about twice). */
+	static final int CELL = 112;
 	private static final int MAX_ITEMS = 256;
 	/** Each wardrobe item read once as a model item (null: it has no model the game can draw). */
 	private final Map<Item, ModelItem> items = new IdentityHashMap<>();
@@ -68,6 +69,17 @@ final class Mc263WardrobeRenderer implements CosmeticPreview.Renderer {
 			frame.blit(texture, x + (w - side) / 2, y + (h - side) / 2, (cell % ModelThumbnails.COLUMNS) * CELL,
 				(cell / ModelThumbnails.COLUMNS) * CELL, side, side, CELL, CELL, atlas, atlas, -1);
 			return true;
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
+	}
+
+	@Override
+	public boolean animated(Frame frame, Item item, int x, int y, int w, int h, float yaw, long millis) {
+		try {
+			ModelCosmetics<Texture> s = Mc263Cosmetics.service();
+			ModelItem m = s == null || !Mc263Cosmetics.GUARD.on() ? null : item(item, s);
+			return m != null && com.flintclient.client.cosmetics.PetSprites.draw(s, m, frame, x, y, w, h, yaw, millis);
 		} catch (RuntimeException | LinkageError e) {
 			return false;
 		}

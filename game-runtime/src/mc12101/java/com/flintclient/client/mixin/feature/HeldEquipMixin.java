@@ -42,6 +42,10 @@ abstract class HeldEquipMixin {
 			offHandItem = player.getOffhandItem();
 			mainHandHeight = oMainHandHeight = 1;
 			offHandHeight = oOffHandHeight = 1;
+		} else if (com.flintclient.client.control.platform.Mc263LegacyHands.oldReequip() && !player.isHandsBusy()
+			&& mainHandItem == player.getMainHandItem()) {
+			// Animations' old item swap (1.7 / 1.8): the held item rises back after a hit instead of following the attack cooldown.
+			mainHandHeight = oMainHandHeight + Math.max(-0.4F, Math.min(0.4F, 1 - oMainHandHeight));
 		}
 	}
 

@@ -253,7 +253,7 @@
 
 .friends-pref strong {
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .friends-pref .faint {
@@ -363,7 +363,7 @@ button.friend-main:focus-visible {
 
 .friend-text strong {
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .friend-sub {
@@ -567,6 +567,20 @@ button.friend-main:focus-visible {
   padding: 6px;
 }
 
+/* A chat's first page on its way: nothing for a moment (a quick answer never flashes), then a quiet spinner. */
+.chat-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  animation: chat-loading-in var(--t-panel) var(--ease-out) 300ms both;
+}
+
+@keyframes chat-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .chat-day {
   display: flex;
   align-items: center;
@@ -574,7 +588,7 @@ button.friend-main:focus-visible {
   margin: 18px 0 8px;
   color: var(--text-4);
   font-size: 11.5px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .chat-day::before,

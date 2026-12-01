@@ -15,7 +15,8 @@ function rich(t: Translate, message: Message) {
 /**
  * The small notice wearing a Flint cape gets while a mod that shows its own capes is on in one of the player's profiles
  * (lib/capeConflict.ts): which mods, where, and that turning them off brings the Flint cape back. The cape is already
- * worn; OK (or Escape) only closes it.
+ * worn; OK (or Escape) only closes it. Mods Flint wins over (the Capes mod, Essential: src-tauri/src/capemods.rs) never
+ * bring it up, so it shows only where a mod can still hide the Flint cape.
  */
 export function CapeConflictDialog({ conflicts, onClose }: { conflicts: CapeConflict[] | null; onClose: () => void }) {
   const t = useT();

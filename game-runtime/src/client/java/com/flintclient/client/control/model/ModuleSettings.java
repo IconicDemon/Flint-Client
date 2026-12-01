@@ -233,6 +233,8 @@ public final class ModuleSettings {
 			"A slot after the armor: the trident you hold, else the first one in your hotbar", false);
 		public static final BoolSetting BOW = new BoolSetting("showBow", "Bow",
 			"A slot after the armor: the bow or crossbow you hold, else the first one in your hotbar", false);
+		public static final BoolSetting BOW_ARROWS = new BoolSetting("bowArrows", "Arrow count on the bow",
+			"How many arrows you carry (every kind), where a stack's count goes on the bow or crossbow slot; not in creative", false);
 		public static final BoolSetting SHIELD = new BoolSetting("showShield", "Shield",
 			"A slot after the armor: the shield in your offhand, else the one you hold, else the first one in your hotbar", false);
 		public static final BoolSetting MAINHAND_DURABILITY = new BoolSetting("mainHandDurability", "Show main hand durability",
@@ -480,12 +482,28 @@ public final class ModuleSettings {
 		if (ModuleId.FPS.equals(module.id())) {
 			return Fps.inactiveReason(module, setting);
 		}
+		if (com.flintclient.client.control.model.mods.StreamerMods.StreamerMode.ID.equals(module.id())) {
+			return com.flintclient.client.control.model.mods.StreamerMods.StreamerMode.inactiveReason(module, setting);
+		}
 		BoxStyle style = module.descriptor().boxStyle();
 		if (style != null && style.owns(setting)) {
 			return style.inactiveReason(module, setting);
 		}
 		if (setting == Cps.FORMAT) {
 			return module.choice(Cps.BUTTONS) == CpsButtons.BOTH ? null : "Only when Buttons is Both";
+		}
+		if (setting == com.flintclient.client.control.model.mods.VisualMods.TimeChanger.HOUR) {
+			return module.option(com.flintclient.client.control.model.mods.VisualMods.TimeChanger.MODE) == 0 ? null : "Only for Fixed time";
+		}
+		if (setting == com.flintclient.client.control.model.mods.VisualMods.WeatherChanger.RAIN) {
+			int mode = module.option(com.flintclient.client.control.model.mods.VisualMods.WeatherChanger.MODE);
+			return mode >= 2 && mode <= 4 ? null : "Only for Rain, Thunder or Snow";
+		}
+		if (setting == com.flintclient.client.control.model.mods.VisualMods.WeatherChanger.THUNDER) {
+			return module.option(com.flintclient.client.control.model.mods.VisualMods.WeatherChanger.MODE) == 3 ? null : "Only for Thunder";
+		}
+		if (setting == com.flintclient.client.control.model.mods.VisualMods.TimeChanger.SPEED) {
+			return module.option(com.flintclient.client.control.model.mods.VisualMods.TimeChanger.MODE) == 2 ? null : "Only for the Running clock";
 		}
 		if (setting == Direction.FORMAT || setting == Direction.SHOW_AXIS || setting == Direction.SHOW_DEGREES) {
 			if (module.option(Direction.TYPE) != 0) {
@@ -676,6 +694,16 @@ public final class ModuleSettings {
 			|| setting == com.flintclient.client.control.model.mods.MoreMods.Discord.SCREEN_MESSAGE) {
 			return module.bool(com.flintclient.client.control.model.mods.MoreMods.Discord.SCREEN_PRESENCE) ? null : "Turn on Screen presence first";
 		}
+		if (setting == com.flintclient.client.control.model.mods.MoreMods.Hypixel.GL_TEXT) {
+			return module.bool(com.flintclient.client.control.model.mods.MoreMods.Hypixel.AUTO_GL) ? null : "Turn on Auto GL first";
+		}
+		if (setting == com.flintclient.client.control.model.mods.MoreMods.Hypixel.WB_TEXT) {
+			return module.bool(com.flintclient.client.control.model.mods.MoreMods.Hypixel.AUTO_WB) ? null : "Turn on Auto welcome back first";
+		}
+		if (setting == com.flintclient.client.control.model.mods.MoreMods.Hypixel.AFK_MINUTES
+			|| setting == com.flintclient.client.control.model.mods.MoreMods.Hypixel.AFK_TEXT) {
+			return module.bool(com.flintclient.client.control.model.mods.MoreMods.Hypixel.AFK_REPLY) ? null : "Turn on Auto AFK reply first";
+		}
 		if (setting == UtilityMods.TabEditor.PING_SHADOW) {
 			return module.bool(UtilityMods.TabEditor.PING_NUMBER) ? null : "Turn on Display ping as number first";
 		}
@@ -696,6 +724,9 @@ public final class ModuleSettings {
 		}
 		if (com.flintclient.client.control.model.mods.MoreMods.Subtitles.ID.equals(module.id())) {
 			return com.flintclient.client.control.model.mods.MoreMods.Subtitles.inactiveReason(module, setting);
+		}
+		if (com.flintclient.client.control.model.mods.ClipMods.Recap.ID.equals(module.id())) {
+			return com.flintclient.client.control.model.mods.ClipMods.Recap.inactiveReason(module, setting);
 		}
 		if (com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID.equals(module.id())) {
 			return com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.inactiveReason(module, setting);
@@ -877,7 +908,7 @@ public final class ModuleSettings {
 		if (heads != null) {
 			return heads;
 		}
-		if (setting == UtilityMods.Chat.TIME_FORMAT || setting == UtilityMods.Chat.TIME_COLOR) {
+		if (setting == UtilityMods.Chat.TIME_FORMAT || setting == UtilityMods.Chat.TIME_BRACKETS || setting == UtilityMods.Chat.TIME_COLOR) {
 			return chat.bool(UtilityMods.Chat.TIMESTAMPS) ? null : "Turn on timestamps first";
 		}
 		if (setting == UtilityMods.Chat.CONSECUTIVE) {

@@ -220,6 +220,8 @@ function startStandby(gen, handedOver = false) {
 	const runner = ["--reuse", "--game", path.basename(game)];
 	if (size) runner.push("--size", size);
 	if (MC !== "26.3") runner.push("--mc", MC);
+	// --java N: the standby game's Java (1.8.9 Enhanced rendering runs on Java 25, as the launcher raises it for Argentum).
+	if (option("--java", null)) runner.push("--java", option("--java", null));
 	// --standby-script A,B: the first swap's standby game runs A, the next B (the last one for any after).
 	const scripts = standbyScript.split(",");
 	const script = scripts[Math.min(gen, scripts.length) - 1];

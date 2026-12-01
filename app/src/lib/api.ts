@@ -1,13 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { t } from "./i18n";
 import { PERF, recordCall } from "./perf";
+import { keptPicture } from "./artKept";
 import type { MemoryLimits } from "./memory";
-import { storeFeed, type StoreChanges, type StoreInfo, type StoreOrder, type StoreSlot, type StoreView, type StoreWallet } from "./storeSync";
+import { storeFeed, type StoreChanges, type StoreInfo, type StoreOrder, type StoreShopItem, type StoreSlot, type StoreView, type StoreWallet } from "./storeSync";
 import type { ChatMessage, Me, MyStatus, SearchPlayer, SocialSnapshot } from "./social";
 import type { AttemptView, CommunityCatalog, ConnectionsView, LinkStart, Recheck, RewardsView } from "./community";
 import type { CapeConflict } from "./capeConflict";
 import type { Badges } from "./badges";
+import type { SignInHealth } from "./connectionStatus";
+import type { PlaySession } from "./playStats";
+import { confirmExternal } from "./externalLinks";
 
 export type Account = {
   uuid: string;
@@ -158,7 +163,7 @@ export type ImportResultProfile = {
 export type ImportResult = { profiles: ImportResultProfile[] };
 
 /** A Minecraft item (`item/diamond`, `block/tnt_side`) on a coloured tile, or the player's own picture. */
-export type ProfileIcon = { kind: "item"; name: string; color: string } | { kind: "image"; file: string };
+export type ProfileIcon = { kind: "item"; name: string; color: string } | { kind: "glyph"; name: string; color: string } | { kind: "image"; file: string };
 
 export type RunState =
   | "uninstalled"
@@ -169,6 +174,35 @@ export type RunState =
   | "launching"
   | "running"
   | "error";
+
+/** A Fabric loader version a profile may use (loader.rs `Choice`): newest first, `reason` says why one can't be used. */
+export type LoaderChoice = { version: string; stable: boolean; allowed: boolean; reason?: string; recommended: boolean; current: boolean };
+export type LoaderVersions = { loader: string; current: string | null; versions: LoaderChoice[]; running: boolean };
+export type LoaderSwitch = { previous: string | null; version: string; nextLaunch: boolean };
+
+/** One thing Repair changed (repair.rs `Fix`), with what puts it back. */
+export type RepairUndo = { kind: "loader"; version: string } | { kind: "enable"; file: string } | { kind: "memory"; memoryMb: number | null } | { kind: "javaPath"; path: string };
+export type RepairFix = {
+  kind: "loader" | "installed" | "updated" | "disabled" | "java" | "memory" | "files";
+  /** The mod's name, or "Fabric Loader". */
+  name: string;
+  from?: string | null;
+  to?: string | null;
+  /** Why, in a few words ("Flint Client needs 0.19.5 or newer"). */
+  reason?: string | null;
+  undo?: RepairUndo | null;
+};
+export type RepairResult = {
+  fixed: RepairFix[];
+  /** Problems still there after the fixes (each in plain words). */
+  remaining: string[];
+  /** What the last launch's log says, when nothing could be fixed. */
+  logSays: string | null;
+  logFile: { folder: string; name: string } | null;
+  /** The failure's technical details, for Flint AI. */
+  details: string;
+};
+export type RepairStep = { profileId: string; step: "read" | "check" | "fix" | "files" | "verify" | "done"; label?: string };
 
 export type ProfileState = {
   profileId: string;
@@ -238,6 +272,11 @@ export type PlanItem = {
   required?: boolean;
   status: "ok" | "unavailable" | "conflict" | "installed" | "not-needed";
   message?: string | null;
+  /** A mod already in the profile that this item puts another build of (Sodium 0.9.3 → 0.9.2 for Iris): the version
+   *  there now, as its jar declares it. `message` says the change. */
+  changesFrom?: string | null;
+  /** The file that build replaces (kept for Roll back). */
+  replaces?: string | null;
   /** mods_resolve only: "shaderLoader" marks Iris, the mod that loads shader packs. */
   role?: "shaderLoader" | null;
   /** A CurseForge file its author lets players download on CurseForge only: its page there. */
@@ -281,11 +320,47 @@ export type InstalledItem = {
   canRollback?: boolean;
   previousVersion?: string | null;
   identified?: boolean;
+  /** A mod jar of the player's own that Modrinth doesn't know (a GitHub or CurseForge download, a build of their own). */
+  custom?: boolean;
+  /** Why this jar (one Flint didn't install) can't run in the profile as it is: made for another Minecraft or Java, not a
+   *  Fabric mod, damaged (src-tauri/src/custommods.rs). */
+  issue?: string | null;
   /** The player keeps this version: Update all leaves it unticked. */
   pinned?: boolean;
+  /** A mod put in while the profile's game runs: it applies the next time the profile starts. */
+  pendingAdd?: boolean;
+  /** A mod taken out in the running game: it goes the next time the profile starts. */
+  pendingRemoval?: boolean;
 };
 
 export type World = { id: string; name: string; lastPlayed?: number | null; icon?: string | null; datapacks: number };
+
+/** What became of one file added with Add from file or dropped on the Content tab (src-tauri/src/custommods.rs). */
+export type AddedFile = {
+  source: string;
+  fileName?: string | null;
+  name?: string | null;
+  version?: string | null;
+  /** added: in and switched on; off: in, switched off (`reason`); same: already in the profile; refused: not added (`reason`). */
+  status: "added" | "off" | "same" | "refused";
+  reason?: string | null;
+  notes: string[];
+  /** Where it went: the mods, resourcepacks or shaderpacks folder. */
+  kind?: "mod" | "resourcepack" | "shader";
+};
+export type AddFilesResult = {
+  results: AddedFile[];
+  /** The profile moved to a Fabric Loader the added mods need. */
+  loader?: { from?: string | null; to: string; by: string[] } | null;
+  /** Mods the added ones need, added from Modrinth. */
+  installed: string[];
+  /** What they need that Flint couldn't find. */
+  missing: string[];
+  /** The profile's game runs: the mods apply at its next start. */
+  restart: boolean;
+};
+/** Files dragged over or dropped on the window, from the computer's file manager. */
+export type FileDrop = { type: "over"; paths: string[] } | { type: "drop"; paths: string[] } | { type: "leave" };
 
 export type ProfileContent = {
   profileId: string;
@@ -468,11 +543,13 @@ export type Job = {
   createdAt: number;
 };
 
+/** A screenshot in a profile's screenshots folder (screenshots.rs); `modified` in Unix seconds. */
+export type Screenshot = { name: string; size: number; modified: number };
 export type LogFile = { name: string; folder: "logs" | "crash-reports"; kind: "log" | "crash"; size: number; modified?: number | null };
 export type ProfileFiles = { path: string; total: number; folders: { id: string; count: number; size: number; exists: boolean }[] };
 export type SkinProfile = { name: string; variant: "classic" | "slim"; capes: { id: string; alias: string; active: boolean; dataUrl: string | null }[]; saved?: boolean };
 /** A skin in the skin changer's list: `id` is its PNG's SHA-256; `origin` the username or address it came from. */
-export type SavedSkin = { id: string; name: string; source: "username" | "url"; origin: string; variant: "classic" | "slim"; legacy: boolean; addedAt: number };
+export type SavedSkin = { id: string; name: string; source: "username" | "url" | "file"; origin: string; variant: "classic" | "slim"; legacy: boolean; addedAt: number };
 /** `skin_profile` without asking macOS: the profile, or `locked` when that needs the saved sign-in. */
 export type SkinProfileResult = SkinProfile | { locked: true };
 export type InstallItem = { versionId: string; kind?: ContentKind; source: ModSource; reason?: string | null };
@@ -647,6 +724,133 @@ export type JavaOverview = {
   automatic: boolean;
 };
 
+// ---------- the 1.0.5 Store pages (src-tauri/src/store/storefront.rs) ----------
+
+/** One item as the Store pages show it: the game's locked-item shape plus the Store-page fields. Pictures: storeShopAsset(id). */
+export type StorefrontItem = {
+  id: string;
+  slug: string;
+  kind: string;
+  slot: StoreSlot | null;
+  name: string;
+  /** Merit price now (after any markdown); null: not sold for Merit (card only, or a reward). */
+  priceCoins: number | null;
+  /** Card price now in minor units (499 is $4.99) and its currency. */
+  priceMinor?: number;
+  currency?: string;
+  art: number | null;
+  animated: boolean;
+  animation?: unknown;
+  model?: unknown;
+  /** "store": for sale; "reward": a community reward (earned). */
+  source: "store" | "reward";
+  unlock?: string;
+  /** null: one of Flint's own. */
+  creator: { handle: string; name: string } | null;
+  /** Staff collections by slug; `collection` is the first of them. */
+  collections: string[];
+  collection: string | null;
+  /** Prices before the markdown (the price itself when not on sale). */
+  listPrice: number | null;
+  listPriceMinor: number | null;
+  /** 0-99: on sale when above 0. */
+  markdownPercent: number;
+  limited: boolean;
+  seasonal: boolean;
+  seasonLabel: string | null;
+  tags: string[];
+  hd: boolean;
+  description: string | null;
+  releasedAt: string | null;
+  owned: boolean;
+};
+
+export type StorefrontCollection = { slug: string; title: string; description: string | null; ids: string[] };
+
+export type StorefrontCatalog = { items: StorefrontItem[]; collections: StorefrontCollection[]; signedIn: boolean; stale: boolean };
+
+export type StorefrontBanner = {
+  id: string;
+  title: string;
+  alt: string;
+  /** The picture itself, a data URL (the launcher's store_home; null when it couldn't be had). */
+  art: string | null;
+  imageUrl: string | null;
+  width: number | null;
+  height: number | null;
+  /** Where it leads: a collection slug or an item (only when listed), else linkUrl (https on the Store's host) in the browser. */
+  collection: string | null;
+  linkCosmeticId: string | null;
+  linkUrl: string | null;
+};
+
+export type StorefrontHome = { banners: StorefrontBanner[]; featured: string[]; collections: StorefrontCollection[]; rotateMs: number };
+
+export type StorefrontCreator = {
+  handle: string;
+  name: string;
+  displayName: string;
+  /** "#rrggbb" */
+  accent: string | null;
+  bio: string | null;
+  links: { url: string; label: string }[];
+  itemCount: number;
+  /** Picture ids: storeArt(avatar). */
+  avatar: string | null;
+  banner: string | null;
+  /** The checked https addresses of the same pictures. */
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  /** In the list only: the newest items (at most 3), as ids and as catalog items. */
+  previewIds?: string[];
+  previewItems?: StorefrontItem[];
+};
+
+export type StorefrontCreatorPage = { creator: StorefrontCreator; items: StorefrontItem[]; featured: string[]; sections: { title: string; ids: string[] }[] };
+
+/** A Merit purchase's answer (never thrown: `ok` says). */
+export type StorefrontBuyResult =
+  | { ok: true; balance: number | null; orderId: string | null; replay: boolean }
+  | {
+      ok: false;
+      error:
+        | "insufficient_coins"
+        | "price_changed"
+        | "already_owned"
+        | "not_for_sale"
+        | "gift_requires_cart"
+        | "invalid"
+        | "rate_limited"
+        | "signed_out"
+        | "offline"
+        | "unavailable";
+      message: string;
+      /** insufficient_coins: the balance now. */
+      balance?: number | null;
+      /** price_changed: the new Merit price. */
+      price?: number | null;
+    };
+
+/** The result of linking a creator code (store_creator_link). "linked" carries the grant; the rest are friendly refusals. */
+export type CreatorLink =
+  | { status: "linked"; creator: { username: string; displayName: string }; capesOwned: number; capesGiven: number; version: number }
+  | { status: "invalidCode" }
+  | { status: "alreadyLinked" }
+  | { status: "locked" }
+  | { status: "limited" };
+
+/** The creator the player supports in the Store (store_supported_creator): kept 30 days from savedAt (seconds). */
+export type SupportedCreator = { code: string; name: string; username: string; savedAt: number };
+
+/** What a typed creator code came to (store_support_creator); "supported" is now kept. */
+export type CreatorSupport =
+  | ({ status: "supported" } & SupportedCreator)
+  | { status: "invalid" }
+  | { status: "notFound" }
+  | { status: "limited" }
+  | { status: "offline" }
+  | { status: "unavailable" };
+
 export type AiQuota = { limit: number; remaining: number; resetInMs: number | null };
 
 /** The `ai_suggest` answer (the gateway's /v1/intents contract after Flint's validation). */
@@ -679,8 +883,15 @@ export async function initBridge() {
 
 export const isDesktop = () => inTauri;
 
+/** Any command by name (the Store 1.0.5 pages adapt the newer commands in lib/storeApi.ts). */
+export const callCommand = <T,>(command: string, args?: Record<string, unknown>) => call<T>(command, args);
+
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (mock) return mock.invoke(command, args) as Promise<T>;
+  if (mock) {
+    if (!PERF) return mock.invoke(command, args) as Promise<T>;
+    const started = performance.now();
+    return (mock.invoke(command, args) as Promise<T>).finally(() => recordCall(command, performance.now() - started));
+  }
   if (!inTauri) return Promise.reject(new Error(t("app.errors.desktopOnly")));
   if (PERF) {
     // Measurement builds only: how often each command is called and how long it takes to answer.
@@ -688,6 +899,34 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     return invoke<T>(command, args).finally(() => recordCall(command, performance.now() - started));
   }
   return invoke<T>(command, args);
+}
+
+/**
+ * Files from the computer's file manager dragged over, dropped on or dragged off the window (the window takes file drops
+ * itself, so the page never sees them as HTML drops). Returns the unsubscribe.
+ */
+export function onFileDrop(handler: (drop: FileDrop) => void): () => void {
+  if (mock) return mock.listen("file-drop", handler as (p: unknown) => void);
+  if (!inTauri) return () => {};
+  let off: (() => void) | null = null;
+  let disposed = false;
+  let over: string[] = [];
+  void getCurrentWebview()
+    .onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter") over = p.paths;
+      if (p.type === "enter" || p.type === "over") handler({ type: "over", paths: over });
+      else if (p.type === "drop") handler({ type: "drop", paths: p.paths });
+      else handler({ type: "leave" });
+    })
+    .then((unlisten) => {
+      if (disposed) unlisten();
+      else off = unlisten;
+    });
+  return () => {
+    disposed = true;
+    off?.();
+  };
 }
 
 export function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
@@ -752,6 +991,8 @@ export const api = {
   accounts: () => call<{ active: string | null; accounts: Account[] }>("accounts_list"),
   setActiveAccount: (uuid: string) => call<void>("accounts_set_active", { uuid }),
   refreshAccount: (uuid: string) => call<Account>("accounts_refresh", { uuid }),
+  /** Whether the active account can still play (lib/connectionStatus.ts). */
+  authStatus: () => call<SignInHealth>("auth_status"),
   removeAccount: (uuid: string) => call<void>("accounts_remove", { uuid }),
   skin: (uuid: string) => call<{ dataUrl: string | null; capeUrl?: string | null; model: "classic" | "slim" }>("skin_texture", { uuid }),
   /** `interactive: false` never causes a keychain prompt (see skins.rs). */
@@ -764,6 +1005,8 @@ export const api = {
    */
   skinLibraryList: (uuid: string) => call<SavedSkin[]>("skin_library_list", { uuid }),
   skinLibraryAdd: (uuid: string, source: { from: "username" | "url"; value: string }) => call<SavedSkin>("skin_library_add", { uuid, source }),
+  /** A skin PNG picked on this computer, kept with the arm model chosen. */
+  skinLibraryUpload: (uuid: string, name: string, bytes: Uint8Array, variant: "classic" | "slim") => call<SavedSkin>("skin_library_upload", { uuid, name, bytes: Array.from(bytes), variant }),
   skinLibraryRemove: (uuid: string, id: string) => call<void>("skin_library_remove", { uuid, id }),
   skinLibraryPng: (uuid: string, id: string) => call<string>("skin_library_png", { uuid, id }),
   skinLibraryApply: (uuid: string, id: string, variant: "classic" | "slim") => call<SkinProfile>("skin_library_apply", { uuid, id, variant }),
@@ -775,6 +1018,14 @@ export const api = {
   renameProfile: (id: string, name: string) => call<Profile>("profiles_rename", { id, name }),
   /** `null` goes back to the launcher-wide memory setting. */
   setProfileMemory: (id: string, memoryMb: number | null) => call<Profile>("profiles_set_memory", { id, memoryMb }),
+  /** Minecraft 1.8.9's opt-in Argentum renderer (Argentum + Pylon from Modrinth, on Mojang's Java 25): content.rs ENHANCED_RENDERING_189. */
+  enhancedRendering: (profileId: string) => call<{ available: boolean; on: boolean }>("enhanced_rendering", { profileId }),
+  /** On: the install job's id (null when nothing was missing). Off: the mods are taken out at once. */
+  setEnhancedRendering: (profileId: string, on: boolean) => call<string | null>("set_enhanced_rendering", { profileId, on }),
+  /** The opt-in "Resource pack features" set (OptiFine resource-pack formats on Fabric, from Modrinth): content/packfeatures.rs. */
+  packFeatures: (profileId: string) => call<{ available: boolean; on: boolean }>("pack_features", { profileId }),
+  /** On: the install job's id (null when nothing was missing). Off: the mods are taken out at once. */
+  setPackFeatures: (profileId: string, on: boolean) => call<string | null>("set_pack_features", { profileId, on }),
   /** An item on a tile, or `null` for the version's picture again. */
   setProfileIcon: (id: string, icon: ProfileIcon | null) => call<Profile>("profiles_set_icon", { id, icon }),
   /** The system's open dialog, then the picture as the profile's icon; `null` when cancelled. */
@@ -813,6 +1064,12 @@ export const api = {
   /** `quiet`: a background probe that shows no "Checking" state and never holds the profile. */
   checkProfile: (id: string, opts?: { quiet?: boolean }) => call<{ ready: boolean; missingBytes: number; missingFiles: number }>("profile_check", { id, quiet: !!opts?.quiet }),
   installProfile: (id: string, repair = false) => call<void>("profile_install", { id, repair }),
+  /** Edit profile → Version: the Fabric loader versions this profile may use, and the switch to one (loader.rs). */
+  loaderVersions: (id: string) => call<LoaderVersions>("profile_loader_versions", { id }),
+  setLoader: (id: string, version: string) => call<LoaderSwitch>("profile_set_loader", { id, version }),
+  /** Repair (repair.rs): reads why the last start failed, fixes what it can, and says what it did; `repair-step` events show its steps. */
+  repairProfile: (id: string) => call<RepairResult>("profile_repair", { id }),
+  undoRepair: (id: string, undo: RepairUndo) => call<void>("profile_repair_undo", { id, undo }),
   cancelInstall: (id: string) => call<void>("profile_cancel", { id }),
   launch: (id: string) => call<void>("profile_launch", { id }),
   stop: (id: string) => call<void>("profile_stop", { id }),
@@ -841,6 +1098,10 @@ export const api = {
     call<string>("modpack_install", { projectId, versionId, name, title }),
   content: (profileId: string) => call<ProfileContent>("content_list", { profileId }),
   identifyContent: (profileId: string) => call<{ identified: number }>("content_identify", { profileId }),
+  /** Adds the player's own mod jars, resource packs and shader packs (paths on this computer): each is checked and goes in, or says why not. */
+  addContentFiles: (profileId: string, paths: string[]) => call<AddFilesResult>("content_add_files", { profileId, paths }),
+  /** Add from file: the system's picker for Fabric mod jars and pack zips; empty when cancelled. */
+  pickModFiles: () => call<string[]>("content_pick_mod_files"),
   setEnabled: (profileId: string, fileNames: string[], enabled: boolean) => call<void>("content_set_enabled", { profileId, fileNames, enabled }),
   removeContent: (profileId: string, items: { kind: ContentKind; fileName: string; world?: string | null }[]) =>
     call<void>("content_remove", { profileId, items }),
@@ -865,9 +1126,18 @@ export const api = {
   /** The `.flintpack` Flint was opened with (double-click), handed over once. */
   packTakeOpened: () => call<string | null>("flintpack_take_opened"),
   worlds: (profileId: string) => call<World[]>("profile_worlds", { profileId }),
+  screenshots: (profileId: string) => call<Screenshot[]>("profile_screenshots", { profileId }),
+  /** Recorded play sessions, oldest first (playstats.rs). */
+  playSessions: () => call<PlaySession[]>("play_sessions"),
+  /** A screenshot scaled down, as a data URL. */
+  screenshotPicture: (profileId: string, name: string) => call<string>("profile_screenshot_picture", { profileId, name }),
+  /** Opens a screenshot in the system viewer, or (`reveal`) shows it in its folder. */
+  openScreenshot: (profileId: string, name: string, reveal: boolean) => call<void>("profile_screenshot_open", { profileId, name, reveal }),
   profileFiles: (profileId: string) => call<ProfileFiles>("profile_files", { profileId }),
   profileLogs: (profileId: string) => call<LogFile[]>("profile_logs", { profileId }),
   readLog: (profileId: string, folder: string, name: string) => call<string>("profile_log_read", { profileId, folder, name }),
+  /** Uploads a log, redacted (names included), to mclo.gs after the player confirmed: its public link (logshare.rs). */
+  shareLog: (profileId: string, folder: string, name: string) => call<{ url: string; shortened: boolean }>("profile_log_share", { profileId, folder, name }),
 
   /** Profile import (src-tauri/src/import). Scanning only reads; the import runs as a job ("import"), cancelled with cancelJob. */
   importLaunchers: () => call<ImportLauncher[]>("import_launchers"),
@@ -910,7 +1180,10 @@ export const api = {
   /** The player's remaining Flint AI searches. Signs in to the gateway: call only on a player's action. */
   aiQuota: () => call<AiQuota>("ai_quota"),
 
-  openExternal: (url: string) => call<void>("open_external", { url }),
+  /** Opens a link in the browser; a site opened for the first time is confirmed once (lib/externalLinks.ts). */
+  openExternal: async (url: string) => {
+    if (await confirmExternal(url)) await call<void>("open_external", { url });
+  },
   revealFolder: (which: FolderKind, profileId?: string) => call<void>("reveal_folder", { which, profileId }),
   launchAtLoginGet: () => call<boolean>("launch_at_login_get"),
   launchAtLoginSet: (enabled: boolean) => call<boolean>("launch_at_login_set", { enabled }),
@@ -942,11 +1215,32 @@ export const api = {
   storeModelFile: (uuid: string, cosmeticId: string, part: "geometry" | "texture" | "animation" | "thumbnail") => call<string>("store_model_file", { uuid, cosmeticId, part }),
   /** The profiles where a mod that shows its own capes is on (src-tauri/src/capemods.rs): they can hide a Flint cape there. */
   capeModConflicts: () => call<CapeConflict[]>("cape_mod_conflicts"),
-  /** The texture of an item this account owns, checked against the Store's SHA-256 (a data URL). */
-  storeAsset: (uuid: string, cosmeticId: string) => call<string>("store_asset", { uuid, cosmeticId }),
+  /** The texture of an item this account owns, checked against the Store's SHA-256 (a data URL); kept across runs per approved version (lib/artKept.ts). */
+  storeAsset: (uuid: string, cosmeticId: string) => keptPicture(uuid, cosmeticId, () => call<string>("store_asset", { uuid, cosmeticId })),
   /** Strip `index` of an animated cape this account owns (PNG bytes), checked against the Store's SHA-256 and size. */
-  storeCapeStrip: (uuid: string, cosmeticId: string, index: number) => call<ArrayBuffer>("store_cape_strip", { uuid, cosmeticId, index }),
+  storeCapeStrip: (uuid: string, cosmeticId: string, index: number, preview = false, warm = false) => call<ArrayBuffer>("store_cape_strip", { uuid, cosmeticId, index, preview, warm }),
+  /** The Store's listed cosmetics for sale (its public catalog, checked in Rust): the wardrobe shows the ones not owned locked. */
+  storeShop: () => call<StoreShopItem[]>("store_shop"),
+  /** A listed item's picture (its texture, else its thumbnail), checked against the catalog's SHA-256 (a data URL). */
+  storeShopAsset: (cosmeticId: string) => keptPicture("shop", cosmeticId, () => call<string>("store_shop_asset", { cosmeticId })),
+  /** `warm`: only into Flint's disk cache (nothing comes back): the Store page fetching what a hover will play. */
+  storeShopStrip: (cosmeticId: string, index: number, preview = false, warm = false) => call<ArrayBuffer>("store_shop_strip", { cosmeticId, index, preview, warm }),
   storeWallet: (uuid: string) => call<StoreWallet>("store_wallet", { uuid }),
+  /** Every listed item and reward with the Store-page fields, marked owned for `uuid` (none: nothing owned), and the collections. */
+  storeCatalog: (uuid?: string | null) => call<StorefrontCatalog>("store_catalog", { uuid: uuid ?? null }),
+  /** Store Home: the website's banners, featured ids and collections (until it has them: no banners, the newest 8 items). */
+  storeHome: () => call<StorefrontHome>("store_home"),
+  /** The Store's creators; `available: false` (never an error) when the Store has no creators route or can't be reached. */
+  storeCreators: () => call<{ available: boolean; creators: StorefrontCreator[] }>("store_creators"),
+  /** One creator's page (`uuid`: mark what it owns). Errors: "not_found", "offline", "unavailable", "bad request". */
+  storeCreator: (handle: string, uuid?: string | null) => call<StorefrontCreatorPage>("store_creator", { handle, uuid: uuid ?? null }),
+  /** A creator avatar/banner or Home banner by its picture id, as a data URL (checked, cached in Rust). */
+  storeArt: (id: string) => call<string>("store_art", { id }),
+  /** Buys with Store Merit at the price the player saw (the dialog's idempotency key, reused for its retries; none: a fresh one); the Store page hears the inventory after it. */
+  storeBuy: (uuid: string, cosmeticId: string, expectedPrice: number | null, idempotencyKey?: string | null) =>
+    call<StorefrontBuyResult>("store_buy", { uuid, cosmeticId, expectedPrice, idempotencyKey: idempotencyKey ?? null }),
+  /** The Store page that gifts this item to `to` (a Minecraft UUID); none: the item's page. Open it with the opener. */
+  storeGiftLink: (cosmeticId: string, to?: string | null) => call<string>("store_gift_link", { cosmeticId, to: to ?? null }),
   storeOrders: (uuid: string) => call<StoreOrder[]>("store_orders", { uuid }),
   /** The role badges this account owns and the one other players see (src-tauri/src/store/badges.rs; `known: false`: the Store sends none yet). */
   badgeList: (uuid: string) => call<Badges>("badge_list", { uuid }),
@@ -972,9 +1266,14 @@ export const api = {
   storeCommunityCatalog: () => call<CommunityCatalog>("store_community_catalog"),
   /** A listed reward's texture (owned or not), checked against the catalog's SHA-256 (a data URL). */
   storeRewardAsset: (cosmeticId: string) => call<string>("store_reward_asset", { cosmeticId }),
-  storeRewardStrip: (cosmeticId: string, index: number) => call<ArrayBuffer>("store_reward_strip", { cosmeticId, index }),
+  storeRewardStrip: (cosmeticId: string, index: number, preview = false, warm = false) => call<ArrayBuffer>("store_reward_strip", { cosmeticId, index, preview, warm }),
   /** A reward's Discord invite (join, finish joining, boost), opened in the system browser after Rust checked it. */
   storeOpenDiscordInvite: (url: string) => call<void>("store_open_discord_invite", { url }),
+  /** Links the account to a creator with a one-time code; on success the creator's capes are owned (refetch the inventory). */
+  storeCreatorLink: (uuid: string, code: string) => call<CreatorLink>("store_creator_link", { uuid, code }),
+  storeSupportedCreator: () => call<SupportedCreator | null>("store_supported_creator"),
+  storeSupportCreator: (code: string) => call<CreatorSupport>("store_support_creator", { code }),
+  storeForgetSupportedCreator: () => call<void>("store_forget_supported_creator"),
 
   /**
    * Friends (src-tauri/src/social.rs), for Flint's active account. The backend keeps the state in sync in the background

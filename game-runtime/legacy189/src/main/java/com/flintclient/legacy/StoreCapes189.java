@@ -2,6 +2,7 @@ package com.flintclient.legacy;
 
 import com.flintclient.client.control.feature.CapeChoices;
 import com.flintclient.client.control.feature.CapeFrames;
+import com.flintclient.client.control.feature.OfflineIdentities;
 import com.flintclient.client.control.feature.StoreCapes;
 import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.store.AssetCache;
@@ -40,10 +41,12 @@ import org.jspecify.annotations.Nullable;
 public final class StoreCapes189 {
 	private static final int EVERY = 20;
 	/** The handoff is looked at every this many ticks (one stat); a change asks at once, updating every tick until answered. */
-	private static final int HANDOFF_EVERY = 5;
+	private static final int HANDOFF_EVERY = 1;
 	private static final int UPLOADS = 2;
 	private static final int MAX_PLAYERS = 200;
 	private static final List<UUID> WANTED = new ArrayList<>();
+	/** A player's UUID in the world to the account their cosmetics are looked up as (offline-mode servers only). */
+	private static final java.util.Map<UUID, UUID> ALIASES = new java.util.HashMap<>();
 	private static final List<PlayerEntity> NEAR = new ArrayList<>();
 	private static @Nullable StoreCapes<Cape> capes;
 	/** The one-frame mip chain TextureUtil.upload takes (its frame set just before each upload). */
@@ -59,30 +62,193 @@ public final class StoreCapes189 {
 	}
 
 	/** A Store cape's texture: where the texture manager knows it, and the texture itself (for animated capes' frames). */
-	private record Cape(Identifier id, DynamicTexture texture) {
+	private record Cape(Identifier id, DynamicTexture texture, com.flintclient.client.platform.Texture view, int levels, boolean smooth) {
+	}
+
+	/** Mip levels for a {@code width × height} cape texture: down to 64×32 (one pixel per unit), at most 7. */
+	static int mipLevels(int width, int height) {
+		int levels = 1;
+		while (levels < 7 && width >> levels >= 64 && height >> levels >= 32) {
+			levels++;
+		}
+		return levels;
+	}
+
+	/**
+	 * Uploads {@code pixels} ({@code width × height}) at the top left of the bound texture, with its smaller levels, each the one
+	 * above halved (alpha-weighted 2x2 averages: a few hundred microseconds for an HD frame; Minecraft's own generateMipmaps
+	 * blends with gamma per pixel and took about 30 ms a frame).
+	 */
+	private static void uploadLevels(int[] pixels, int width, int height, int levels, boolean smooth) {
+		int[][] chain = new int[levels][];
+		chain[0] = pixels;
+		for (int l = 1; l < levels; l++) {
+			chain[l] = halve(chain[l - 1], Math.max(1, width >> (l - 1)), Math.max(1, height >> (l - 1)));
+		}
+		// smooth: HD art, magnified linearly (CapeSampling); else pixel art, nearest up close.
+		TextureUtil.upload(chain, width, height, 0, 0, smooth, false);
+		capeFiltering(smooth);
+	}
+
+	/** The most anisotropic samples a cape texture takes (the GPU's own limit, if lower). */
+	private static final float CAPE_ANISOTROPY = 8;
+	/** The GPU's anisotropic filtering limit (0: not asked yet, 1: none). */
+	private static float maxAnisotropy;
+
+	/**
+	 * The bound cape texture (its levels just uploaded, which sets nearest filtering between the levels): nearest up close, and
+	 * further away trilinear with anisotropic filtering. A cape is mostly seen at a slant, where a plain mip level is picked for
+	 * the steepest direction and the whole cape went soft; anisotropic filtering keeps it sharp along the slant, and blending
+	 * the levels keeps it from sparkling. A GPU without anisotropic filtering keeps the filtering it had.
+	 */
+	private static void capeFiltering(boolean smooth) {
+		if (maxAnisotropy == 0) {
+			maxAnisotropy = org.lwjgl.opengl.GLContext.getCapabilities().GL_EXT_texture_filter_anisotropic ? Math.max(1, org.lwjgl.opengl.GL11.glGetFloat(0x84FF)) : 1;
+		}
+		float anisotropy = Math.min(CAPE_ANISOTROPY, maxAnisotropy);
+		if (anisotropy > 1) {
+			org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, 0x2703);
+			org.lwjgl.opengl.GL11.glTexParameterf(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0x84FE, anisotropy);
+		}
+		// HD art: half a level sharper far away (GL_TEXTURE_LOD_BIAS), its fine lines kept; pixel art as it was.
+		org.lwjgl.opengl.GL11.glTexParameterf(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, 0x8501, smooth ? -0.5F : 0F);
+	}
+
+	/** 0: not asked yet; 1: OpenGL 4.3's glCopyImageSubData; 2: ARB_copy_image's; 3: neither (frames are written). */
+	private static int copyImage;
+
+	/** Whether the GPU copies textures (OpenGL 4.3 or ARB_copy_image): animated frames are then kept on it. */
+	static boolean canCopy() {
+		if (copyImage == 0) {
+			org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+			copyImage = caps.OpenGL43 ? 1 : caps.GL_ARB_copy_image ? 2 : 3;
+		}
+		return copyImage < 3;
+	}
+
+	/** Copies {@code w × h} at the top left of {@code level} from one texture to the same place in another, on the GPU. */
+	private static void copyImage(int from, int into, int level, int w, int h) {
+		if (copyImage == 1) {
+			org.lwjgl.opengl.GL43.glCopyImageSubData(from, org.lwjgl.opengl.GL11.GL_TEXTURE_2D, level, 0, 0, 0, into, org.lwjgl.opengl.GL11.GL_TEXTURE_2D,
+				level, 0, 0, 0, w, h, 1);
+		} else {
+			org.lwjgl.opengl.ARBCopyImage.glCopyImageSubData(from, org.lwjgl.opengl.GL11.GL_TEXTURE_2D, level, 0, 0, 0, into,
+				org.lwjgl.opengl.GL11.GL_TEXTURE_2D, level, 0, 0, 0, w, h, 1);
+		}
+	}
+
+	/** {@code src} ({@code w × h} ARGB) halved: each pixel the alpha-weighted average of the 2x2 block above it. */
+	static int[] halve(int[] src, int w, int h) {
+		int nw = Math.max(1, w >> 1);
+		int nh = Math.max(1, h >> 1);
+		int[] out = new int[nw * nh];
+		for (int y = 0; y < nh; y++) {
+			int y0 = Math.min(h - 1, y * 2) * w;
+			int y1 = Math.min(h - 1, y * 2 + 1) * w;
+			for (int x = 0; x < nw; x++) {
+				int x0 = Math.min(w - 1, x * 2);
+				int x1 = Math.min(w - 1, x * 2 + 1);
+				int p0 = src[y0 + x0];
+				int p1 = src[y0 + x1];
+				int p2 = src[y1 + x0];
+				int p3 = src[y1 + x1];
+				int a0 = p0 >>> 24;
+				int a1 = p1 >>> 24;
+				int a2 = p2 >>> 24;
+				int a3 = p3 >>> 24;
+				int a = a0 + a1 + a2 + a3;
+				if (a == 0) {
+					// All four transparent: the average colour of those that carry one (an HD cape's bled edges), alpha 0,
+					// so a smaller level fades out in the art's colour, not black.
+					out[y * nw + x] = com.flintclient.client.control.feature.CapeSampling.transparentAverage(p0, p1, p2, p3, 24, 0);
+					continue;
+				}
+				int pixel = (a + 2) / 4 << 24;
+				for (int sh = 0; sh < 24; sh += 8) {
+					int v = (p0 >>> sh & 0xFF) * a0 + (p1 >>> sh & 0xFF) * a1 + (p2 >>> sh & 0xFF) * a2 + (p3 >>> sh & 0xFF) * a3;
+					pixel |= (v + a / 2) / a << sh;
+				}
+				out[y * nw + x] = pixel;
+			}
+		}
+		return out;
 	}
 
 	/** 1.8.9's textures: a dynamic texture of the pixels, registered with the texture manager under {@code flintclient:<name>}. */
 	private static final StoreCapes.Textures<Cape> TEXTURES = new StoreCapes.Textures<>() {
 		@Override
 		public Cape upload(String name, int width, int height, int[] argb) {
+			return upload(name, width, height, argb, false);
+		}
+
+		@Override
+		public Cape upload(String name, int width, int height, int[] argb, boolean smooth) {
 			DynamicTexture texture = new DynamicTexture(width, height);
 			System.arraycopy(argb, 0, texture.getPixels(), 0, width * height);
 			texture.upload();
+			// With mipmaps: an HD cape stays pixel-sharp up close and doesn't sparkle far away (Minecraft's own entity textures
+			// have none; a 64x32 cape needs none).
+			int levels = mipLevels(width, height);
+			if (levels > 1) {
+				TextureUtil.prepare(texture.getGlId(), levels - 1, width, height);
+				uploadLevels(argb.clone(), width, height, levels, smooth);
+			}
 			Identifier id = new Identifier("flintclient", name);
 			Minecraft.getInstance().getTextureManager().register(id, texture);
-			return new Cape(id, texture);
+			return new Cape(id, texture, com.flintclient.client.platform.Texture.ofGl(texture.getGlId()), levels, smooth);
 		}
 
 		@Override
 		public void write(Cape cape, int[] pixels, int width, int height) {
 			// Bound on the active unit, where the cape layer binds it next anyway; the same parameters the texture was made with.
 			GlStateManager.bindTexture(cape.texture().getGlId());
+			if (cape.levels() > 1) {
+				uploadLevels(pixels, width, height, cape.levels(), cape.smooth());
+				return;
+			}
 			FRAME[0] = pixels;
 			try {
 				TextureUtil.upload(FRAME, width, height, 0, 0, false, false);
 			} finally {
 				FRAME[0] = null;
+			}
+		}
+
+		@Override
+		public @Nullable Cape uploadFrame(String name, int[] pixels, int width, int height, Cape into) {
+			// Once per frame, at its first showing: every frame change after that is a copy on the GPU (show), nothing uploaded.
+			// Its levels exactly what write uploads into the cape's texture; a 1x1 CPU copy (it is only copied from, and 1.8.9's
+			// DynamicTexture would otherwise keep every frame twice on the heap). A GPU without glCopyImageSubData writes frames.
+			if (!canCopy()) {
+				return null;
+			}
+			DynamicTexture texture = new DynamicTexture(1, 1);
+			int levels = into.levels();
+			TextureUtil.prepare(texture.getGlId(), levels - 1, width, height);
+			if (levels > 1) {
+				uploadLevels(pixels, width, height, levels, into.smooth());
+			} else {
+				FRAME[0] = pixels;
+				try {
+					TextureUtil.upload(FRAME, width, height, 0, 0, false, false);
+				} finally {
+					FRAME[0] = null;
+				}
+			}
+			Identifier id = new Identifier("flintclient", name);
+			Minecraft.getInstance().getTextureManager().register(id, texture);
+			return new Cape(id, texture, com.flintclient.client.platform.Texture.ofGl(texture.getGlId()), levels, into.smooth());
+		}
+
+		@Override
+		public void show(Cape frame, Cape into, int width, int height) {
+			// Every level's frame rectangle, GPU to GPU: what write would have uploaded.
+			int w = width;
+			int h = height;
+			for (int l = 0; l < frame.levels() && l < into.levels(); l++) {
+				copyImage(frame.texture().getGlId(), into.texture().getGlId(), l, w, h);
+				w = Math.max(1, w >> 1);
+				h = Math.max(1, h >> 1);
 			}
 		}
 
@@ -94,6 +260,33 @@ public final class StoreCapes189 {
 		@Override
 		public CapeFrames.Layout frameLayout() {
 			return CapeFrames.Layout.ARGB;
+		}
+
+		@Override
+		public Cape uploadPreview(String name, int width, int height) {
+			// The Cosmetics window's preview player only: no mipmaps, linear and clamped (its frames are made at the size it shows).
+			DynamicTexture texture = new DynamicTexture(width, height);
+			GlStateManager.bindTexture(texture.getGlId());
+			FRAME[0] = texture.getPixels();
+			try {
+				TextureUtil.upload(FRAME, width, height, 0, 0, true, true);
+			} finally {
+				FRAME[0] = null;
+			}
+			Identifier id = new Identifier("flintclient", name);
+			Minecraft.getInstance().getTextureManager().register(id, texture);
+			return new Cape(id, texture, com.flintclient.client.platform.Texture.ofGl(texture.getGlId()), 1, true);
+		}
+
+		@Override
+		public void writePreview(Cape cape, int[] pixels, int width, int height) {
+			GlStateManager.bindTexture(cape.texture().getGlId());
+			FRAME[0] = pixels;
+			try {
+				TextureUtil.upload(FRAME, width, height, 0, 0, true, true);
+			} finally {
+				FRAME[0] = null;
+			}
 		}
 	};
 
@@ -115,6 +308,8 @@ public final class StoreCapes189 {
 			Flint.LOG.info("Flint Store capes: using " + endpoint);
 			capes = service;
 			StoreCapes.share(service);
+			// The Cosmetics window's preview player draws Store capes textures (an animated cape playing) through Flint's Texture.
+			com.flintclient.client.control.rshift.CosmeticShelf.capeTextures(o -> o instanceof Cape cape ? cape.view() : null);
 		}
 		return service;
 	}
@@ -133,10 +328,22 @@ public final class StoreCapes189 {
 				return;
 			}
 			Session session = mc.getSession();
-			UUID self = session == null || session.getProfile() == null ? null : session.getProfile().getId();
+			UUID account = session == null || session.getProfile() == null ? null : session.getProfile().getId();
+			UUID self = account;
 			ClientPlayerEntity player = mc.player;
+			long now = System.nanoTime();
+			ALIASES.clear();
+			// An offline-mode server gives every player a name-based UUID: yours is looked up as your account, another
+			// player's as the account of their name once Flint proves that account is playing (OfflineIdentities).
+			OfflineIdentities ids = OfflineIdentities.get();
+			ids.begin(now, account, player == null ? null : player.getUuid(), player == null ? null : player.getGameProfile().getName());
 			if (player != null) {
 				self = player.getUuid();
+				UUID as = ids.account(self, player.getGameProfile().getName(), now);
+				if (as != null) {
+					ALIASES.put(self, as);
+					self = as;
+				}
 			}
 			WANTED.clear();
 			if (self != null) {
@@ -151,12 +358,21 @@ public final class StoreCapes189 {
 				}
 				NEAR.sort(Comparator.comparingDouble(other -> other.squaredDistanceTo(player)));
 				for (int i = 0; i < NEAR.size() && WANTED.size() < MAX_PLAYERS; i++) {
-					WANTED.add(NEAR.get(i).getUuid());
+					PlayerEntity other = NEAR.get(i);
+					UUID id = other.getUuid();
+					UUID as = ids.account(id, other.getGameProfile().getName(), now);
+					if (as != null) {
+						ALIASES.put(id, as);
+						id = as;
+					}
+					WANTED.add(id);
 				}
 				NEAR.clear();
 			}
+			ids.tick(now);
 			service = handoff(mc, service, self);
-			service.update(System.nanoTime(), Shared.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
+			service.alias(ALIASES);
+			service.update(now, Shared.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
 		} catch (RuntimeException | LinkageError e) {
 			failed = true;
 			Flint.LOG.warn("Flint: Store capes failed; they're off for this session", e);
@@ -198,6 +414,8 @@ public final class StoreCapes189 {
 		if (equipped && self != null) {
 			service.refresh(self);
 		}
+		// An equip in the launcher on its way: on you at once (and released when the launcher clears it).
+		com.flintclient.client.control.rshift.LauncherWearing.handoff(service, h.wearing(), self);
 		return service;
 	}
 

@@ -90,7 +90,7 @@ public final class ModuleRegistry {
 				SettingSection.of("Style", ModuleSettings.Armor.STYLE, ModuleSettings.Armor.WIDGET_SHOWN, ModuleSettings.Armor.OFFHAND_SLOT,
 					ModuleSettings.Armor.DURABILITY, ModuleSettings.Armor.REVERSED, ModuleSettings.Armor.ICONS),
 				SettingSection.of("Items", ModuleSettings.Armor.SWORD, ModuleSettings.Armor.PICKAXE, ModuleSettings.Armor.AXE, ModuleSettings.Armor.MACE,
-					ModuleSettings.Armor.TRIDENT, ModuleSettings.Armor.BOW, ModuleSettings.Armor.SHIELD, ModuleSettings.Armor.MAINHAND_DURABILITY,
+					ModuleSettings.Armor.TRIDENT, ModuleSettings.Armor.BOW, ModuleSettings.Armor.BOW_ARROWS, ModuleSettings.Armor.SHIELD, ModuleSettings.Armor.MAINHAND_DURABILITY,
 					ModuleSettings.Armor.OFFHAND_DURABILITY),
 				SettingSection.of("Text", ModuleSettings.Armor.TEXT_POSITION, ModuleSettings.Armor.TEXT_SCALE, ModuleSettings.Armor.TEXT_BOLD,
 					ModuleSettings.Armor.TEXT_SHADOW, ModuleSettings.Armor.TEXT_COLOR_MODE, ModuleSettings.Armor.TEXT_COLOR),
@@ -179,6 +179,13 @@ public final class ModuleRegistry {
 		all.add(VisualMods.ModelGapFix.DESCRIPTOR);
 		all.add(VisualMods.FallingLeaves.DESCRIPTOR);
 		all.add(com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.DESCRIPTOR);
+		all.add(com.flintclient.client.control.model.mods.StreamerMods.StreamerMode.DESCRIPTOR);
+		all.add(VisualMods.VisualPolish.DESCRIPTOR);
+		all.addAll(com.flintclient.client.control.model.mods.ExtraHudMods.all());
+		// Recap only in a release built with it (FlintFeatures.RECAP): otherwise it has no card, no settings and no key anywhere.
+		if (com.flintclient.client.FlintFeatures.RECAP) {
+			all.add(com.flintclient.client.control.model.mods.ClipMods.Recap.DESCRIPTOR);
+		}
 		for (int i = 0; i < all.size(); i++) {
 			for (int j = 0; j < i; j++) {
 				if (all.get(i).id().equals(all.get(j).id())) {

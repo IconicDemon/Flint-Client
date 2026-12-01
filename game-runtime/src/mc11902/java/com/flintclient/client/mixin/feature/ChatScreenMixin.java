@@ -93,12 +93,29 @@ abstract class ChatScreenMixin extends Screen {
 		return Mc263ChatScreen.typed(new CharacterEvent(c, modifiers)) || super.charTyped(c, modifiers);
 	}
 
+	/** Chat Shortcuts: the typed shortcuts grown into their text before anything else sees the message. */
+	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "handleChatInput", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private String flint$shortcuts(String message) {
+		return Mc263ChatScreen.shortcuts(message);
+	}
+
 	/** A message Flint answers itself is used up: true, so the screen closes as after any sent message. */
 	@Inject(method = "handleChatInput", at = @At("HEAD"), cancellable = true)
 	private void flint$submit(String message, boolean addToHistory, CallbackInfoReturnable<Boolean> callback) {
 		if (Mc263ChatScreen.submit(message, addToHistory)) {
 			callback.setReturnValue(true);
 		}
+	}
+
+	/** Chat's message screenshot: the pointer is kept off chat while a picture is taken, so no tooltip covers the message. */
+	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private int flint$pointerX(int x) {
+		return Mc263ChatScreen.pointer(x);
+	}
+
+	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "render", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private int flint$pointerY(int y) {
+		return Mc263ChatScreen.pointer(y);
 	}
 
 	/** The input bar slides up into place as chat opens: the box itself... */

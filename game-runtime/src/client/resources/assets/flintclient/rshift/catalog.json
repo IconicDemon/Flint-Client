@@ -49,6 +49,16 @@
 							"bind": "global/vanillaMainMenu"
 						},
 						{
+							"label": "Vanilla pause screen",
+							"kind": "toggle",
+							"bind": "global/vanillaPause"
+						},
+						{
+							"label": "Flint watermark",
+							"kind": "toggle",
+							"bind": "global/flintWatermark"
+						},
+						{
 							"label": "Menu animations",
 							"kind": "toggle",
 							"bind": "global/animations"
@@ -98,6 +108,16 @@
 				{
 					"title": "Social",
 					"rows": [
+						{
+							"label": "Message notifications",
+							"kind": "toggle",
+							"bind": "global/friendMessageNotices"
+						},
+						{
+							"label": "Friend request notifications",
+							"kind": "toggle",
+							"bind": "global/friendNotices"
+						},
 						{
 							"label": "Flint icon on nametags",
 							"kind": "toggle",
@@ -505,6 +525,36 @@
 							"label": "Toggle Mod Notification",
 							"kind": "toggle",
 							"bind": "animations/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "1.7 / 1.8 PvP",
+					"rows": [
+						{
+							"label": "Apply Preset",
+							"kind": "choice",
+							"bind": "animations/legacyPreset"
+						},
+						{
+							"label": "Held Item Position",
+							"kind": "choice",
+							"bind": "animations/legacyHeldPosition"
+						},
+						{
+							"label": "Sword Blocking",
+							"kind": "choice",
+							"bind": "animations/legacySwordBlocking"
+						},
+						{
+							"label": "Sneak Camera",
+							"kind": "choice",
+							"bind": "animations/legacySneak"
+						},
+						{
+							"label": "Old Item Swap",
+							"kind": "toggle",
+							"bind": "animations/legacyReequip"
 						}
 					]
 				},
@@ -2097,15 +2147,18 @@
 						},
 						{
 							"label": "Color Ally or Enemy",
-							"kind": "toggle"
+							"kind": "toggle",
+							"bind": "crosshair/teamColors"
 						},
 						{
 							"label": "Ally Color",
-							"kind": "color"
+							"kind": "color",
+							"bind": "crosshair/allyColor"
 						},
 						{
 							"label": "Enemy Color",
-							"kind": "color"
+							"kind": "color",
+							"bind": "crosshair/enemyColor"
 						}
 					]
 				},
@@ -2473,6 +2526,11 @@
 							"bind": "chat/timeFormat"
 						},
 						{
+							"label": "Brackets",
+							"kind": "choice",
+							"bind": "chat/timeBrackets"
+						},
+						{
 							"label": "Color",
 							"kind": "choice"
 						}
@@ -2549,6 +2607,46 @@
 							"label": "Keep Chat History",
 							"kind": "toggle",
 							"bind": "chat/keepHistory"
+						},
+						{
+							"label": "Keep Unsent Text",
+							"kind": "toggle",
+							"bind": "chat/saveDrafts"
+						},
+						{
+							"label": "Shift+Enter Keeps Chat Open",
+							"kind": "toggle",
+							"bind": "chat/shiftEnterKeepsOpen"
+						}
+					]
+				},
+				{
+					"title": "Chat Peek",
+					"rows": [
+						{
+							"label": "Peek Key",
+							"kind": "key",
+							"bind": "chat/peekKey"
+						},
+						{
+							"label": "Peek Lines",
+							"kind": "slider",
+							"bind": "chat/peekLines"
+						}
+					]
+				},
+				{
+					"title": "Message Screenshot",
+					"rows": [
+						{
+							"label": "Screenshot a Message",
+							"kind": "choice",
+							"bind": "chat/screenshotClick"
+						},
+						{
+							"label": "Save To",
+							"kind": "choice",
+							"bind": "chat/screenshotTo"
 						}
 					]
 				},
@@ -3687,7 +3785,7 @@
 			"key": "hearts",
 			"name": "Hearts",
 			"description": "Fit all your hearts into one recolorable row",
-			"icon": "HEART_CRACK",
+			"icon": "HEART",
 			"categories": [],
 			"flint": "hearts",
 			"sections": [
@@ -3932,7 +4030,7 @@
 			"key": "hitindicator",
 			"name": "Hit Indicator",
 			"description": "See which way damage came from, with hit markers",
-			"icon": "HEART_CRACK",
+			"icon": "HIT_MARKER",
 			"categories": [],
 			"flint": "hit_color",
 			"sections": [
@@ -5415,7 +5513,7 @@
 			"key": "lootbeams",
 			"name": "Loot Beams",
 			"description": "Light beams above dropped items",
-			"icon": "SPARKLES",
+			"icon": "GEM",
 			"categories": [],
 			"flint": "loot_beams",
 			"sections": [
@@ -7781,7 +7879,7 @@
 			"key": "stopwatch",
 			"name": "Stopwatch",
 			"description": "Time anything with a few keys",
-			"icon": "HOURGLASS",
+			"icon": "STOPWATCH",
 			"categories": [
 				"HUD"
 			],
@@ -8546,7 +8644,7 @@
 			"key": "time",
 			"name": "Time",
 			"description": "Show the real time and date",
-			"icon": "HOURGLASS",
+			"icon": "CLOCK",
 			"categories": [
 				"HUD"
 			],
@@ -8946,11 +9044,13 @@
 						},
 						{
 							"label": "Toggle Boost",
-							"kind": "toggle"
+							"kind": "toggle",
+							"bind": "toggle_sneak_sprint/flyBoost"
 						},
 						{
 							"label": "Boost Amount",
-							"kind": "slider"
+							"kind": "slider",
+							"bind": "toggle_sneak_sprint/flyBoostAmount"
 						}
 					]
 				},
@@ -9358,7 +9458,7 @@
 			"key": "uhcoverlay",
 			"name": "UHC Overlay",
 			"description": "Make popular UHC items bigger on the ground",
-			"icon": "HEART_CRACK",
+			"icon": "GOLDEN_APPLE",
 			"categories": [
 				"PvP"
 			],
@@ -9725,7 +9825,7 @@
 			"key": "weatherchanger",
 			"name": "Weather Changer",
 			"description": "Choose the weather you see on your side",
-			"icon": "SUN",
+			"icon": "CLOUD_RAIN",
 			"categories": [],
 			"flint": "weather_changer",
 			"sections": [
@@ -9886,6 +9986,145 @@
 			]
 		},
 		{
+			"key": "streamermode",
+			"name": "Streamer Mode",
+			"description": "Keep your name, server and location off stream",
+			"icon": "BROADCAST",
+			"categories": [
+				"New"
+			],
+			"flint": "streamer_mode",
+			"sections": [
+				{
+					"title": "Mod",
+					"rows": [
+						{
+							"label": "Toggle Mod Key",
+							"kind": "key",
+							"bind": "streamer_mode/modKey"
+						},
+						{
+							"label": "Toggle Mod Notification",
+							"kind": "toggle",
+							"bind": "streamer_mode/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Privacy",
+					"rows": [
+						{
+							"label": "Hide Your Name",
+							"kind": "toggle",
+							"bind": "streamer_mode/hideName"
+						},
+						{
+							"label": "Show Your Name As",
+							"kind": "text",
+							"bind": "streamer_mode/shownName"
+						},
+						{
+							"label": "Hide Server Address",
+							"kind": "toggle",
+							"bind": "streamer_mode/hideServer"
+						},
+						{
+							"label": "Hide IPs and Emails in Chat",
+							"kind": "toggle",
+							"bind": "streamer_mode/maskChat"
+						},
+						{
+							"label": "Hide Coordinates",
+							"kind": "toggle",
+							"bind": "streamer_mode/hideCoordinates"
+						}
+					]
+				},
+				{
+					"title": "Pop-ups",
+					"rows": [
+						{
+							"label": "Hide Friends Pop-ups",
+							"kind": "toggle",
+							"bind": "streamer_mode/hideFriendPopups"
+						}
+					]
+				}
+			]
+		},
+		{
+			"key": "visualpolish",
+			"name": "Visual Polish",
+			"description": "Crisper textures, same look",
+			"icon": "GRID",
+			"categories": [
+				"New"
+			],
+			"flint": "visual_polish",
+			"sections": [
+				{
+					"title": "Mod",
+					"rows": [
+						{
+							"label": "Toggle Mod Key",
+							"kind": "key",
+							"bind": "visual_polish/modKey"
+						},
+						{
+							"label": "Toggle Mod Notification",
+							"kind": "toggle",
+							"bind": "visual_polish/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Clarity",
+					"rows": [
+						{
+							"label": "Clarity",
+							"kind": "toggle",
+							"bind": "visual_polish/clarity"
+						},
+						{
+							"label": "Clarity Strength",
+							"kind": "slider",
+							"bind": "visual_polish/clarityStrength"
+						}
+					]
+				},
+				{
+					"title": "Textures",
+					"rows": [
+						{
+							"label": "Sharp Textures at a Slant",
+							"kind": "toggle",
+							"bind": "visual_polish/sharpTextures"
+						},
+						{
+							"label": "Sharpness",
+							"kind": "choice",
+							"bind": "visual_polish/sharpness"
+						},
+						{
+							"label": "Crisper Distance",
+							"kind": "toggle",
+							"bind": "visual_polish/crisperDistance"
+						}
+					]
+				},
+				{
+					"title": "Smoothness",
+					"rows": [
+						{
+							"label": "Even Frame Pacing",
+							"kind": "toggle",
+							"bind": "visual_polish/evenFramePacing"
+						}
+					]
+				}
+			]
+		},
+		{
 			"key": "musicplayer",
 			"name": "Music Player",
 			"description": "Your music on the HUD, with its controls",
@@ -9913,17 +10152,37 @@
 					]
 				},
 				{
-					"title": "General",
+					"title": "Theme",
 					"rows": [
 						{
-							"label": "Hide When Nothing Plays",
-							"kind": "toggle",
-							"bind": "music_player/hideWhenIdle"
+							"label": "Theme",
+							"kind": "choice",
+							"bind": "music_player/theme"
 						},
 						{
-							"label": "Hide When Paused",
+							"label": "Island",
+							"kind": "choice",
+							"bind": "music_player/islandView"
+						},
+						{
+							"label": "Open For",
+							"kind": "slider",
+							"bind": "music_player/islandOpenSeconds"
+						},
+						{
+							"label": "Equalizer Bars",
 							"kind": "toggle",
-							"bind": "music_player/hideWhenPaused"
+							"bind": "music_player/equalizer"
+						}
+					]
+				},
+				{
+					"title": "Show",
+					"rows": [
+						{
+							"label": "Show the Player",
+							"kind": "choice",
+							"bind": "music_player/show"
 						},
 						{
 							"label": "Music Apps Only",
@@ -9933,17 +10192,12 @@
 					]
 				},
 				{
-					"title": "Display",
+					"title": "On the Card",
 					"rows": [
 						{
 							"label": "Album Art",
 							"kind": "toggle",
 							"bind": "music_player/albumArt"
-						},
-						{
-							"label": "Album Art Size",
-							"kind": "slider",
-							"bind": "music_player/albumArtSize"
 						},
 						{
 							"label": "Artist",
@@ -9956,34 +10210,49 @@
 							"bind": "music_player/appName"
 						},
 						{
-							"label": "Progress Bar",
-							"kind": "toggle",
-							"bind": "music_player/progressBar"
-						},
-						{
-							"label": "Progress Bar Thickness",
-							"kind": "slider",
-							"bind": "music_player/progressBarThickness"
-						},
-						{
-							"label": "Times",
-							"kind": "toggle",
-							"bind": "music_player/times"
-						},
-						{
 							"label": "Buttons",
 							"kind": "toggle",
 							"bind": "music_player/buttons"
 						},
 						{
+							"label": "Song Time",
+							"kind": "toggle",
+							"bind": "music_player/times"
+						},
+						{
+							"label": "Progress Bar",
+							"kind": "toggle",
+							"bind": "music_player/progressBar"
+						},
+						{
 							"label": "Scroll Long Titles",
 							"kind": "toggle",
 							"bind": "music_player/scrollTitle"
-						},
+						}
+					]
+				},
+				{
+					"title": "Size",
+					"rows": [
 						{
-							"label": "Width",
+							"label": "Card Width",
 							"kind": "slider",
 							"bind": "music_player/width"
+						},
+						{
+							"label": "Album Art Size",
+							"kind": "slider",
+							"bind": "music_player/albumArtSize"
+						},
+						{
+							"label": "Bar Thickness",
+							"kind": "slider",
+							"bind": "music_player/progressBarThickness"
+						},
+						{
+							"label": "Corner Radius",
+							"kind": "slider",
+							"bind": "music_player/cornerRadius"
 						}
 					]
 				},
@@ -9991,89 +10260,14 @@
 					"title": "Colors",
 					"rows": [
 						{
-							"label": "Colors",
+							"label": "Accent",
 							"kind": "choice",
-							"bind": "music_player/colors"
+							"bind": "music_player/accent"
 						},
 						{
-							"label": "Song Name Color",
-							"kind": "color",
-							"bind": "music_player/songNameColor"
-						},
-						{
-							"label": "Artist Name Color",
-							"kind": "color",
-							"bind": "music_player/artistNameColor"
-						},
-						{
-							"label": "Duration Color",
-							"kind": "color",
-							"bind": "music_player/durationColor"
-						},
-						{
-							"label": "Progress Bar Color",
+							"label": "Accent Color",
 							"kind": "color",
 							"bind": "music_player/progressBarColor"
-						}
-					]
-				},
-				{
-					"title": "Motion",
-					"rows": [
-						{
-							"label": "Motion",
-							"kind": "choice",
-							"bind": "music_player/motion"
-						},
-						{
-							"label": "Dim When Paused",
-							"kind": "toggle",
-							"bind": "music_player/dimWhenPaused"
-						}
-					]
-				},
-				{
-					"title": "Controls",
-					"rows": [
-						{
-							"label": "Play/Pause Song",
-							"kind": "key",
-							"bind": "music_player/playPauseKey"
-						},
-						{
-							"label": "Skip Song",
-							"kind": "key",
-							"bind": "music_player/skipKey"
-						},
-						{
-							"label": "Previous Song",
-							"kind": "key",
-							"bind": "music_player/previousKey"
-						},
-						{
-							"label": "Forward",
-							"kind": "key",
-							"bind": "music_player/forwardKey"
-						},
-						{
-							"label": "Rewind",
-							"kind": "key",
-							"bind": "music_player/backKey"
-						},
-						{
-							"label": "Jump By",
-							"kind": "slider",
-							"bind": "music_player/seekStep"
-						}
-					]
-				},
-				{
-					"title": "Style",
-					"rows": [
-						{
-							"label": "Style",
-							"kind": "choice",
-							"bind": "music_player/look.theme"
 						},
 						{
 							"label": "Background",
@@ -10089,6 +10283,86 @@
 							"label": "Background Opacity",
 							"kind": "slider",
 							"bind": "music_player/look.backgroundOpacity"
+						},
+						{
+							"label": "Text",
+							"kind": "choice",
+							"bind": "music_player/textColors"
+						},
+						{
+							"label": "Song Name Color",
+							"kind": "color",
+							"bind": "music_player/songNameColor"
+						},
+						{
+							"label": "Artist Color",
+							"kind": "color",
+							"bind": "music_player/artistNameColor"
+						},
+						{
+							"label": "Time Color",
+							"kind": "color",
+							"bind": "music_player/durationColor"
+						}
+					]
+				},
+				{
+					"title": "Animation",
+					"rows": [
+						{
+							"label": "Animation",
+							"kind": "choice",
+							"bind": "music_player/motion"
+						},
+						{
+							"label": "Dim While Paused",
+							"kind": "toggle",
+							"bind": "music_player/dimWhenPaused"
+						}
+					]
+				},
+				{
+					"title": "Keys",
+					"rows": [
+						{
+							"label": "Play/Pause",
+							"kind": "key",
+							"bind": "music_player/playPauseKey"
+						},
+						{
+							"label": "Next Song",
+							"kind": "key",
+							"bind": "music_player/skipKey"
+						},
+						{
+							"label": "Previous Song",
+							"kind": "key",
+							"bind": "music_player/previousKey"
+						},
+						{
+							"label": "Skip Ahead",
+							"kind": "key",
+							"bind": "music_player/forwardKey"
+						},
+						{
+							"label": "Skip Back",
+							"kind": "key",
+							"bind": "music_player/backKey"
+						},
+						{
+							"label": "Skip By",
+							"kind": "slider",
+							"bind": "music_player/seekStep"
+						}
+					]
+				},
+				{
+					"title": "More in Flint · Style",
+					"rows": [
+						{
+							"label": "HUD Style",
+							"kind": "choice",
+							"bind": "music_player/look.theme"
 						},
 						{
 							"label": "Border",
@@ -10138,7 +10412,7 @@
 		"effects": "FLASK",
 		"direction": "COMPASS",
 		"waypoints": "FLAG",
-		"hit_color": "HEART_CRACK",
+		"hit_color": "HIT_MARKER",
 		"scoreboard": "SCOREBOARD",
 		"titles": "TITLE_T",
 		"item_counter": "ITEMS",
@@ -10146,13 +10420,15 @@
 		"ping": "SIGNAL",
 		"motion_blur": "MOTION",
 		"pack_organizer": "HIERARCHY",
+		"flint_clips": "RECAP",
 		"chat": "CHAT",
 		"tab_editor": "LIST",
 		"nametags": "TAG",
 		"shulker_preview": "SHULKER",
 		"scrollable_tooltips": "SCROLL_DOC",
-		"particle_changer": "SPARKLES",
+		"particle_changer": "PARTICLES",
 		"nick_hider": "MASK",
+		"streamer_mode": "BROADCAST",
 		"cooldowns": "HOURGLASS",
 		"playtime": "PLAY_CIRCLE",
 		"memory_usage": "MEMORY",
@@ -10186,9 +10462,33 @@
 		"kill_sounds": "SWORD",
 		"inventory": "SLOTS",
 		"gui_scale": "EXPAND",
-		"clock": "HOURGLASS",
+		"clock": "CLOCK",
 		"tps": "TREND",
 		"server_address": "GLOBE",
-		"stopwatch": "HOURGLASS"
+		"stopwatch": "STOPWATCH",
+		"visual_polish": "GRID",
+		"ambient_sounds": "TREE",
+		"clumps": "ORBS",
+		"falling_leaves": "LEAF",
+		"health_indicators": "HEALTH_BAR",
+		"hotbar": "HOTBAR",
+		"model_gap_fix": "PICKAXE",
+		"no_chat_reports": "CHAT_OFF",
+		"sound_physics": "ECHO",
+		"wavy_capes": "CAPE",
+		"weather_changer": "CLOUD_RAIN",
+		"uhc_overlay": "GOLDEN_APPLE",
+		"hearts": "HEART",
+		"battery": "BULB",
+		"custom_text": "TITLE_T",
+		"chunk_counter": "CHUNKS",
+		"entity_counter": "USERS",
+		"weather_display": "CLOUD_RAIN",
+		"block_above": "CUBE",
+		"hud_shape": "SHAPES",
+		"analog_clock": "CLOCK",
+		"ender_chest": "BAG",
+		"player_head": "PLAYER",
+		"lyrics": "MUSIC"
 	}
 }

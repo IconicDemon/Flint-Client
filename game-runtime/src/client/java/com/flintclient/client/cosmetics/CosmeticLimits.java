@@ -11,9 +11,13 @@ public final class CosmeticLimits {
 	public static final int MAX_BONES = 256;
 	public static final int MAX_GEOMETRY_BYTES = 256 * 1024;
 	public static final int MAX_ANIMATION_BYTES = 256 * 1024;
-	public static final int MAX_TEXTURE_BYTES = 2 * 1024 * 1024;
-	/** A texture's side in pixels, every frame of a strip included. */
-	public static final int MAX_TEXTURE_SIDE = 1024;
+	/** A texture's PNG: 8 MiB, room for an HD strip (the game never refuses an item for being sharp). */
+	public static final int MAX_TEXTURE_BYTES = 8 * 1024 * 1024;
+	/**
+	 * A texture's side in pixels, every frame of a strip included: 4096, within every GPU's texture size, so an HD item's strip
+	 * (12 frames of 256 px wings: 256x3072) shows at full quality; 1024 refused it and the wings didn't show at all.
+	 */
+	public static final int MAX_TEXTURE_SIDE = 4096;
 	/** The UV grid the geometry names ({@code texture_width}/{@code texture_height}). */
 	public static final int MAX_UV_GRID = 1024;
 	public static final int MAX_FRAMES = 12;

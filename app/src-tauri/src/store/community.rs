@@ -749,10 +749,10 @@ pub async fn reward_asset(state: &AppState, cosmetic_id: &str) -> CmdResult<Stri
 }
 
 /// Strip `index` of a listed animated reward cape (PNG bytes), checked against the catalog's hash and size.
-pub async fn reward_strip(state: &AppState, cosmetic_id: &str, index: usize) -> CmdResult<Vec<u8>> {
+pub async fn reward_strip(state: &AppState, cosmetic_id: &str, index: usize, preview: bool) -> CmdResult<Vec<u8>> {
     let reward = listed_reward(state, cosmetic_id)?;
     let animation = reward.asset.animation.as_ref().ok_or("This item isn't animated.")?;
-    anim::verified_strip(state, animation, index).await
+    anim::verified_strip(state, anim::pick(animation, preview)?, index).await
 }
 
 // ---------- commands ----------
@@ -823,8 +823,8 @@ pub async fn store_reward_asset(state: State<'_, AppState>, cosmetic_id: String)
 }
 
 #[tauri::command]
-pub async fn store_reward_strip(state: State<'_, AppState>, cosmetic_id: String, index: usize) -> CmdResult<tauri::ipc::Response> {
-    reward_strip(&state, &cosmetic_id, index).await.map(tauri::ipc::Response::new)
+pub async fn store_reward_strip(state: State<'_, AppState>, cosmetic_id: String, index: usize, preview: Option<bool>, warm: Option<bool>) -> CmdResult<tauri::ipc::Response> {
+    reward_strip(&state, &cosmetic_id, index, preview.unwrap_or(false)).await.map(|b| anim::strip_response(b, warm))
 }
 
 /// Opens a Discord invite (a reward's "Join the server", "Boost", "Finish joining") in the system browser, after

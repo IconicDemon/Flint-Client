@@ -25,6 +25,11 @@ import org.jspecify.annotations.Nullable;
  * a Flint Store cape's wearer shows only the Flint cape, and anyone else the Capes mod's, so it never hides a Flint cape. Checked
  * in game with its own jars (1.5.10+26.3, 1.5.10+1.21.11, 1.5.4+1.21 on 1.21.1). The others are as read on 2026-11-06 and not
  * tried in game since.
+ *
+ * <p>Not listed since Flint 1.0.5: Essential (ids {@code essential}, {@code essential-container}). It changes the cape in
+ * {@code AbstractClientPlayer.getSkin} (1.19.x: {@code getCloakTextureLocation}) after the player info answered; Flint wraps that
+ * method whole too and keeps the Flint cape on its wearers, and leaves Essential's item out where a Flint item is shown
+ * ({@code cosmetics/platform/FlintFirst}). Checked in game with its own 1.5.2 jars.
  */
 public final class CapeMods {
 	/** A mod by the name players know it by, and the Fabric mod ids its jars declare. */
@@ -35,7 +40,6 @@ public final class CapeMods {
 	}
 
 	public static final List<Known> KNOWN = List.of(
-		new Known("Essential", "essential", "essential-container"),
 		new Known("Cape Provider", "cape-provider"),
 		new Known("Better Capes", "bettercapes"),
 		new Known("Cosmetica", "cosmetica", "cosmetica-core"),

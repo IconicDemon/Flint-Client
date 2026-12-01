@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * The HUD page's own controls over the editing surface, laid out as the reference's: in the middle Flint's logo, EDIT
  * FLINT MODS and HUDS, with a row of shortcut tiles under them; "?" at the bottom left opens the list of controls; the
  * HUDs palette docks at the right. The middle steps back while a mod is dragged. Only tiles for things Flint has are
- * shown (Minecraft's settings, Flint's pack organizer, screenshots, waypoints, the game folder).
+ * shown: Library (or Minecraft's settings), Store, Cosmetics, Social, Screenshots.
  */
 final class HudPage extends Node {
 	private final HudPageScreen screen;
@@ -287,23 +287,24 @@ final class HudPage extends Node {
 			} else {
 				entries.add(new QuickTile.Entry("MC Settings", Glyph.GEAR, () -> screen.openScreen(MenuHost.optionsScreen(screen))));
 			}
-			// Your Flint Store cosmetics, over the game: what you wear changes in game as you pick it, without leaving the world
-			// or the server (the Cosmetics window, as the main menu opens it); closing it comes back here. Resource packs stay one
-			// click away in MC Settings (and in Pack Organizer).
-			entries.add(new QuickTile.Entry("Cosmetics", Glyph.GEM, () -> screen.openScreen(new FlintCosmeticsScreen(screen))));
-			entries.add(new QuickTile.Entry("Screenshots", Glyph.CAMERA, () -> {
-				Object shots = MenuHost.screenshotsScreen(screen);
-				if (shots != null) {
-					screen.openScreen(shots);
-				} else {
-					MenuHost.openFolder("screenshots");
-				}
+			// The Flint Store and the cosmetics you own, over the game (ui/FlintScreens, the one way in from every screen); closing
+			// either comes back here.
+			entries.add(new QuickTile.Entry("Store", Glyph.STORE, () -> {
+				screen.editor().prepareToLeave();
+				com.flintclient.client.ui.FlintScreens.openStore(screen);
 			}));
-			entries.add(new QuickTile.Entry("Waypoints", Glyph.FLAG, () -> {
+			entries.add(new QuickTile.Entry("Cosmetics", Glyph.SHIRT, () -> {
+				screen.editor().prepareToLeave();
+				com.flintclient.client.ui.FlintScreens.openCosmetics(screen);
+			}));
+			// Flint Friends (Social).
+			entries.add(new QuickTile.Entry("Social", Glyph.COMMENTS, () -> screen.openScreen(FlintFriendsScreen.friends(screen))));
+			// Waypoints (owner round 5, in place of Screenshots, which the title screen and the pause screen keep): the window's
+			// waypoint list.
+			entries.add(new QuickTile.Entry("Waypoints", Glyph.PIN, () -> {
 				ModMenuScreen.showWaypoints();
 				screen.openWindow();
 			}));
-			entries.add(new QuickTile.Entry("Game Folder", Glyph.FOLDER, MenuHost::openGameFolder));
 			return entries;
 		}
 

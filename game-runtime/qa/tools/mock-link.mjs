@@ -21,13 +21,29 @@
 //   picture, refused as Mojang's rules say). skinApply only records the ask: nothing is ever sent to Minecraft.
 //   --wardrobe-empty: the Store answers, but the player owns nothing (every category's empty state).
 //   --wardrobe-many: as --wardrobe, with 500 capes (a big collection, for the grid's speed).
+//   --hd-anim (with --strip-dir): "Forsaken HD" (owned, worn) and "Crimson Bloom HD" (for sale), 40 frames at 32 px per unit, posters 2048x1024.
+//   --worn-pet: the player wears its pet ("Lopsided Lynx", its picture padded unevenly), for the pet beside the preview player.
+//   --many: the in-game Store at scale: 200 more items for sale (capes at 64x32 up to 2048x1024, and every other kind) and
+//   12 partners, the first ("Megastore") selling all 200 (a storefront of 200 items), the others ten each.
+//   Animated capes (--strip-dir DIR --store-port PORT): an owned "Aurora Flux" (16 frames) and a locked "Monarch's Cape" (12),
+//   their manifests as the Store writes them (cape-atlas-22x17, frames_per_strip, durations_ms, strips with sha256 and bytes),
+//   the strips written to DIR for qa/tools/mock-store.mjs --files DIR to serve (http://127.0.0.1:PORT/test-capes/animated/...),
+//   their posters (frame 0 at the top left of a 64x32-per-unit texture) as cosmeticArt. Locked items carry the 1.0.5 game-link
+//   prices (priceMinor + currency beside priceCoins, as store/game.rs's GameShopItem): money and Merit, Merit only, money only.
 //   Badges (gamelink's badges and badgeSet, the website's /me badges): with --wardrobe the player owns ["default","staff"] and
 //   wears "staff"; badgeSet takes one of them (refusals worded as the launcher words invalid_tag and not_owned). Without a
 //   wardrobe flag, badges answers {badges: null, badge: null} (a Store without badges: the game's own marks).
+// - --real-catalog DIR: the production Store's catalog instead (DIR from FlintQA scripts/r8-game-cos/fetch-catalog.mjs: its
+//   catalog.json and files/<sha256>, read-only public copies), in exactly the shape the launcher hands a game (store/game.rs
+//   GameItem/GameShopItem: animation manifests as anim::manifest writes them, models without addresses; cosmeticArt the item's
+//   texture, modelFile its files). Owned and worn: --real-own "Name,Name" (default: the pet and Crimson Bloom), the first cape
+//   and the pet of them worn. Strips come from the Store's own hosts (the game downloads them itself).
 // - --typing-file FILE: while FILE exists, Friends says Alex is typing to the player (social/game.rs's `typing`); a tour writes
 //   and deletes it. A chat the game opens has a few messages (social/game.rs's `chat`).
 // - --theme NAME: the app's theme `theme` answers (default ember); --theme-file FILE: read from FILE at each request instead (a
 //   tour changes "the app's" theme mid-game by writing it), and what `setTheme` writes.
+// - --font NAME: the app's font (Settings › Appearance › Font) `theme` answers with it (default, minecraft; none by default:
+//   an older app); --font-file FILE: read from FILE at each request instead (a tour switches the font mid-game).
 // - --emote-room NAME --emote-accounts FILE [--emote-store URL]: the emote room (launcher social/emote_room.rs) for real, as
 //   account NAME of FILE ([{username, uuid, friends_token, …}], the website's local demo accounts): emoteRoom opens the
 //   Store's room (default ws://[::1]:3200) for the server the game joined, with that account's Friends token; emoteSend and
@@ -52,6 +68,19 @@ const logFile = option("--log", null);
 const themeFile = option("--theme-file", null);
 let theme = option("--theme", "ember");
 const THEMES = ["ember", "icecream", "moss", "bloodstone", "dusk", "aurora"];
+const fontFile = option("--font-file", null);
+const fontDefault = option("--font", null);
+const appFont = () => {
+	if (fontFile) {
+		try {
+			const read = fs.readFileSync(fontFile, "utf8").trim();
+			if (read === "default" || read === "minecraft" || read === "gothic") return read;
+		} catch {
+			// No file yet: the --font default.
+		}
+	}
+	return fontDefault;
+};
 const appTheme = () => {
 	if (themeFile) {
 		try {
@@ -274,6 +303,15 @@ const community = () => flag("--no-community") ? { state: "off", enabled: false,
 const me = (uuid) => flag("--old-friends") ? { uuid, name: "FlintQA", status: "online", allowRequests: true }
 	: { uuid, name: "FlintQA", status: "online", allowRequests: true, lastSeen: settings.lastSeen, gifts: settings.gifts };
 const settings = { lastSeen: "friends", gifts: "everyone" };
+// Each friend's chat: two messages to start, then what the game sends (friendsAction send) and the friend's answers.
+const chats = new Map();
+const chatLog = (friend, playing) => {
+	if (!chats.has(friend)) chats.set(friend, [
+		{ id: 1, from: friend, to: playing, body: "gg! that bridge was close", sensitive: false, at: Date.now() - 120_000, read: true },
+		{ id: 2, from: playing, to: friend, body: "haha yeah, rematch?", sensitive: false, at: Date.now() - 60_000, read: true },
+	]);
+	return chats.get(friend);
+};
 
 // ---------- the wardrobe (--wardrobe): Store items of every kind, the emote wheel, the skin changer ----------
 
@@ -282,22 +320,42 @@ const BADGE_TAGS = ["default", "owner", "co_owner", "developer", "staff", "conte
 const ownedBadges = flag("--wardrobe-empty") ? ["default"] : ["default", "staff"];
 let badge = ownedBadges[ownedBadges.length - 1];
 const ITEM = (n) => `5ca1ab1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
-/** A cape (Minecraft's 64×32 layout): its front in a gradient of the hue, a band and a mark. */
-function capeArt(hue) {
+/** A cape (Minecraft's 64×32 layout, or SCALE times it, as HD capes are): its front in a gradient of the hue, a band and a mark. */
+const capeArtCache = new Map();
+function capeArt(hue, scale = 1) {
+	const key = `${hue}/${scale}`;
+	if (capeArtCache.has(key)) return capeArtCache.get(key);
 	const c = canvas(64, 32);
 	c.px.fill(0);
 	for (let y = 0; y <= 16; y++) for (let x = 0; x <= 21; x++) c.put(x, y, x >= 1 && x <= 10 && y >= 1 ? hsl(hue, 0.75, 0.6 - y * 0.018) : hsl(hue, 0.5, 0.3));
 	for (let x = 1; x <= 10; x++) c.put(x, 12, hsl(hue + 40, 0.9, 0.7));
 	for (const [x, y] of [[5, 5], [6, 5], [4, 6], [7, 6], [5, 7], [6, 7]]) c.put(x, y, [255, 255, 255]);
-	return png(64, 32, c.px);
+	let out;
+	if (scale <= 1) out = png(64, 32, c.px);
+	else {
+		const W = 64 * scale, H = 32 * scale, big = new Uint8Array(W * H * 4);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const o = (y * W + x) * 4, s = ((y / scale | 0) * 64 + (x / scale | 0)) * 4;
+			big[o] = c.px[s]; big[o + 1] = c.px[s + 1]; big[o + 2] = c.px[s + 2]; big[o + 3] = c.px[s + 3];
+			// HD detail: a fine diagonal sheen only a big cape has (so the sizes look different up close).
+			if (big[o + 3] && (x + y) % (scale * 2) === 0) { big[o] = Math.min(255, big[o] + 40); big[o + 1] = Math.min(255, big[o + 1] + 40); big[o + 2] = Math.min(255, big[o + 2] + 40); }
+		}
+		out = png(W, H, big);
+	}
+	capeArtCache.set(key, out);
+	return out;
 }
-/** A 3D item's thumbnail stand-in (the Store's is 512×512): a soft disc of the hue with a blocky shape of its kind. */
-function thumbArt(kind, hue) {
-	const S = 128, c = canvas(S, S);
+/** A 3D item's thumbnail stand-in (the Store's is 512×512): a soft disc of the hue with a blocky shape of its kind; a pet alone on a
+ * transparent picture, as the Store's pet sprites are (no disc behind it). */
+function thumbArt(kind, hue, lopsided = false) {
+	const S = 128, base = canvas(S, S);
+	// lopsided: the shape pushed to the top right (about half the picture empty on the left and below), as a real picture's
+	// uneven transparent padding: the game must still centre it in a tile and stand it on the floor.
+	const c = lopsided ? { ...base, rect: (x, y, w, h, col, a) => base.rect(x + 26, y - 34, w, h, col, a) } : base;
 	c.px.fill(0);
 	for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
 		const d = Math.hypot(x - S / 2, y - S / 2) / (S / 2);
-		if (d < 1) c.put(x, y, hsl(hue, 0.5, 0.12 + 0.1 * (1 - d)), 0.9);
+		if (d < 1 && kind !== "pet") c.put(x, y, hsl(hue, 0.5, 0.12 + 0.1 * (1 - d)), 0.9);
 	}
 	const fg = hsl(hue, 0.85, 0.62), hi = hsl(hue + 30, 0.95, 0.78);
 	const shapes = {
@@ -314,29 +372,92 @@ function thumbArt(kind, hue) {
 	return png(S, S, c.px);
 }
 const day = 86_400_000, now0 = Date.parse("2026-11-11T12:00:00Z");
+// ---------- animated capes (with --strip-dir) ----------
+const stripDir = option("--strip-dir", null);
+const storePort = Number(option("--store-port", "8797"));
+/** An animated cape as the Store makes one: frames of the 22x17 cape atlas at SCALE, PNG strips of floor(2048 / height) frames. */
+function animatedCape(name, scale, durations, frame) {
+	const n = durations.length, w = 22 * scale, h = 17 * scale, per = Math.max(1, Math.floor(2048 / h)), strips = [];
+	for (let first = 0; first < n; first += per) {
+		const count = Math.min(per, n - first), px = new Uint8Array(w * h * count * 4);
+		for (let k = 0; k < count; k++) px.set(frame(first + k, n, scale), k * w * h * 4);
+		const bytes = png(w, h * count, px), sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+		fs.mkdirSync(stripDir, { recursive: true });
+		fs.writeFileSync(`${stripDir}/${sha256}.png`, bytes);
+		strips.push({ path: `animated/${sha256}.png`, sha256, bytes: bytes.length, frames: count, url: `http://127.0.0.1:${storePort}/test-capes/animated/${sha256}.png` });
+	}
+	// The poster at the animation's own scale (an HD cape's is 2048x1024: the game must fit it, never refuse it).
+	const ps = scale, step = 1, pw = 64 * ps, ph = 32 * ps, poster = new Uint8Array(pw * ph * 4), f0 = frame(0, n, scale);
+	for (let y = 0; y < 17 * ps; y++) for (let x = 0; x < 22 * ps; x++) {
+		const s = ((y * step) * w + x * step) * 4;
+		poster.set(f0.subarray(s, s + 4), (y * pw + x) * 4);
+	}
+	const animation = { v: 1, layout: "cape-atlas-22x17", width: w, height: h, scale, frame_count: n, durations_ms: durations,
+		duration_ms: durations.reduce((a, d) => a + d, 0), frames_per_strip: per, strips };
+	log(`animated cape ${name}: ${n} frames at ${scale} px per unit, ${strips.length} strips`);
+	return { animation, poster: png(pw, ph, poster) };
+}
+/** A frame: the cape's front in bands that sweep down as it plays (a hue of its own each frame), the back darker, the edges grey. */
+function sweepFrame(hue0, spread) {
+	return (i, n, scale) => {
+		const w = 22 * scale, h = 17 * scale, px = new Uint8Array(w * h * 4);
+		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+			const ux = Math.floor(x / scale), uy = Math.floor(y / scale);
+			let c;
+			if (uy === 0) c = ux >= 1 && ux <= 20 ? [70, 70, 70] : null;
+			else if (ux === 0 || ux === 11) c = [90, 90, 90];
+			else if (ux >= 12) c = hsl(hue0 + (i * spread) / n + 180, 0.5, 0.3);
+			else { const band = Math.floor((uy - 1 + (16 * i) / n) / 2) % 2; c = hsl(hue0 + (i * spread) / n + uy * 6, 0.85, band ? 0.62 : 0.45); }
+			if (c) px.set([...c, 255], (y * w + x) * 4);
+		}
+		return px;
+	};
+}
+const ANIMATED = stripDir ? {
+	flux: animatedCape("Aurora Flux", 8, Array.from({ length: 16 }, (_, i) => (i % 4 === 0 ? 140 : 90)), sweepFrame(160, 200)),
+	monarch: animatedCape("Monarch's Cape", 8, [120, 80, 120, 80, 160, 80, 120, 80, 120, 80, 160, 80], sweepFrame(20, 70)),
+	// --hd-anim: an HD animated cape as the owner's real ones (Forsaken, Crimson Bloom): 40 frames at 32 px per unit (2048x1024 a cape).
+	...(flag("--hd-anim") ? { hd: animatedCape("Forsaken HD", 32, Array.from({ length: 40 }, () => 80), sweepFrame(300, 140)) } : {}),
+} : {};
 const ITEMS = flag("--wardrobe-empty") ? [] : [
+	...(stripDir && flag("--hd-anim") ? [[6, "cape", "Forsaken HD", 300, true, "hd"]] : []),
+	...(stripDir ? [[5, "cape", "Aurora Flux", 160, true, "flux"]] : []),
 	[1, "cape", "Ember Cape", 22, true], [2, "cape", "Frost Cape", 200, true], [3, "cape", "Verdant Cape", 120, true], [4, "cape", "Midnight Cape", 260, true],
 	[10, "wings", "Ember Wings", 22, true], [11, "wings", "Glass Wings", 190, true], [12, "wings", "Moth Wings", 40, false],
 	[20, "headwear", "Little Crown", 48, true], [21, "headwear", "Halo", 55, false],
 	[30, "bodywear", "Explorer Scarf", 0, true], [31, "bodywear", "Backpack", 30, false],
-	[40, "pet", "Shoulder Fox", 25, true], [41, "pet", "Tiny Axolotl", 320, false],
+	[40, "pet", "Shoulder Fox", 25, true], [41, "pet", "Tiny Axolotl", 320, true], [42, "pet", "Lopsided Lynx", 45, true],
 	[50, "aura", "Ember Ring", 15, true], [51, "aura", "Starfall", 230, false],
 	[60, "shield", "Oak Guard", 35, true],
 	[70, "gloves", "Ember Gloves", 18, true],
 	[80, "emote", "Wave", 50, true], [81, "emote", "Dance", 300, true], [82, "emote", "Clap", 140, true], [83, "emote", "Bow", 200, false],
 	[90, "jetpack", "Jet Pack", 210, false],
-].map(([n, kind, name, hue, art], i) => ({ n, kind, name, hue, art, addedAt: now0 - i * day }));
+].map(([n, kind, name, hue, art, animated], i) => ({ n, kind, name, hue, art, animated, addedAt: now0 - i * day }));
 // --wardrobe-many: 500 capes in all (a big collection: the grid must stay smooth and open at once).
 if (flag("--wardrobe-many")) for (let k = 0; ITEMS.filter((i) => i.kind === "cape").length < 500; k++) {
 	ITEMS.push({ n: 1000 + k, kind: "cape", name: `Test Cape ${String(k + 1).padStart(3, "0")}`, hue: (k * 37) % 360, art: true, addedAt: now0 - (30 + k) * day });
 }
 const SHOP = flag("--wardrobe-empty") ? [] : [
-	[100, "cape", "Aurora Cape", 160, 500], [101, "cape", "Copper Cape", 30, 350], [110, "wings", "Phoenix Wings", 10, 1200],
-	[120, "headwear", "Wizard Hat", 270, 600], [140, "pet", "Baby Dragon", 0, 1500], [150, "aura", "Snow Globe", 200, 800], [180, "emote", "Backflip", 50, 400],
+	// [n, kind, name, hue, Merit, unlock, money in minor units, currency, animation]: the real catalog's Monarch's Cape is 1615 Merit or 5.94 USD.
+	...(stripDir && flag("--hd-anim") ? [[103, "cape", "Crimson Bloom HD", 340, 900, null, 999, "USD", "hd"]] : []),
+	...(stripDir ? [[102, "cape", "Monarch's Cape", 30, 1615, null, 594, "USD", "monarch"]] : []),
+	[100, "cape", "Aurora Cape", 160, 500, null, 499, "USD", null, 16], [101, "cape", "Copper Cape", 30, 350, null, null, null, null, 4], [110, "wings", "Phoenix Wings", 10, 1200, null, 1299, "USD"],
+	[120, "headwear", "Wizard Hat", 270, 600, null, 599, "USD"], [140, "pet", "Baby Dragon", 0, null, null, 999, "USD"], [150, "aura", "Snow Globe", 200, 800],
+	[180, "emote", "Backflip", 50, 400, null, 299, "USD"],
 	// The Flint Discord rewards, as the app sends them: earned, not sold (no price), with how they unlock.
 	[190, "cape", "Flint Bound", 230, null, "discord_member"], [191, "cape", "Overcharged", 320, null, "discord_booster"],
-].map(([n, kind, name, hue, price, unlock]) => ({ n, kind, name, hue, price, unlock }));
-const worn = flag("--wardrobe-empty") ? {} : { cape: ITEM(1), back: ITEM(10) };
+].map(([n, kind, name, hue, price, unlock, minor, currency, animated, scale]) => ({ n, kind, name, hue, price, unlock, minor, currency, animated, scale }));
+// --many: 200 more for sale, two in three capes at every source size (64x32 … 2048x1024), the rest of every other kind.
+const MANY_KINDS = ["wings", "headwear", "pet", "aura", "shield", "gloves", "emote", "bodywear"];
+const MANY_WORDS = ["Nebula", "Cinder", "Glacier", "Thorn", "Lumen", "Rift", "Hollow", "Saffron", "Onyx", "Tide", "Briar", "Quartz", "Vesper", "Ashen", "Coral", "Drift"];
+if (flag("--many")) for (let k = 0; k < 200; k++) {
+	const cape = k % 3 !== 2, kind = cape ? "cape" : MANY_KINDS[k % MANY_KINDS.length];
+	const noun = cape ? "Cape" : kind === "headwear" ? "Hat" : kind[0].toUpperCase() + kind.slice(1);
+	SHOP.push({ n: 3000 + k, kind, name: `${MANY_WORDS[k % 16]} ${noun} ${String(k + 1).padStart(3, "0")}`, hue: (k * 47) % 360,
+		price: 150 + (k % 20) * 75, unlock: null, minor: k % 4 === 0 ? 199 + k * 5 : null, currency: k % 4 === 0 ? "USD" : null, animated: null,
+		scale: cape ? [1, 2, 4, 8, 16, 32][k % 6] : 1, addedAt: now0 - k * 3600_000 });
+}
+const worn = flag("--wardrobe-empty") ? {} : { cape: ITEM(stripDir && flag("--hd-anim") ? 6 : 1), back: ITEM(10), ...(flag("--worn-pet") ? { pet: ITEM(42) } : {}) };
 let wheel = flag("--wardrobe-empty") ? [null, null, null, null, null, null, null, null] : [ITEM(80), null, ITEM(81), null, null, null, null, null];
 let invVersion = 40;
 const SLOT_OF = { cape: "cape", wings: "back", headwear: "head", bodywear: "body", aura: "aura", pet: "pet", shield: "shield", gloves: "hands" };
@@ -344,16 +465,74 @@ function cosmetics() {
 	return {
 		storeUrl: "https://store.flintclient.com", name: "FlintQA", stale: false, problem: null, fetchedAt: Date.now(), version: invVersion,
 		items: ITEMS.map((i) => ({ id: ITEM(i.n), slug: i.name.toLowerCase().replace(/ /g, "-"), kind: i.kind, slot: SLOT_OF[i.kind] ?? null, name: i.name,
-			gift: i.n === 3, giftFrom: i.n === 3 ? "Alex" : null, test: false, art: i.art ? 1 : null, addedAt: i.addedAt })),
-		shop: SHOP.map((i) => ({ id: ITEM(i.n), kind: i.kind, name: i.name, priceCoins: i.price, art: 1, ...(i.unlock ? { source: "reward", unlock: i.unlock } : { source: "store" }) })),
+			gift: i.n === 3, giftFrom: i.n === 3 ? "Alex" : null, test: false, art: i.art ? 1 : null, addedAt: i.addedAt,
+			...(i.animated && ANIMATED[i.animated] ? { animation: ANIMATED[i.animated].animation } : {}) })),
+		shop: SHOP.map((i) => ({ id: ITEM(i.n), kind: i.kind, name: i.name, priceCoins: i.price, art: 1, ...(i.unlock ? { source: "reward", unlock: i.unlock } : { source: "store" }),
+			...(i.minor != null ? { priceMinor: i.minor, currency: i.currency } : {}),
+			...(i.animated && ANIMATED[i.animated] ? { animation: ANIMATED[i.animated].animation, animated: true } : {}) })),
 		equipped: { ...worn }, emotes: [...wheel],
 	};
 }
+// ---------- the in-game Flint Store (1.0.5 ops): wallet, storeCatalog, storeHome, creators, creator, storeArt, storeBuy, giftLink ----------
+let merits = flag("--store-poor") ? 300 : 1200;
+const COLLECTIONS = [
+	{ slug: "ember", title: "Ember Collection", match: (i) => i.name.startsWith("Ember") || i.name === "Copper Cape" },
+	{ slug: "frost", title: "Frost Collection", match: (i) => /Frost|Snow|Glass|Aurora/.test(i.name) },
+];
+const CREATORS = [
+	{ handle: "emberlight", name: "Emberlight", accent: "#ff8139", bio: "Warm capes and wings.", links: [{ url: "https://x.com/emberlight", label: "@emberlight" }, { url: "https://youtube.com/@emberlight", label: "Emberlight" }], owns: [100, 101, 110, 1, 10] },
+	{ handle: "frostbyte", name: "Frostbyte", accent: "#4aa8ff", bio: "Cold things.", links: [{ url: "https://twitch.tv/frostbyte", label: "frostbyte" }], owns: [120, 150, 2, 11] },
+	{ handle: "pixelmoth", name: "Pixelmoth", accent: "#9b6bff", bio: "", links: [], owns: [140, 180, 12] },
+];
+if (flag("--many")) {
+	const many = SHOP.filter((i) => i.n >= 3000).map((i) => i.n);
+	// Megastore sells all 200 (and the animated Monarch's Cape first, so its card's previews play): the 200-item grid.
+	CREATORS.unshift({ handle: "megastore", name: "Megastore", accent: "#ffb347", bio: "Two hundred things.", links: [{ url: "https://x.com/megastore", label: "@megastore" }], owns: [102, ...many] });
+	const NAMES = [["novaforge", "Novaforge", "#ff5d73"], ["quietpine", "Quietpine", "#5fd38d"], ["glintwork", "Glintwork", "#f5d142"], ["umbrae", "Umbrae", "#8a7dff"],
+		["saltmarsh", "Saltmarsh", "#4fc3d9"], ["kilnlight", "Kilnlight", "#ff9a3c"], ["mossgrave", "Mossgrave", "#7bbf4a"], ["velvetine", "Velvetine", "#e06fd0"]];
+	NAMES.forEach(([handle, name, accent], j) => CREATORS.push({ handle, name, accent, bio: "", links: [], owns: many.slice(120 + j * 10, 130 + j * 10) }));
+}
+function storeItem(i, owned) {
+	return { id: ITEM(i.n), slug: i.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), kind: i.kind, slot: SLOT_OF[i.kind] ?? null, name: i.name,
+		priceCoins: owned ? (i.price ?? 900) : i.price, art: 1, owned, addedAt: i.addedAt ?? now0, source: i.unlock ? "reward" : "store",
+		...(i.unlock ? { unlock: i.unlock } : {}), ...(i.minor != null ? { priceMinor: i.minor, currency: i.currency } : {}),
+		collections: COLLECTIONS.filter((c) => c.match(i)).map((c) => c.slug),
+		...(i.animated && ANIMATED[i.animated] ? { animation: ANIMATED[i.animated].animation, animated: true } : {}) };
+}
+function storeCatalog() {
+	const items = [...SHOP.filter((i) => !i.unlock).map((i) => storeItem(i, false)), ...ITEMS.filter((i) => i.kind !== "bodywear" && i.kind !== "jetpack").map((i) => storeItem(i, true))];
+	return { items, collections: COLLECTIONS.map(({ slug, title }) => ({ slug, title, description: "", ids: items.filter((x) => x.collections.includes(slug)).map((x) => x.id) })) };
+}
+function byN(n) { return SHOP.find((x) => x.n === n) ?? ITEMS.find((x) => x.n === n); }
+function creatorJson(c) {
+	return { handle: c.handle, name: c.name, accent: c.accent, bio: c.bio, links: c.links, itemCount: c.owns.length, avatar: `avatar-${c.handle}`,
+		banner: flag("--store-art") ? `banner-${c.handle}` : null, previewIds: c.owns.map((n) => ITEM(n)) };
+}
+function storeArt(id) {
+	const hue = [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+	return { png: thumbArt("aura", hue).toString("base64") };
+}
+function storeBuy(request) {
+	const i = SHOP.find((x) => ITEM(x.n) === request.id);
+	if (!i) return { error: ITEMS.some((x) => ITEM(x.n) === request.id) ? "already_owned" : "not_for_sale" };
+	if (i.price == null) return { error: "not_for_sale" };
+	if (request.expectedPrice !== i.price) return { error: "price_changed" };
+	if (merits < i.price) return { error: "insufficient_coins" };
+	merits -= i.price;
+	SHOP.splice(SHOP.indexOf(i), 1);
+	ITEMS.push({ ...i, art: true, addedAt: Date.now() });
+	invVersion++;
+	return { ok: true, balance: merits, orderId: "00000000-0000-4000-8000-0000000000aa" };
+}
+
+/** The pets whose pictures have lopsided padding (Lopsided Lynx, owned and worn with --worn-pet; Baby Dragon, for sale). */
+const LOPSIDED = new Set([42, 140]);
 function cosmeticArt(id) {
 	// The Store's others (the shop) have their pictures too, as the launcher's catalog thumbnails would be.
 	const i = ITEMS.find((x) => ITEM(x.n) === id) ?? SHOP.map((x) => ({ ...x, art: true })).find((x) => ITEM(x.n) === id);
 	if (!i || !i.art) return { error: "This item has no texture." };
-	return { png: (i.kind === "cape" ? capeArt(i.hue) : thumbArt(i.kind, i.hue)).toString("base64") };
+	if (i.animated && ANIMATED[i.animated]) return { png: ANIMATED[i.animated].poster.toString("base64") };
+	return { png: (i.kind === "cape" ? capeArt(i.hue, i.scale ?? 1) : thumbArt(i.kind, i.hue, LOPSIDED.has(i.n))).toString("base64") };
 }
 /** A skin in Minecraft's 64×64 layout, in the colours a name gives (slim: the outer arm columns left empty). */
 function skinPng(seed, { size = 64, slim = false } = {}) {
@@ -497,7 +676,69 @@ async function roomAnswer(request) {
 	return null;
 }
 
+// ---------- --real-catalog: the production catalog ----------
+const realDir = option("--real-catalog", null);
+const REAL = realDir ? JSON.parse(fs.readFileSync(`${realDir}/catalog.json`, "utf8")).items : [];
+const realOwn = new Set((option("--real-own", null) ?? [REAL.find((i) => i.kind === "pet")?.name, "Crimson Bloom"].filter(Boolean).join(",")).split(","));
+const realWorn = {};
+for (const i of REAL) if (realOwn.has(i.name) && !realWorn[SLOT_OF[i.kind]]) realWorn[SLOT_OF[i.kind]] = i.cosmetic_id;
+const realFile = (sha) => fs.readFileSync(`${realDir}/files/${sha}`);
+function realStrip(s) {
+	const out = { url: s.url, sha256: s.sha256, bytes: s.bytes, frames: s.frames };
+	if (s.cdn_url) out.cdn_url = s.cdn_url;
+	return out;
+}
+function realManifest(a) {
+	if (!a) return undefined;
+	const out = { v: 1, layout: "cape-atlas-22x17", scale: a.scale, width: a.width, height: a.height, frame_count: a.frame_count,
+		durations_ms: a.durations_ms, duration_ms: a.duration_ms, frames_per_strip: a.frames_per_strip, strips: a.strips.map(realStrip) };
+	if (a.preview && a.preview.scale < a.scale) out.preview = { scale: a.preview.scale, width: a.preview.width, height: a.preview.height,
+		frames_per_strip: a.preview.frames_per_strip, strips: a.preview.strips.map(realStrip) };
+	return out;
+}
+function realModel(m) {
+	if (!m) return undefined;
+	const file = (x) => (x ? { bytes: x.bytes, ...(x.width ? { width: x.width, height: x.height } : {}) } : undefined);
+	return { geometry: file(m.geometry), texture: file(m.texture), animation: file(m.animation), thumbnail: file(m.thumbnail),
+		textureFrames: m.texture_frames ?? undefined, frameMs: Array.isArray(m.frame_ms) ? m.frame_ms : m.frame_ms ? [m.frame_ms] : [],
+		attach: m.attach, hidesCape: !!m.hides_cape };
+}
+function realItem(i, owned) {
+	return { id: i.cosmetic_id, slug: i.slug, kind: i.kind, slot: SLOT_OF[i.kind] ?? null, name: i.name, gift: false, giftFrom: null, test: false,
+		art: i.asset?.version ?? null, addedAt: now0, owned, priceCoins: i.price_coins, source: "store",
+		...(i.direct_price_minor != null ? { priceMinor: i.direct_price_minor, currency: i.direct_currency } : {}),
+		...(i.asset?.animation ? { animation: realManifest(i.asset.animation), animated: true } : {}),
+		...(i.asset?.model ? { model: realModel(i.asset.model) } : {}), collections: [] };
+}
+function realAnswer(request) {
+	switch (request.op) {
+		case "cosmetics": return { storeUrl: "https://store.flintclient.com", name: "FlintQA", stale: false, problem: null, fetchedAt: Date.now(), version: 1,
+			items: REAL.filter((i) => realOwn.has(i.name)).map((i) => realItem(i, true)),
+			shop: REAL.filter((i) => !realOwn.has(i.name)).map((i) => realItem(i, false)), equipped: { ...realWorn }, emotes: [null, null, null, null, null, null, null, null] };
+		case "storeCatalog": return { items: REAL.map((i) => realItem(i, realOwn.has(i.name))), collections: [] };
+		case "cosmeticArt": {
+			const i = REAL.find((x) => x.cosmetic_id === request.id);
+			return i?.asset?.sha256 ? { png: realFile(i.asset.sha256).toString("base64") } : { error: "This item has no texture." };
+		}
+		case "modelFile": {
+			const i = REAL.find((x) => x.cosmetic_id === request.id);
+			const part = i?.asset?.model?.[request.part];
+			return part?.sha256 ? { base64: realFile(part.sha256).toString("base64") } : { error: "This item doesn't have that file." };
+		}
+		case "equip": {
+			const slot = request.slot ?? "cape";
+			if (request.id) realWorn[slot] = request.id; else delete realWorn[slot];
+			return realAnswer({ op: "cosmetics" });
+		}
+	}
+	return null;
+}
+
 async function answer(request) {
+	if (realDir) {
+		const real = realAnswer(request);
+		if (real) return real;
+	}
 	if (emoteName) {
 		const roomReply = await roomAnswer(request);
 		if (roomReply) return roomReply;
@@ -534,6 +775,22 @@ async function answer(request) {
 				return cosmetics();
 			}
 			case "cosmeticArt": return cosmeticArt(request.id);
+			case "wallet": return flag("--store-off") ? { error: "unavailable" } : { merits };
+			case "storeCatalog": return flag("--store-off") ? { error: "unavailable" } : storeCatalog();
+			case "storeHome": return flag("--store-art")
+				? { banners: [{ id: "b1", title: "Ember Collection", alt: "", art: "banner-ember", width: 1600, height: 900, collection: "ember", linkCosmeticId: null, linkUrl: null },
+					{ id: "b2", title: "Frost Collection", alt: "", art: "banner-frost", width: 1600, height: 900, collection: "frost", linkCosmeticId: null, linkUrl: null }],
+					featured: [ITEM(110), ITEM(100), ITEM(150), ITEM(120)], collections: [], rotateMs: 6000 }
+				: { banners: [], featured: [], collections: [], rotateMs: 6000 };
+			case "creators": return { creators: CREATORS.map(creatorJson) };
+			case "creator": {
+				const c = CREATORS.find((x) => x.handle === request.handle);
+				if (!c) return { error: "not_found" };
+				return { creator: creatorJson(c), items: c.owns.map((n) => byN(n)).filter(Boolean).map((i) => storeItem(i, ITEMS.includes(i))), featured: [], sections: [] };
+			}
+			case "storeArt": return storeArt(String(request.id));
+			case "storeBuy": return storeBuy(request);
+			case "giftLink": return { url: `https://store.flintclient.com/cosmetics/x/?for=gift&to=${encodeURIComponent(String(request.to ?? ""))}` };
 			case "skinsList": return { skins: skinList };
 			case "skinAdd": return skinAdd(request);
 			case "skinArt": {
@@ -579,10 +836,7 @@ async function answer(request) {
 			const ALEX = "ec561538f3fd461daff5086b22154bce";
 			const typingFile = option("--typing-file", null);
 			const typing = typingFile && fs.existsSync(typingFile) ? [ALEX] : [];
-			const chat = request.chat ? { with: String(request.chat), loaded: true, more: false, messages: [
-				{ id: 1, from: String(request.chat), to: uuid, body: "gg! that bridge was close", sensitive: false, at: Date.now() - 120_000, read: true },
-				{ id: 2, from: uuid, to: String(request.chat), body: "haha yeah, rematch?", sensitive: false, at: Date.now() - 60_000, read: true },
-			] } : undefined;
+			const chat = request.chat ? { with: String(request.chat), loaded: true, more: false, messages: [...chatLog(String(request.chat), uuid)] } : undefined;
 			return { configured: true, phase: "ready", me: me(uuid), typing, ...(chat ? { chat } : {}), friends: [
 				{ uuid: "ec561538f3fd461daff5086b22154bce", name: "Alex", status: "online", inGame: true, lastSeen: null, pinned: true, unread: 0 },
 				{ uuid: "1b0e5c7a2f3d4e6b8c9d0a1b2c3d4e5f", name: "Steve", status: "offline", inGame: false, lastSeen: Date.now() - 3 * 3600_000, pinned: false, unread: 0 },
@@ -595,16 +849,35 @@ async function answer(request) {
 				if (action.gifts) settings.gifts = action.gifts;
 				return { me: me(String(request.playing ?? "")) };
 			}
+			if (action.kind === "send") {
+				// As social/game.rs: the stored message back; the friend answers a moment later (the chat's next sync shows it).
+				const playing = String(request.playing ?? "");
+				const to = String(action.to ?? "");
+				const log = chatLog(to, playing);
+				const message = { id: log.length + 1, from: playing, to, body: String(action.body ?? ""), sensitive: !!action.sensitive, at: Date.now(), read: false };
+				log.push(message);
+				setTimeout(() => log.push({ id: log.length + 1, from: to, to: playing, body: `got it: ${message.body}`, sensitive: false, at: Date.now(), read: false }), 1500);
+				return { message };
+			}
 			return {};
 		}
 		case "cosmetics": return { error: "Sign in to the Flint Store in the Flint app (its Store page) to wear your cosmetics here." };
 		case "badges": return { badges: null, badge: null };
 		case "media": return { error: "busy" };
-		case "theme": return { theme: appTheme() };
+		case "theme": {
+			const font = appFont();
+			return font ? { theme: appTheme(), font } : { theme: appTheme() };
+		}
 		case "setTheme": {
 			if (!THEMES.includes(request.theme)) return { error: "bad request" };
 			theme = request.theme;
 			if (themeFile) fs.writeFileSync(themeFile, theme);
+			return {};
+		}
+		case "setFont": {
+			// The game's in-game Font picker tells the app its choice (default/minecraft/gothic); the app persists it.
+			if (!["default", "minecraft", "gothic"].includes(request.font)) return { error: "bad request" };
+			if (fontFile) fs.writeFileSync(fontFile, request.font);
 			return {};
 		}
 		default: return { error: "bad request" };

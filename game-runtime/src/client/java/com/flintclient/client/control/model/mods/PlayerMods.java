@@ -42,13 +42,18 @@ public final class PlayerMods {
 		public static final TextSetting SPRINT_VANILLA = new TextSetting("sprintVanilla", "Sprinting vanilla",
 			"Sprinting by double-tapping forward", "Sprinting (Vanilla)", 40);
 		public static final TextSetting FLYING = new TextSetting("flying", "Flying text", null, "Flying", 40);
+		public static final BoolSetting FLY_BOOST = new BoolSetting("flyBoost", "Fly boost",
+			"Fly faster while sprinting in creative or spectator flight", false);
+		public static final FloatSetting FLY_BOOST_AMOUNT = new FloatSetting("flyBoostAmount", "Fly boost amount",
+			"How many times faster than Minecraft's sprint flying", 4, 1, 10, 0.5F, "×");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Toggle Sneak/Sprint", "Toggle your sprint and sneak key")
-			.keywords("sprint", "sneak", "toggle", "crouch").icon(IconId.KEYS).category(Category.COMBAT)
-			.section("Toggle Sprint", SPRINT, SNEAK).section(STYLE.section("Style"))
+			.keywords("sprint", "sneak", "toggle", "crouch", "fly boost").icon(IconId.KEYS).category(Category.COMBAT)
+			.section("Toggle Sprint", SPRINT, SNEAK).section("Fly Boost", FLY_BOOST, FLY_BOOST_AMOUNT).section(STYLE.section("Style"))
 			.section("Text Settings", HIDE_TEXT, SNEAK_HELD, SNEAK_TOGGLED, SPRINT_HELD, SPRINT_TOGGLED, SPRINT_VANILLA, FLYING)
 			.section(STYLE.detailSection()).style(STYLE)
 			.hud(HudPlacement.of(Anchor.BOTTOM_LEFT, 4, 4))
-			.note("Works on your movement keys only: the same as holding the key, nothing faster.").build();
+			.note("Works on your movement keys only: the same as holding the key, nothing faster. Fly boost (off until you turn it on) "
+				+ "speeds up flying only, in creative or spectator.").build();
 	}
 
 	/** Zoom: Zoomify (isXander, LGPL-3.0), every option with its name, range and default, and its secondary zoom and presets. */
@@ -109,7 +114,7 @@ public final class PlayerMods {
 		public static final BoolSetting SECONDARY_HIDE_HUD = new BoolSetting("secondaryHideHUDOnZoom", "Hide HUD on secondary zoom",
 			"Stops drawing the HUD while zooming in, much like pressing F1", true);
 		public static final OptionSetting PRESET = new OptionSetting("preset", "Apply preset",
-			"Makes Zoom behave like Zoomify's default, OptiFine's or OK Zoomer's zoom (applied at once)", 0, "none", "Choose…", "default",
+			"Makes Zoom behave like its own default, OptiFine's or OK Zoomer's zoom (applied at once)", 0, "none", "Choose…", "default",
 			"Default", "optifine", "OptiFine", "ok_zoomer", "OK Zoomer");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Zoom", "Zoom in and out of objects")
 			.keywords("zoom", "optifine", "spyglass", "fov", "zoomify", "secondary").icon(IconId.GAUGE).category(Category.UTILITY)
@@ -119,9 +124,8 @@ public final class PlayerMods {
 			.section("Controls", RELATIVE_SENSITIVITY, RELATIVE_BOBBING, CINEMATIC)
 			.section("Secondary Zoom", SECONDARY_KEY, SECONDARY_AMOUNT, SECONDARY_IN, SECONDARY_OUT, SECONDARY_HIDE_HUD)
 			.section("Presets", PRESET)
-			.note("Zoomify's zoom: only your field of view changes while a key is used; your FOV setting is never touched. The secondary "
-				+ "zoom is completely separate: toggle-only, slow, and it always uses the cinematic camera. Together they go to 50× at most "
-				+ "(Zoomify itself went to 500×).").build();
+			.note("Only your field of view changes while a key is used; your FOV setting is never touched. The secondary "
+				+ "zoom is completely separate: toggle-only, slow, and it always uses the cinematic camera. Together they go to 50× at most.").build();
 	}
 
 	public static final class Freelook {
@@ -193,6 +197,20 @@ public final class PlayerMods {
 		public static final BoolSetting PLAYERS = new BoolSetting("highlightPlayers", "Player highlighting", true);
 		public static final RgbSetting PLAYERS_COLOR = new RgbSetting("playersColor", "Player color", null, 0x3C3CF0);
 		public static final IntSetting PLAYERS_ALPHA = alpha("playersAlpha", "Player opacity", 255);
+		public static final BoolSetting TEAMS = new BoolSetting("teamColors", "Color ally or enemy",
+			"The ally color on anyone in your scoreboard team (Bed Wars, Sky Wars teammates) and the enemy color on any other "
+				+ "team; with no teams, the player and mob colors", false);
+		public static final RgbSetting ALLY_COLOR = new RgbSetting("allyColor", "Ally color", null, 0x28E628);
+		public static final RgbSetting ENEMY_COLOR = new RgbSetting("enemyColor", "Enemy color", null, 0xDC2828);
+		public static final OptionSetting ALLY_STYLE = targetStyle("allyStyle", "Ally crosshair style",
+			"The style while you aim at a player in your scoreboard team");
+		public static final OptionSetting ENEMY_STYLE = targetStyle("enemyStyle", "Enemy crosshair style",
+			"The style while you aim at a player in another team, or at any player when there are no teams");
+
+		static OptionSetting targetStyle(String id, String label, String description) {
+			return new OptionSetting(id, label, description, 0, "same", "Same", "vanilla", "Vanilla", "cross", "Cross", "circle", "Circle",
+				"square", "Square", "triangle", "Triangle", "arrow", "Arrow", "debug", "Debug", "drawn", "Drawn");
+		}
 		public static final BoolSetting ITEM_COOLDOWN = new BoolSetting("itemCooldown", "Enable item cooldown indicator",
 			"A ring around the crosshair while ender pearls or chorus fruit cool down", true);
 		public static final RgbSetting COOLDOWN_COLOR = new RgbSetting("cooldownColor", "Indicator color", null, 0xFFFFFF);
@@ -205,6 +223,14 @@ public final class PlayerMods {
 			"The ammunition your bow or crossbow would use, and how much", true);
 		public static final BoolSetting PLAYER_INDICATOR = new BoolSetting("playerIndicator", "Crosshair indicator",
 			"Brackets around the crosshair while you can swing at a player's hitbox (Crosshair Indicator)", true);
+		public static final BoolSetting ELYTRA = new BoolSetting("elytraIndicator", "Elytra indicator",
+			"A small elytra under the crosshair while you wear one, with its uses left once it's nearly broken", false);
+
+		public static final OptionSetting HEALTH = new OptionSetting("healthColor", "Color by health",
+			"The crosshair shifts toward the low health color as health drops: yours, or the one you aim at", 0, "off", "Off", "own",
+			"Your health", "target", "Target's health");
+		public static final RgbSetting HEALTH_LOW = new RgbSetting("healthLowColor", "Low health color", "The color at no health left", 0xFF2A2A);
+		public static final RgbSetting HEALTH_MID = new RgbSetting("healthMidColor", "Half health color", "The color at half health", 0xFFD02A);
 
 		static IntSetting alpha(String id, String label, int value) {
 			return new IntSetting(id, label, null, value, 0, 255, 1, "");
@@ -219,12 +245,14 @@ public final class PlayerMods {
 			.section("Outline Settings", OUTLINE, OUTLINE_COLOR, OUTLINE_ALPHA).section("Dot Settings", DOT, DOT_COLOR, DOT_ALPHA)
 			.section("Dynamic Crosshair Settings", DYNAMIC_ATTACK, DYNAMIC_BOW)
 			.section("Highlight Settings", HOSTILE, HOSTILE_COLOR, HOSTILE_ALPHA, PASSIVE, PASSIVE_COLOR, PASSIVE_ALPHA, PLAYERS, PLAYERS_COLOR,
-				PLAYERS_ALPHA)
+				PLAYERS_ALPHA, TEAMS, ALLY_COLOR, ENEMY_COLOR, ALLY_STYLE, ENEMY_STYLE)
+			.section("Health Color Settings", HEALTH, HEALTH_MID, HEALTH_LOW)
 			.section("Item Cooldown Settings", ITEM_COOLDOWN, COOLDOWN_COLOR, COOLDOWN_ALPHA).section("Rainbow Settings", RAINBOW, RAINBOW_SPEED)
-			.section("Indicator Settings", TOOL_DAMAGE, PROJECTILES, PLAYER_INDICATOR)
+			.section("Indicator Settings", TOOL_DAMAGE, PROJECTILES, PLAYER_INDICATOR, ELYTRA)
 			.note("Custom Crosshair Mod's crosshair, drawn over the whole HUD while no screen is open, in place of Minecraft's (its attack "
 				+ "indicator is drawn with it). Highlighting colors it by what you aim at: players, then hostile and neutral mobs, then "
-				+ "animals. Draw your own on the page's pad (the Drawn style); it is kept in config/flintclient/crosshair-drawn.png.").build();
+				+ "animals. Draw your own on the page's pad (the Drawn style); it is kept in config/flintclient/crosshair-drawn.png. Copy code puts your whole design (not the drawing or the key) on the "
+				+ "clipboard as one line to share; Paste code takes a friend's.").build();
 	}
 
 	public static final class AttackIndicator {
@@ -344,17 +372,39 @@ public final class PlayerMods {
 		public static final BoolSetting LIMIT = new BoolSetting("limitDistance", "Max showable distance", "Only entities within the distance below",
 			false);
 		public static final IntSetting DISTANCE = new IntSetting("distance", "Distance", null, 64, 4, 256, 4, " blocks");
+		public static final BoolSetting HIDE_F1 = new BoolSetting("hideWithF1", "Hide with F1", "No hitboxes while the HUD is hidden (F1)", false);
+		public static final BoolSetting DASHED = new BoolSetting("dashed", "Dashed lines", "The box drawn in dashes", false);
+		public static final FloatSetting DASH_LENGTH = new FloatSetting("dashLength", "Dash length", "How long each dash and each gap is", 0.15F,
+			0.05F, 0.5F, 0.05F, " blocks");
+		public static final BoolSetting FILL = new BoolSetting("filled", "Filled sides", "The box's sides filled with a see-through color", false);
+		public static final RgbSetting FILL_COLOR = new RgbSetting("fillColor", "Fill color", null, 0xFFFFFF);
+		public static final IntSetting FILL_OPACITY = new IntSetting("fillOpacity", "Fill opacity", null, 20, 0, 100, 5, "%");
+		public static final OptionSetting SHOW = new OptionSetting("showWhen", "Show hitboxes",
+			"Always; only the one your crosshair is on; or never (the boxes stay hidden while Hide stuck arrows still works)", 0, "always",
+			"Always", "aimed", "When aimed at", "never", "Never");
+		public static final BoolSetting DRAW_OVER = new BoolSetting("drawOver", "Draw over entity",
+			"The lines show in front of the entity's own model instead of hidden inside it (and through walls)", false);
+		public static final BoolSetting SHOWN = new BoolSetting("hitboxesShown", "Hitboxes shown",
+			"Whether hitboxes are on now, as F3+B or the toggle key leaves them; switch it here too", false);
+		public static final BoolSetting REMEMBER = new BoolSetting("rememberToggle", "Remember toggle",
+			"Hitboxes come back on or off after a restart as you left them", false);
+		public static final FloatSetting EYE_WIDTH = new FloatSetting("eyeWidth", "Eye line width", "0: the hitbox's own line width", 0, 0, 25,
+			0.1F, "");
+		public static final FloatSetting LOOK_WIDTH = new FloatSetting("lookWidth", "Look line width", "0: the hitbox's own line width", 0, 0, 25,
+			0.1F, "");
 
 		static IntSetting opacity(String id, String label) {
 			return new IntSetting(id, label, null, 100, 0, 100, 5, "%");
 		}
 
-		/** One kind of entity: shown or not, and its color (left white, the base color is used). */
-		public record Group(String key, String title, BoolSetting enabled, RgbSetting color) {
+		/** One kind of entity: shown or not, its color (left white, the base color is used) and line width (0: the general ones). */
+		public record Group(String key, String title, BoolSetting enabled, RgbSetting color, BoolSetting onlyTargeted, FloatSetting width) {
 		}
 
 		static Group group(String key, String title, String label, boolean on) {
-			return new Group(key, title, new BoolSetting(key + ".enabled", label, on), new RgbSetting(key + ".color", "Color", null, 0xFFFFFF));
+			return new Group(key, title, new BoolSetting(key + ".enabled", label, on), new RgbSetting(key + ".color", "Color", null, 0xFFFFFF),
+				new BoolSetting(key + ".onlyTargeted", "Only when aimed at", "Shown only for the one your crosshair is on", false),
+				new FloatSetting(key + ".width", "Line width", "This kind's own line width; 0: the general line widths", 0, 0, 25, 0.1F, ""));
 		}
 
 		/** In the reference order; the version layer sorts each entity into one of these by its kind. */
@@ -371,12 +421,13 @@ public final class PlayerMods {
 		private static ModuleDescriptor build() {
 			ModuleDescriptor.Builder b = ModuleDescriptor.builder(ID, "Hitbox", "Customize the hitboxes of entities around you")
 				.keywords("hitbox", "f3+b", "bounding box", "entities", "combat hitbox").icon(IconId.GAUGE).category(Category.COMBAT)
-				.section("General", MAIN_COLOR, MAIN_OPACITY, EYE_LEVEL, EYE_COLOR, EYE_OPACITY, TOGGLE_KEY)
+				.section("General", MAIN_COLOR, MAIN_OPACITY, EYE_LEVEL, EYE_COLOR, EYE_OPACITY, TOGGLE_KEY, SHOWN, REMEMBER, SHOW, HIDE_F1,
+					DRAW_OVER)
 				.section("Behavior", LOOK, LOOK_LINE, LOOK_COLOR, LOOK_OPACITY, TARGET, TARGET_COLOR, TARGET_OPACITY, DAMAGED, DAMAGED_COLOR,
 					DAMAGED_OPACITY, HIDE_ARROWS, SKIP_FIREWORKS)
-				.section("Line Width", WIDTH, DISTANCE_2, WIDTH_2).section("Outline", OUTLINE, OUTLINE_COLOR, OUTLINE_OPACITY, OUTLINE_SIZE);
+				.section("Line Width", WIDTH, DISTANCE_2, WIDTH_2, EYE_WIDTH, LOOK_WIDTH).section("Style", DASHED, DASH_LENGTH, FILL, FILL_COLOR, FILL_OPACITY).section("Outline", OUTLINE, OUTLINE_COLOR, OUTLINE_OPACITY, OUTLINE_SIZE);
 			for (Group group : GROUPS) {
-				b.section(group.title(), group.enabled(), group.color());
+				b.section(group.title(), group.enabled(), group.color(), group.onlyTargeted(), group.width());
 			}
 			return b.advanced("Advanced", HITTABLE, HITTABLE_COLOR, ONLY_HITTABLE, LIMIT, DISTANCE)
 				.needs(Requirement.WORLD)
@@ -428,16 +479,57 @@ public final class PlayerMods {
 				+ "only), once each. Based on TierTagger by MCTiers (MPL-2.0).").build();
 	}
 
+	/**
+	 * Damage Tint: the colour a hurt player or mob flashes (one per kind of damage, if you like, fading out over the time you set)
+	 * in place of Minecraft's red, and the low-health vignette at your screen's edges. Flint's own.
+	 */
 	public static final class DamageTint {
 		public static final String ID = "damage_tint";
-		public static final RgbSetting COLOR = new RgbSetting("color", "Tint color", null, 0xC62828);
+		public static final BoolSetting ENTITY = new BoolSetting("entityTint", "Tint hurt entities",
+			"Players and mobs flash in your colour when they're hurt, in place of Minecraft's red", true);
+		public static final RgbSetting ENTITY_COLOR = new RgbSetting("entityColor", "Tint color",
+			"The hurt flash, for any damage without a color of its own", 0xFF0000);
+		public static final IntSetting ENTITY_OPACITY = new IntSetting("entityOpacity", "Tint opacity",
+			"How strongly a hurt entity takes the colour; 30% is Minecraft's", 30, 5, 100, 5, "%");
+		public static final BoolSetting FADE = new BoolSetting("fade", "Fade out", "The tint fades away instead of switching off (Minecraft's switches off)", false);
+		public static final IntSetting FADE_TIME = new IntSetting("fadeTime", "Tint time", "How long the tint lasts from the hit; Minecraft's is 10 ticks",
+			10, 2, 40, 1, " ticks");
+		public static final OptionSetting DYING = new OptionSetting("dying", "While dying", "The tint during the death animation", 0, "keep",
+			"Keep the tint", "fade", "Fade out", "none", "No tint");
+		public static final BoolSetting PER_TYPE = new BoolSetting("perType", "Color by damage type",
+			"Each kind of damage its own color, as far as the server tells which", false);
+		public static final RgbSetting OTHER_COLOR = new RgbSetting("otherColor", "Other damage", "Drowning, thorns, cactus, freezing...", 0xFF0000);
+		public static final RgbSetting CRIT_COLOR = new RgbSetting("critColor", "Critical hit", null, 0xFFAA00);
+		public static final RgbSetting PROJECTILE_COLOR = new RgbSetting("projectileColor", "Projectile", "Arrows, tridents, snowballs...", 0xFFFF55);
+		public static final RgbSetting HIT_COLOR = new RgbSetting("hitColor", "Player or mob hit", "A melee hit", 0xFF0000);
+		public static final RgbSetting FALL_COLOR = new RgbSetting("fallColor", "Fall", null, 0x55AAFF);
+		public static final RgbSetting FIRE_COLOR = new RgbSetting("fireColor", "Fire and lava", null, 0xFF6A00);
+		public static final RgbSetting MAGIC_COLOR = new RgbSetting("magicColor", "Magic", "Potions, poison, wither", 0xAA00FF);
+		public static final RgbSetting EXPLOSION_COLOR = new RgbSetting("explosionColor", "Explosion", null, 0xFFFFFF);
+		public static final RgbSetting MACE_COLOR = new RgbSetting("maceColor", "Mace smash", "A mace's falling hit", 0xFF0000);
+		/** Each kind of damage's colour, in {@code HurtTints}' order of kinds. */
+		public static final java.util.List<RgbSetting> TYPE_COLORS = java.util.List.of(OTHER_COLOR, CRIT_COLOR, PROJECTILE_COLOR, HIT_COLOR,
+			FALL_COLOR, FIRE_COLOR, MAGIC_COLOR, EXPLOSION_COLOR, MACE_COLOR);
+		public static final BoolSetting VIGNETTE = new BoolSetting("vignette", "Low health vignette",
+			"Your screen's edges tint while your health is low", true);
+		public static final RgbSetting COLOR = new RgbSetting("color", "Vignette color", null, 0xC62828);
 		public static final IntSetting INTENSITY = new IntSetting("intensity", "Intensity", null, 50, 10, 100, 5, "%");
 		public static final IntSetting BELOW = new IntSetting("below", "Show below", "Health, in hearts, under which the edges tint", 5, 1, 10, 1,
 			" ♥");
-		public static final BoolSetting ON_HURT = new BoolSetting("onHurt", "Flash when hurt", "A short tint each time you take damage", true);
-		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Damage Tint", "Tint the screen edges when your health is low")
-			.keywords("health", "low", "vignette", "damage").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Tint", COLOR, INTENSITY, BELOW, ON_HURT).needs(Requirement.WORLD).build();
+		public static final BoolSetting ON_HURT = new BoolSetting("onHurt", "Flash when hurt", "A short vignette each time you take damage", true);
+		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Damage Tint",
+				"Tint hurt entities by damage type, and your screen at low health")
+			.keywords("health", "low", "vignette", "damage", "hit color", "hurt color", "tint", "damage type").icon(IconId.GAUGE)
+			.category(Category.VISUAL)
+			.section("Hurt Tint", ENTITY, ENTITY_COLOR, ENTITY_OPACITY, FADE, FADE_TIME, DYING)
+			.section("Damage Types", PER_TYPE, HIT_COLOR, CRIT_COLOR, PROJECTILE_COLOR, FALL_COLOR, FIRE_COLOR, MAGIC_COLOR, EXPLOSION_COLOR,
+				MACE_COLOR, OTHER_COLOR)
+			.section("Low Health Vignette", VIGNETTE, COLOR, INTENSITY, BELOW, ON_HURT).needs(Requirement.WORLD)
+			.note("The hurt tint takes the place of Minecraft's red flash on every player and mob, for as long as you set (Animations' "
+				+ "Damage color gives way to it while it's on). The kind of damage is the one the server reports; 1.8.9's and 1.19's "
+				+ "servers only tell a hit (and 1.19's fire), so there Flint works out the kind from what it sees: an arrow or other "
+				+ "projectile at the entity, its burning, your own fall. A critical hit is one the server shows crit particles for.")
+			.build();
 	}
 
 	public static final class KillSounds {

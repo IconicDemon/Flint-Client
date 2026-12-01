@@ -131,6 +131,19 @@ class FeatureLogicTest {
 	}
 
 	@Test
+	void aStackedMessageWrappedAfterwardsIsFoundByItsWrapper() {
+		ChatStack s = new ChatStack();
+		Object body = new Object();
+		Object withHead = new Object();
+		assertNull(s.accept("hi", true));
+		s.shown("hi", body);
+		s.reshown(body, withHead);
+		assertSame(withHead, s.accept("hi", true), "the chat holds the wrapper (a head before the line)");
+		s.reshown(new Object(), new Object());
+		assertEquals(2, s.count());
+	}
+
+	@Test
 	void theChatCalculatorWorksOutSums() {
 		ChatCalculator.Position at = new ChatCalculator.Position(10, 64, -3);
 		assertTrue(ChatCalculator.isSum("=2+2"));

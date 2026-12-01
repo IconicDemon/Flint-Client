@@ -134,7 +134,8 @@ sourceSets.client.resources.setSrcDirs([new File(src, "client/resources")])
 sourceSets.client.resources.srcDir(mergeOverlayResources)
 sourceSets.test.java.setSrcDirs([])
 sourceSets.test.java.srcDir(adaptSharedTests)
-sourceSets.test.resources.setSrcDirs([])
+// Shared test fixtures (e.g. the real red-panda geometry PetSeatTest seats), the same files the main build's tests read.
+sourceSets.test.resources.setSrcDirs([new File(src, "test/resources")])
 
 // Simple Voice Chat's API, compile only (as in ../build.gradle): stubs, never packaged.
 sourceSets {
@@ -153,6 +154,8 @@ dependencies {
 	testImplementation "org.junit.jupiter:junit-jupiter"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
+apply from: "../recap-deps.gradle"
+addRecapDependencies("clientCompileOnly")
 
 sourceSets.test {
 	compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
@@ -269,3 +272,6 @@ java {
 	}
 	withSourcesJar()
 }
+
+ext.mixinAuditJarTask = "remapJar"
+apply from: "../gradle/mixin-audit.gradle"

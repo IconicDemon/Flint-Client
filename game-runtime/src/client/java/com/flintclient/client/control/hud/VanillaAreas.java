@@ -65,11 +65,44 @@ public final class VanillaAreas {
 	 * the screen, with a title row above.
 	 */
 	public static HudRect sidebar(float screenWidth, float screenHeight, int contentWidth, int lines) {
+		return sidebar(screenWidth, screenHeight, contentWidth, lines, 0, contentWidth);
+	}
+
+	/**
+	 * {@link #sidebar(float, float, int, int)} for what is really drawn: the glyphs reach from {@code drawnLeft} to
+	 * {@code drawnRight} units from the left of Minecraft's text column (0 and {@code contentWidth} for plain text; a server's
+	 * logo drawn after negative spacing reaches far left of a column Minecraft measures as nearly nothing).
+	 */
+	public static HudRect sidebar(float screenWidth, float screenHeight, int contentWidth, int lines, int drawnLeft, int drawnRight) {
 		int shown = Math.clamp(lines, 0, 15);
 		int height = shown * 9;
 		float bottom = (float) Math.floor(screenHeight / 2.0F) + height / 3;
-		float left = screenWidth - contentWidth - 5;
-		return new HudRect(left, bottom - height - 10, screenWidth - 1 - left, height + 10);
+		float column = screenWidth - contentWidth - 3;
+		float left = column + Math.min(0, drawnLeft) - 2;
+		float right = column + Math.max(contentWidth, drawnRight) + 2;
+		return new HudRect(left, bottom - height - 10, right - left, height + 10);
+	}
+
+	/**
+	 * Where the glyphs of one line of text really draw, from its pen start: {@code advances[i]} is each character's advance in
+	 * units (negative for the spacing servers put before a logo); a character with a positive advance draws over it, one
+	 * with none or a negative one draws nothing. Writes the leftmost and rightmost drawn unit into {@code out} at
+	 * {@code at} and {@code at + 1} (both 0 for nothing drawn). Allocation-free.
+	 */
+	public static void drawnExtent(float[] advances, int count, float[] out, int at) {
+		float pen = 0;
+		float min = Float.MAX_VALUE;
+		float max = -Float.MAX_VALUE;
+		for (int i = 0; i < count; i++) {
+			float advance = advances[i];
+			if (advance > 0) {
+				min = Math.min(min, pen);
+				max = Math.max(max, pen + advance);
+			}
+			pen += advance;
+		}
+		out[at] = min == Float.MAX_VALUE ? 0 : min;
+		out[at + 1] = max == -Float.MAX_VALUE ? 0 : max;
 	}
 
 	/**

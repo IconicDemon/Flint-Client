@@ -82,6 +82,18 @@ public final class QaCapesMod {
 	}
 
 	public static String spawn(String name, UUID id, int dx, int dz, int yaw, String elytra) throws ReflectiveOperationException {
+		return spawn(name, id, dx, dz, yaw, elytra, true);
+	}
+
+	/**
+	 * As {@link #spawn}, but the cape mods fetch this player's cape from their real services (nothing is set for them): what a
+	 * player with those mods sees on that account.
+	 */
+	public static String spawnFetched(String name, UUID id, int dx, int dz, int yaw) throws ReflectiveOperationException {
+		return spawn(name, id, dx, dz, yaw, "none", false);
+	}
+
+	private static String spawn(String name, UUID id, int dx, int dz, int yaw, String elytra, boolean testCape) throws ReflectiveOperationException {
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer you = mc.player;
 		ClientLevel level = mc.level;
@@ -92,7 +104,7 @@ public final class QaCapesMod {
 			+ "\",\"profileName\":\"" + name + "\",\"textures\":{}}";
 		String value = Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
 		GameProfile profile = new GameProfile(id, name, new PropertyMap(ImmutableMultimap.of("textures", new Property("textures", value))));
-		String cape = loaded().startsWith("the") ? giveCape(profile) : "no Capes mod";
+		String cape = !testCape ? "fetched by the cape mods" : loaded().startsWith("the") ? giveCape(profile) : "no Capes mod";
 		ClientPacketListenerAccessor connection = (ClientPacketListenerAccessor) mc.getConnection();
 		PlayerInfo info = new PlayerInfo(profile, false);
 		connection.flintqa$playerInfoMap().put(id, info);

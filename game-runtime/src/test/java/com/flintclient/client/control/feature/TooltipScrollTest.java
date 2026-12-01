@@ -98,4 +98,39 @@ class TooltipScrollTest {
 		assertTrue(s.showing(T + 100_000_000L));
 		assertFalse(s.showing(T + 200_000_000L));
 	}
+
+	@Test
+	void scrollSpeedAndInvertScaleTheNotches() {
+		assertEquals(1, TooltipScroll.notches(1, 1, false), 0.0001);
+		assertEquals(3, TooltipScroll.notches(1, 3, false), 0.0001);
+		assertEquals(-3, TooltipScroll.notches(1, 3, true), 0.0001);
+		assertEquals(2, TooltipScroll.notches(-2, 1, true), 0.0001);
+		assertEquals(1, TooltipScroll.notches(1, 0, false), 0.0001, "below 1 counts as 1");
+		assertEquals(TooltipScroll.MAX_SPEED, TooltipScroll.notches(1, 99, false), 0.0001, "capped");
+		assertEquals(0, TooltipScroll.notches(0, 4, true), 0.0001);
+	}
+
+	@Test
+	void fasterScrollingMovesFurtherPerNotch() {
+		TooltipScroll slow = tall(false);
+		TooltipScroll fast = tall(false);
+		slow.scroll(true, TooltipScroll.notches(1, 1, false), false);
+		fast.scroll(true, TooltipScroll.notches(1, 3, false), false);
+		slow.place(50, 240 - 403, 100, 400, 320, 240, false, T, false);
+		fast.place(50, 240 - 403, 100, 400, 320, 240, false, T, false);
+		assertEquals(10, slow.offsetY());
+		assertEquals(30, fast.offsetY());
+	}
+
+	@Test
+	void heldArrowKeysMoveByTheTimeSinceTheLastFrame() {
+		TooltipScroll s = tall(false);
+		int before = s.offsetY();
+		assertFalse(s.keys(false, true, false, false, 1, T), "the first frame only starts the clock");
+		assertTrue(s.keys(false, true, false, false, 1, T + 50_000_000L), "Down held for 50 ms");
+		s.place(50, 240 - 403, 100, 400, 320, 240, false, T + 50_000_000L, false);
+		assertTrue(s.offsetY() < before && s.offsetY() >= before - 6, "12 lines a second for 0.05 s: at most 0.6 lines of 10 units, up the window");
+		assertFalse(s.keys(true, true, false, false, 1, T + 60_000_000L), "Up and Down together cancel out");
+		assertFalse(s.keys(false, false, false, false, 1, T + 70_000_000L), "nothing held");
+	}
 }

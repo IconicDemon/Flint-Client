@@ -39,7 +39,7 @@ final class InventoryView extends ModuleView {
 			shown = true;
 			return;
 		}
-		if (!state.bool(Inventory.HUD) || HudData.inventoryItem(9) == null) {
+		if (!state.bool(Inventory.HUD) || !HudData.inWorld()) {
 			shown = false;
 			return;
 		}

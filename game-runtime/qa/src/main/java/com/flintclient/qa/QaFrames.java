@@ -27,6 +27,11 @@ public final class QaFrames {
 	private static long allocStart;
 	private static long gcCountStart;
 	private static long gcTimeStart;
+	/** Input poll to present, per frame: when the frame's mouse movement was applied and when the frame went to the window. */
+	private static final long[] LATENCY = new long[DELTAS.length];
+	private static int latencies;
+	private static long polledAt;
+	private static long startEpochMs;
 
 	private QaFrames() {
 	}
@@ -45,6 +50,7 @@ public final class QaFrames {
 		turnLast = now;
 		QaCapes.frame();
 		QaCapeSwitch.frame();
+		QaFeel.frame(mc);
 		if (!recording) {
 			return;
 		}
@@ -54,6 +60,20 @@ public final class QaFrames {
 			count++;
 		}
 		last = now;
+	}
+
+	/** {@code MouseHandler.handleAccumulatedMovement}: the frame's mouse input is applied now (the camera turns). */
+	public static void polled() {
+		polledAt = System.nanoTime();
+	}
+
+	/** Just before the present call: the time since this frame's input poll. */
+	public static void presenting() {
+		long now = System.nanoTime();
+		if (recording && polledAt != 0 && latencies < LATENCY.length) {
+			LATENCY[latencies++] = now - polledAt;
+		}
+		polledAt = 0;
 	}
 
 	/** The {@code turn DEG_PER_S} step: the camera keeps turning at this rate every frame (0 stops it). */
@@ -71,7 +91,9 @@ public final class QaFrames {
 			turning = turn;
 		}
 		count = 0;
+		latencies = 0;
 		last = 0;
+		startEpochMs = System.currentTimeMillis();
 		start = System.nanoTime();
 		allocStart = allocated();
 		gcCountStart = gc(true);
@@ -98,6 +120,20 @@ public final class QaFrames {
 		Arrays.sort(sorted);
 		double median = sorted[n / 2] / 1e6;
 		double p99 = sorted[Math.min(n - 1, (int) (n * 0.99))] / 1e6;
+		double p999 = sorted[Math.min(n - 1, (int) (n * 0.999))] / 1e6;
+		int over16 = 0;
+		int over33 = 0;
+		for (int i = 0; i < n; i++) {
+			over16 += DELTAS[i] > 16_666_667L ? 1 : 0;
+			over33 += DELTAS[i] > 33_333_333L ? 1 : 0;
+		}
+		String latency = "";
+		if (latencies > 10) {
+			long[] l = Arrays.copyOf(LATENCY, latencies);
+			Arrays.sort(l);
+			latency = String.format(Locale.ROOT, " inputToPresent n=%d median=%.2fms p99=%.2fms", latencies, l[latencies / 2] / 1e6,
+				l[Math.min(latencies - 1, (int) (latencies * 0.99))] / 1e6);
+		}
 		double max = sorted[n - 1] / 1e6;
 		// 1% low: the frame rate of the slowest 1% of frames (their average time), as benchmark tools report it.
 		double low1 = lowFps(sorted, n, 0.01);
@@ -136,10 +172,12 @@ public final class QaFrames {
 			csv.append(String.format(Locale.ROOT, "%.5f,%.4f%n", AT[i] / 1e9, DELTAS[i] / 1e6));
 		}
 		Files.writeString(out.resolve("frames-" + name + ".csv"), csv, StandardCharsets.UTF_8);
+		// The wall-clock start (ms since the epoch), so a JFR recording's events line up with the frames.
+		Files.writeString(out.resolve("frames-" + name + ".start"), startEpochMs + "\n", StandardCharsets.UTF_8);
 		return String.format(Locale.ROOT,
-			"frames %s n=%d avgFps=%.1f low1=%.1f low01=%.1f median=%.2fms p99=%.2fms max=%.1fms jitter=%.3fms hitches=%d pauses50=%d gc=%d gcMs=%d "
-				+ "allocMBps=%.2f worst:%s", name, n, avgFps, low1, low01, median, p99, max, jitter, hitches, pauses, gcCount, gcTime,
-			alloc / 1048576.0 / (total / 1e9), worst);
+			"frames %s n=%d avgFps=%.1f low1=%.1f low01=%.1f median=%.2fms p99=%.2fms p999=%.2fms max=%.1fms jitter=%.3fms hitches=%d over16=%d "
+				+ "over33=%d pauses50=%d gc=%d gcMs=%d allocMBps=%.2f%s worst:%s", name, n, avgFps, low1, low01, median, p99, p999, max, jitter,
+			hitches, over16, over33, pauses, gcCount, gcTime, alloc / 1048576.0 / (total / 1e9), latency, worst);
 	}
 
 	private static double lowFps(long[] sorted, int n, double share) {

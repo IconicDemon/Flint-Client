@@ -1,11 +1,30 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useT } from "../../lib/i18n";
+import { Markdown } from "../../lib/markdown";
 import { useStoreSelect } from "../../lib/store";
 import { canInstallNow, downloadUpdate, installAndRestart, megabytes, progressLabel, releaseName, retryUpdate, useUpdates } from "../../lib/updater";
 import { Button, Progress, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { FlintMark } from "../../ui/Logo";
 import { Popover } from "../../ui/overlays";
+
+/** The release's full notes, tucked below the button as a collapsed "See what's new": the update is one click; the
+ * changelog is there for anyone who wants it, never in the way. */
+function WhatsNew({ notes }: { notes: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const body = notes.trim();
+  if (!body) return null;
+  return (
+    <div className={`update-whatsnew ${open ? "is-open" : ""}`}>
+      <button type="button" className="update-whatsnew-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="chevronRight" size={13} />
+        {t(open ? "shell.update.whatsNewHide" : "shell.update.whatsNew")}
+      </button>
+      {open && <Markdown source={body} className="update-notes" />}
+    </div>
+  );
+}
 
 /**
  * The top bar's Update action, beside the account chip. Nothing shows while Flint is current (or while a quiet check
@@ -75,43 +94,60 @@ export function UpdateButton() {
         <span className="update-chip-label">{label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("shell.update.panelLabel")} className="update-pop">
-        <div className="update-card">
-          <span className="update-mark" aria-hidden="true">
-            <FlintMark size={22} />
-          </span>
-          <span className="update-title">
-            <strong>Flint {version}</strong>
-            {name && <span title={name}>{name}</span>}
-          </span>
-        </div>
-        {update.phase === "available" && (
-          <Button variant="primary" icon="download" className="update-go" onClick={start}>
-            {t("shell.update.chip")}
-          </Button>
-        )}
-        {update.phase === "downloading" && (
-          <div className="update-progress">
-            <Progress value={update.total ? update.received / update.total : null} label={t("shell.update.downloading")} />
-            <span className="faint">
-              {update.total ? t("shell.update.receivedOfTotal", { received: megabytes(update.received), total: megabytes(update.total) }) : megabytes(update.received)}
-            </span>
-          </div>
-        )}
-        {update.phase === "ready" && (
+        {update.phase === "available" ? (
+          // The update is one click: the big primary button first (download + apply, no scrolling), a compact line of what
+          // it is, and the changelog tucked below as "See what's new".
           <>
-            {gameRunning && <p className="update-note">{t("shell.update.waitForGame")}</p>}
-            <Button variant="primary" icon="refresh" className="update-go" disabled={!canInstallNow(update, gameRunning)} onClick={() => void installAndRestart(gameRunning)}>
-              {t("shell.update.restart")}
+            <Button variant="primary" icon="download" size="lg" className="update-go update-go-primary" onClick={start} data-autofocus>
+              {t("shell.update.updateTo", { version: update.version })}
             </Button>
+            <div className="update-meta">
+              <span className="update-mark is-sm" aria-hidden="true">
+                <FlintMark size={16} />
+              </span>
+              <span className="update-meta-text">
+                <strong>Flint {update.version}</strong>
+                {name && <span title={name}>{name}</span>}
+              </span>
+            </div>
+            <WhatsNew notes={update.notes} />
           </>
-        )}
-        {update.phase === "installing" && <p className="update-note">{t("shell.update.installingNote")}</p>}
-        {update.phase === "error" && (
+        ) : (
           <>
-            <p className="update-note is-danger">{update.message}</p>
-            <Button variant="secondary" icon="refresh" className="update-go" onClick={() => retryUpdate()}>
-              {t("common.retry")}
-            </Button>
+            <div className="update-card">
+              <span className="update-mark" aria-hidden="true">
+                <FlintMark size={22} />
+              </span>
+              <span className="update-title">
+                <strong>Flint {version}</strong>
+                {name && <span title={name}>{name}</span>}
+              </span>
+            </div>
+            {update.phase === "downloading" && (
+              <div className="update-progress">
+                <Progress value={update.total ? update.received / update.total : null} label={t("shell.update.downloading")} />
+                <span className="faint">
+                  {update.total ? t("shell.update.receivedOfTotal", { received: megabytes(update.received), total: megabytes(update.total) }) : megabytes(update.received)}
+                </span>
+              </div>
+            )}
+            {update.phase === "ready" && (
+              <>
+                {gameRunning && <p className="update-note">{t("shell.update.waitForGame")}</p>}
+                <Button variant="primary" icon="refresh" className="update-go" disabled={!canInstallNow(update, gameRunning)} onClick={() => void installAndRestart(gameRunning)}>
+                  {t("shell.update.restart")}
+                </Button>
+              </>
+            )}
+            {update.phase === "installing" && <p className="update-note">{t("shell.update.installingNote")}</p>}
+            {update.phase === "error" && (
+              <>
+                <p className="update-note is-danger">{update.message}</p>
+                <Button variant="secondary" icon="refresh" className="update-go" onClick={() => retryUpdate()}>
+                  {t("common.retry")}
+                </Button>
+              </>
+            )}
           </>
         )}
       </Popover>

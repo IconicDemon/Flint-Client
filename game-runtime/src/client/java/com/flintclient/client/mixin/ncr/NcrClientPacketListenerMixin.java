@@ -55,6 +55,7 @@ abstract class NcrClientPacketListenerMixin implements Mc263ChatSafety.Session {
 	@Inject(method = "handleLogin", at = @At("TAIL"))
 	private void flint$joined(CallbackInfo callback) {
 		Mc263ChatSafety.joined((ClientPacketListener) (Object) this);
+		com.flintclient.client.control.platform.Mc263Chat.sessionStarted();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))

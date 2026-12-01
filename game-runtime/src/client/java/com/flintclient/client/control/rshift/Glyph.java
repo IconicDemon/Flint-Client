@@ -60,7 +60,18 @@ enum Glyph {
 	EYE_SLASH(0xF070),
 	SHIELD(0xF3ED),
 	/** The Library (the launcher's, and the in-game one). */
-	BOOK_OPEN(0xF518);
+	BOOK_OPEN(0xF518),
+	STORE(0xF54E),
+	COMMENTS(0xF086),
+	STAR(0xF005),
+	TOGGLE_ON(0xF205),
+	FLOPPY(0xF0C7),
+	LEAVE(0xF2F5),
+	SLIDERS(0xF1DE),
+	SHIRT(0xF553),
+	CHART(0xF080),
+	NETWORK(0xF6FF),
+	MUSIC(0xF001);
 
 	private final int codepoint;
 

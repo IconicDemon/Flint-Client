@@ -47,14 +47,51 @@ public final class Backdrop {
 	}
 
 	public static void paint(Canvas c, int widthGui, int heightGui, float veil) {
+		// As on every line: the main menu shows the picture as it is in every theme; a light theme washes only a page whose text
+		// is drawn straight on it.
+		if (veil <= MENU) {
+			paintArtwork(c, widthGui, heightGui, veil, 0.0F, MenuWallpaper.shade());
+		} else if (Palette.light()) {
+			float wash = Math.min(0.85F, veil + 0.55F);
+			paintArtwork(c, widthGui, heightGui, wash, wash, Palette.BACKGROUND_TOP);
+		} else {
+			paintArtwork(c, widthGui, heightGui, veil, veil, Palette.BACKGROUND_TOP);
+		}
+	}
+
+	/** The artwork behind a window ({@link #windowVeil}): the picture in view, the window's panels carrying its text. */
+	public static void paintBehindWindow(Canvas c, int widthGui, int heightGui) {
+		float veil = windowVeil(Palette.light());
+		paintArtwork(c, widthGui, heightGui, veil, veil, MenuWallpaper.shade());
+	}
+
+	/** The veil over the artwork behind a window: dimmed a little in the dark in every theme (as on every line). Pure. */
+	static float windowVeil(boolean light) {
+		return PAGE;
+	}
+
+	/** The ink for text drawn straight on the main menu's picture: the theme's own, or a light one under a light theme. */
+	public static int inkOnArt(int themed, boolean muted) {
+		if (!Palette.light()) {
+			return themed;
+		}
+		return muted ? 0xD9E6E2DC : 0xFFF7F4EF;
+	}
+
+	/** The artwork under a veil of {@code colour} at {@code veil} (the wallpaper, when there is one, at {@code wallpaperVeil}). */
+	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
 		// One unit past each edge, as on every line (a screen's size in units is the window's rounded down).
 		int w = c.px(widthGui + 1);
 		int h = c.px(heightGui + 1);
+		// This launch's wallpaper (MenuWallpaper) when there is one; the artwork otherwise.
+		if (MenuWallpaper.paint(c, w, h, wallpaperVeil, colour)) {
+			return;
+		}
 		Texture texture = artwork();
 		if (texture != null) {
 			float[] crop = cover(w, h, CROP);
 			c.frame().blit(texture, 0, 0, crop[0], crop[1], w, h, Math.round(crop[2]), Math.round(crop[3]), ARTWORK_W, ARTWORK_H, c.tint(0xFFFFFFFF));
-			c.fill(0, 0, w, h, Palette.withAlpha(Palette.BACKGROUND_TOP, veil));
+			c.fill(0, 0, w, h, Palette.withAlpha(colour, veil));
 		} else {
 			c.fill(0, 0, w, h, Palette.withAlpha(Palette.BACKGROUND_TOP, 1.0F));
 		}

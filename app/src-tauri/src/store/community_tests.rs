@@ -658,8 +658,8 @@ async fn an_animated_reward_capes_strips_are_checked_like_the_stores() {
     let c = catalog(&rig.state).await;
     let animation = c.rewards[0].asset.animation.as_ref().expect("the manifest is kept");
     assert_eq!((animation.frame_count, animation.frames_per_strip), (10, 7));
-    assert_eq!(reward_strip(&rig.state, &id, 1).await.unwrap(), strips[1].0);
-    assert!(reward_strip(&rig.state, &id, 2).await.is_err());
+    assert_eq!(reward_strip(&rig.state, &id, 1, false).await.unwrap(), strips[1].0);
+    assert!(reward_strip(&rig.state, &id, 2, false).await.is_err());
 }
 
 // ---------- the inventory's new fields ----------

@@ -16,7 +16,7 @@ import {
 import { useT } from "../../lib/i18n";
 import { useStoreSelect } from "../../lib/store";
 import { canonicalUuid } from "../../lib/storeSync";
-import { Badge, Button, Callout, Spinner } from "../../ui/controls";
+import { Badge, Button, Callout, Spinner, TextField } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/overlays";
 import type { RowDef } from "./SettingsPage";
@@ -80,6 +80,122 @@ export function useConnectedAccountsRows(): RowDef[] {
           ]
         : [],
     [shown, uuid, view, name, load, t],
+  );
+}
+
+/**
+ * Settings → Accounts → "Link creator account": a one-time code links the active Minecraft account to a creator, so the
+ * creator's own capes (docs/LAUNCHER-API.md, "A creator's own cape") are owned at once. On success the inventory is
+ * refetched (its version was bumped) and the first new cape is worn if the cape slot was empty. Shown for any real
+ * (non-test) account; a signed-out Store answers with a friendly "sign in first" error.
+ */
+export function useCreatorLinkRows(): RowDef[] {
+  const t = useT();
+  const account = useStoreSelect((s) => s.activeAccount);
+  const uuid = account && !account.qa ? account.uuid : null;
+  const name = account?.username ?? "";
+  return useMemo<RowDef[]>(
+    () =>
+      uuid
+        ? [
+            {
+              section: "accounts",
+              title: t("creatorLink.title"),
+              desc: t("creatorLink.desc", { name }),
+              keywords: "creatorLink.keywords",
+              block: true,
+              render: () => <CreatorLinkCard key={uuid} uuid={uuid} />,
+            },
+          ]
+        : [],
+    [uuid, name, t],
+  );
+}
+
+function CreatorLinkCard({ uuid }: { uuid: string }) {
+  const t = useT();
+  const toast = useToast();
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const trimmed = code.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // Snapshot the capes already owned, so after linking we can tell which capes this link actually granted (the response's
+      // capesOwned also counts ones the account had, and capesGiven is the creator's total).
+      const mineBefore = (view: Awaited<ReturnType<typeof api.storeInventory>> | null) => new Set((view?.inventory?.owned ?? []).filter((o) => o.kind === "cape").map((o) => o.cosmeticId));
+      const before = mineBefore(await api.storeInventory(uuid).catch(() => null));
+      const result = await api.storeCreatorLink(uuid, trimmed);
+      switch (result.status) {
+        case "linked": {
+          setCode("");
+          // The grant bumped the inventory version: refetch so the creator's capes read owned at once (feeds the Store page).
+          const view = await api.storeInventory(uuid).catch(() => null);
+          const inv = view && canonicalUuid(view.uuid) === canonicalUuid(uuid) ? view.inventory : null;
+          // Only the capes this link just granted (not ones already owned).
+          const granted = (inv?.owned ?? []).filter((o) => o.kind === "cape" && !before.has(o.cosmeticId));
+          // Wear the first newly granted cape only when the cape slot is empty: never override a deliberate choice or an
+          // older cape the account already had.
+          if (inv && !inv.equipped.cape && granted.length > 0) {
+            await api.storeEquip(uuid, "cape", granted[0].cosmeticId).catch(() => null);
+          }
+          toast({
+            tone: "success",
+            title: granted.length > 0 ? t("creatorLink.linked", { name: result.creator.displayName, count: granted.length }) : t("creatorLink.linkedNoCapes", { name: result.creator.displayName }),
+          });
+          break;
+        }
+        case "invalidCode":
+          setError(t("creatorLink.err.invalid"));
+          break;
+        case "alreadyLinked":
+          setError(t("creatorLink.err.already"));
+          break;
+        case "locked":
+          setError(t("creatorLink.err.locked"));
+          break;
+        case "limited":
+          setError(t("creatorLink.err.limited"));
+          break;
+      }
+    } catch (e) {
+      toast({ tone: "danger", title: t("creatorLink.failed"), body: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="creator-link">
+      <div className="row-inline">
+        <TextField
+          placeholder={t("creatorLink.placeholder")}
+          value={code}
+          maxLength={32}
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={t("creatorLink.title")}
+          onChange={(e) => {
+            setCode(e.target.value);
+            if (error) setError(null);
+          }}
+          onKeyDown={(e) => e.key === "Enter" && void submit()}
+        />
+        <Button size="sm" variant="primary" loading={busy} disabled={!code.trim()} onClick={() => void submit()}>
+          {t("creatorLink.button")}
+        </Button>
+      </div>
+      {error && (
+        <p className="store-inline-error" role="alert">
+          <Icon name="alert" size={14} />
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

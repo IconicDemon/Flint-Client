@@ -12,7 +12,16 @@ public final class FlintClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// Launch attestation (anti-tamper): a copy of Flint run from another launcher doesn't check out. Report-only until a
+		// release turns enforcement on (Integrity.ENFORCE); with it on, an unverified launch stops here with features off.
+		if (!com.flintclient.client.integrity.Integrity.active()) {
+			LOGGER.warn("{}: this launch was not verified; Flint's features are off for it.", NAME);
+			return;
+		}
+		// The Store handoff is watched off the render thread (a blocked file stat there was a 255 ms frame).
+		com.flintclient.client.control.store.StoreHandoff.statInBackground();
 		LOGGER.info("{} loaded successfully.", NAME);
+		com.flintclient.client.thirdparty.EssentialMixins.register(true);
 		// Instant Swap's standby game steps back before it loads anything (the player's game keeps its frames).
 		com.flintclient.client.module.social.InstantSwap.standbyStarting();
 		long began = StartupTrace.begin();
@@ -29,6 +38,14 @@ public final class FlintClient implements ClientModInitializer {
 			com.flintclient.client.control.platform.Mc263GameFolders.start(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir());
 		} catch (RuntimeException | LinkageError e) {
 			LOGGER.warn("Flint: couldn't start looking after the game's folders", e);
+		}
+		if (FlintFeatures.RECAP) {
+			try {
+				// Recap (instant replay): the engine is created here; it loads FFmpeg on its own worker when a world opens.
+				com.flintclient.client.clips.RecapHooks.install();
+			} catch (RuntimeException | LinkageError e) {
+				LOGGER.warn("Flint: couldn't start Recap", e);
+			}
 		}
 		try {
 			// The main menu's partner listings and showcase, asked of the Flint app now, so the menu opens with them.

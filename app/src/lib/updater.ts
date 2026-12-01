@@ -74,9 +74,12 @@ export function friendlyError(error: unknown, during: "check" | "download" | "in
  * Looks for a newer version. Quiet checks (`manual` false) never show an error and never interrupt a
  * download or a ready update; a manual check reports what it found.
  */
-export async function checkForUpdates(manual = false): Promise<void> {
-  if (!isTauri() || busy) return;
-  if (!manual && (state.phase === "downloading" || state.phase === "ready" || state.phase === "installing")) return;
+export async function checkForUpdates(manual = false): Promise<boolean> {
+  // Nothing to check here, and nothing a retry would fix: report "done" so the quiet loop doesn't spin.
+  if (!isTauri() || busy) return true;
+  // Neither kind interrupts a download or throws away a downloaded update (a manual check in "ready" replaced it with a
+  // fresh, not-downloaded one, so "Restart to update" vanished; offline it even left nothing to install).
+  if (state.phase === "downloading" || state.phase === "ready" || state.phase === "installing") return true;
   busy = true;
   const before = state;
   if (manual) set({ phase: "checking", manual });
@@ -89,6 +92,7 @@ export async function checkForUpdates(manual = false): Promise<void> {
       pending = null;
       set(manual ? { phase: "current", checkedAt: Date.now() } : { phase: "idle" });
     }
+    return true;
   } catch (error) {
     if (manual) {
       set({ phase: "error", message: friendlyError(error), during: "check", version: null });
@@ -97,6 +101,9 @@ export async function checkForUpdates(manual = false): Promise<void> {
       console.warn("Flint update check failed", error);
       set(before.phase === "checking" ? { phase: "idle" } : before);
     }
+    // A reached-and-answered check is `true`; a transient failure (often the network isn't up yet at launch) is `false`,
+    // so the quiet loop retries soon instead of leaving the indicator hidden until the next six-hourly check.
+    return false;
   } finally {
     busy = false;
   }
@@ -171,6 +178,11 @@ export function previewUpdate(next: UpdateState): void {
   if (!isTauri()) set(next);
 }
 
+// Browser dev only: lets the preview harness drive the update panel (e.g. `__flintPreviewUpdate({ phase: "available", … })`).
+if (import.meta.env?.DEV && !isTauri() && typeof window !== "undefined") {
+  (window as unknown as { __flintPreviewUpdate?: typeof previewUpdate }).__flintPreviewUpdate = previewUpdate;
+}
+
 /** A downloaded update installs only while no game launched from Flint is starting or running. */
 export function canInstallNow(current: UpdateState, gameRunning: boolean): boolean {
   return current.phase === "ready" && !gameRunning;
@@ -187,12 +199,38 @@ export function retryUpdate(): void {
   }
 }
 
+/**
+ * After a quiet check fails, retry on this schedule before the next six-hourly check. A fresh launch often reaches the
+ * updater before the network is up (Wi-Fi/VPN still connecting), and without a retry the update indicator would stay
+ * hidden for six hours for exactly those users — the "shows for some, not others" symptom. Each step is tried once, then
+ * the regular interval takes over.
+ */
+const RETRY_BACKOFF_MS = [45_000, 2 * 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
+
 /** Starts the quiet checks (once, from the shell). Returns a stop function. */
 export function startUpdateChecks(): () => void {
-  const first = window.setTimeout(() => void checkForUpdates(false), FIRST_CHECK_DELAY_MS);
-  const every = window.setInterval(() => void checkForUpdates(false), RECHECK_EVERY_MS);
+  let stopped = false;
+  let retry: ReturnType<typeof window.setTimeout> | undefined;
+  let attempt = 0;
+  const run = async () => {
+    if (stopped) return;
+    const settled = await checkForUpdates(false);
+    // Reached the server (found an update or confirmed current): done until the next interval. Failed: retry soon.
+    if (stopped || settled) return;
+    retry = window.setTimeout(run, RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)]);
+    attempt += 1;
+  };
+  const first = window.setTimeout(run, FIRST_CHECK_DELAY_MS);
+  const every = window.setInterval(() => {
+    // Each scheduled check starts a fresh retry budget.
+    attempt = 0;
+    window.clearTimeout(retry);
+    void run();
+  }, RECHECK_EVERY_MS);
   return () => {
+    stopped = true;
     window.clearTimeout(first);
+    window.clearTimeout(retry);
     window.clearInterval(every);
   };
 }

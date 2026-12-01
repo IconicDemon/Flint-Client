@@ -169,3 +169,14 @@ function findForgotten(lookup: LookupPlan, gameVersion: string, loader: string) 
     ).hits,
   );
 }
+
+/** A request for Flint AI handed over from elsewhere (Repair's "Ask Flint AI"): the Library's Flint AI starts with it typed in. */
+let draft: string | null = null;
+export function setAiDraft(text: string) {
+  draft = text;
+}
+export function takeAiDraft(): string | null {
+  const text = draft;
+  draft = null;
+  return text;
+}

@@ -72,11 +72,6 @@ public final class DailyRewardsScreen extends KitScreen {
 	}
 
 	@Override
-	protected boolean minecraftFont() {
-		return true;
-	}
-
-	@Override
 	protected TooltipLook tooltipLook() {
 		return MenuStyle.tooltipLook();
 	}
@@ -191,7 +186,7 @@ public final class DailyRewardsScreen extends KitScreen {
 			}
 			float previous = c.opacity();
 			c.setOpacity(previous * shown);
-			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.SCRIM);
+			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
 			paintMotes(c);
 			c.setOpacity(previous);
 		} catch (RuntimeException | LinkageError e) {
@@ -240,22 +235,11 @@ public final class DailyRewardsScreen extends KitScreen {
 	}
 
 	/**
-	 * The window: one centred block holding the rewards ({@link RewardsPage}, the back button in its header), as wide as the
-	 * week needs and as tall as the page, kept in proportion as the Right Shift menu is; in a small window it takes what there
-	 * is (the page makes room for itself) instead of running off the screen.
+	 * The window: the page takes the whole screen and draws the Store's frame itself (its header row and content block,
+	 * {@link RewardsPage}), so Daily Rewards looks like the in-game Store and Cosmetics.
 	 */
 	private static final class RewardsWindow extends Node {
-		private static final float WIN_W = 1200;
-		/** The share of the window's height the panel takes at least (when it fits), for room to breathe. */
-		private static final float MIN_SHARE = 0.62F;
-		private static final float EDGE = 24;
-		private static final float RADIUS = 16;
-
 		private final RewardsPage page;
-		private float winX;
-		private float winY;
-		private float winW;
-		private float winH;
 
 		RewardsWindow(Runnable onClose) {
 			page = add(new RewardsPage(onClose));
@@ -263,16 +247,7 @@ public final class DailyRewardsScreen extends KitScreen {
 
 		@Override
 		protected void layout() {
-			winW = Math.max(0, Math.min(w - 2 * d(EDGE), d(WIN_W)));
-			winX = x + (w - winW) / 2;
-			winH = Math.max(0, Math.min(Math.max(RewardsPage.naturalHeight(measure()), h * MIN_SHARE), h - 2 * d(EDGE)));
-			winY = y + (h - winH) / 2;
-			page.setBounds(winX, winY, winW, winH);
-		}
-
-		@Override
-		protected void paint(Canvas c) {
-			MenuStyle.block(c, winX, winY, winW, winH, d(RADIUS), 0, 0);
+			page.setBounds(x, y, w, h);
 		}
 	}
 }

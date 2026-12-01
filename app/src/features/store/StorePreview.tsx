@@ -1,10 +1,13 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { IdleAnimation, SkinViewer, type PlayerObject } from "skinview3d";
-import { buildModel, frameDurations, modelTexture, partFor, showFrame, type BuiltModel } from "../../lib/bedrockModel";
+import { Box3, Group, type Euler, type Object3D, type Vector3 } from "three";
+import { poseAt, type BedrockAnimation } from "../../lib/bedrockAnimation";
+import { footprint, petSeat, type Box, type Seat } from "../../lib/petSeat";
+import { buildFree, buildModel, frameDurations, modelTexture, partFor, showFrame, type BuiltModel } from "../../lib/bedrockModel";
 import type { ShownCape } from "../../lib/capeSource";
 import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
 import { useT } from "../../lib/i18n";
-import { approach, createRenderLoop, motionWanted, pacedDelay, smoothstep, type Next } from "../../lib/renderLoop";
+import { approach, createRenderLoop, motionWanted, smoothstep, type Next } from "../../lib/renderLoop";
 import { applyTrueColor } from "../../lib/trueColor";
 import { onWindowFocus } from "../../lib/windowFocus";
 import { IconButton } from "../../ui/controls";
@@ -13,9 +16,61 @@ import { Icon } from "../../ui/Icon";
 /** The character turned to show its back three-quarters, where a cape is; "front" faces the camera. */
 const VIEWS = { back: Math.PI - 0.55, front: 0.42 } as const;
 const TURN_MS = 420;
-const AMBIENT_FPS = 30;
 const SETTLE_S = 0.6;
 const REST = { arm: Math.PI * 0.02, cape: Math.PI * 0.06 };
+/** A zoomable stage's zoom buttons: steps around the framed view (1 = the player fills the stage). */
+const FIT = { min: 0.6, max: 2.4, step: 0.15 };
+const FOV = 30;
+/**
+ * A pet sits ON TOP OF THE RIGHT SHOULDER like a vanilla parrot (the shared PET SEAT spec, lib/petSeat.ts, the game's
+ * numbers): feet on the sleeve's top, over the arm, in the player's body space (it turns with the body; the depth buffer
+ * sorts it against the head, a cape or wings), never within the head's column. It faces where the player faces and plays
+ * its own idle animation (the item's Bedrock animation) in place.
+ */
+type Floater = {
+  holder: Group;
+  seat: Seat;
+  /** The item's idle animation on its bones, with their rest pose; null without one. */
+  anim: { clip: BedrockAnimation; bones: { group: Object3D; rotation: Euler; position: Vector3; scale: Vector3 }[] } | null;
+};
+
+/** Sits the pet on the shoulder, in its idle pose at `now` (its rest pose while the stage rests). */
+function seatPet(p: Floater, now: number, moving: boolean) {
+  const { seat } = p;
+  p.holder.position.set(seat.position[0], seat.position[1], seat.position[2]);
+  p.holder.scale.setScalar(seat.scale);
+  if (!p.anim) return;
+  const pose = moving ? poseAt(p.anim.clip, now) : null;
+  for (const b of p.anim.bones) {
+    const at = pose?.get(b.group.name);
+    // Bedrock adds the animation's angles to the bone's own (degrees; y and z turn the other way in three).
+    const r = at?.rotation ?? [0, 0, 0];
+    b.group.rotation.set(b.rotation.x + r[0] * DEG, b.rotation.y - r[1] * DEG, b.rotation.z - r[2] * DEG, "ZYX");
+    const t = at?.position ?? [0, 0, 0];
+    b.group.position.set(b.position.x + t[0], b.position.y + t[1], b.position.z - t[2]);
+    const k = at?.scale ?? [1, 1, 1];
+    b.group.scale.set(b.scale.x * k[0], b.scale.y * k[1], b.scale.z * k[2]);
+  }
+}
+const DEG = Math.PI / 180;
+
+/**
+ * The camera zoom at which the player fills a stage of this `aspect` (width / height): head to feet with a small margin
+ * (32 units tall plus a hat, framed in 48, a little lower than centre), unless the stage is too narrow for it turned three-quarters (about 30 units wide, 36 with
+ * wings or other worn models, wider with a pet beside it), when the width decides. skinview3d puts the camera at 4.5 + 16.5 / tan(fov / 2) / zoom.
+ */
+function fitZoom(aspect: number, width: number): number {
+  const tan = Math.tan(((FOV / 2) * Math.PI) / 180);
+  const height = Math.max(48, width / Math.max(0.2, aspect));
+  return 16.5 / (height / 2 - 4.5 * tan);
+}
+
+/**
+ * The stage draws at twice the screen's pixels (at most 3 per CSS pixel), then the browser averages that down: smooth model
+ * edges without FXAA, and a cape's texels area-averaged to the screen as the reference for a sharp preview is.
+ */
+export const stagePixelRatio = (dpr: number) => Math.min(3, Math.max(2, 2 * dpr));
+
 /** The zoom the controls step through (the page scrolls under the wheel, so zoom is buttons only). */
 const ZOOM = { min: 0.4, max: 1.25, step: 0.12, initial: 0.7 };
 
@@ -29,6 +84,10 @@ export type PreviewModel = {
   anchor: import("../../lib/cosmeticTypes").Anchor;
   mirror: boolean;
   hidesCape: boolean;
+  /** A pet: seated on top of the player's right shoulder (lib/petSeat.ts). */
+  pet?: boolean;
+  /** A pet's own idle animation (its Bedrock animation file), played in place; null without one. */
+  animation?: BedrockAnimation | null;
 };
 const NO_MODELS: PreviewModel[] = [];
 
@@ -77,7 +136,7 @@ type Props = {
   zoomable?: boolean;
   /** Which way the character faces first. */
   initialView?: "back" | "front";
-  /** The camera's first zoom (a taller, narrower stage wants less, so wings fit). */
+  /** The camera's first zoom (not zoomable stages; a zoomable one frames the player itself). */
   initialZoom?: number;
   /** Turns the character to face this way whenever it changes (the wardrobe: the back for capes and wings). */
   facing?: "back" | "front";
@@ -95,9 +154,34 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   const host = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const stage = useRef<Stage>(INERT);
+  /** Pets standing beside the player: they hop gently with the idle motion (and rest with it). */
+  const floaters = useRef<Floater[]>([]);
+  /** The player's offset from the stage's turning axis, so it and its pet turn around their middle (0 without one). */
+  const pairShift = useRef(0);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<"back" | "front">(initialView);
-  const [zoom, setZoom] = useState(initialZoom);
+  const [zoom, setZoom] = useState(zoomable ? 1 : initialZoom);
+  const steps = zoomable ? FIT : ZOOM;
+  // A zoomable stage zooms under the wheel (the page doesn't scroll there); double click frames the player again.
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !zoomable) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const by = Math.max(-1, Math.min(1, -e.deltaY / 120)) * FIT.step;
+      setZoom((z) => Math.min(FIT.max, Math.max(FIT.min, z + by)));
+    };
+    const onDouble = () => setZoom(1);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("dblclick", onDouble);
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("dblclick", onDouble);
+    };
+  }, [zoomable]);
+  // The width the stage must fit turned three-quarters: the player, with worn models (a pet rides the shoulder, inside the
+  // silhouette, so it needs no extra width).
+  const wide = models.length > 0 ? 36 : 30;
   /** Width over height of the stage: a tall, narrow stage zooms out so wide cosmetics (wings, auras) still fit. */
   const [aspect, setAspect] = useState(1);
   /** Extra turns from the arrow buttons, added to the view's angle. */
@@ -119,20 +203,25 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         height: el.clientHeight || 520,
         enableControls: true,
         renderPaused: true,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.75),
+        pixelRatio: stagePixelRatio(window.devicePixelRatio || 1),
       });
     } catch {
       canvas.remove();
       setFailed(true);
       return;
     }
-    viewer.fov = 30;
+    viewer.fov = FOV;
     viewer.zoom = 0.7;
     applyTrueColor(viewer);
+    // Never FXAA here: it smeared an HD cape's fine lines (and a pet's pixels) on 1x-1.25x screens. Edges are smoothed by
+    // drawing at twice the screen's pixels instead, which the browser averages down.
+    viewer.fxaaPass.enabled = false;
     viewer.controls.enablePan = false;
     // The page scrolls under the wheel; the character turns by dragging or with the buttons.
     viewer.controls.enableZoom = false;
     viewer.playerWrapper.rotation.y = VIEWS[initialView];
+    // A little lower than the stage's centre: the label sits over its top, the floor's shadow under the feet.
+    if (zoomable) viewer.playerWrapper.position.y = -2;
     viewer.animation = null;
     viewerRef.current = viewer;
 
@@ -165,13 +254,22 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       } finally {
         inStep = false;
       }
+      // The player stays centred (set each render: skinview3d resets the player's position).
+      player.position.x = pairShift.current;
+      // A pet on the shoulder, in its own idle pose while the stage moves.
+      for (const p of floaters.current) seatPet(p, Date.now(), amp > 0);
+      // The cape on the wall clock's frame for this very render (no upload: its strips are textures already).
+      driver.prepare();
       viewer.render();
       if (tween || dragging) return 0;
-      return idle && (want || amp > 0) ? pacedDelay(now, performance.now(), AMBIENT_FPS) : null;
+      // Ambient motion at the display's own rate (every frame, time-based), resting after a minute without input.
+      return idle && (want || amp > 0) ? 0 : null;
     };
     const loop = createRenderLoop(step);
     // The cape's frames ask for a render when they change; the loop draws it.
     const driver = createCapeDriver(viewer, () => loop.request());
+    // Development only: the QA script reads the scene (scripts/cosmetics-preview-qa.cjs).
+    if (import.meta.env.DEV) (el as unknown as { __stage?: unknown }).__stage = { viewer, driver };
 
     const onInput = () => {
       inputAt = performance.now();
@@ -302,9 +400,9 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.zoom = zoomable ? zoom * Math.min(1, Math.max(0.5, aspect / 0.9)) : zoom;
+    viewer.zoom = zoomable ? fitZoom(aspect, wide) * zoom : zoom;
     stage.current.wake();
-  }, [zoom, aspect, zoomable, failed]);
+  }, [zoom, aspect, zoomable, wide, failed]);
 
   // The 3D cosmetics: built on the player's parts, their texture strips stepped on the wall clock while playing.
   useEffect(() => {
@@ -312,32 +410,77 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     if (!viewer || failed) return;
     const player = viewer.playerObject;
     const built: BuiltModel[] = [];
-    const timers: number[] = [];
+    const timers: { id: number }[] = [];
+    const free: Group[] = [];
+    const pets: Floater[] = [];
     for (const m of models) {
       const texture = m.image ? modelTexture(m.image, m.frames) : null;
-      const model = buildModel(m.geometry, texture, m.anchor, m.mirror);
-      for (const root of model.roots) partFor(player, root.anchor).add(root.group);
+      let model: BuiltModel;
+      if (m.pet) {
+        // On top of the RIGHT shoulder (lib/petSeat.ts), in the body's space: feet on the sleeve's top, over the arm.
+        const pet = buildFree(m.geometry, texture, m.anchor, m.mirror);
+        const cubes: Box[] = [];
+        pet.group.traverse((o) => {
+          if (!(o as { isMesh?: boolean }).isMesh) return;
+          const b = new Box3().setFromObject(o);
+          cubes.push({ min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] });
+        });
+        const foot = footprint(cubes) ?? pet.box;
+        const seat = petSeat(pet.box, foot);
+        const holder = new Group();
+        holder.add(pet.group);
+        pet.group.position.set(...seat.offset);
+        player.skin.add(holder);
+        free.push(holder);
+        const bones: NonNullable<Floater["anim"]>["bones"] = [];
+        if (m.animation)
+          pet.group.traverse((o) => {
+            if (o.name && m.animation!.bones.has(o.name)) bones.push({ group: o, rotation: o.rotation.clone(), position: o.position.clone(), scale: o.scale.clone() });
+          });
+        const floater: Floater = { holder, seat, anim: m.animation && bones.length ? { clip: m.animation, bones } : null };
+        seatPet(floater, Date.now(), false);
+        pets.push(floater);
+        model = pet.built;
+      } else {
+        model = buildModel(m.geometry, texture, m.anchor, m.mirror);
+        for (const root of model.roots) partFor(player, root.anchor).add(root.group);
+      }
       built.push(model);
       if (texture && m.frames > 1 && playing) {
+        // On the wall clock (as the game plays it), not by counting steps: a late timer never drifts the strip.
         const durations = frameDurations(m.frames, m.frameMs);
-        let f = 0;
+        const loop = durations.reduce((sum, d) => sum + d, 0);
+        let shown = -1;
+        const timer = { id: 0 };
+        timers.push(timer);
         const step = () => {
-          f = (f + 1) % m.frames;
-          showFrame(texture, f, m.frames);
-          stage.current.wake();
-          timers.push(window.setTimeout(step, durations[f]));
+          let t = Date.now() % loop;
+          let f = 0;
+          while (t >= durations[f]) t -= durations[f++];
+          if (f !== shown) {
+            showFrame(texture, f, m.frames);
+            shown = f;
+            stage.current.wake();
+          }
+          timer.id = window.setTimeout(step, Math.max(16, durations[f] - t));
         };
-        timers.push(window.setTimeout(step, durations[0]));
+        step();
       }
     }
     player.cape.visible = !models.some((m) => m.hidesCape);
+    // The player stays centred: the pet sits on its shoulder, inside the silhouette.
+    pairShift.current = 0;
+    floaters.current = [...floaters.current, ...pets];
     stage.current.wake();
     return () => {
-      timers.forEach((id) => window.clearTimeout(id));
+      timers.forEach((timer) => window.clearTimeout(timer.id));
       built.forEach((b) => {
         b.material.map?.dispose();
         b.dispose();
       });
+      floaters.current = floaters.current.filter((p) => !pets.includes(p));
+      free.forEach((g) => g.removeFromParent());
+      pairShift.current = 0;
       player.cape.visible = true;
       stage.current.wake();
     };
@@ -382,8 +525,8 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         {zoomable && (
           <>
             <span className="store-stage-sep" />
-            <IconButton icon="zoomOut" label={t("wardrobe.preview.zoomOut")} disabled={zoom <= ZOOM.min + 1e-6} onClick={() => setZoom((z) => Math.max(ZOOM.min, z - ZOOM.step))} />
-            <IconButton icon="zoomIn" label={t("wardrobe.preview.zoomIn")} disabled={zoom >= ZOOM.max - 1e-6} onClick={() => setZoom((z) => Math.min(ZOOM.max, z + ZOOM.step))} />
+            <IconButton icon="zoomOut" label={t("wardrobe.preview.zoomOut")} disabled={zoom <= steps.min + 1e-6} onClick={() => setZoom((z) => Math.max(steps.min, z - steps.step))} />
+            <IconButton icon="zoomIn" label={t("wardrobe.preview.zoomIn")} disabled={zoom >= steps.max - 1e-6} onClick={() => setZoom((z) => Math.min(steps.max, z + steps.step))} />
           </>
         )}
         {animated && (

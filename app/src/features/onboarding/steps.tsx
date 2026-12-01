@@ -231,7 +231,16 @@ export function AccountStep({ answers, set, setCanContinue }: StepProps) {
             </div>
           </div>
         ) : account ? (
-          <AccountReveal account={account} fresh={fresh} />
+          <>
+            <AccountReveal account={account} fresh={fresh} />
+            {/* "Use a different account" that failed: the first account stays, and the reason shows here too. */}
+            {phase === "error" && (
+              <div className="ob-error" role="alert">
+                <Icon name="alert" size={16} />
+                <span>{error}</span>
+              </div>
+            )}
+          </>
         ) : (
           <div className="ob-signin-start">
             <div className="ob-signin-brand">
@@ -744,7 +753,6 @@ export function ModsStep({ answers, set, setCanContinue }: StepProps) {
                 className="chip"
                 disabled={busy !== "idle"}
                 onClick={() => {
-                  sound.play("tap");
                   const cur = answers.assistPrompt.trim();
                   set({ assistPrompt: cur ? `${cur}, ${ex.text}` : ex.text });
                 }}
@@ -942,7 +950,7 @@ export function AppearanceStep({ setCanContinue }: StepProps) {
         </section>
         <section>
           <h3 className="ob-label">{t("onboarding.appearance.typography")}</h3>
-          <FontPicker value={settings.font} onChange={(font) => update({ font })} />
+          <FontPicker value={settings.font} onChange={(font) => update({ font, fontChosen: true })} />
         </section>
         <section className="ob-rows">
           <div className="ob-row">

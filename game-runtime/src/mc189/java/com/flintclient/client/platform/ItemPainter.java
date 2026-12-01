@@ -87,7 +87,7 @@ public final class ItemPainter {
 
 	/** An item drawn {@code size} px square with, when {@code decorations}, the hotbar's durability bar and count. */
 	public static void item(Frame frame, @Nullable Object stack, int x, int y, int size, @Nullable String count, boolean decorations) {
-		if (empty(stack)) {
+		if (empty(stack) || Frame.silent()) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
@@ -188,9 +188,36 @@ public final class ItemPainter {
 		frame.blitGame((Identifier) texture, x, y, x + w, y + h, 0, 0, 1, 1, 0xFFFFFFFF);
 	}
 
-	/** Your own model (Player Model isn't on 1.8.9). */
+	/**
+	 * Draws you, as the inventory does ({@code SurvivalInventoryScreen.renderEntity}), in the canvas rectangle {@code x, y, w, h},
+	 * turned a quarter towards the viewer as a pointer a little to the left turns it; the head follows a gentle share of your pitch
+	 * when {@code head}, exactly as 26.x's Player Model. False with no player.
+	 */
 	public static boolean player(Frame frame, int x, int y, int w, int h, boolean head) {
-		return false;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return false;
+		}
+		if (Frame.silent()) {
+			return true;
+		}
+		if (w < 4 || h < 8) {
+			return true;
+		}
+		int size = Math.max(4, Math.round(h * 30 / 70.0F));
+		float pitch = head ? Math.max(-90, Math.min(90, mc.player.pitch)) * 0.16F : 0;
+		frame.pushGame();
+		try {
+			GlStateManager.enableDepthTest();
+			GlStateManager.color4f(1, 1, 1, 1);
+			// Feet at the bottom of a model centred in the box (two blocks tall at {@code size} pixels a block).
+			net.minecraft.client.gui.screen.game.inventory.SurvivalInventoryScreen.renderEntity(x + w / 2, y + h / 2 + size, size, 26,
+				-40 * (float) Math.tan(pitch / 20.0F), mc.player);
+			GlStateManager.disableDepthTest();
+		} finally {
+			frame.popGame();
+		}
+		return true;
 	}
 
 	// ---------- Minecraft's font, as the original mods draw ----------

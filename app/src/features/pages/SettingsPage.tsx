@@ -8,10 +8,10 @@ import { Badge, Button, IconButton, Segmented, Slider, Switch, TextField } from 
 import { Icon, type IconName } from "../../ui/Icon";
 import { searchable, translator, useT, type MessageKey } from "../../lib/i18n";
 import { useJavaRows } from "./SettingsJava";
-import { requestConnectionsFocus, useConnectedAccountsRows } from "./ConnectedAccounts";
+import { requestConnectionsFocus, useConnectedAccountsRows, useCreatorLinkRows } from "./ConnectedAccounts";
 import { LanguagePicker } from "./LanguageSettings";
 import { useSyncRows } from "./SettingsSync";
-import { EFFECT_TEXT, FontPicker, ThemePicker } from "../../ui/AppearancePickers";
+import { AccentPicker, EFFECT_TEXT, FontPicker, ThemePicker } from "../../ui/AppearancePickers";
 import { Modal, useToast } from "../../ui/overlays";
 import { Avatar } from "../onboarding/steps";
 import { PERFORMANCE_SET } from "../onboarding/plan";
@@ -43,7 +43,7 @@ let installsAtStart: number | null = null;
  * One setting. `keywords` is a message of extra search words; search matches them in the interface
  * language and in English, so "ram" or "fps" still finds its row in any language.
  */
-export type RowDef = { section: SectionId; title: string; desc?: string; keywords?: MessageKey; render: () => ReactNode; block?: boolean; status?: ReactNode };
+export type RowDef = { section: SectionId; title: string; desc?: string; keywords?: MessageKey | MessageKey[]; render: () => ReactNode; block?: boolean; status?: ReactNode };
 
 const english = translator("en", {});
 
@@ -64,7 +64,10 @@ export default function SettingsPage({ initialSection }: { initialSection?: stri
   }, [initialSection]);
 
   const q = searchable(query.trim());
-  const searchText = (r: RowDef) => searchable([r.title, r.desc, r.keywords && t(r.keywords), r.keywords && english(r.keywords), r.section].join(" "));
+  const searchText = (r: RowDef) => {
+    const words = r.keywords ? [r.keywords].flat() : [];
+    return searchable([r.title, r.desc, ...words.map((k) => t(k)), ...words.map((k) => english(k)), r.section].join(" "));
+  };
   const visible = q ? rows.filter((r) => searchText(r).includes(q)) : rows.filter((r) => r.section === section);
   const groups = SECTIONS.filter((s) => visible.some((r) => r.section === s.id));
 
@@ -81,7 +84,6 @@ export default function SettingsPage({ initialSection }: { initialSection?: stri
               className={`settings-nav ${!q && section === s.id ? "is-active" : ""}`}
               aria-current={!q && section === s.id ? "page" : undefined}
               onClick={() => {
-                sound.play("nav");
                 setQuery("");
                 setSection(s.id);
               }}
@@ -138,6 +140,7 @@ function useRows(): RowDef[] {
   const syncRows = useSyncRows();
   const javaRows = useJavaRows();
   const connectionRows = useConnectedAccountsRows();
+  const creatorLinkRows = useCreatorLinkRows();
 
   // The backend reports changes as they happen; nothing here polls.
   useEffect(() => {
@@ -216,18 +219,23 @@ function useRows(): RowDef[] {
           ]
         : []),
       {
+        // The sidebar's optional pages in one row; each switch keeps its own name (read aloud) and explanation (on hover).
         section: "general",
-        title: t("settings.general.importInSidebar.title"),
-        desc: t("settings.general.importInSidebar.desc"),
-        keywords: "settings.general.importInSidebar.keywords",
-        render: () => <Switch label={t("settings.general.importInSidebar.title")} checked={settings.importInSidebar} onChange={(v) => update({ importInSidebar: v })} />,
-      },
-      {
-        section: "general",
-        title: t("settings.general.friendsInSidebar.title"),
-        desc: t("settings.general.friendsInSidebar.desc"),
-        keywords: "settings.general.friendsInSidebar.keywords",
-        render: () => <Switch label={t("settings.general.friendsInSidebar.title")} checked={settings.friendsInSidebar} onChange={(v) => update({ friendsInSidebar: v })} />,
+        title: t("settings.general.sidebar.title"),
+        desc: t("settings.general.sidebar.desc"),
+        keywords: ["settings.general.importInSidebar.keywords", "settings.general.friendsInSidebar.keywords"],
+        render: () => (
+          <div className="sidebar-toggles">
+            <span className="sidebar-toggle" title={t("settings.general.importInSidebar.desc")}>
+              <span aria-hidden>{t("settings.general.sidebar.import")}</span>
+              <Switch label={t("settings.general.importInSidebar.title")} checked={settings.importInSidebar} onChange={(v) => update({ importInSidebar: v })} />
+            </span>
+            <span className="sidebar-toggle" title={t("settings.general.friendsInSidebar.desc")}>
+              <span aria-hidden>{t("settings.general.sidebar.friends")}</span>
+              <Switch label={t("settings.general.friendsInSidebar.title")} checked={settings.friendsInSidebar} onChange={(v) => update({ friendsInSidebar: v })} />
+            </span>
+          </div>
+        ),
       },
       {
         section: "general",
@@ -304,11 +312,18 @@ function useRows(): RowDef[] {
       },
       {
         section: "appearance",
+        title: t("settings.appearance.accent.title"),
+        desc: t("settings.appearance.accent.desc"),
+        keywords: "settings.appearance.accent.keywords",
+        render: () => <AccentPicker value={settings.accent} onChange={(v) => update({ accent: v })} />,
+      },
+      {
+        section: "appearance",
         title: t("settings.appearance.typography.title"),
         desc: t("settings.appearance.typography.desc"),
         keywords: "settings.appearance.typography.keywords",
         block: true,
-        render: () => <FontPicker value={settings.font} onChange={(v) => update({ font: v })} />,
+        render: () => <FontPicker value={settings.font} onChange={(v) => update({ font: v, fontChosen: true })} />,
       },
       {
         section: "appearance",
@@ -565,7 +580,7 @@ function useRows(): RowDef[] {
     () => [{ section: "language", title: t("settings.language.title"), desc: t("settings.language.desc"), keywords: "settings.language.keywords", block: true, render: () => <LanguagePicker /> }],
     [t],
   );
-  return [...rows, ...connectionRows, ...languageRows, ...javaRows, ...syncRows];
+  return [...rows, ...connectionRows, ...creatorLinkRows, ...languageRows, ...javaRows, ...syncRows];
 }
 
 function AccountsControl() {
@@ -716,7 +731,7 @@ function AboutVersion({ version }: { version: string }) {
   return (
     <span className="about-version">
       {status && <span className={`faint ${update.phase === "error" ? "is-danger" : ""}`}>{status}</span>}
-      <Button size="sm" variant="ghost" disabled={update.phase === "checking" || update.phase === "downloading" || update.phase === "installing"} onClick={() => void checkForUpdates(true)}>
+      <Button size="sm" variant="ghost" disabled={update.phase === "checking" || update.phase === "downloading" || update.phase === "ready" || update.phase === "installing"} onClick={() => void checkForUpdates(true)}>
         {t("settings.general.about.check")}
       </Button>
       <Badge>v{version}</Badge>

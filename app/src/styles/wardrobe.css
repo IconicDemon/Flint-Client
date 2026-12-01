@@ -9,7 +9,7 @@
   /* Compact: small cards (more per row), tight spacing, a preview that doesn't take over the page. */
   --wd-card: 132px;
   display: grid;
-  grid-template-columns: clamp(184px, 12vw, 220px) minmax(0, 1fr) clamp(280px, 22vw, 360px);
+  grid-template-columns: clamp(212px, 13vw, 240px) minmax(0, 1fr) clamp(280px, 22vw, 360px);
   gap: var(--space-4);
   height: var(--wd-h);
   min-height: 0;
@@ -38,6 +38,7 @@
 
 .wd-side ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   align-content: start;
   gap: 2px;
@@ -60,7 +61,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 10px;
   width: 100%;
   height: 34px;
   padding: 0 var(--space-3);
@@ -158,7 +159,7 @@
 .wd-loadout-head h2 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0;
   color: var(--fg);
 }
@@ -207,14 +208,73 @@
   justify-content: center;
 }
 
-/* "Coming soon": one quiet line in the middle. */
-.wd-soon {
-  display: grid;
-  flex: 1;
-  place-items: center;
-  margin: 0;
-  font-size: 13px;
+/* "Owned cosmetics": a tab per kind, one quiet row that scrolls sideways when it doesn't fit (no wrapping). */
+.wd-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 calc(-1 * var(--space-1));
+  padding: 0 var(--space-1) 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+.wd-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.wd-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease),
+    box-shadow var(--t-micro) var(--ease);
+}
+
+.wd-tab svg {
   color: var(--text-3);
+}
+
+.wd-tab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.wd-tab.is-empty {
+  color: var(--text-3);
+}
+
+.wd-tab-count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-4);
+}
+
+.wd-tab.is-active {
+  color: var(--fg);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wd-tab.is-active svg,
+.wd-tab.is-active .wd-tab-count {
+  color: var(--accent-text);
+}
+
+.wd-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .wd-toolbar {
@@ -269,16 +329,6 @@
   display: grid;
   gap: var(--space-3);
   padding: var(--space-4);
-}
-
-.wd-filter-group {
-  display: grid;
-  gap: var(--space-2);
-  font-size: 12px;
-}
-
-.wd-filter-group > span {
-  color: var(--text-3);
 }
 
 /* ---------- Cards ---------- */
@@ -357,7 +407,8 @@ button.wd-card:active {
 }
 
 .wd-card-art .store-art {
-  --u: max(4px, round(down, 4.6cqi, 1px));
+  --u: max(4px, round(down, 4.4cqi, 1px));
+  z-index: 0;
 }
 
 .wd-card-art .store-art-thumb {
@@ -380,22 +431,26 @@ button.wd-card:active {
 
 .wd-card-lock {
   position: absolute;
-  bottom: var(--space-2);
-  left: var(--space-2);
+  z-index: 2;
+  bottom: 6px;
+  left: 6px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-sm);
-  background: rgba(var(--bg-rgb), 0.72);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-2);
+  backdrop-filter: blur(6px);
 }
 
 /* Equipped: a small green dot on the picture (and a check on the state line). */
 .wd-card-dot {
   position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
+  z-index: 2;
+  top: 10px;
+  left: 10px;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -403,31 +458,52 @@ button.wd-card:active {
   box-shadow: 0 0 0 2px var(--surface-1);
 }
 
+/* What a card says about its item (Test, moves, a gift, a Discord reward): one row of chips in the picture's top right,
+   always above the picture (the art has its own layer), the same size and place on every card. */
 .wd-card-flags {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  z-index: 2;
+  top: 6px;
+  right: 6px;
   display: flex;
-  gap: var(--space-1);
+  gap: 4px;
+  pointer-events: auto;
 }
 
 .wd-flag {
-  display: grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--r-sm);
-  background: rgba(var(--bg-rgb), 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+  backdrop-filter: blur(6px);
   font-size: 10px;
   font-weight: 700;
-  color: var(--text-2);
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--text-3);
+  transition:
+    color var(--t-micro) var(--ease),
+    box-shadow var(--t-micro) var(--ease);
+}
+
+.wd-card:hover .wd-flag,
+.wd-card.is-selected .wd-flag {
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .wd-flag.is-test {
-  position: absolute;
-  right: var(--space-2);
-  bottom: var(--space-2);
+  text-transform: uppercase;
+}
+
+/* The picture sits a little lower than centre, so the chip row never covers a cape's top. */
+.wd-card-art .store-art-cape {
+  margin-top: 10px;
 }
 
 .wd-card-body {
@@ -458,6 +534,13 @@ button.wd-card:active {
   color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A locked item's prices: "$4.99 · 1,615 Merits". */
+.wd-card-state.is-price {
+  display: block;
+  font-weight: 600;
+  color: var(--text-2);
 }
 
 .wd-card-state.is-on {
@@ -544,7 +627,7 @@ button.wd-card:active {
 .wd-panel-title strong {
   overflow: hidden;
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -643,6 +726,20 @@ button.wd-card:active {
 .wd-reward {
   display: grid;
   gap: var(--space-2);
+}
+
+.wd-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
+.wd-price svg {
+  color: var(--text-3);
 }
 
 .wd-reward-state {
@@ -1026,7 +1123,7 @@ button.wd-card:active {
 @media (max-width: 1500px) {
   .wardrobe {
     --wd-card: 124px;
-    grid-template-columns: 172px minmax(0, 1fr) clamp(256px, 24vw, 320px);
+    grid-template-columns: 204px minmax(0, 1fr) clamp(256px, 24vw, 320px);
     gap: var(--space-3);
   }
 

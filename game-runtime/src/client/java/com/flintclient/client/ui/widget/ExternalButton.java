@@ -4,7 +4,6 @@ import com.flintclient.client.platform.Texture;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.Palette;
-import com.flintclient.client.render.PixelFace;
 import com.flintclient.client.render.TextLine;
 import java.util.Locale;
 import net.minecraft.network.chat.Component;
@@ -23,7 +22,7 @@ public final class ExternalButton extends FlintButton {
 	private final @Nullable Texture icon;
 	private final int iconW;
 	private final int iconH;
-	private final TextLine initial = new TextLine(PixelFace.of(FlintFonts.LABEL.size), "");
+	private final TextLine initial = new TextLine(FlintFonts.LABEL, "");
 
 	public ExternalButton(String name, @Nullable Texture icon, int iconW, int iconH, Runnable action) {
 		super(Component.literal(name + " · External"), action);

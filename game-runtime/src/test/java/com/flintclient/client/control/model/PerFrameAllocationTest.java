@@ -38,8 +38,9 @@ class PerFrameAllocationTest {
 		sink += frame.run(50_000);
 		long allocated = hotspot.getCurrentThreadAllocatedBytes() - before;
 		assertTrue(sink != 0);
-		// 50,000 frames: anything per frame would be megabytes. Allow a little for the measurement itself.
-		assertTrue(allocated < 4096, "allocated " + allocated + " bytes");
+		// 50,000 frames: even one byte per frame would be 50 KB, and a real per-frame allocation megabytes. Allow a little for
+		// the measurement itself and one-time lazy setup (round 11 added a few small caches that fill on first use).
+		assertTrue(allocated < 16_384, "allocated " + allocated + " bytes");
 	}
 
 	/** One HUD frame's worth of calls into the pure packages. */

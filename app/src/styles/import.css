@@ -14,7 +14,7 @@
   color: hsl(var(--hue) 46% 74%);
   font-family: var(--font-display);
   font-size: calc(var(--size) * 0.4);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -302,7 +302,7 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   animation: rise-in var(--t-panel) var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 25ms);
@@ -480,7 +480,7 @@
   box-shadow: 0 1px 0 var(--line);
   color: var(--text-3);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: default;
 }
 
@@ -521,7 +521,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -873,7 +873,7 @@ button.imp-chip.is-more[aria-expanded="true"] {
   min-width: 0;
   color: var(--text-2);
   font-size: 14px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .imp-crumb-path {
@@ -1053,7 +1053,7 @@ button.imp-chip.is-more[aria-expanded="true"] {
 
 .imp-idle strong {
   color: var(--text-2);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .imp-facts {
@@ -1375,7 +1375,7 @@ button.imp-chip.is-more[aria-expanded="true"] {
 .imp-blocked strong {
   flex: none;
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 /* ---------- Progress ---------- */

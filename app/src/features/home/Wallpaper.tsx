@@ -85,10 +85,14 @@ export function Wallpaper({ src, parallax, crossfade }: { src: string; parallax:
     const target = { x: 0, y: 0 };
     const cur = { x: 0, y: 0 };
     let frame = 0;
+    // Snap the parallax offset to the display's physical pixel grid: a composited layer parked at a fractional pixel is
+    // resampled by the GPU and softens the whole wallpaper, so the art reads razor-sharp while the motion stays smooth.
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const snap = (v: number) => Math.round(v * dpr) / dpr;
     const tick = () => {
       cur.x += (target.x - cur.x) * 0.08;
       cur.y += (target.y - cur.y) * 0.08;
-      el.style.transform = `translate3d(${cur.x.toFixed(2)}px, ${cur.y.toFixed(2)}px, 0)`;
+      el.style.transform = `translate3d(${snap(cur.x)}px, ${snap(cur.y)}px, 0)`;
       frame = Math.abs(target.x - cur.x) + Math.abs(target.y - cur.y) > 0.05 ? requestAnimationFrame(tick) : 0;
     };
     const kick = () => {

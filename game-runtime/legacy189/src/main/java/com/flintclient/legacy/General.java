@@ -28,12 +28,20 @@ public final class General extends Module {
 	public final Setting.Bool storeCapes = bind(new Setting.Bool(Slot.game(GameOptions.STORE_CAPES), GameOptions.STORE_CAPES));
 	/** Minecraft's own title screen instead of Flint's main menu (the menu's switch sets the same value), as on every line. */
 	public final Setting.Bool vanillaMainMenu = bind(new Setting.Bool(Slot.game(GameOptions.VANILLA_MAIN_MENU), GameOptions.VANILLA_MAIN_MENU));
+	/** Minecraft's own pause menu instead of Flint's pause screen (the pause screen's switch sets the same value), as on every line. */
+	public final Setting.Bool vanillaPause = bind(new Setting.Bool(Slot.game(GameOptions.VANILLA_PAUSE), GameOptions.VANILLA_PAUSE));
+	/** The Flint logo at the bottom right of Minecraft's own screens ({@code Watermark189}), as on every line. */
+	public final Setting.Bool watermark = bind(new Setting.Bool(Slot.game(GameOptions.WATERMARK), GameOptions.WATERMARK));
 	/** The pause menu's Disconnect asks first on a server ({@code mixin.GameMenuScreenMixin}), as on every line. */
 	public final Setting.Bool leaveConfirm = bind(new Setting.Bool(Slot.game(GameOptions.LEAVE_CONFIRM), GameOptions.LEAVE_CONFIRM));
 	/** Smooth screen sharing (perf/GpuPriority): the same switch as on every line. */
 	public final Setting.Bool smoothSharing = bind(new Setting.Bool(Slot.game(GameOptions.SMOOTH_SHARING), GameOptions.SMOOTH_SHARING));
 	/** Borderless fullscreen (BorderlessWindow189): the same switch as on every line. */
 	public final Setting.Bool borderlessFullscreen = bind(new Setting.Bool(Slot.game(GameOptions.BORDERLESS_FULLSCREEN), GameOptions.BORDERLESS_FULLSCREEN));
+
+	/** Friends' cards in game (FriendNotices189): messages (off by default) and requests/online, the same switches as on every line. */
+	public final Setting.Bool messageNotices = bind(new Setting.Bool(Slot.game(GameOptions.FRIEND_MESSAGE_NOTICES), GameOptions.FRIEND_MESSAGE_NOTICES));
+	public final Setting.Bool friendNotices = bind(new Setting.Bool(Slot.game(GameOptions.FRIEND_NOTICES), GameOptions.FRIEND_NOTICES));
 
 	General() {
 		super("general", "hud_editor", "Settings", "Flint's keys and how large its menu is");

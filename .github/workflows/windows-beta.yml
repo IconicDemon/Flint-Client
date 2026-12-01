@@ -47,6 +47,9 @@ jobs:
 
       - name: Release build (runtime jar + NSIS installer)
         working-directory: app
+        env:
+          # The launch-signing key (build.rs refuses a release build without it).
+          FLINT_ATTEST_SK: ${{ secrets.FLINT_ATTEST_SK }}
         run: npm run release
 
       - name: Keep the installer

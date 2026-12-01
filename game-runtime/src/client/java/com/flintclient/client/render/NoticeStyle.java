@@ -23,9 +23,19 @@ public final class NoticeStyle {
 	public static int ACCENT = Palette.ACCENT_TEXT;
 	/** The pill: near-black, about half see-through (cream at 92% on a light theme). */
 	public static int FILL = 0x9E0C0C0E;
+	/**
+	 * Flint Friends' card ({@link NoticeCard}): near-black at 94% with a faint light hairline and a soft shadow (cream with a
+	 * faint dark one on a light theme); {@code CARD_SOLID} is its colour fully opaque (the ring around the kind's dot).
+	 */
+	public static int CARD_FILL = 0xF0131316;
+	public static int CARD_EDGE = 0x22FFFFFF;
+	public static int CARD_SHADOW = 0x50000000;
+	public static int CARD_SOLID = 0xFF131316;
 
 	static {
 		Palette.follow(NoticeStyle::followTheme);
+		// The theme may already be set (the launch theme is applied before the first notice loads this class).
+		followTheme();
 	}
 
 	private NoticeStyle() {
@@ -37,6 +47,10 @@ public final class NoticeStyle {
 		TEXT = light ? 0xFF2A211C : 0xFFFFFFFF;
 		SECONDARY = light ? 0xFF6E5E52 : 0xFFB4B4B4;
 		FILL = light ? 0xEBFBF6EE : 0x9E0C0C0E;
+		CARD_FILL = light ? 0xF7FBF6EE : 0xF0131316;
+		CARD_EDGE = light ? 0x1F2A211C : 0x22FFFFFF;
+		CARD_SHADOW = light ? 0x26000000 : 0x50000000;
+		CARD_SOLID = light ? 0xFFFBF6EE : 0xFF131316;
 	}
 
 	/**

@@ -188,13 +188,13 @@ final class MusicPlayerView extends ModuleView {
 			now.update(nowNanos, state.bool(MusicPlayer.MUSIC_ONLY));
 			NowPlaying.Status status = now.status();
 			if (status == NowPlaying.Status.TRACK) {
-				show = mode != HUD || !(state.bool(MusicPlayer.HIDE_PAUSED) && !now.playing());
+				show = mode != HUD || MusicPlayer.shown(state, true, now.playing());
 				if (show) {
 					showTrack(now.title(), now.artist(), now.app(), now.playing(), now.positionMs(nowNanos), now.durationMs(), now.canPrevious(),
 						now.canToggle(), now.canNext(), now.canSeek());
 				}
 			} else {
-				show = mode != HUD || !state.bool(MusicPlayer.HIDE_IDLE) && status != NowPlaying.Status.LOADING;
+				show = mode != HUD || MusicPlayer.shown(state, false, false) && status != NowPlaying.Status.LOADING;
 				if (show) {
 					showMessage(status, now.reason());
 				}
@@ -217,6 +217,365 @@ final class MusicPlayerView extends ModuleView {
 		// The bar runs on with the song; after a jump (a seek, a new song) it glides to the new place instead of snapping.
 		float played = lengthMs > 0 ? Math.clamp(positionMs / (float) lengthMs, 0, 1) : 0;
 		shownPlayed = !live || shownPlayed < 0 ? played : approach(shownPlayed, played, dt, BAR_GLIDES[motion]);
+		stepIsland(state, nowNanos, dt);
+	}
+
+	// ---------- island themes (from the owner's Spotify Island mod: its sizes in GUI units, its colours and its springs) ----------
+
+	/** Per island theme (Dynamic Island, Liquid Glass, Tinted Glass, Graphite): fill top and bottom, rim top and bottom, artist, time, bar track, bar fill, cover tile. */
+	static final int[][] ISLAND_COLORS = {
+		{0xFF000000, 0xFF000000, 0x00000000, 0x00000000, 0xFF98989F, 0xFF6E6E73, 0x3AFFFFFF, 0xFFE5E5EA, 0xFF2C2C2E},
+		{0x4A16161A, 0x6E0A0A0C, 0x99FFFFFF, 0x24FFFFFF, 0xFFDADAE0, 0xFFB4B4BC, 0x45FFFFFF, 0xFFFFFFFF, 0x40FFFFFF},
+		{0x5216161A, 0x7A0A0A0C, 0x99FFFFFF, 0x24FFFFFF, 0xFFE2E2E8, 0xFFBDBDC5, 0x45FFFFFF, 0xFFFFFFFF, 0x40FFFFFF},
+		{0xF2232326, 0xF2161618, 0x2EFFFFFF, 0x14FFFFFF, 0xFF98989F, 0xFF76767C, 0x3AFFFFFF, 0xFFE5E5EA, 0xFF3A3A3C}};
+	/** Per island theme: how far the fill takes the cover's colour, the glass sheen's strength, the shadow's strength. */
+	static final float[][] ISLAND_LIGHT = {{0, 0, 0}, {0, 0.2F, 0.1F}, {0.5F, 0.18F, 0.1F}, {0, 0.05F, 0.14F}};
+	/** Per island theme: whether text has a shadow (the glass ones, so it reads over a bright world). */
+	static final boolean[] ISLAND_TEXT_SHADOW = {false, true, true, false};
+	/** Sizes in GUI units at the HUD's 1x: tiny (cover and bars), open (the full player), and a message pill. */
+	static final float TINY_W = 104;
+	static final float TINY_H = 24;
+	static final float OPEN_W = 210;
+	static final float MESSAGE_W = 150;
+	private static final float SPRING_K = 300;
+	private static final float SPRING_DAMP = 25;
+	/** A press of a button or key opens an Auto island for this long. */
+	private static final long PRESS_OPEN = 2_000_000_000L;
+	private static final int BAR_COUNT = 5;
+
+	private boolean island;
+	private int islandTheme;
+	/** The island's size (units) and how open it is (0 tiny, 1 open), as springs: value and velocity. */
+	private final float[] islandW = {TINY_W, 0};
+	private final float[] islandH = {TINY_H, 0};
+	private final float[] islandOpen = {0, 0};
+	private boolean islandSettled;
+	private long openUntil = Long.MIN_VALUE / 2;
+	private @Nullable String openedFor;
+	private int openedLook = -1;
+	private long pressSeen = Long.MIN_VALUE;
+	private final float[] barLevels = new float[BAR_COUNT];
+	private float barClock;
+	private final char[] remaining = new char[HudFormat.CHARS];
+	private static final HudText MINUS = new HudText("-");
+	private int remainingLength;
+	private boolean islandProgress;
+	private boolean islandButtons;
+
+	/** The island's open-or-tiny target and its springs, once a frame (snapped where there is no motion). */
+	private void stepIsland(ModuleState state, long now, float dt) {
+		island = MusicPlayer.island(state);
+		if (!island) {
+			islandSettled = false;
+			return;
+		}
+		islandTheme = Math.clamp(state.option(MusicPlayer.THEME) - 1, 0, ISLAND_COLORS.length - 1);
+		int size = state.option(MusicPlayer.ISLAND);
+		boolean open;
+		if (!track) {
+			open = false;
+		} else if (size == MusicPlayer.ISLAND_OPEN) {
+			open = true;
+		} else if (size == MusicPlayer.ISLAND_TINY) {
+			open = false;
+		} else if (mode != HUD) {
+			// The settings preview and the editor's outline show the open player, the island's full size.
+			open = true;
+		} else {
+			// A new song, or the theme or size just chosen (so a change shows the whole player first), opens it for a while.
+			int look = state.option(MusicPlayer.THEME) * 8 + size;
+			if (!title.text(HudThemeId.FLINT).equals(openedFor) || look != openedLook) {
+				openedFor = title.text(HudThemeId.FLINT);
+				openedLook = look;
+				openUntil = now + state.integer(MusicPlayer.OPEN_FOR) * 1_000_000_000L;
+			}
+			NowPlaying np = NowPlaying.get();
+			if (np.lastAction() != null && np.lastActionAt() != pressSeen) {
+				pressSeen = np.lastActionAt();
+				if (now - pressSeen < PRESS_OPEN) {
+					openUntil = Math.max(openUntil, now + PRESS_OPEN);
+				}
+			}
+			// With chat open its buttons and bar take clicks: it stays open while the pointer can reach them.
+			open = now < openUntil || now - pointerAt < POINTER_FRESH;
+		}
+		// An island is always the whole player (Spotify Island's): the times and bar row and the buttons whenever a song is loaded.
+		islandProgress = track;
+		islandButtons = track;
+		float tw = !track ? MESSAGE_W : open ? OPEN_W : TINY_W;
+		float th = open ? openHeight(islandProgress, islandButtons) : TINY_H;
+		boolean snap = !islandSettled || motion == MusicPlayer.MOTION_OFF || mode == PLACEHOLDER;
+		islandSettled = true;
+		spring(islandW, tw, dt, snap);
+		spring(islandH, th, dt, snap);
+		spring(islandOpen, open ? 1 : 0, dt, snap);
+		// The equalizer: five bars on two waves while a song plays, settling flat when it stops.
+		barClock += dt;
+		boolean moving = track && playing && mode != PLACEHOLDER;
+		for (int i = 0; i < BAR_COUNT; i++) {
+			float target = 0;
+			if (moving) {
+				float t = barClock * (5.2F + i * 0.9F) + i * 1.7F;
+				float wave = 0.5F + 0.5F * (float) Math.sin(t) * (float) Math.cos(barClock * 2.3F + i);
+				target = 0.28F + 0.72F * Math.abs(wave);
+			}
+			float k = 1 - (float) Math.exp(-dt * (moving ? 18 : 8));
+			barLevels[i] += (target - barLevels[i]) * k;
+		}
+	}
+
+	/** The open island's height in units: the cover row, then the time row and the buttons' row where they show. */
+	static float openHeight(boolean progressRow, boolean buttons) {
+		float last = 54;
+		if (progressRow) {
+			last = 67;
+		}
+		if (buttons) {
+			last = progressRow ? 88 : 75;
+		}
+		return progressRow || buttons ? last + 18 : 68;
+	}
+
+	/** A spring (Spotify Island's: stiffness 300, damping 25, stepped at 240 Hz) moved towards {@code target} over {@code dt}. */
+	static void spring(float[] s, float target, float dt, boolean snap) {
+		if (snap) {
+			s[0] = target;
+			s[1] = 0;
+			return;
+		}
+		for (float left = Math.min(dt, 0.1F); left > 0; left -= 1 / 240.0F) {
+			float h = Math.min(left, 1 / 240.0F);
+			float accel = -SPRING_K * (s[0] - target) - SPRING_DAMP * s[1];
+			s[1] += accel * h;
+			s[0] += s[1] * h;
+		}
+		if (Math.abs(s[0] - target) < 1.0E-3F && Math.abs(s[1]) < 0.01F) {
+			s[0] = target;
+			s[1] = 0;
+		}
+	}
+
+	@Override
+	boolean panelled() {
+		return !island;
+	}
+
+	private static float lerp(float a, float b, float t) {
+		return a + (b - a) * t;
+	}
+
+	/** A rounded box running from {@code top} to {@code bottom} (one colour while the pen records the miniature). */
+	private static void gradientBox(HudPen p, int x, int y, int w, int h, int r, int top, int bottom) {
+		if (w <= 0 || h <= 0) {
+			return;
+		}
+		if (p.recording() || top == bottom) {
+			p.box(x, y, w, h, r, top);
+		} else {
+			p.canvas().roundGradient(x, y, w, h, Math.min(r, Math.min(w, h) / 2), top, bottom);
+		}
+	}
+
+	private void measureIsland(HudPen p) {
+		HudStyle s = p.s;
+		width = Math.max(1, Math.round(islandW[0] * s.u));
+		height = Math.max(1, Math.round(islandH[0] * s.u));
+		if (mode == HUD) {
+			NowPlaying.get().wantArt(Math.round(40 * s.u));
+		}
+	}
+
+	/** The island: its glass (shadow, fill, sheen, rim), the cover and equalizer, and when open the song, times, bar and buttons. */
+	private void drawIsland(HudPen p, ModuleState state, int x, int y) {
+		HudStyle s = p.s;
+		float u = s.u;
+		int[] col = ISLAND_COLORS[islandTheme];
+		float[] light = ISLAND_LIGHT[islandTheme];
+		boolean shadowText = ISLAND_TEXT_SHADOW[islandTheme];
+		int w = width;
+		int h = height;
+		float e = Math.clamp(islandOpen[0], 0, 1);
+		int radius = Math.round(Math.min(h / 2.0F, lerp(h / 2.0F, 28 * u, e)));
+		int accentChoice = state.option(MusicPlayer.ACCENT);
+		int cover = artAccent(0xFFE5E5EA);
+		// The island's own colours are the cover's (as Spotify Island's); Custom picks one.
+		int accent = accentChoice == MusicPlayer.ACCENT_CUSTOM ? 0xFF000000 | state.rgb(MusicPlayer.PROGRESS_COLOR) : cover;
+		boolean custom = state.option(MusicPlayer.TEXT) == MusicPlayer.TEXT_CUSTOM;
+
+		// Shadow: soft rings of black spreading out and a little down.
+		if (light[2] > 0 && !p.recording()) {
+			int layers = Math.max(1, Math.min(8, Math.round(6 * u)));
+			float spread = 6 * u / layers;
+			int a = Math.max(1, Math.round(255 * light[2] / layers));
+			for (int k = layers; k >= 1; k--) {
+				int d = Math.round(k * spread);
+				p.box(x - d, y - d + Math.round(spread * 0.9F), w + 2 * d, h + 2 * d, radius + d, a << 24);
+			}
+		}
+		int fillTop = col[0];
+		int fillBottom = col[1];
+		if (light[0] > 0) {
+			int tint = Palette.lerp(accent, 0xFF000000, 0.45F);
+			fillTop = Palette.lerp(fillTop, fillTop & 0xFF000000 | tint & 0xFFFFFF, light[0]);
+			fillBottom = Palette.lerp(fillBottom, fillBottom & 0xFF000000 | tint & 0xFFFFFF, light[0]);
+		}
+		gradientBox(p, x, y, w, h, radius, fillTop, fillBottom);
+		if (light[1] > 0) {
+			int sheen = Math.round(255 * light[1]) << 24 | 0xFFFFFF;
+			gradientBox(p, x, y, w, Math.round(h * 0.55F), radius, sheen, 0x00FFFFFF);
+		}
+		if ((col[2] | col[3]) >>> 24 != 0 && !p.recording()) {
+			int rim = Math.max(1, Math.round(u * 0.5F));
+			int half = y + h / 2;
+			p.clip(x - 1, y - 1, x + w + 1, half);
+			p.ring(x, y, w, h, radius, rim, col[2]);
+			p.unclip();
+			p.clip(x - 1, half, x + w + 1, y + h + 1);
+			p.ring(x, y, w, h, radius, rim, col[3]);
+			p.unclip();
+		}
+
+		boolean hud = mode == HUD && !p.recording();
+		boolean pointing = hud && frameNanos - pointerAt < POINTER_FRESH;
+		float k = 1.0F / Math.max(1, s.unitPx);
+		if (hud) {
+			hitShown[PREVIOUS] = false;
+			hitShown[TOGGLE] = false;
+			hitShown[NEXT] = false;
+			hitShown[BAR] = false;
+			drawnAt = frameNanos;
+		}
+		p.clip(x, y, x + w, y + h);
+		try {
+			int titleColor = Palette.withAlpha(custom ? 0xFF000000 | state.rgb(MusicPlayer.TITLE_COLOR) : 0xFFFFFFFF, dim * songIn());
+			int artistColor = Palette.withAlpha(custom ? 0xFF000000 | state.rgb(MusicPlayer.ARTIST_COLOR) : col[4], dim * songIn());
+			int timeColor = Palette.withAlpha(custom ? 0xFF000000 | state.rgb(MusicPlayer.TIME_COLOR) : col[5], dim);
+			float artSize = lerp(16, 40, e) * u;
+			float artX = x + lerp(4, 14, e) * u;
+			float artY = lerp(y + (h - artSize) / 2, y + 14 * u, e);
+			int art = Math.round(artSize);
+			drawArt(p, Math.round(artX), Math.round(artY), art, Palette.withAlpha(col[4], dim));
+			boolean bars = track && state.bool(MusicPlayer.EQUALIZER);
+			float barsW = lerp(13, 17, e) * u;
+			float barsH = lerp(10, 13, e) * u;
+			float barsX = x + w - lerp(9, 14, e) * u - barsW;
+			float midY = artY + artSize / 2;
+			if (bars) {
+				drawBars(p, barsX, midY, barsW, barsH, accent);
+			}
+			if (!track) {
+				// Nothing playing (or why it can't): the head line beside the note, in the tiny pill.
+				int tx = Math.round(artX + artSize + 7 * u);
+				p.text(title, HudFaces.VALUE, tx, p.baseline(Math.round(midY - s.lineH / 2.0F)), artistColor, Math.max(1, x + w - tx - Math.round(9 * u)),
+					shadowText);
+				return;
+			}
+			float content = ease((e - 0.55F) / 0.45F);
+			if (content <= 0.01F) {
+				return;
+			}
+			int fade = Math.round(content * 255);
+			int tx = Math.round(artX + artSize + 9 * u);
+			int textMax = Math.max(1, Math.round((bars ? barsX - 8 * u : x + w - 14 * u) - tx));
+			int titleTop = Math.round(artY + artSize * 0.3F - s.lineH / 2.0F);
+			drawTitle(p, state, tx, titleTop, textMax, Palette.withAlpha(titleColor, content));
+			drawArtist(p, state, tx, Math.round(artY + artSize * 0.72F - s.lineH / 2.0F), textMax, Palette.withAlpha(artistColor, content));
+			float rowY = y + 67 * u;
+			if (islandProgress) {
+				boolean times = true;
+				int left = Math.round(x + 14 * u);
+				int right = Math.round(x + w - 14 * u);
+				int barL = left;
+				int barR = right;
+				int timeTop = Math.round(rowY - s.lineH / 2.0F);
+				int tc = Palette.withAlpha(timeColor, content);
+				if (times) {
+					int labelW = p.width(elapsed, elapsedLength, HudFaces.VALUE);
+					// "-2:27": the minus as text, right against the digits (a digit cell would leave a gap after it).
+					int dashW = p.width(MINUS, HudFaces.VALUE);
+					int remW = lengthMs > 0 ? dashW + p.width(remaining, remainingLength, HudFaces.VALUE) : 0;
+					int slot = Math.max(labelW, remW);
+					p.digits(elapsed, elapsedLength, HudFaces.VALUE, left, p.baseline(timeTop), tc);
+					if (lengthMs > 0) {
+						p.text(MINUS, HudFaces.VALUE, right - remW, p.baseline(timeTop), tc);
+						p.digits(remaining, remainingLength, HudFaces.VALUE, right - remW + dashW, p.baseline(timeTop), tc);
+					}
+					barL = left + slot + Math.round(7 * u);
+					barR = right - slot - Math.round(7 * u);
+				}
+				if (barR > barL) {
+					int barH = Math.max(2, Math.round(3 * u));
+					int by = Math.round(rowY - barH / 2.0F);
+					int fill = accentChoice == MusicPlayer.ACCENT_STYLE ? col[7] : accent;
+					p.box(barL, by, barR - barL, barH, barH / 2, Palette.withAlpha(col[6], content * dim));
+					float played = lengthMs <= 0 ? 0 : Math.clamp(mode == HUD || mode == PREVIEW ? shownPlayed : positionMs / (float) lengthMs, 0, 1);
+					int pw = Math.round((barR - barL) * played);
+					if (pw >= 1) {
+						p.box(barL, by, Math.max(pw, barH), barH, barH / 2, Palette.withAlpha(fill, content * dim));
+					}
+					if (hud && canSeek) {
+						int pad = Math.max(2, Math.round(4 * u));
+						hit(BAR, barL * k, (by - pad) * k, (barR - barL) * k, (barH + 2 * pad) * k);
+					}
+				}
+				rowY = y + 88 * u;
+			} else {
+				rowY = y + 75 * u;
+			}
+			if (islandButtons) {
+				int buttonColor = Palette.withAlpha(custom ? 0xFF000000 | state.rgb(MusicPlayer.TITLE_COLOR) : 0xFFFFFFFF, dim * content);
+				drawIslandButtons(p, x + w / 2.0F, rowY, u, buttonColor, accent, hud, pointing, k, fade);
+			}
+		} finally {
+			p.unclip();
+		}
+	}
+
+	/** Five rounded bars, lighter on the left, in {@code accent}, around {@code centerY}. */
+	private void drawBars(HudPen p, float x, float centerY, float w, float h, int accent) {
+		float barW = w / 7.6F;
+		float gap = barW * 0.65F;
+		int light = Palette.lerp(accent, 0xFFFFFFFF, 0.45F);
+		int bw = Math.max(1, Math.round(barW));
+		for (int i = 0; i < BAR_COUNT; i++) {
+			float bh = Math.max(barW, barLevels[i] * h);
+			int color = Palette.withAlpha(Palette.lerp(light, accent, i / 4.0F), dim);
+			p.box(Math.round(x + i * (barW + gap)), Math.round(centerY - bh / 2), bw, Math.max(1, Math.round(bh)), bw / 2, color);
+		}
+	}
+
+	/** Previous, play/pause and next centred on {@code cx}, 38 units apart, with Spotify Island's press halo. */
+	private void drawIslandButtons(HudPen p, float cx, float cy, float u, int color, int lit, boolean hud, boolean pointing, float k, int fade) {
+		NowPlaying.Action pressed = mode == HUD || mode == PREVIEW ? NowPlaying.get().lastAction() : null;
+		long sincePress = pressed == null ? Long.MAX_VALUE : frameNanos - NowPlaying.get().lastActionAt();
+		float pulse = sincePress < 285_000_000L ? 1 - sincePress / 285_000_000F : 0;
+		boolean step = glowFrame != frameNanos;
+		glowFrame = frameNanos;
+		for (int i = PREVIOUS; i <= NEXT; i++) {
+			boolean enabled = i == PREVIOUS ? canPrevious : i == NEXT ? canNext : canToggle;
+			float bx = cx + (i - 1) * 38 * u;
+			float hr = 13 * u;
+			boolean hover = pointing && enabled && pointerX >= (bx - hr) * k && pointerX < (bx + hr) * k && pointerY >= (cy - hr) * k
+				&& pointerY < (cy + hr) * k;
+			if (step) {
+				glow[i] = approach(glow[i], hover ? 1 : 0, frameDt, HOVERS[motion]);
+			}
+			NowPlaying.Action mine = i == PREVIOUS ? NowPlaying.Action.PREVIOUS : i == NEXT ? NowPlaying.Action.NEXT : NowPlaying.Action.TOGGLE;
+			float press = pressed == mine ? pulse : 0;
+			float halo = Math.max(press, glow[i] * 0.6F);
+			if (halo > 0.01F) {
+				int r = Math.round(hr);
+				p.box(Math.round(bx - hr), Math.round(cy - hr), 2 * r, 2 * r, r, Palette.withAlpha(0x30FFFFFF, halo * fade / 255.0F * dim));
+			}
+			float size = (i == TOGGLE ? 12 : 9) * u * (1 - 0.18F * press);
+			int g = Math.max(4, Math.round(size));
+			int glyph = i == PREVIOUS ? GLYPH_PREVIOUS : i == NEXT ? GLYPH_NEXT : playing ? GLYPH_PAUSE : GLYPH_PLAY;
+			int ink = !enabled ? Palette.withAlpha(color, 0.3F) : Palette.lerp(color, Palette.withAlpha(lit, (color >>> 24) / 255.0F), glow[i]);
+			p.glyph(glyph, Math.round(bx - g / 2.0F), Math.round(cy - g / 2.0F), g, ink);
+			if (hud) {
+				hit(i, (bx - hr) * k, (cy - hr) * k, 2 * hr * k, 2 * hr * k);
+			}
+		}
 	}
 
 	/** {@code value} moved towards {@code target} as an exponential ease with time constant {@code tau} seconds (0: at once). */
@@ -296,6 +655,7 @@ final class MusicPlayerView extends ModuleView {
 			n = HudFormat.songTime(length, times, n);
 		}
 		timesLength = n;
+		remainingLength = HudFormat.songTime(Math.max(0, length - position), remaining, 0);
 	}
 
 	@Override
@@ -304,14 +664,34 @@ final class MusicPlayerView extends ModuleView {
 		return motion == MusicPlayer.MOTION_CALM ? ease(alpha) : alpha;
 	}
 
+	/** The player's text is in Flint's font setting (the Flint app's Font), as the whole HUD's: see {@link HudFaces#UI}. */
 	@Override
 	void measure(HudPen p, ModuleState state) {
+		measureView(p, state);
+	}
+
+	@Override
+	void draw(HudPen p, ModuleState state, int x, int y) {
+		drawView(p, state, x, y);
+	}
+
+	private void measureView(HudPen p, ModuleState state) {
 		if (!visible) {
 			width = 0;
 			height = 0;
 			return;
 		}
+		if (island) {
+			measureIsland(p);
+			return;
+		}
 		HudStyle s = p.s;
+		// Its own corners when chosen (the renderer draws the panel after this measure, with this radius; the style resolves
+		// its own again whenever the look changes).
+		int corners = state.integer(MusicPlayer.CORNER_RADIUS);
+		if (corners >= 0) {
+			s.radius = s.px(corners);
+		}
 		width = s.px(state.integer(MusicPlayer.WIDTH));
 		boolean art = state.bool(MusicPlayer.ALBUM_ART);
 		secondRow = !track || state.bool(MusicPlayer.ARTIST) && !artist.blank(s.theme) || state.bool(MusicPlayer.APP) && !app.blank(s.theme);
@@ -336,7 +716,7 @@ final class MusicPlayerView extends ModuleView {
 		height = contentH + (bar ? barGap + barH : 0);
 		if (mode == HUD) {
 			// "Album art" colours need the picture even when it isn't shown: a small one is enough to take its colour from.
-			boolean artColors = state.option(MusicPlayer.COLORS) == MusicPlayer.ART_COLORS;
+			boolean artColors = state.option(MusicPlayer.ACCENT) == MusicPlayer.ACCENT_ART;
 			NowPlaying.get().wantArt(artPx > 0 ? artPx : artColors ? s.px(16) : 0);
 		}
 	}
@@ -353,12 +733,13 @@ final class MusicPlayerView extends ModuleView {
 	 * width or the style changed.
 	 */
 	private void wrap(HudPen p, int maxW) {
-		if (message.equals(wrappedMessage) && maxW == wrappedWidth && p.s.theme.ordinal() == wrappedTheme) {
+		int look = p.s.theme.ordinal() * 1000 + (com.flintclient.client.render.UiFont.version() & 0xFF);
+		if (message.equals(wrappedMessage) && maxW == wrappedWidth && look == wrappedTheme) {
 			return;
 		}
 		wrappedMessage = message;
 		wrappedWidth = maxW;
-		wrappedTheme = p.s.theme.ordinal();
+		wrappedTheme = look;
 		messageLine1.set(message);
 		messageLine2.set("");
 		if (p.width(messageLine1, HudFaces.VALUE) <= maxW) {
@@ -375,16 +756,19 @@ final class MusicPlayerView extends ModuleView {
 		messageLine1.set(message);
 	}
 
-	@Override
-	void draw(HudPen p, ModuleState state, int x, int y) {
+	private void drawView(HudPen p, ModuleState state, int x, int y) {
+		if (island) {
+			drawIsland(p, state, x, y);
+			return;
+		}
 		HudStyle s = p.s;
-		int colors = state.option(MusicPlayer.COLORS);
-		boolean custom = colors == MusicPlayer.CUSTOM_COLORS;
+		int accent = state.option(MusicPlayer.ACCENT);
+		boolean custom = state.option(MusicPlayer.TEXT) == MusicPlayer.TEXT_CUSTOM;
 		int titleColor = custom ? 0xFF000000 | state.rgb(MusicPlayer.TITLE_COLOR) : s.text;
 		int artistColor = custom ? 0xFF000000 | state.rgb(MusicPlayer.ARTIST_COLOR) : s.muted;
 		int timeColor = custom ? 0xFF000000 | state.rgb(MusicPlayer.TIME_COLOR) : s.muted;
-		int barColor = custom ? 0xFF000000 | state.rgb(MusicPlayer.PROGRESS_COLOR)
-			: colors == MusicPlayer.ART_COLORS ? artAccent(s.accent) : s.accent;
+		int barColor = accent == MusicPlayer.ACCENT_CUSTOM ? 0xFF000000 | state.rgb(MusicPlayer.PROGRESS_COLOR)
+			: accent == MusicPlayer.ACCENT_ART ? artAccent(s.accent) : s.accent;
 		// Paused, the content softens; a new song's name and artist fade in.
 		float textIn = dim * songIn();
 		titleColor = Palette.withAlpha(titleColor, textIn);
@@ -600,7 +984,7 @@ final class MusicPlayerView extends ModuleView {
 		int baseline = p.baseline(top);
 		int w = p.width(title, HudFaces.VALUE);
 		if (w <= maxW || !track || mode == PLACEHOLDER || !state.bool(MusicPlayer.SCROLL) || motion == MusicPlayer.MOTION_OFF || p.recording()) {
-			p.text(title, HudFaces.VALUE, x, baseline, color, maxW);
+			titleText(p, x, baseline, color, maxW);
 			return;
 		}
 		float speed = Math.max(1, MARQUEE_SPEEDS[motion] * s.u);
@@ -632,12 +1016,21 @@ final class MusicPlayerView extends ModuleView {
 		int pad = s.px(2);
 		p.clip(x, top - pad, x + maxW, top + s.lineH + pad);
 		try {
-			p.text(title, HudFaces.VALUE, x - offset, baseline, color);
+			titleText(p, x - offset, baseline, color, Integer.MAX_VALUE);
 			if (offset > 0) {
-				p.text(title, HudFaces.VALUE, x - offset + travel, baseline, color);
+				titleText(p, x - offset + travel, baseline, color, Integer.MAX_VALUE);
 			}
 		} finally {
 			p.unclip();
+		}
+	}
+
+	/** The song's name: in the HUD style's shadow on the card, in the island theme's own (glass: a shadow) on an island. */
+	private void titleText(HudPen p, int x, int baseline, int color, int maxW) {
+		if (island) {
+			p.text(title, HudFaces.VALUE, x, baseline, color, maxW, ISLAND_TEXT_SHADOW[islandTheme]);
+		} else {
+			p.text(title, HudFaces.VALUE, x, baseline, color, maxW);
 		}
 	}
 
@@ -677,7 +1070,7 @@ final class MusicPlayerView extends ModuleView {
 	/** The artist, and the app after it in a softer shade; a long artist gives way to the app's name, never the other way. */
 	private void drawArtist(HudPen p, ModuleState state, int x, int top, int maxW, int color) {
 		int baseline = p.baseline(top);
-		boolean showArtist = !track || state.bool(MusicPlayer.ARTIST);
+		boolean showArtist = !track || island || state.bool(MusicPlayer.ARTIST);
 		boolean showApp = track && state.bool(MusicPlayer.APP) && !app.blank(p.s.theme);
 		int appW = showApp ? p.width(app, HudFaces.VALUE) + 2 * p.s.space + p.width(DOT, HudFaces.VALUE) : 0;
 		if (showApp && showArtist && !artist.blank(p.s.theme) && maxW - appW < p.s.px(24)) {

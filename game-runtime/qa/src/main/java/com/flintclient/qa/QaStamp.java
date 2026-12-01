@@ -57,6 +57,7 @@ public final class QaStamp {
 	}
 
 	public static void beforePresent() {
+		QaFrames.presenting();
 		if (on) {
 			before = System.nanoTime();
 		}

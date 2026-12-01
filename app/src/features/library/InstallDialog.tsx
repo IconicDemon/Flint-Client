@@ -45,6 +45,21 @@ export const PERFORMANCE_PRESET: InstallTarget = {
   presetJob: "library.preset.performance.installing",
 };
 
+/** Minecraft 1.8.9's set (Fabric from Ornithe, so Ornithe builds only): content.rs PERFORMANCE_SET_189. */
+export const PERFORMANCE_PRESET_189: InstallTarget = {
+  ...PERFORMANCE_PRESET,
+  get title() {
+    return t("library.preset.performance.title");
+  },
+  preset: [
+    { project: "ksyxis", reason: "library.preset.performance.ksyxis" },
+    { project: "legacydynamicfps", reason: "library.preset.performance.dynamicFps" },
+  ],
+};
+
+/** Flint's performance set for a Minecraft version. */
+export const performancePreset = (gameVersion: string): InstallTarget => (gameVersion === "1.8.9" ? PERFORMANCE_PRESET_189 : PERFORMANCE_PRESET);
+
 /** Each kind's name, in the interface language when read (`KIND_LABEL[kind]` while rendering). */
 export const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
   get modpack() {
@@ -161,7 +176,7 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
   const [enableLive, setEnableLive] = useState(false);
   const isPack = target?.kind === "modpack";
   const needsFabric = !!target && (target.kind === "mod" || target.kind === "shader") && profile?.loader !== "fabric";
-  // A pack for the running game's profile goes into the game at once (lib/livePacks.ts); mods need a restart.
+  // A pack for the running game's profile goes into the game at once (lib/livePacks.ts); a mod applies at its next start.
   const livePackTarget = running && !!target && !target.preset && (target.kind === "resourcepack" || target.kind === "shader" || target.kind === "datapack");
 
   useEffect(() => {
@@ -194,7 +209,10 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
     return () => {
       live = false;
     };
-  }, [target, profile, isPack, needsFabric]);
+    // Keyed on what the plan depends on, not the profile object: any game reaching "ready"/"running" reloads the profile
+    // list (new objects), which re-planned and wiped the optional mods and world the player had ticked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, profile?.id, profile?.gameVersion, profile?.loader, isPack, needsFabric]);
 
   // A set's own picks carry its reason for each ("Faster chunk rendering"), in the interface language.
   const items = useMemo(() => {
@@ -255,10 +273,12 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
   };
 
   const nothing = !!plan && chosen.length === 0;
-  const canInstall = isPack ? true : !!plan && !blocked && !nothing && inGame.state !== "blocked" && (target?.kind !== "datapack" || !!world);
+  const canInstall = isPack ? true : !!plan && !blocked && !nothing && (target?.kind !== "datapack" || !!world);
   // The game is running and this goes into it now: the note says so instead of where to turn it on in Minecraft. A game
   // without Flint's runtime (vanilla, or the in-game menu switched off) lists it but turns nothing on by itself.
-  const showLive = livePackTarget && inGame.state !== "blocked";
+  const showLive = livePackTarget;
+  // Mods in this install while the game runs: they go into the profile now and apply the next time it starts.
+  const nextStart = inGame.state === "live" ? inGame.nextStart : null;
   const gameApplies = plan?.gameApplies !== false;
 
   return (
@@ -314,7 +334,7 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
                 </Checkbox>
               )}
             </div>
-          ) : (
+          ) : nextStart && target.kind === "mod" ? null : (
             <p className="install-note">
               <Icon name="info" size={15} />
               {placementNote(target.kind)}
@@ -341,11 +361,13 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
             </div>
           ) : (
             <>
-              {inGame.state === "blocked" && (
-                <p className="install-warn">
-                  <Icon name="alert" size={15} />
-                  {t(inGame.reason === "iris" ? "library.install.runningIris" : "library.install.runningMods")}
-                </p>
+              {nextStart && (
+                <div className="install-live">
+                  <p>
+                    <span className="install-live-dot" aria-hidden />
+                    {t(nextStart === "iris" ? "library.install.nextStartIris" : "library.install.nextStartMods")}
+                  </p>
+                </div>
               )}
               {target.preset && (
                 <p className="install-note">

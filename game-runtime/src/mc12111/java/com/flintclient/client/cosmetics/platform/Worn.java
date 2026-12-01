@@ -34,6 +34,9 @@ public final class Worn {
 	boolean holdingShield;
 	/** The wings worn ask to hide the cape. */
 	boolean hidesCape;
+	/** Something on the head (a helmet, a pumpkin, a skull), and an elytra on: the headwear and the wings give way to them. */
+	boolean helmet;
+	boolean elytra;
 	/** Your emote playing now (null: none), and how far into it. */
 	CosmeticAnimation.@Nullable Clip emote;
 	double emoteSeconds;
@@ -61,7 +64,7 @@ public final class Worn {
 		Instance(Loaded<Texture> loaded) {
 			this.loaded = loaded;
 			CosmeticModel model = loaded.model;
-			this.pose = model == null ? null : new ModelPose(model, loaded.animation);
+			this.pose = model == null ? null : ModelPose.worn(model, loaded.animation, loaded.item.kind());
 			this.animated = pose != null && pose.animated();
 			Texture texture = loaded.texture;
 			Identifier id = texture == null ? Mc263Cosmetics.MISSING : texture.id();

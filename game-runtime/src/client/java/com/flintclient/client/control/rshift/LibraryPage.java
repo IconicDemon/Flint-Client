@@ -45,8 +45,10 @@ import org.jspecify.annotations.Nullable;
  * game's profile, and Your mods, what the profile has. Everything goes through the Flint app (the launcher's own search,
  * installs and removals, {@link LibraryLink}); the page only draws and asks, off the render thread. Each result has its
  * picture, name, author, downloads and short description, and Install, or Installed with Uninstall. A resource pack or
- * shader pack is installed without being turned on (its button opens Minecraft's or Iris' screen to turn it on); a mod works
- * once the Library closes ({@code InstantSwap}). Where Flint has the same thing built in, the result also offers it, on at
+  * shader pack is installed without being turned on (its button opens Minecraft's or Iris' screen to turn it on); a mod added
+  * or taken out works after a restart: the first time in a game session a pop-up says so, with Close and Restart now
+  * ({@code InstantSwap#restart}); after that the card says "Applies after restart" and the header keeps a Restart now button
+  * while changes wait. Where Flint has the same thing built in, the result also offers it, on at
  * once. Pictures come small through the app and are kept a little while ({@link MenuArt}); only the cards on screen draw.
  * Sizes in design pixels ({@link MenuStyle#d}).
  */
@@ -128,10 +130,15 @@ final class LibraryPage extends Node {
 	private long noteAt = Long.MIN_VALUE;
 	/** Installs and removals going on, by project id or file name. */
 	private final Map<String, String> busy = new HashMap<>();
-	/** A mod was added that couldn't load live, or one was taken out: Instant Swap takes over once the Library closes. */
-	private boolean needsSwap;
-	/** Installs whose mods are still being loaded live. */
-	private int liveLoading;
+	/**
+	 * The restart pop-up showed in this game session (closing it means later mod changes only say so on their card): once a
+	 * session, as the class lives as long as the game does.
+	 */
+	private static boolean restartOffered;
+	/** Restart now in the header, while mod changes wait for a restart. */
+	private final Button restartButton;
+	/** The "Restarting Minecraft…" card while a restart goes on. */
+	private @Nullable LibraryConfirm restartingCard;
 
 	LibraryPage(Object screen, Consumer<Object> openScreen) {
 		this.screen = screen;
@@ -143,7 +150,10 @@ final class LibraryPage extends Node {
 			}
 		}
 		source = add(new SourcePick());
-		add(search);
+		restartButton = add(new Button("Restart now", Glyph.RESET, PageControls.Look.ACCENT, this::restartNow));
+		restartButton.setVisible(false);
+		// Named as its placeholder says (screen readers, QA tours); both follow the tab.
+		add(search).name("Search mods");
 		search.onChange(text -> {
 			typedAt = Clock.millis();
 		});
@@ -172,9 +182,9 @@ final class LibraryPage extends Node {
 		return search;
 	}
 
-	/** Whether a mod changed while the Library was open (Instant Swap then takes over when it closes). */
-	boolean modsChanged() {
-		return needsSwap || liveLoading > 0;
+	/** Whether mods added or taken out while this game runs wait for a restart (and this game can restart). */
+	private boolean restartWaits() {
+		return counts.restartChanges() > 0 && com.flintclient.client.module.social.InstantSwap.available();
 	}
 
 	// ---------- asking the app ----------
@@ -320,6 +330,12 @@ final class LibraryPage extends Node {
 		if (tab != Tab.YOURS && !searching && !loadingMore && problem == null && hits.size() < Math.min(total, MAX_SHOWN) && cards.nearEnd()) {
 			runSearch(true);
 		}
+		boolean waits = restartWaits() && restartingCard == null;
+		if (restartButton.visible() != waits) {
+			restartButton.setVisible(waits);
+			invalidate();
+		}
+		keepRestartingCard();
 		boolean empty = tab == Tab.YOURS ? counts.items().isEmpty() : hits.isEmpty();
 		state.setVisible(empty || searching && hits.isEmpty());
 		scroll.setVisible(!state.visible());
@@ -341,26 +357,16 @@ final class LibraryPage extends Node {
 		ask(l -> l.install(kind, hit.id()), done -> {
 			busy.remove(hit.id());
 			String file = done.fileName();
-			hits = replace(hits, hit.id(), h -> h.withInstalled(new LibraryLink.Have(file == null ? "" : file, true)));
+			String pending = done.restart() ? LibraryLink.ADDED : "";
+			hits = replace(hits, hit.id(), h -> h.withInstalled(new LibraryLink.Have(file == null ? "" : file, true, pending)));
 			cards.setHits(hits, tab.kind);
-			if (done.swap()) {
-				// The new mods load into this game live where they can (HotLoader): then nothing swaps for them. Until that is
-				// known (a moment), the change counts as one that swaps, so closing the Library meanwhile still brings it in.
-				liveLoading++;
-				com.flintclient.client.module.social.InstantSwap.loadLive(done.modFiles(), live -> {
-					liveLoading--;
-					if (!live) {
-						needsSwap = true;
-					} else {
-						say(hit.title() + " is on: loaded into this game", false);
-						if (!needsSwap && liveLoading == 0) {
-							com.flintclient.client.module.social.InstantSwap.dropStandby();
-						}
-					}
-				});
-			}
 			int extra = done.added().size() - 1;
-			say(extra > 0 ? hit.title() + " installed, with " + plural(extra, "library", "libraries") + " it needs" : hit.title() + " installed", false);
+			String what = extra > 0 ? hit.title() + " installed, with " + plural(extra, "library", "libraries") + " it needs" : hit.title() + " installed";
+			if (done.restart()) {
+				afterRestart(hit.title() + " is installed", "This mod will work after you restart Minecraft.", what);
+			} else {
+				say(what, false);
+			}
 			refreshCounts();
 		}, why -> {
 			busy.remove(hit.id());
@@ -383,22 +389,102 @@ final class LibraryPage extends Node {
 				askAboutDependents(key, kind, fileName, name, hitId, done);
 				return;
 			}
-			boolean swap = done.swap();
-			if (swap) {
-				// Taking a mod out of a running game always takes the swap.
-				needsSwap = true;
-			}
+			// A mod this game has loaded stays until the restart (its card says so, with Undo); one put in since goes at once.
+			boolean later = done.restart();
 			if (hitId != null) {
-				hits = replace(hits, hitId, h -> h.withInstalled(null));
+				hits = replace(hits, hitId, h -> h.withInstalled(later ? new LibraryLink.Have(fileName, true, LibraryLink.REMOVED) : null));
 				cards.setHits(hits, tab.kind);
 			}
-			say(also ? name + " and what needed it uninstalled" : name + " uninstalled", false);
+			String what = also ? name + " and what needed it uninstalled" : name + " uninstalled";
+			if (later) {
+				afterRestart(name + " is uninstalled", "It will be gone after you restart Minecraft.", what);
+			} else {
+				say(what, false);
+			}
 			refreshCounts();
 		}, why -> {
 			busy.remove(key);
 			say(name + " couldn't be uninstalled · " + words(why), true);
 		});
 	}
+
+	/** A mod waiting to go at the next start stays after all (Undo on its card). */
+	private void keep(String key, String fileName, String name, @Nullable String hitId) {
+		if (busy.containsKey(key)) {
+			return;
+		}
+		busy.put(key, "Undoing…");
+		ask(l -> l.keep(fileName), done -> {
+			busy.remove(key);
+			if (hitId != null) {
+				hits = replace(hits, hitId, h -> h.withInstalled(new LibraryLink.Have(fileName, true)));
+				cards.setHits(hits, tab.kind);
+			}
+			say(name + " stays", false);
+			refreshCounts();
+		}, why -> {
+			busy.remove(key);
+			say(name + " couldn't be kept · " + words(why), true);
+		});
+	}
+
+	/**
+	 * A mod change that works after a restart: the first one in this game session shows the pop-up (Close or Restart now);
+	 * after that the note and the card say so ("Applies after restart"), and the header keeps Restart now.
+	 */
+	private void afterRestart(String title, String body, String what) {
+		say(what + " · applies after restart", false);
+		if (restartOffered) {
+			return;
+		}
+		restartOffered = true;
+		if (screen instanceof com.flintclient.client.ui.kit.KitScreen kit) {
+			kit.showModal(com.flintclient.client.module.social.InstantSwap.available() ? LibraryConfirm.restart(title, body, () -> {
+			}, this::restartNow) : LibraryConfirm.notice(title, body + " Close Minecraft and play again from Flint."));
+		}
+	}
+
+	/** Restart now: "Restarting Minecraft…" over the page (the frame the launcher shows until Minecraft is back), then the handover. */
+	private void restartNow() {
+		if (restartingCard != null || com.flintclient.client.module.social.InstantSwap.restarting()) {
+			return;
+		}
+		restartingCard = LibraryConfirm.restarting("Restarting Minecraft…", "Minecraft will open again right where you are, with your new mods.");
+		keepRestartingCard();
+		com.flintclient.client.module.social.InstantSwap.restart(why -> {
+			dropRestartingCard();
+			say("Minecraft couldn't restart · " + why, true);
+		});
+	}
+
+	/** The restarting card stays up while the restart goes on (Escape doesn't take it away), and goes once it is over. */
+	private void keepRestartingCard() {
+		LibraryConfirm card = restartingCard;
+		if (card == null) {
+			return;
+		}
+		if (!com.flintclient.client.module.social.InstantSwap.restarting() && card.screen() != null && Clock.millis() - restartAskedAt > 1500) {
+			dropRestartingCard();
+			return;
+		}
+		if (card.screen() == null && screen instanceof com.flintclient.client.ui.kit.KitScreen kit) {
+			if (restartAskedAt == Long.MIN_VALUE) {
+				restartAskedAt = Clock.millis();
+			}
+			kit.showModal(card);
+		}
+	}
+
+	private void dropRestartingCard() {
+		LibraryConfirm card = restartingCard;
+		restartingCard = null;
+		restartAskedAt = Long.MIN_VALUE;
+		if (card != null) {
+			card.close();
+		}
+	}
+
+	private long restartAskedAt = Long.MIN_VALUE;
 
 	/** "Iris needs Sodium. Remove Iris too?": both go, or nothing does (never a mod set that can't start). */
 	private void askAboutDependents(String key, String kind, String fileName, String name, @Nullable String hitId, LibraryLink.Removed done) {
@@ -476,6 +562,10 @@ final class LibraryPage extends Node {
 		float headY = y + d(PAD);
 		float sw = Math.max(d(150), source.prefWidth());
 		source.setBounds(x + w - d(PAD) - sw, headY + d(HEAD) / 2 - d(18), sw, d(36));
+		// Restart now goes left of the source (or at the right edge on Your mods, which has no source).
+		float rw = Math.max(d(150), restartButton.prefWidth());
+		float rightOf = source.visible() ? source.x() - d(10) : x + w - d(PAD);
+		restartButton.setBounds(rightOf - rw, headY + d(HEAD) / 2 - d(18), rw, d(36));
 		if (sourceMenu != null) {
 			sourceMenu.setBounds(x, y, w, h);
 		}
@@ -547,7 +637,11 @@ final class LibraryPage extends Node {
 		MenuStyle.text(c, title, left + d(40), headY, MenuStyle.TEXT);
 		if (!countsLabel.text().isEmpty()) {
 			float tx = left + d(40) + title.width(c) + d(16);
-			float maxW = source.x() - d(16) - tx;
+			float right = source.visible() ? source.x() : x + w - d(PAD);
+			if (restartButton.visible()) {
+				right = Math.min(right, restartButton.x());
+			}
+			float maxW = right - d(16) - tx;
 			float cw = Math.min(countsLabel.width(c) + d(24), maxW);
 			if (cw > d(60)) {
 				MenuStyle.box(c, tx, headY - d(14), cw, d(28), d(14), MenuStyle.PILL);
@@ -644,6 +738,8 @@ final class LibraryPage extends Node {
 		private String kind = "mod";
 		private final Label name = new Label(Type.NAME, "");
 		private final Label meta = new Label(Type.CAPTION, "");
+		/** The meta line with the restart note, for a card too narrow for the badge beside its name. */
+		private final Label metaNoted = new Label(Type.CAPTION, "");
 		private final Label badge = new Label(Type.BADGE, "");
 		private final Label monogram = new Label(Type.PAGE_TITLE, "");
 		private final Lines summary = new Lines(Type.ROW_NOTE, "");
@@ -696,6 +792,11 @@ final class LibraryPage extends Node {
 			return item != null || hit != null && hit.installed() != null;
 		}
 
+		/** {@link LibraryLink#ADDED} or {@link LibraryLink#REMOVED} while that waits for a restart, else empty. */
+		private String pending() {
+			return item != null ? item.pending() : hit != null && hit.installed() != null ? hit.installed().pending() : "";
+		}
+
 		/** The buttons for what the card is now. */
 		void refresh() {
 			String doing = busy.get(key());
@@ -704,6 +805,12 @@ final class LibraryPage extends Node {
 				main.setText(doing);
 				main.setLook(PageControls.Look.PLAIN);
 				main.setDisabled(doing);
+			} else if (LibraryLink.REMOVED.equals(pending())) {
+				// Taken out, going at the restart: Undo keeps it.
+				main.setText("Undo");
+				main.setGlyph(Glyph.RESET);
+				main.setLook(PageControls.Look.PLAIN);
+				main.setEnabled(true);
 			} else if (installed()) {
 				main.setText("Uninstall");
 				main.setGlyph(Glyph.TRASH);
@@ -717,7 +824,10 @@ final class LibraryPage extends Node {
 			}
 			second.setVisible(installed() && pack && doing == null);
 			second.setText("shader".equals(kind) ? "Turn on in Shaders" : "Turn on in Resource Packs");
-			badge.set(installed() ? "INSTALLED" : "");
+			String waits = pending();
+			badge.set(LibraryLink.ADDED.equals(waits) ? "APPLIES AFTER RESTART" : LibraryLink.REMOVED.equals(waits) ? "REMOVED AFTER RESTART" : installed() ? "INSTALLED" : "");
+			String note = LibraryLink.ADDED.equals(waits) ? "Applies after restart" : LibraryLink.REMOVED.equals(waits) ? "Removed after restart" : "";
+			metaNoted.set(note.isEmpty() ? meta.text() : note + "   ·   " + meta.text());
 			boolean offer = builtIn != null && doing == null;
 			extra.setVisible(offer);
 			if (offer) {
@@ -732,7 +842,10 @@ final class LibraryPage extends Node {
 		}
 
 		private void mainPressed() {
-			if (installed()) {
+			if (LibraryLink.REMOVED.equals(pending())) {
+				String file = item != null ? item.fileName() : hit.installed().fileName();
+				keep(key(), file, name.text(), hit == null ? null : hit.id());
+			} else if (installed()) {
 				String file = item != null ? item.fileName() : hit.installed().fileName();
 				uninstall(key(), kind, file, name.text(), hit == null ? null : hit.id());
 			} else if (hit != null) {
@@ -798,13 +911,19 @@ final class LibraryPage extends Node {
 			float tw = Math.max(d(80), buttonsLeft - d(20) - tx);
 			float nameW = Math.min(name.width(c), tw);
 			MenuStyle.fitted(c, name, tx, y + d(24), MenuStyle.TEXT, tw);
-			if (!badge.text().isEmpty() && nameW + d(110) < tw) {
+			boolean waits = !pending().isEmpty();
+			float bw = badge.width(c) + d(16);
+			boolean badgeFits = !badge.text().isEmpty() && nameW + d(12) + bw <= tw;
+			if (badgeFits) {
 				float bxx = tx + nameW + d(12);
-				float bw = badge.width(c) + d(16);
-				MenuStyle.framed(c, bxx, y + d(13), bw, d(22), d(11), Palette.withAlpha(MenuStyle.TEXT, 0.06F), Palette.withAlpha(MenuStyle.TEXT, 0.22F));
-				MenuStyle.text(c, badge, bxx + d(8), y + d(24.5F), MenuStyle.ROW_TEXT);
+				// A change waiting for a restart is marked in the accent; Installed stays quiet.
+				int fillB = waits ? Palette.withAlpha(MenuStyle.ACCENT, 0.14F) : Palette.withAlpha(MenuStyle.TEXT, 0.06F);
+				int edgeB = waits ? Palette.withAlpha(MenuStyle.ACCENT, 0.45F) : Palette.withAlpha(MenuStyle.TEXT, 0.22F);
+				MenuStyle.framed(c, bxx, y + d(13), bw, d(22), d(11), fillB, edgeB);
+				MenuStyle.text(c, badge, bxx + d(8), y + d(24.5F), waits ? MenuStyle.TEXT : MenuStyle.ROW_TEXT);
 			}
-			MenuStyle.fitted(c, meta, tx, y + d(46), MenuStyle.NEUTRAL, tw);
+			// Too narrow for the badge: the restart note leads the line under the name instead.
+			MenuStyle.fitted(c, waits && !badgeFits ? metaNoted : meta, tx, y + d(46), MenuStyle.NEUTRAL, tw);
 			List<TextLine> lines = summary.lines(c, tw);
 			float pitch = Lines.pitch(c);
 			float sy = y + d(60);
@@ -891,12 +1010,13 @@ final class LibraryPage extends Node {
 			return;
 		}
 		tab = next;
-		search.setPlaceholder(switch (next) {
-			case MODS -> "Search mods";
+		String hint = switch (next) {
+			case MODS, YOURS -> "Search mods";
 			case PACKS -> "Search resource packs";
 			case SHADERS -> "Search shaders";
-			case YOURS -> "Search mods";
-		});
+		};
+		search.setPlaceholder(hint);
+		search.name(hint);
 		// Each kind starts from its most downloaded, not the last kind's words.
 		search.setText("");
 		search.setVisible(next != Tab.YOURS);

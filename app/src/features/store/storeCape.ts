@@ -7,15 +7,15 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../../lib/api";
-import { isPlayable } from "../../lib/capeAnimation";
+import { isPlayable, previewOf } from "../../lib/capeAnimation";
 import type { PlayableAnimation, ShownCape } from "../../lib/capeSource";
 import type { StoreItem } from "../../lib/storeSync";
-import { previewFrames, type AnimationSource } from "./capeFrames";
+import { holdFrames, knownFrames, previewFrames, stageSource, type AnimationSource } from "./capeFrames";
 
 // ---------- Store textures ----------
 
 /** Verified textures (data URLs), least recently used first; kept within 400 and 48 MB of text (a poster is up to 2 MiB). */
-const textures = new Map<string, { url: Promise<string>; size: number }>();
+const textures = new Map<string, { url: Promise<string>; size: number; done: string | null }>();
 const TEXTURES_KEPT = { count: 400, chars: 48 * 1024 * 1024 };
 
 /**
@@ -23,7 +23,10 @@ const TEXTURES_KEPT = { count: 400, chars: 48 * 1024 * 1024 };
  * (`listed`, not owned) has public art, the same for every account.
  */
 export const textureKey = (uuid: string, item: StoreItem) =>
-  item.asset ? `${item.listed ? "community" : uuid}:${item.cosmeticId}:${item.asset.id}:${item.asset.version}` : null;
+  item.asset ? `${item.shop ? "shop" : item.listed ? "community" : uuid}:${item.cosmeticId}:${item.asset.id}:${item.asset.version}` : null;
+
+/** A texture already loaded (a data URL), so a preview shows it in the same render; null while it loads. */
+const loadedTexture = (key: string | null) => (key ? (textures.get(key)?.done ?? null) : null);
 
 function texture(uuid: string, item: StoreItem, key: string): Promise<string> {
   const known = textures.get(key);
@@ -32,11 +35,13 @@ function texture(uuid: string, item: StoreItem, key: string): Promise<string> {
     textures.set(key, known);
     return known.url;
   }
-  const entry = { url: item.listed ? api.storeRewardAsset(item.cosmeticId) : api.storeAsset(uuid, item.cosmeticId), size: 0 };
+  const url = item.shop ? api.storeShopAsset(item.cosmeticId) : item.listed ? api.storeRewardAsset(item.cosmeticId) : api.storeAsset(uuid, item.cosmeticId);
+  const entry: { url: Promise<string>; size: number; done: string | null } = { url, size: 0, done: null };
   textures.set(key, entry);
   entry.url.then(
     (url) => {
       entry.size = url.length;
+      entry.done = url;
       let chars = 0;
       textures.forEach((e) => (chars += e.size));
       for (const [k, e] of textures) {
@@ -68,7 +73,7 @@ export function useStoreTexture(uuid: string, item: StoreItem | null): { url: st
     // `key` names the item and its texture version; the item object itself changes with every answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uuid, key]);
-  return state.key === key ? { url: state.url, error: state.error } : { url: null, error: null };
+  return state.key === key ? { url: state.url, error: state.error } : { url: loadedTexture(key), error: null };
 }
 
 /**
@@ -79,8 +84,32 @@ export function storeAnimation(uuid: string, item: StoreItem | null): AnimationS
   const anim = item?.asset?.animation;
   const key = item ? textureKey(uuid, item) : null;
   if (!item || !key || !isPlayable(anim)) return null;
-  const strip = item.listed ? (index: number) => api.storeRewardStrip(item.cosmeticId, index) : (index: number) => api.storeCapeStrip(uuid, item.cosmeticId, index);
-  return { key, manifest: anim, strip };
+  const id = item.cosmeticId;
+  const strips = (preview: boolean) =>
+    item.shop
+      ? (index: number) => api.storeShopStrip(id, index, preview)
+      : item.listed
+        ? (index: number) => api.storeRewardStrip(id, index, preview)
+        : (index: number) => api.storeCapeStrip(uuid, id, index, preview);
+  const light = previewOf(anim);
+  const warm = (index: number, preview: boolean) =>
+    item.shop ? api.storeShopStrip(id, index, preview, true) : item.listed ? api.storeRewardStrip(id, index, preview, true) : api.storeCapeStrip(uuid, id, index, preview, true);
+  return { key, manifest: anim, strip: strips(false), preview: light ? { manifest: light, strip: strips(true) } : undefined, warm };
+}
+
+/**
+ * The stage's frames: always the full strips (owner round 8). The Store's lighter copy is its cards' (an HD cape's is 8 px
+ * per unit): played on YOUR PLAYER first, it was the smeared, half-resolution cape on hover and on the equipped preview
+ * for seconds. The poster (frame 0, 16 px per unit) shows until the frames are decoded, which starts at once.
+ */
+function stageSet(source: AnimationSource): { key: string; source: AnimationSource } {
+  const set = stageSource(source);
+  return { key: set.key, source: set };
+}
+
+/** The stage's frames already decoded, for the first render. */
+function knownStage(source: AnimationSource | null): PlayableAnimation<ImageBitmap> | null {
+  return source ? knownFrames(stageSet(source).key) : null;
 }
 
 // ---------- an item as a cape to show ----------
@@ -94,19 +123,22 @@ export function useItemCape(uuid: string, item: StoreItem | null, motion: boolea
   const key = cape ? textureKey(uuid, cape) : null;
   const { url } = useStoreTexture(uuid, cape);
   const source = useMemo(() => storeAnimation(uuid, cape), [uuid, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [frames, setFrames] = useState<{ key: string; animation: PlayableAnimation<ImageBitmap> } | null>(null);
+  const [frames, setFrames] = useState<{ key: string; set: string; animation: PlayableAnimation<ImageBitmap> } | null>(null);
+  // The set shown is kept while it is (see capeFrames.ts holdFrames).
+  useEffect(() => (frames ? holdFrames(frames.set) : undefined), [frames?.set]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!source || !motion) return;
     let cancelled = false;
-    previewFrames(source).then(
-      (animation) => !cancelled && setFrames({ key: source.key, animation }),
+    const set = stageSet(source);
+    previewFrames(set.source).then(
+      (animation) => !cancelled && setFrames({ key: source.key, set: set.key, animation }),
       () => {},
     );
     return () => {
       cancelled = true;
     };
   }, [source, motion]);
-  const animation = frames && frames.key === key ? frames.animation : null;
+  const animation = frames && frames.key === key ? frames.animation : motion ? knownStage(source) : null;
   return useMemo(
     () => (cape && key && url ? { source: "flint", url, cosmeticId: cape.cosmeticId, key, animation } : null),
     [key, url, animation], // eslint-disable-line react-hooks/exhaustive-deps

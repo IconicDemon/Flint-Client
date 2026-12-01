@@ -112,6 +112,12 @@ public final class Outfits {
 		return List.copyOf(byAccount.getOrDefault(account, List.of()));
 	}
 
+	/** How many outfits the account has (no copy: the wardrobe asks every tick). */
+	public int count(String account) {
+		List<Outfit> list = byAccount.get(account);
+		return list == null ? 0 : list.size();
+	}
+
 	/** A name not used yet: "Outfit 1", "Outfit 2"… */
 	public String nextName(String account) {
 		List<Outfit> list = byAccount.getOrDefault(account, List.of());

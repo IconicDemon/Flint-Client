@@ -35,6 +35,8 @@ public final class ScaledFont implements FontFace {
 	private final float capHeight;
 	private final FlintFonts.Coverage coverage;
 	private final FontRef[] perScale = new FontRef[FlintFonts.MAX_SCALE + 1];
+	/** The gothic face per scale (its em cap-matched to this size), made the first time it is drawn in the gothic font. */
+	private final FontRef[] perScaleGothic = new FontRef[FlintFonts.MAX_SCALE + 1];
 
 	private ScaledFont(String file, int hundredths, float capHeight, FlintFonts.Coverage coverage) {
 		this.file = file;
@@ -113,6 +115,15 @@ public final class ScaledFont implements FontFace {
 	@Override
 	public FontRef forScale(int scale) {
 		int s = Math.clamp(scale, 1, FlintFonts.MAX_SCALE);
+		if (UiFont.gothic()) {
+			FontRef gothic = perScaleGothic[s];
+			if (gothic == null) {
+				float em = size * capHeight / FlintFonts.GOTHIC_CAP;
+				gothic = FontRef.bundled("scaled_gothic_" + Math.round(em * 100) + "_" + s, FlintFonts.GOTHIC_FILE, em, s);
+				perScaleGothic[s] = gothic;
+			}
+			return gothic;
+		}
 		FontRef font = perScale[s];
 		if (font == null) {
 			font = FontRef.bundled(name(stem, hundredths, s), file, size, s);

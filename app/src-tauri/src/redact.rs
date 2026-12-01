@@ -25,6 +25,9 @@ pub struct Redactor {
     user: Option<String>,
     /// Signed-in players' UUIDs (32 lowercase hex digits).
     players: Vec<String>,
+    /// Signed-in players' Minecraft names, replaced where they stand as a word: only for text that leaves the computer
+    /// (`with_player_names`); diagnostics the player keeps show them, since support needs them.
+    names: Vec<String>,
 }
 
 impl Redactor {
@@ -48,7 +51,7 @@ impl Redactor {
             .map(str::trim)
             .filter(|u| u.chars().count() >= 3 && !GENERIC_USERS.contains(&u.to_ascii_lowercase().as_str()))
             .map(str::to_owned);
-        Self { homes, user, players: Vec::new() }
+        Self { homes, user, players: Vec::new(), names: Vec::new() }
     }
 
     /// Also hides these players' UUIDs, in either spelling.
@@ -59,6 +62,12 @@ impl Redactor {
                 self.players.push(hex);
             }
         }
+        self
+    }
+
+    /// Also hides these players' Minecraft names (3 characters or more) where they stand as a word.
+    pub fn with_player_names(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.names.extend(names.into_iter().map(|n| n.trim().to_owned()).filter(|n| n.len() >= 3));
         self
     }
 
@@ -79,6 +88,9 @@ impl Redactor {
         }
         if let Some(user) = &self.user {
             out = replace_word_ci(&out, user, "[user]");
+        }
+        for name in &self.names {
+            out = replace_word_ci(&out, name, "[player]");
         }
         out
     }

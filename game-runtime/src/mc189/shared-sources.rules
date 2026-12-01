@@ -9,8 +9,12 @@
 
 # Flint's log, without the 26.x entry point.
 include FlintLog.java
+# The launch attestation (anti-tamper): pure JDK, so it compiles into the 1.8.9 runtime like the other platform-free code.
+include integrity/**
 # Start-up timings for the log (ControlState times its steps with it).
 include StartupTrace.java
+# Which features this release ships with (compile-time switches).
+include FlintFeatures.java
 # Loads the Right Shift menu's classes ahead on a worker (ModMenuScreen.warmUp).
 include ClassWarmer.java
 # Packs and worlds dropped into the game's folders in a form it can't read (.rar, a pack a folder down), made readable.
@@ -28,6 +32,7 @@ include control/store/**
 include control/hud/*.java
 # The mods' shared logic (zoom, toggles, combat, waypoints...).
 include control/feature/**
+include control/recap/**
 # The game link to the Flint app (Gson and a loopback socket): Music Player asks it what's playing.
 include module/account/LauncherLink.java
 # Friends and the Flint Store through the same link (the Friends and Cosmetics windows), and the credential guard.
@@ -41,6 +46,9 @@ skip render/FontPreload.java
 include ui/kit/**
 include ui/Motion.java
 include ui/FlintFrame.java
+# The one way in to the in-game Store and Cosmetics (the pause screen, Right Shift, the main menu).
+include ui/FlintScreens.java
+include ui/MenuWallpaper.java
 # The Right Shift menu, as on every line.
 include control/rshift/**
 # Screens and panels of mods 1.8.9 doesn't have (Advancements, Keybind Search, Pack Organizer, Tier Tagger).
@@ -63,6 +71,13 @@ include perf/WinNative.java
 include control/fx/BlurRules.java
 include control/fx/NmbTiming.java
 include control/fx/ShaderPacks.java
+include control/fx/VisualPolish.java
+# Visual Polish's one post pass (Anti-aliasing + Clarity): the GLSL source only, shared with the 1.8.9 pass.
+include control/fx/ClarityShader.java
+# Render quality Auto's frame-rate controller (platform-free; 1.8.9 doesn't offer Render quality yet).
+include control/fx/AutoScale.java
+# Render quality's world target and its spare (made ahead of an Auto change)
+include control/fx/TargetPair.java
 
 # Gson: Minecraft 1.8.9 ships Gson 2.2.4; the shared code is written against a modern Gson (26.3's), built into the 1.8.9 jar
 # under Flint's own package (legacy189/build.gradle relocateGson) so it never meets Minecraft's.
@@ -70,11 +85,11 @@ replace com.google.gson. com.flintclient.shaded.gson.
 
 # Instant Swap's engine on 1.8.9 is its own (legacy/swap/SwapEngine189: LWJGL 2's window, 1.8.9's world and server joins).
 s-in module/social/InstantSwap.java "com\.flintclient\.client\.control\.platform\.Mc263SwapEngine" => "com.flintclient.legacy.swap.SwapEngine189"
-# The hot loader's rule (which mods go into the running game with no restart): pure. 1.8.9's loader is legacy/swap/HotLoader189.
-include hotload/HotLoadRule.java
 # The 3D cosmetics' shared model (Bedrock geometry and animation, Molang, the loading service, emote poses, thumbnails): pure.
 # 1.8.9 draws them itself (legacy/cosmetics).
 include cosmetics/**
+# Flint first over other cosmetics mods (Essential has no 1.8.9 Fabric build): Minecraft-facing.
+skip cosmetics/platform/FlintFirst.java
 
 # Logging: 1.8.9 has log4j 2.0 and no slf4j. log4j's Logger takes the same {} placeholders and trailing exception.
 replace org.slf4j.LoggerFactory org.apache.logging.log4j.LogManager
@@ -122,3 +137,6 @@ s-in {ui/screen/FlintTitleScreen.java,ui/screen/FlintPageScreen.java,ui/screen/M
 file ui/screen/UtilitiesScreen.java
 s import com\.flintclient\.client\.mc\.AccessibilityOptionsScreen;\n =>
 s \t\t\tnew Row\("flintclient\.utilities\.accessibility"[^\n]*\n =>
+
+# Clip POV: the sidecar formats and recorder rings, identical on every line (1.8.9 has its own recorder and viewer).
+include clips/pov/*.java

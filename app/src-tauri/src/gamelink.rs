@@ -47,11 +47,18 @@
 //! - Showcase (`showcase/game.rs`): `showcase` (the slides the Store's admin panel runs on the in-game main menu, open now,
 //!   checked; none when the Store has no showcase) and `showcaseArt` (a listed slide's picture by its id, downloaded without
 //!   redirects; a WebP as a PNG). Public: no account is named.
-//! - Library (`content/ingame.rs`): `libraryState` (the game's own profile: how many mods, resource packs and shader packs it
+//! - Store pages (`store/storefront.rs`): `wallet` (the account's Store Merit), `storeCatalog` (every listed item with the
+//!   Store-page fields, marked owned, and the staff collections), `storeHome` (the website's banners, featured ids and
+//!   collections; the newest 8 items until it has them), `creators`, `creator` (`handle`), `storeArt` (a banner's or
+//!   creator's picture by an opaque id: the game never gets an address), `storeBuy` (`id`, `expectedPrice`: a Merit purchase
+//!   with a fresh idempotency key; a refusal answers `ok: false` with the Store's code and its fields) and `giftLink` (`id`,
+//!   `to`: the Store page that gifts it; `open`: Flint opens it). Only for the account the game plays as; the session stays Flint's.
+//! - Library (`content/ingame.rs`):`libraryState` (the game's own profile: how many mods, resource packs and shader packs it
 //!   has), `librarySearch` (`source` modrinth|curseforge, `kind` mod|resourcepack|shader, `query`, `offset`, `sort`: only
 //!   content that fits the profile, each hit marked with what the profile has), `libraryPlan` and `libraryInstall` (`kind`,
 //!   `id`: what the Library page would plan and install, with its libraries; packs aren't turned on, a mod loads at the next
-//!   start), `libraryRemove` (`kind`, `file`; a loaded mod goes at the next start, `keep` takes that back) and `libraryArt`
+//!   start), `libraryRemove` (`kind`, `file`; a loaded mod goes at the next start, `keep` takes that back), `libraryRestart`
+//!   (Restart now: Minecraft restarts back where the player was, with the new mods; `swap.rs`) and `libraryArt`
 //!   (a hit's icon by its address, from Modrinth's or CurseForge's picture host only). Always the profile the game was
 //!   launched for: a game can't name another.
 //! - Theme: `theme` (the app's theme, Settings › Appearance: `ember`, `icecream`, `moss`, `bloodstone`, `dusk` or `aurora`), which a game
@@ -222,6 +229,38 @@ pub trait Backend: Send + Sync + 'static {
     fn reward_art(&self, id: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
     /// Starts linking Discord for `playing` (`{"state": "started", "url", "attemptId"}` or `{"state": "off"}`).
     fn discord_link(&self, playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
+    /// The Store Merit of `playing` (`{"merits", "stale"}`; `account`: not signed in to the Store).
+    fn wallet(&self, _playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// Every listed item with the Store pages' fields, marked owned for `playing` (`storefront::Catalog`).
+    fn store_catalog(&self, _playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// The Store's Home page (`storefront::StoreHome`).
+    fn store_home(&self) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// The Store's creators (`{"creators": [...]}`).
+    fn creators(&self) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// One creator's page, marked owned for `playing` when named.
+    fn creator(&self, _handle: String, _playing: Option<String>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// A Store picture by its opaque id (`{"png"}` and `{"type", "data"}`).
+    fn store_art(&self, _id: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// Buys `id` with Store Merit for `playing` (`storefront::buy`: the answer has its own `ok`).
+    fn store_buy(&self, _playing: String, _id: String, _expected_price: Option<i64>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// The Store page that gifts `id` (to `to`), opened by Flint when `open` (`{"url", "opened"}`).
+    fn gift_link(&self, _id: String, _to: Option<String>, _open: bool) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
     /// The skin changer's list for `playing` (`{"skins": [...]}`).
     fn skins(&self, playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
     /// Adds a skin to `playing`'s list (`{"skin", "skins"}`); never applies it.
@@ -238,7 +277,7 @@ pub trait Backend: Send + Sync + 'static {
     fn showcase_art(&self, id: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
     /// The in-game Library, for the game's own `profile` (checked requests).
     fn library(&self, profile: String, request: LibraryRequest) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
-    /// The app's theme (`{"theme": …}`, one of [crate::perfcore::THEMES]).
+    /// The app's theme and font (`{"theme": …, "font": …}`: one of [crate::perfcore::THEMES], and `default` or `minecraft`).
     fn theme(&self) -> CmdResult<Value>;
     /// The badges `playing` owns and the one others see (`{"badges": [...] | null, "badge": ... | null}`; null: the Store
     /// doesn't send badges yet, the game keeps its own choice).
@@ -267,6 +306,9 @@ pub trait Backend: Send + Sync + 'static {
     }
     /// Makes `theme` (one of [crate::perfcore::THEMES]) the app's theme, as its Settings do.
     fn set_theme(&self, theme: &'static str) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
+    /// Makes `font` (one of [crate::perfcore::FONTS]) the app's font, as its Settings do (a pick in the game applies to the
+    /// app too, and survives a restart).
+    fn set_font(&self, font: &'static str) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
 }
 
 /// An in-game Library request, checked (`kind` one of the three, ids and names plain, an icon from the two picture hosts).
@@ -288,8 +330,8 @@ pub enum LibraryRequest {
     SwapWait { secret: String, wait: Duration },
     /// From the standby game: it is in the world and in front.
     SwapJoined { secret: String, frames: u32 },
-    /// From the running game: the mods it added were loaded into it live (HotLoader), so the standby game isn't needed.
-    SwapDrop,
+    /// From the running game: the player pressed Restart now (the mods they changed apply once Minecraft starts again).
+    Restart,
 }
 
 impl LibraryRequest {
@@ -310,7 +352,7 @@ impl LibraryRequest {
             Op::LibraryRemove { kind, file, keep, also } if kind_ok(&kind) && crate::content::ingame::plain(&file) => Self::Remove { kind, file, keep, also },
             Op::LibraryArt { url } if crate::content::ingame::art_url(&url) => Self::Art { url },
             Op::SwapStatus => Self::SwapStatus,
-            Op::SwapDrop => Self::SwapDrop,
+            Op::LibraryRestart => Self::Restart,
             Op::SwapGo { world, server, window } => Self::SwapGo { handover: handover(world, server, window)? },
             _ => return None,
         })
@@ -455,6 +497,39 @@ enum Op {
     RewardArt {
         id: String,
     },
+    Wallet {
+        playing: String,
+    },
+    StoreCatalog {
+        playing: String,
+    },
+    StoreHome,
+    Creators,
+    Creator {
+        handle: String,
+        /// The account the game plays as, to mark what it owns (none: nothing marked).
+        #[serde(default)]
+        playing: Option<String>,
+    },
+    StoreArt {
+        id: String,
+    },
+    StoreBuy {
+        playing: String,
+        id: String,
+        /// The Merit price the player confirmed.
+        #[serde(default, rename = "expectedPrice")]
+        expected_price: Option<i64>,
+    },
+    GiftLink {
+        id: String,
+        /// The friend (a Minecraft UUID); none: the item's page, whose Gift button picks one.
+        #[serde(default)]
+        to: Option<String>,
+        /// Flint opens it in the browser too (the game then doesn't).
+        #[serde(default)]
+        open: bool,
+    },
     DiscordLink {
         playing: String,
     },
@@ -532,7 +607,7 @@ enum Op {
         #[serde(default)]
         frames: u32,
     },
-    SwapDrop,
+    LibraryRestart,
     SwapWait {
         #[serde(default, rename = "waitMs")]
         wait_ms: Option<u64>,
@@ -540,6 +615,9 @@ enum Op {
     Theme,
     SetTheme {
         theme: String,
+    },
+    SetFont {
+        font: String,
     },
     SkinsList {
         playing: String,
@@ -876,6 +954,40 @@ async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: 
         },
         Op::RewardArt { id } if crate::store::is_uuid(&id) => limited(STORE_TIMEOUT, backend.reward_art(id)).await,
         Op::RewardArt { .. } => Err("bad request".into()),
+        Op::Wallet { playing } => match (account_id(&playing), own(&playing)) {
+            (Some(_), Some(playing)) => limited(STORE_TIMEOUT, backend.wallet(playing)).await,
+            (Some(_), None) => Err("account".into()),
+            (None, _) => Err("bad request".into()),
+        },
+        Op::StoreCatalog { playing } => match (account_id(&playing), own(&playing)) {
+            (Some(_), Some(playing)) => limited(STORE_TIMEOUT, backend.store_catalog(playing)).await,
+            (Some(_), None) => Err("account".into()),
+            (None, _) => Err("bad request".into()),
+        },
+        Op::StoreHome => limited(STORE_TIMEOUT, backend.store_home()).await,
+        Op::Creators => limited(STORE_TIMEOUT, backend.creators()).await,
+        Op::Creator { handle, .. } if !crate::store::storefront::is_handle(&handle) => Err("bad request".into()),
+        Op::Creator { handle, playing: None } => limited(STORE_TIMEOUT, backend.creator(handle, None)).await,
+        Op::Creator { handle, playing: Some(playing) } => match (account_id(&playing), own(&playing)) {
+            (Some(_), Some(playing)) => limited(STORE_TIMEOUT, backend.creator(handle, Some(playing))).await,
+            (Some(_), None) => Err("account".into()),
+            (None, _) => Err("bad request".into()),
+        },
+        Op::StoreArt { id } if crate::store::storefront::is_art_id(&id) => limited(STORE_TIMEOUT, backend.store_art(id)).await,
+        Op::StoreArt { .. } => Err("bad request".into()),
+        Op::StoreBuy { playing, id, expected_price } => {
+            let ok = crate::store::is_uuid(&id) && expected_price.is_none_or(|p| (0..=crate::store::storefront::MAX_PRICE).contains(&p));
+            match (account_id(&playing), own(&playing)) {
+                (Some(_), _) if !ok => Err("bad request".into()),
+                (Some(_), Some(playing)) => limited(STORE_TIMEOUT, backend.store_buy(playing, id, expected_price)).await,
+                (Some(_), None) => Err("account".into()),
+                (None, _) => Err("bad request".into()),
+            }
+        }
+        Op::GiftLink { id, to, open } if crate::store::is_uuid(&id) && to.as_deref().is_none_or(|t| account_id(t).is_some()) => {
+            limited(STORE_TIMEOUT, backend.gift_link(id, to.as_deref().and_then(account_id), open)).await
+        }
+        Op::GiftLink { .. } => Err("bad request".into()),
         Op::DiscordLink { playing } => match (account_id(&playing), own(&playing)) {
             (Some(_), Some(playing)) => limited(STORE_TIMEOUT, backend.discord_link(playing)).await,
             (Some(_), None) => Err("account".into()),
@@ -938,7 +1050,7 @@ async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: 
             (None, Some(_)) => Ok(json!({ "go": null })),
             _ => Err("bad request".into()),
         },
-        op @ (Op::LibraryState | Op::LibrarySearch { .. } | Op::LibraryPlan { .. } | Op::LibraryInstall { .. } | Op::LibraryRemove { .. } | Op::LibraryArt { .. } | Op::SwapStatus | Op::SwapDrop | Op::SwapGo { .. }) => {
+        op @ (Op::LibraryState | Op::LibrarySearch { .. } | Op::LibraryPlan { .. } | Op::LibraryInstall { .. } | Op::LibraryRemove { .. } | Op::LibraryArt { .. } | Op::SwapStatus | Op::LibraryRestart | Op::SwapGo { .. }) => {
             match (LibraryRequest::checked(op), registry.check(&request.secret)) {
                 (Some(library), Some(profile)) => limited(library.limit(), backend.library(profile, library)).await,
                 _ => Err("bad request".into()),
@@ -947,6 +1059,10 @@ async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: 
         Op::Theme => backend.theme(),
         Op::SetTheme { theme } => match crate::perfcore::THEMES.into_iter().find(|t| *t == theme) {
             Some(theme) => backend.set_theme(theme).await,
+            None => Err("bad request".into()),
+        },
+        Op::SetFont { font } => match crate::perfcore::FONTS.into_iter().find(|f| *f == font) {
+            Some(font) => backend.set_font(font).await,
             None => Err("bad request".into()),
         },
         Op::SkinsList { playing } => match (account_id(&playing), own(&playing)) {
@@ -986,7 +1102,8 @@ async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: 
     };
     match result {
         Ok(Value::Object(mut fields)) => {
-            fields.insert("ok".into(), Value::Bool(true));
+            // A store purchase the Store refused answers its own `ok: false` with the refusal's fields.
+            fields.entry("ok").or_insert(Value::Bool(true));
             Value::Object(fields)
         }
         Ok(_) => failure("internal error"),
@@ -1312,6 +1429,99 @@ impl Backend for AppBackend {
     }
 
     #[allow(clippy::manual_async_fn)]
+    fn wallet(&self, playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let uuid = crate::store::game::game_account(&state, &playing).map_err(|_| "account".to_owned())?;
+            crate::store::storefront::merits(&state, &uuid).await
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn store_catalog(&self, playing: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let uuid = crate::store::game::game_account(&state, &playing).ok();
+            to_value(crate::store::storefront::catalog(&state, uuid.as_deref()).await)
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn store_home(&self) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            to_value(crate::store::storefront::home(&state).await)
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn creators(&self) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let listed = crate::store::storefront::creators_listed(&state).await?;
+            Ok(json!({ "available": listed.is_some(), "creators": listed.unwrap_or_default() }))
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn creator(&self, handle: String, playing: Option<String>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let owned = playing
+                .and_then(|p| crate::store::game::game_account(&state, &p).ok())
+                .map(|uuid| crate::store::storefront::owned_cached(&state, &uuid))
+                .unwrap_or_default();
+            to_value(crate::store::storefront::creator_page(&state, &handle, &owned).await?)
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn store_art(&self, id: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let (kind, bytes) = crate::store::storefront::art(&state, &id).await?;
+            Ok(crate::store::storefront::art_reply(kind, &bytes))
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn store_buy(&self, playing: String, id: String, expected_price: Option<i64>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let Ok(uuid) = crate::store::game::game_account(&state, &playing) else {
+                return Ok(json!({ "ok": false, "error": "account", "message": crate::store::game::SIGN_IN_IN_APP }));
+            };
+            let bought = crate::store::storefront::buy(&state, &uuid, &id, expected_price, None).await;
+            // The launcher's Store page and Merit pill show the purchase at once.
+            if let Some(view) = &bought.view {
+                crate::store::announce(&app, view);
+            }
+            Ok(bought.reply)
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn gift_link(&self, id: String, to: Option<String>, open: bool) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            let url = crate::store::storefront::gift_link(&state, &id, to.as_deref()).await?;
+            let opened = open && {
+                use tauri_plugin_opener::OpenerExt;
+                app.opener().open_url(url.as_str(), None::<&str>).is_ok()
+            };
+            Ok(json!({ "url": url, "opened": opened }))
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
     fn showcase(&self) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
         let app = self.app.clone();
         async move {
@@ -1341,10 +1551,10 @@ impl Backend for AppBackend {
                 LibraryRequest::Search { source, kind, query, offset, sort } => ingame::search(&state, &profile, &source, &kind, &query, offset, sort.as_deref()).await,
                 LibraryRequest::Plan { kind, id } => ingame::plan(&state, &profile, &kind, &id).await,
                 LibraryRequest::Install { kind, id } => ingame::install(&app, &state, &profile, &kind, &id).await,
-                LibraryRequest::Remove { kind, file, keep, also } => ingame::remove(&app, &state, &profile, &kind, &file, keep, also).await,
-                LibraryRequest::Art { url } => ingame::art(&url).await,
+                LibraryRequest::Remove { kind, file, keep, also } => ingame::remove(&state, &profile, &kind, &file, keep, also).await,
+                LibraryRequest::Art { url } => ingame::art(&state, &url).await,
                 LibraryRequest::SwapStatus => Ok(crate::swap::status(&app, &profile)),
-                LibraryRequest::SwapDrop => Ok(crate::swap::drop_unneeded(&app, &profile)),
+                LibraryRequest::Restart => crate::swap::restart(&app, &profile),
                 LibraryRequest::SwapGo { handover } => crate::swap::go(&app, &profile, handover).await,
                 LibraryRequest::SwapReady { secret } => Ok(crate::swap::ready(&app, &profile, &secret)),
                 LibraryRequest::SwapJoined { secret, frames } => Ok(crate::swap::joined(&app, &profile, &secret, frames)),
@@ -1354,7 +1564,8 @@ impl Backend for AppBackend {
     }
 
     fn theme(&self) -> CmdResult<Value> {
-        Ok(json!({ "theme": crate::perfcore::ui_theme(&crate::data::load_settings(&self.state())) }))
+        let settings = crate::data::load_settings(&self.state());
+        Ok(json!({ "theme": crate::perfcore::ui_theme(&settings), "font": crate::perfcore::ui_font(&settings) }))
     }
 
     #[allow(clippy::manual_async_fn)]
@@ -1375,6 +1586,32 @@ impl Backend for AppBackend {
             }
             // The window takes it at once (lib/settings.tsx), as if chosen in its Settings.
             let _ = tauri::Emitter::emit(&app, "theme-changed", json!({ "theme": theme }));
+            Ok(json!({}))
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn set_font(&self, font: &'static str) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            {
+                let _guard = state.file_lock.lock().await;
+                let mut settings = crate::data::load_settings(&state);
+                if !settings.is_object() {
+                    settings = json!({});
+                }
+                // Persist the same keys the app's own Font picker writes and perfcore::ui_font reads back: the chosen font, the
+                // explicit "the player picked" flag, and the current font schema version, so it survives a restart.
+                if settings["font"].as_str() != Some(font) || settings["fontChosen"].as_bool() != Some(true) || settings["fontVersion"].as_i64() != Some(2) {
+                    settings["font"] = json!(font);
+                    settings["fontChosen"] = json!(true);
+                    settings["fontVersion"] = json!(2);
+                    crate::core::write_json(&state.paths.settings(), &settings)?;
+                }
+            }
+            // The window takes it at once (lib/settings.tsx), as if chosen in its Settings.
+            let _ = tauri::Emitter::emit(&app, "font-changed", json!({ "font": font }));
             Ok(json!({}))
         }
     }
@@ -1467,6 +1704,8 @@ mod tests {
         asked: Mutex<Vec<String>>,
         /// The app's theme (none: Ember).
         theme: Mutex<Option<String>>,
+        /// The app's font (none: not picked).
+        font: Mutex<Option<String>>,
     }
 
     const PARTNER: &str = "7a1e0001-5c2d-4b8e-9f10-000000000001";
@@ -1650,6 +1889,10 @@ mod tests {
             *self.theme.lock().unwrap() = Some(theme.into());
             Ok(json!({}))
         }
+        async fn set_font(&self, font: &'static str) -> CmdResult<Value> {
+            *self.font.lock().unwrap() = Some(font.into());
+            Ok(json!({}))
+        }
         async fn skins(&self, playing: String) -> CmdResult<Value> {
             self.asked.lock().unwrap().push(format!("skins {}", &playing[..8]));
             Ok(json!({ "skins": [] }))
@@ -1673,6 +1916,86 @@ mod tests {
             self.asked.lock().unwrap().push(format!("skinRemove {} {}", &playing[..8], &id[..8]));
             Ok(json!({ "skins": [] }))
         }
+        async fn wallet(&self, playing: String) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("wallet {}", &playing[..8]));
+            Ok(json!({ "merits": 1200, "stale": false }))
+        }
+        async fn store_catalog(&self, playing: String) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("storeCatalog {}", &playing[..8]));
+            Ok(json!({ "items": [{ "id": CAPE, "owned": false, "listPrice": 500 }], "collections": [], "signedIn": true, "stale": false }))
+        }
+        async fn store_home(&self) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push("storeHome".into());
+            Ok(json!({ "banners": [], "featured": [CAPE], "collections": [], "rotateMs": 6000 }))
+        }
+        async fn creators(&self) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push("creators".into());
+            Ok(json!({ "creators": [{ "handle": "ember_studio" }] }))
+        }
+        async fn creator(&self, handle: String, playing: Option<String>) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("creator {handle} {}", playing.as_deref().map(|p| &p[..8]).unwrap_or("-")));
+            if handle == "nobody" { Err("not_found".into()) } else { Ok(json!({ "creator": { "handle": handle }, "items": [], "featured": [], "sections": [] })) }
+        }
+        async fn store_art(&self, id: String) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("storeArt {}", &id[..8]));
+            Ok(json!({ "png": "iVBORw0KGgo=", "type": "png", "data": "iVBORw0KGgo=" }))
+        }
+        async fn store_buy(&self, playing: String, id: String, expected_price: Option<i64>) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("storeBuy {} {} {expected_price:?}", &playing[..8], &id[..8]));
+            match expected_price {
+                Some(500) => Ok(json!({ "ok": true, "balance": 700, "orderId": REWARD, "replay": false })),
+                _ => Ok(json!({ "ok": false, "error": "price_changed", "price": 500, "message": "This item's price changed." })),
+            }
+        }
+        async fn gift_link(&self, id: String, to: Option<String>, open: bool) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("giftLink {} {} {open}", &id[..8], to.as_deref().unwrap_or("-")));
+            Ok(json!({ "url": "https://store.flintclient.com/cosmetics/ember/", "opened": open }))
+        }
+    }
+
+    #[tokio::test]
+    async fn the_store_pages_ops_are_checked_and_answered_for_the_game_s_account() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("profile-1", PLAYING);
+        let ask = |op: Value| ask(address, &secret, op);
+        let art = "0123456789abcdef0123456789abcdef";
+
+        assert_eq!(ask(json!({ "op": "wallet", "playing": PLAYING_DASHED })).await, json!({ "ok": true, "merits": 1200, "stale": false }));
+        assert_eq!(ask(json!({ "op": "wallet", "playing": FRIEND })).await["error"], "account", "another account's Merit is never asked for");
+        assert_eq!(ask(json!({ "op": "wallet", "playing": "x" })).await["error"], "bad request");
+        let catalog = ask(json!({ "op": "storeCatalog", "playing": PLAYING })).await;
+        assert_eq!((catalog["ok"].as_bool(), catalog["items"][0]["listPrice"].as_i64()), (Some(true), Some(500)));
+        assert_eq!(ask(json!({ "op": "storeCatalog", "playing": FRIEND })).await["error"], "account");
+        assert_eq!(ask(json!({ "op": "storeHome" })).await["featured"][0], CAPE);
+        assert_eq!(ask(json!({ "op": "creators" })).await["creators"][0]["handle"], "ember_studio");
+        assert_eq!(ask(json!({ "op": "creator", "handle": "ember_studio" })).await["ok"], true);
+        assert_eq!(ask(json!({ "op": "creator", "handle": "ember_studio", "playing": PLAYING })).await["ok"], true);
+        assert_eq!(ask(json!({ "op": "creator", "handle": "ember_studio", "playing": FRIEND })).await["error"], "account");
+        assert_eq!(ask(json!({ "op": "creator", "handle": "nobody" })).await, json!({ "ok": false, "error": "not_found" }));
+        assert_eq!(ask(json!({ "op": "creator", "handle": "../admin" })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "creator" })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "storeArt", "id": art })).await["png"], "iVBORw0KGgo=");
+        assert_eq!(ask(json!({ "op": "storeArt", "id": "https://evil.example/x.png" })).await["error"], "bad request", "never an address");
+        assert_eq!(ask(json!({ "op": "storeArt", "id": art.to_uppercase() })).await["error"], "bad request");
+
+        let bought = ask(json!({ "op": "storeBuy", "playing": PLAYING, "id": CAPE, "expectedPrice": 500 })).await;
+        assert_eq!(bought, json!({ "ok": true, "balance": 700, "orderId": REWARD, "replay": false }));
+        let refused = ask(json!({ "op": "storeBuy", "playing": PLAYING, "id": CAPE, "expectedPrice": 400 })).await;
+        assert_eq!((refused["ok"].as_bool(), refused["error"].as_str(), refused["price"].as_i64()), (Some(false), Some("price_changed"), Some(500)), "a refusal keeps its fields");
+        assert_eq!(ask(json!({ "op": "storeBuy", "playing": FRIEND, "id": CAPE, "expectedPrice": 500 })).await["error"], "account");
+        assert_eq!(ask(json!({ "op": "storeBuy", "playing": PLAYING, "id": "frost", "expectedPrice": 500 })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "storeBuy", "playing": PLAYING, "id": CAPE, "expectedPrice": -5 })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "storeBuy", "playing": PLAYING, "id": CAPE, "expectedPrice": "500" })).await["error"], "bad request");
+
+        assert_eq!(ask(json!({ "op": "giftLink", "id": CAPE, "to": FRIEND })).await["url"], "https://store.flintclient.com/cosmetics/ember/");
+        assert_eq!(ask(json!({ "op": "giftLink", "id": CAPE, "open": true })).await["opened"], true);
+        assert_eq!(ask(json!({ "op": "giftLink", "id": CAPE, "to": "Notch" })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "giftLink", "id": "x" })).await["error"], "bad request");
+
+        let asked = fake.asked.lock().unwrap().clone();
+        assert!(!asked.iter().any(|a| a.contains(&FRIEND[..8]) && !a.starts_with("giftLink")), "nothing ran for another account: {asked:?}");
+        assert!(asked.contains(&format!("giftLink {} {FRIEND} false", &CAPE[..8])), "the friend in Flint's form: {asked:?}");
+        assert_eq!(asked.iter().filter(|a| a.starts_with("storeBuy")).count(), 2);
     }
 
     async fn link() -> (SocketAddr, Arc<Registry>, Arc<Fake>) {
@@ -2080,6 +2403,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_font_goes_from_the_game_to_the_app() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("p", PLAYING);
+        // A font picked in the game persists to the app (the real backend writes font + fontChosen + fontVersion).
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "gothic" })).await, json!({ "ok": true }));
+        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("gothic"));
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "minecraft" })).await, json!({ "ok": true }));
+        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("minecraft"));
+        // Only the app's own fonts: an unknown value is refused before the settings are touched.
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "comic" })).await["error"], "bad request");
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont" })).await["error"], "bad request");
+        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("minecraft"), "a refused pick leaves the last font");
+        assert_eq!(ask(address, "0", json!({ "op": "setFont", "font": "default" })).await["error"], "unauthorized");
+    }
+
+    #[tokio::test]
     async fn malformed_requests_are_refused() {
         let (address, registry, _fake) = link().await;
         let secret = registry.register("p", PLAYING);
@@ -2159,7 +2498,7 @@ mod tests {
     async fn the_swap_ops_carry_the_games_own_secret_and_a_checked_handover() {
         let (address, registry, fake) = link().await;
         let secret = registry.register("survival-263", PLAYING);
-        for op in ["swapStatus", "swapReady", "swapJoined", "swapDrop"] {
+        for op in ["swapStatus", "swapReady", "swapJoined", "libraryRestart"] {
             assert_eq!(ask(address, &secret, json!({ "op": op })).await["ok"], true, "{op}");
         }
         let waited = ask(address, &secret, json!({ "op": "swapWait", "waitMs": 10 })).await;

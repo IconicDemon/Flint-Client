@@ -3,9 +3,9 @@ import { api, errorText, type SavedSkin } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { sound } from "../../lib/sound";
 import { loadFavourites, saveFavourites, skinQuery, sortedSkins } from "../../lib/wardrobe";
-import { Button, EmptyState, IconButton } from "../../ui/controls";
+import { Button, EmptyState, IconButton, Segmented } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { useToast } from "../../ui/overlays";
+import { Modal, useToast } from "../../ui/overlays";
 import { CardGrid } from "./WardrobeCard";
 
 /**
@@ -71,6 +71,22 @@ export function useSkinLibrary(uuid: string) {
     }
   };
 
+  /** Keeps a PNG picked on this computer (already checked by `readSkinFile`) with the arm model chosen. */
+  const upload = async (file: PickedSkin, variant: "classic" | "slim"): Promise<string | null> => {
+    setAdding(true);
+    try {
+      const skin = await api.skinLibraryUpload(uuid, file.name, file.bytes, variant);
+      setSkins((list) => [skin, ...list.filter((s) => s.id !== skin.id)]);
+      loadPng(skin.id);
+      sound.play("success");
+      return null;
+    } catch (e) {
+      return errorText(e);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const remove = async (skin: SavedSkin) => {
     try {
       await api.skinLibraryRemove(uuid, skin.id);
@@ -105,7 +121,100 @@ export function useSkinLibrary(uuid: string) {
   };
 
   const sorted = useMemo(() => sortedSkins(skins, favourites), [skins, favourites]);
-  return { skins: sorted, pngs, favourites, adding, applying, loaded, add, remove, toggleFavourite, apply };
+  return { skins: sorted, pngs, favourites, adding, applying, loaded, add, upload, remove, toggleFavourite, apply };
+}
+
+/** A skin file picked for upload: its bytes, a preview and the arm model its pixels suggest. */
+export type PickedSkin = { name: string; bytes: Uint8Array; url: string; variant: "classic" | "slim" };
+
+/**
+ * Reads a picked file as a skin: a PNG of 64×64 or 64×32 within 64 KB (Minecraft's rules; Rust checks again), and the arm
+ * model it looks like (a slim skin leaves the right arm's last two columns empty). An error is a message key.
+ */
+export async function readSkinFile(file: File): Promise<PickedSkin | { error: "wardrobe.skins.error.notPng" | "wardrobe.skins.error.tooBig" } | { error: "wardrobe.skins.error.size"; width: number; height: number }> {
+  if (file.size > 64 * 1024) return { error: "wardrobe.skins.error.tooBig" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b);
+  if (!png || bytes.length < 24) return { error: "wardrobe.skins.error.notPng" };
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  if (width !== 64 || (height !== 64 && height !== 32)) return { error: "wardrobe.skins.error.size", width, height };
+  const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  let variant: "classic" | "slim" = "classic";
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = height;
+    const g = canvas.getContext("2d")!;
+    g.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const column = g.getImageData(54, 20, 2, 12).data;
+    let clear = true;
+    for (let i = 3; i < column.length; i += 4) if (column[i] !== 0) clear = false;
+    if (height === 64 && clear) variant = "slim";
+  } catch {
+    return { error: "wardrobe.skins.error.notPng" };
+  }
+  return { name: file.name, bytes, url, variant };
+}
+
+/** Upload: the picked skin's front, Classic or Slim, Save. */
+function UploadDialog({ picked, busy, error, onClose, onSave }: { picked: PickedSkin | null; busy: boolean; error: string | null; onClose: () => void; onSave: (variant: "classic" | "slim") => void }) {
+  const t = useT();
+  const [variant, setVariant] = useState<"classic" | "slim">("classic");
+  useEffect(() => {
+    if (picked) setVariant(picked.variant);
+  }, [picked]);
+  return (
+    <Modal
+      open={!!picked}
+      onClose={onClose}
+      title={t("wardrobe.skins.uploadTitle")}
+      width={420}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="primary" icon="check" data-autofocus loading={busy} onClick={() => onSave(variant)}>
+            {t("wardrobe.skins.uploadSave")}
+          </Button>
+        </>
+      }
+    >
+      {picked && (
+        <div className="wd-upload">
+          <span className="wd-upload-art">
+            <SkinFront src={picked.url} slim={variant === "slim"} />
+          </span>
+          <div className="wd-upload-side">
+            <strong className="wd-upload-name" title={picked.name}>
+              {picked.name.replace(/\.png$/i, "")}
+            </strong>
+            <span className="faint">{t("wardrobe.skins.uploadArms")}</span>
+            <Segmented
+              label={t("skins.change.armStyle")}
+              value={variant}
+              onChange={setVariant}
+              options={[
+                { value: "classic", label: t("skins.change.classic") },
+                { value: "slim", label: t("skins.change.slim") },
+              ]}
+            />
+            <p className="faint wd-note">{t("wardrobe.skins.uploadNote")}</p>
+            {error && (
+              <p className="store-inline-error" role="alert">
+                <Icon name="alert" size={14} />
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
 }
 
 export type SkinLibrary = ReturnType<typeof useSkinLibrary>;
@@ -168,6 +277,31 @@ export function SkinChanger({
   const t = useT();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<PickedSkin | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    setError(null);
+    const read = await readSkinFile(f);
+    if ("error" in read) {
+      setError(read.error === "wardrobe.skins.error.size" ? t(read.error, { width: read.width, height: read.height }) : t(read.error));
+      return;
+    }
+    setUploadError(null);
+    setPicked(read);
+  };
+  const closeUpload = () => {
+    if (picked) URL.revokeObjectURL(picked.url);
+    setPicked(null);
+  };
+  const saveUpload = async (variant: "classic" | "slim") => {
+    if (!picked) return;
+    const problem = await library.upload(picked, variant);
+    if (problem) setUploadError(problem);
+    else closeUpload();
+  };
 
   const submit = async () => {
     setError(null);
@@ -200,10 +334,24 @@ export function SkinChanger({
             }}
           />
         </label>
-        <Button type="submit" variant="primary" icon="plus" loading={library.adding} disabled={!text.trim()}>
+        <Button type="submit" variant="primary" icon="plus" loading={library.adding && !picked} disabled={!text.trim()}>
           {t("wardrobe.skins.add")}
         </Button>
+        <Button type="button" variant="secondary" icon="upload" onClick={() => file.current?.click()}>
+          {t("wardrobe.skins.upload")}
+        </Button>
+        <input
+          ref={file}
+          type="file"
+          accept="image/png,.png"
+          hidden
+          onChange={(e) => {
+            void pick(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
       </form>
+      <UploadDialog picked={picked} busy={library.adding} error={uploadError} onClose={closeUpload} onSave={(v) => void saveUpload(v)} />
       {error ? (
         <p className="store-inline-error" id="wd-skin-error" role="alert">
           <Icon name="alert" size={14} />
@@ -228,7 +376,7 @@ export function SkinChanger({
                       {skin.name}
                     </span>
                     <span className="wd-card-state" title={skin.origin}>
-                      {skin.source === "username" ? t("wardrobe.skins.fromUser", { name: skin.origin }) : t("wardrobe.skins.fromUrl")}
+                      {skin.source === "username" ? t("wardrobe.skins.fromUser", { name: skin.origin }) : skin.source === "file" ? t("wardrobe.skins.fromFile") : t("wardrobe.skins.fromUrl")}
                     </span>
                   </span>
                 </button>

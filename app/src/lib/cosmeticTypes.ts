@@ -62,21 +62,26 @@ export const SLOT_LABELS: Record<StoreSlot, MessageKey> = {
 
 // ---------- the wardrobe's categories ----------
 
-/** The wardrobe's left column, in order. `more` (kinds Flint doesn't know) shows only when it has something. */
-export type CategoryId = "capes" | "wings" | "headwear" | "auras" | "pets" | "shields" | "gloves" | "emotes" | "bodywear" | "outfits" | "skins" | "badges" | "more";
+/**
+ * The wardrobe's left column, in order: the Store's kinds (everything the Store has: owned and locked), then "Owned
+ * cosmetics" (only what the account owns, by kind), then Outfits, Skin Changer and Badges. `more` (kinds Flint doesn't
+ * know) shows only when it has something.
+ */
+export type CategoryId = "capes" | "wings" | "headwear" | "auras" | "pets" | "shields" | "gloves" | "emotes" | "owned" | "outfits" | "skins" | "badges" | "more";
+
+/** The categories of the Store's kinds, in order (also the Owned view's tabs). */
+export type KindCategoryId = "capes" | "wings" | "headwear" | "auras" | "pets" | "shields" | "gloves" | "emotes";
 
 export type Category = {
   id: CategoryId;
   label: MessageKey;
   icon: IconName;
-  /** `main`: the Store's 8 kinds, at the top; `extra`: below a separator. */
-  group: "main" | "extra";
+  /** `main`: the Store's 8 kinds, at the top; `owned`: "Owned cosmetics", on its own between separators; `extra`: below. */
+  group: "main" | "owned" | "extra";
   /** The kind it lists (store categories); none for outfits, the skin changer, badges and "More". */
   kind?: CosmeticKind;
   /** The empty grid's title ("No pets yet"). */
   empty?: MessageKey;
-  /** Not in the Store yet: the category says "Coming soon" and nothing else (no count, no grid). */
-  soon?: boolean;
 };
 
 export const CATEGORIES: Category[] = [
@@ -88,7 +93,7 @@ export const CATEGORIES: Category[] = [
   { id: "shields", label: "wardrobe.cat.shields", icon: "shield", group: "main", kind: "shield", empty: "wardrobe.empty.shields" },
   { id: "gloves", label: "wardrobe.cat.gloves", icon: "glove", group: "main", kind: "gloves", empty: "wardrobe.empty.gloves" },
   { id: "emotes", label: "wardrobe.cat.emotes", icon: "smile", group: "main", kind: "emote", empty: "wardrobe.empty.emotes" },
-  { id: "bodywear", label: "wardrobe.cat.bodywear", icon: "shirt", group: "main", soon: true },
+  { id: "owned", label: "wardrobe.cat.owned", icon: "check", group: "owned" },
   { id: "outfits", label: "wardrobe.cat.outfits", icon: "layers", group: "extra" },
   { id: "skins", label: "wardrobe.cat.skins", icon: "user", group: "extra" },
   { id: "badges", label: "wardrobe.cat.badges", icon: "badge", group: "extra" },
@@ -102,6 +107,9 @@ export function categoryOf(item: { kind: string }): CategoryId {
 }
 
 export const categoryById = (id: CategoryId): Category => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0];
+
+/** The Store's kinds' categories, in order. */
+export const KIND_CATEGORIES = CATEGORIES.filter((c) => c.kind).map((c) => c.id) as KindCategoryId[];
 
 /** A category's slot (where its items are worn), or null (emotes, the non-store categories, "More"). */
 export function categorySlot(id: CategoryId): StoreSlot | null {

@@ -5,7 +5,8 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../../lib/api";
-import { parseGeometry } from "../../lib/bedrockModel";
+import { parseAnimation } from "../../lib/bedrockAnimation";
+import { parseGeometry } from "../../lib/bedrockGeometry";
 import { ANCHORS, kindOf, type Anchor } from "../../lib/cosmeticTypes";
 import type { StoreItem } from "../../lib/storeSync";
 import type { PreviewModel } from "../store/StorePreview";
@@ -72,6 +73,9 @@ function previewModel(uuid: string, item: StoreItem): Promise<PreviewModel | nul
       const geometry = parseGeometry(await file(uuid, item, "geometry"));
       if (!geometry) return null;
       const image = m.texture ? await decode(await file(uuid, item, "texture")).catch(() => null) : null;
+      const pet = kindOf(item.kind) === "pet";
+      // A pet's own idle animation, played on its shoulder (none, or one Flint can't read: it sits still).
+      const animation = pet && m.animation ? await file(uuid, item, "animation").then(parseAnimation, () => null) : null;
       const anchor: Anchor = (ANCHORS as string[]).includes(m.attach?.anchor ?? "") ? (m.attach!.anchor as Anchor) : "anchor_body";
       return {
         key,
@@ -82,6 +86,8 @@ function previewModel(uuid: string, item: StoreItem): Promise<PreviewModel | nul
         anchor,
         mirror: m.attach?.side === "left",
         hidesCape: !!m.hidesCape,
+        pet,
+        animation,
       };
     })().catch(() => null);
     models.set(key, known);

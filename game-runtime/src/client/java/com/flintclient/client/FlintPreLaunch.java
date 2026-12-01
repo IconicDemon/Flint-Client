@@ -18,12 +18,20 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class FlintPreLaunch implements PreLaunchEntrypoint {
 	@Override
 	public void onPreLaunch() {
+		// Work out the launch attestation now (off any hot path) so its verdict is logged early and ready for init.
+		try {
+			com.flintclient.client.integrity.Integrity.evaluate();
+		} catch (RuntimeException | LinkageError e) {
+			FlintClient.LOGGER.warn("Flint: couldn't run the launch check ahead of start-up", e);
+		}
 		// The Control Center's settings are read on a worker while Minecraft starts, ready for FlintClient's init.
 		try {
 			com.flintclient.client.control.ControlState.readAhead(FabricLoader.getInstance().getConfigDir());
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.warn("Flint: couldn't start reading the settings ahead; they're read at start-up instead", e);
 		}
+		// Essential's classes, when its loader put them on the class path before this step (else FlintClient adds it at start-up).
+		com.flintclient.client.thirdparty.EssentialMixins.register(false);
 		if (!untested()) {
 			return;
 		}

@@ -25,6 +25,8 @@ public final class CosmeticsLayer extends RenderLayer<AvatarRenderState, PlayerM
 	private static final int SHIELD = indexOf(CosmeticKind.SHIELD);
 	private static final int HEADWEAR = indexOf(CosmeticKind.HEADWEAR);
 	private static final int AURA = indexOf(CosmeticKind.AURA);
+	private static final int PET = indexOf(CosmeticKind.PET);
+	private static final int WINGS = indexOf(CosmeticKind.WINGS);
 
 	public CosmeticsLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {
 		super(parent);
@@ -61,7 +63,7 @@ public final class CosmeticsLayer extends RenderLayer<AvatarRenderState, PlayerM
 			PlayerModel model = getParentModel();
 			for (int k = 0; k < worn.instances.length; k++) {
 				Worn.Instance inst = worn.instances[k];
-				if (inst == null || inst.pose == null || k == HEADWEAR && worn.ownView) {
+				if (inst == null || inst.pose == null || k == HEADWEAR && (worn.ownView || worn.helmet) || k == WINGS && worn.elytra) {
 					continue;
 				}
 				// A shield is drawn with the held item, unless it is worn on an arm (its geometry hangs from one): then on that arm,
@@ -86,7 +88,11 @@ public final class CosmeticsLayer extends RenderLayer<AvatarRenderState, PlayerM
 					}
 					poseStack.pushPose();
 					model.root().translateAndRotate(poseStack);
-					if (k != AURA || a != CosmeticModel.BODY) {
+					if (k == PET && a == CosmeticModel.BODY && inst.pose.seated()) {
+						// A pet sits on the shoulder as Minecraft's parrot does: on the body's turn and its crouch drop, not its lean.
+						ModelPart body = model.body;
+						poseStack.translate(body.x / 16.0F, body.y / 16.0F, body.z / 16.0F);
+					} else if (k != AURA || a != CosmeticModel.BODY) {
 						part(model, a).translateAndRotate(poseStack);
 					}
 					Worn.Drawer d = inst.drawers[a];
@@ -103,15 +109,53 @@ public final class CosmeticsLayer extends RenderLayer<AvatarRenderState, PlayerM
 		Mc263Cosmetics.submitNanos += System.nanoTime() - began;
 	}
 
+	/**
+	 * Your gloves on your first-person arm ({@code AvatarRendererCosmeticsMixin}, right after Minecraft drew that arm, posed as it
+	 * drew it: only while the arm shows): the bones that hang from that arm, as the model wears them in third person. A copy of
+	 * their own ({@link Mc263Cosmetics#handGloves}), apart from the world's.
+	 */
+	public static void submitHand(PoseStack poseStack, SubmitNodeCollector collector, int light, ModelPart arm, boolean right) {
+		if (!Mc263Cosmetics.GUARD.on()) {
+			return;
+		}
+		long began = System.nanoTime();
+		try {
+			Worn.Instance inst = Mc263Cosmetics.handGloves();
+			if (inst == null || inst.pose == null) {
+				return;
+			}
+			int a = right ? CosmeticModel.RIGHT_ARM : CosmeticModel.LEFT_ARM;
+			if ((inst.pose.model.anchorsUsed & 1 << a) == 0) {
+				return;
+			}
+			Worn self = Mc263Cosmetics.self();
+			pose(inst, self == null ? ModelPose.IDLE : self.motion, began, true);
+			frame(inst, inst.loaded.item, System.currentTimeMillis());
+			poseStack.pushPose();
+			arm.translateAndRotate(poseStack);
+			Worn.Drawer d = inst.drawers[a];
+			d.light = light;
+			d.overlay = OverlayTexture.NO_OVERLAY;
+			d.minArea = 0;
+			collector.submitCustomGeometry(poseStack, inst.renderType, d);
+			poseStack.popPose();
+		} catch (RuntimeException | LinkageError e) {
+			Mc263Cosmetics.failed(e);
+		}
+		Mc263Cosmetics.submitNanos += System.nanoTime() - began;
+	}
 	/** Poses {@code inst} for this frame (once a frame at most, within the budget and distance; else it keeps its last pose). */
 	static void pose(Worn.Instance inst, int motion, long now, boolean animate) {
 		if (inst.pose == null || !inst.animated && inst.posedAt != Long.MIN_VALUE) {
 			return;
 		}
-		if (now - inst.posedAt < 2_000_000L || inst.posedAt != Long.MIN_VALUE && (!animate || !Mc263Cosmetics.mayPose())) {
+		// Never posed yet (posedAt is MIN_VALUE): posed now. "now - MIN_VALUE" overflows to a negative number, which kept every
+		// model in its rest pose: animations never played, only the texture frames changed.
+		if (inst.posedAt != Long.MIN_VALUE && now - inst.posedAt < 2_000_000L || inst.posedAt != Long.MIN_VALUE && (!animate || !Mc263Cosmetics.mayPose())) {
 			return;
 		}
 		inst.posedAt = now;
+		Mc263Cosmetics.poses++;
 		double seconds = inst.seconds(now);
 		inst.pose.pose(motion, seconds, seconds);
 	}

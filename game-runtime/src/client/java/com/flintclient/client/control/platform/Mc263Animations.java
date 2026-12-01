@@ -210,6 +210,39 @@ public final class Mc263Animations {
 		}
 	}
 
+	/** Before a player's cape model is set up: No cape lean and No cape swing take their parts of its angles away. */
+	public static void cape(AvatarRenderState state) {
+		if (!GUARD.on() || !Mods.on(ANIMATIONS)) {
+			return;
+		}
+		try {
+			ModuleState s = Mods.state(ANIMATIONS);
+			if (s.bool(Animations.NO_CAPE_LEAN)) {
+				state.capeLean = 0;
+				state.capeLean2 = 0;
+			}
+			if (s.bool(Animations.NO_CAPE_SWING)) {
+				state.capeFlap = 0;
+			}
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+		}
+	}
+
+	/** Upside-down players: whether {@code entity} is drawn upside down ({@code original}: Minecraft's own answer, a name like Dinnerbone). */
+	public static boolean upsideDown(Object entity, boolean original) {
+		if (original || !GUARD.on() || !Mods.on(ANIMATIONS)) {
+			return original;
+		}
+		try {
+			ModuleState s = Mods.state(ANIMATIONS);
+			return entity instanceof net.minecraft.world.entity.player.Player ? s.bool(Animations.UPSIDE_DOWN) : s.bool(Animations.UPSIDE_DOWN_MOBS);
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+			return original;
+		}
+	}
+
 	/** After a player's model is set up: the animations, the smoothing and the body following the head. */
 	public static void after(AvatarRenderState state, PlayerModel model) {
 		if (!GUARD.on() || !Mods.on(ANIMATIONS)) {
@@ -237,6 +270,14 @@ public final class Mc263Animations {
 					ease(model.leftLeg, d.last, 18, timePassed, newTick, speed, delta);
 					ease(model.rightLeg, d.last, 27, timePassed, newTick, speed, delta);
 				}
+			}
+			if (s.bool(Animations.WAVY_ARMS)) {
+				// Wavy arms: both arms swing out and back, out of step with each other.
+				float t = (player.tickCount + delta) * 0.3F;
+				model.rightArm.zRot += 0.45F + (float) Math.sin(t) * 0.45F;
+				model.leftArm.zRot -= 0.45F + (float) Math.sin(t + Math.PI) * 0.45F;
+				model.rightArm.xRot += (float) Math.cos(t) * 0.3F;
+				model.leftArm.xRot -= (float) Math.cos(t) * 0.3F;
 			}
 			lockRotation(player, d, s, timePassed, newTick);
 			d.armsUpdated = tickId;

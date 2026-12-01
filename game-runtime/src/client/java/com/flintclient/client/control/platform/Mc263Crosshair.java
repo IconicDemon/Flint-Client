@@ -64,11 +64,35 @@ public final class Mc263Crosshair {
 	}
 
 	/**
+	 * Whether Minecraft's crosshair method is skipped this frame: while the Crosshair module draws its own, and while one of
+	 * Flint's screens is open (Right Shift and its pages, the Esc menu, Store, Library, Social...). They are see-through over
+	 * the game and the rest of the HUD stays live under them, but the crosshair would show through between their buttons.
+	 */
+	public static boolean skipsVanilla() {
+		return on() || underFlintScreen();
+	}
+
+	/** The POV viewer: the watched player's screen, so its crosshair shows there (and in its exports) as it did when playing. */
+	private static boolean povViewer(Object screen) {
+		return screen != null && screen.getClass().getName().equals("com.flintclient.client.clips.pov.platform.PovScreen");
+	}
+
+	/** Whether the open screen is one of Flint's (its class is Flint's; vanilla screens Flint mixes into are not). */
+	public static boolean underFlintScreen() {
+		try {
+			Object screen = Minecraft.getInstance().gui.screen();
+			return screen != null && screen.getClass().getName().startsWith("com.flintclient.") && !povViewer(screen);
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
+	}
+
+	/**
 	 * Whether Minecraft's own 3D crosshair (the debug one) is drawn: not while the debug screen is open with the Crosshair
-	 * module on, unless it keeps it.
+	 * module on, unless it keeps it, and not under Flint's screens.
 	 */
 	public static boolean vanilla3dCrosshair() {
-		return !(on() && debugScreen() && !Mods.state(CROSSHAIR).bool(Crosshair.KEEP_DEBUG));
+		return !(on() && debugScreen() && !Mods.state(CROSSHAIR).bool(Crosshair.KEEP_DEBUG)) && !underFlintScreen();
 	}
 
 	/** Whether this frame's crosshair is the Debug style: the version layer then draws Minecraft's 3D crosshair. */
@@ -112,16 +136,34 @@ public final class Mc263Crosshair {
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			LocalPlayer player = mc.player;
-			if (player == null || mc.gui.screen() != null) {
+			if (player == null || mc.gui.screen() != null && !povViewer(mc.gui.screen())) {
 				return;
 			}
 			ModuleState s = Mods.state(CROSSHAIR);
 			if (!visible(mc, player, s)) {
 				return;
 			}
-			int style = debugScreen() && s.bool(Crosshair.KEEP_DEBUG) ? DEBUG_STYLE : s.option(Crosshair.TYPE);
+			int style = debugScreen() && s.bool(Crosshair.KEEP_DEBUG) ? DEBUG_STYLE : targetStyle(mc, s, s.option(Crosshair.TYPE));
 			int x = g.guiWidth() / 2;
 			int y = g.guiHeight() / 2;
+			// The true middle of the window in whole pixels, where the game aims: half a GUI unit off x and y at some sizes (1366
+			// wide at GUI scale 2), so everything below is moved by that whole number of pixels.
+			Matrix3x2fStack exact = g.pose();
+			exact.pushMatrix();
+			try {
+				exact.translate(com.flintclient.client.control.feature.CrosshairCentre.shift(mc.getWindow().getWidth(), g.guiWidth()),
+					com.flintclient.client.control.feature.CrosshairCentre.shift(mc.getWindow().getHeight(), g.guiHeight()));
+				drawAt(g, mc, player, s, style, x, y);
+			} finally {
+				exact.popMatrix();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
+		}
+	}
+
+	private static void drawAt(GuiGraphicsExtractor g, Minecraft mc, LocalPlayer player, ModuleState s, int style, int x, int y) {
+		{
 			int gap = gap(player, s);
 			int color = color(mc, s);
 			if (s.bool(Crosshair.ITEM_COOLDOWN)) {
@@ -152,9 +194,20 @@ public final class Mc263Crosshair {
 			if (s.bool(Crosshair.PLAYER_INDICATOR) && mc.crosshairPickEntity instanceof Player) {
 				g.blitSprite(RenderPipelines.CROSSHAIR, BRACKETS, (g.guiWidth() - 15) / 2, (g.guiHeight() - 15) / 2, 15, 15);
 			}
-		} catch (RuntimeException | LinkageError e) {
-			GUARD.fail(e);
 		}
+	}
+
+	/**
+	 * The style while you aim at a player: the ally or enemy style (by scoreboard team; with no teams any player is an enemy), or
+	 * {@code style} when that is Same or you aim at no player.
+	 */
+	private static int targetStyle(Minecraft mc, ModuleState s, int style) {
+		if (!(mc.crosshairPickEntity instanceof Player target) || mc.player == null) {
+			return style;
+		}
+		int side = com.flintclient.client.control.feature.CrosshairTeams.side(mc.player.getTeam(), target.getTeam());
+		int chosen = s.option(side == com.flintclient.client.control.feature.CrosshairTeams.ALLY ? Crosshair.ALLY_STYLE : Crosshair.ENEMY_STYLE);
+		return chosen == 0 ? style : chosen - 1;
 	}
 
 	private static boolean visible(Minecraft mc, LocalPlayer player, ModuleState s) {
@@ -235,6 +288,20 @@ public final class Mc263Crosshair {
 	private static int color(Minecraft mc, ModuleState s) {
 		ownColor = true;
 		Entity target = mc.crosshairPickEntity;
+		int health = s.option(Crosshair.HEALTH);
+		// Color by health: the target's (while aiming at something alive) before the highlights, your own after them.
+		if (health == com.flintclient.client.control.feature.CrosshairHealth.TARGET && target instanceof net.minecraft.world.entity.LivingEntity living
+			&& living.getMaxHealth() > 0) {
+			return s.integer(Crosshair.ALPHA) << 24 | com.flintclient.client.control.feature.CrosshairHealth.rgb(s, living.getHealth() / living.getMaxHealth());
+		}
+		// Ally or enemy by the server's scoreboard teams (Bed Wars, Sky Wars), before the plain player and mob colours.
+		if (s.bool(Crosshair.TEAMS) && target != null && mc.player != null) {
+			int side = com.flintclient.client.control.feature.CrosshairTeams.side(mc.player.getTeam(), target.getTeam());
+			if (side != com.flintclient.client.control.feature.CrosshairTeams.NONE) {
+				return argb(s, side == com.flintclient.client.control.feature.CrosshairTeams.ALLY ? Crosshair.ALLY_COLOR : Crosshair.ENEMY_COLOR,
+					Crosshair.PLAYERS_ALPHA);
+			}
+		}
 		if (s.bool(Crosshair.PLAYERS) && target instanceof Player) {
 			return argb(s, Crosshair.PLAYERS_COLOR, Crosshair.PLAYERS_ALPHA);
 		}
@@ -243,6 +310,9 @@ public final class Mc263Crosshair {
 		}
 		if (s.bool(Crosshair.PASSIVE) && target instanceof Animal) {
 			return argb(s, Crosshair.PASSIVE_COLOR, Crosshair.PASSIVE_ALPHA);
+		}
+		if (health == com.flintclient.client.control.feature.CrosshairHealth.OWN && mc.player != null && mc.player.getMaxHealth() > 0) {
+			return s.integer(Crosshair.ALPHA) << 24 | com.flintclient.client.control.feature.CrosshairHealth.rgb(s, mc.player.getHealth() / mc.player.getMaxHealth());
 		}
 		if (s.bool(Crosshair.RAINBOW)) {
 			rainbowTicks = rainbowTicks + 1 > 125000 ? 0 : rainbowTicks + 1;
@@ -291,6 +361,15 @@ public final class Mc263Crosshair {
 			ItemStack projectile = player.getProjectile(tool);
 			if (projectile != ItemStack.EMPTY) {
 				indicator(g, mc, projectile, player.isCreative() ? "" : Integer.toString(projectile.getCount()), drawX, drawY);
+			}
+		}
+		if (s.bool(Crosshair.ELYTRA)) {
+			// Elytra indicator: the elytra you wear, under the crosshair, with its uses left once it's nearly broken.
+			ItemStack chest = player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST);
+			if (chest.is(Items.ELYTRA)) {
+				int left = chest.getMaxDamage() - chest.getDamageValue();
+				String text = chest.isDamageableItem() && left <= Math.max(10, chest.getMaxDamage() / 10) ? Integer.toString(left) : "";
+				indicator(g, mc, chest, text, x, y + s.integer(Crosshair.GAP) + s.integer(Crosshair.HEIGHT) + 8);
 			}
 		}
 	}

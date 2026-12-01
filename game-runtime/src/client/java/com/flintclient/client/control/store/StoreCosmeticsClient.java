@@ -57,12 +57,20 @@ public final class StoreCosmeticsClient {
 	 * 15 KB of manifest each with the Store's addresses) come to about 1.6 MB; 4 MiB leaves room for longer asset addresses.
 	 */
 	public static final int MAX_LOOKUP_BYTES = 4 * 1024 * 1024;
-	/** The most a cape texture (an animated cape's poster too) may take: the Store's own limit for a poster (2 MiB). */
-	public static final int MAX_ASSET_BYTES = 2 * 1024 * 1024;
-	/** Cape textures are Minecraft's 64×32 at one of these whole multiples (Store/Creator src/lib/cosmetics.ts CAPE_SCALES). */
-	static final int[] CAPE_SCALES = {1, 2, 4, 8, 16};
-	public static final int MAX_CAPE_WIDTH = 64 * 16;
-	public static final int MAX_CAPE_HEIGHT = 32 * 16;
+	/**
+	 * The most a cape texture (an animated cape's poster too) may take: 16 MiB, room for a detailed 4096×2048 HD poster (the
+	 * Store's own limit for an upload is lower; the game never refuses a cape for being sharp).
+	 */
+	public static final int MAX_ASSET_BYTES = 16 * 1024 * 1024;
+	/**
+	 * Cape textures are Minecraft's 64×32 at one of these whole multiples (Store/Creator src/lib/cosmetics.ts CAPE_SCALES, plus the
+	 * HD scales an animated cape's poster comes at: 32 is a 2048×1024 cape, 64 a 4096×2048 one). Every player's cape is drawn at
+	 * its own size, yours and other players' alike.
+	 */
+	static final int[] CAPE_SCALES = {1, 2, 4, 8, 16, 32, 64};
+	/** The largest cape texture: 4096×2048 (64 px per unit), within every GPU's texture size (8192 at the least on D3D10-class GPUs). */
+	public static final int MAX_CAPE_WIDTH = 64 * 64;
+	public static final int MAX_CAPE_HEIGHT = 32 * 64;
 	static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 	private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -334,15 +342,19 @@ public final class StoreCosmeticsClient {
 			CapeAnimation.cdnUrl(asset, endpoint));
 	}
 
-	/** The scale of an animated cape's poster: the animation's, at most 16 (an HD frame is halved). */
+	/** The scale of an animated cape's poster at full quality: the animation's own (2048×1024 for an HD one at 32 px per unit). */
 	public static int posterScale(CapeAnimation animation) {
-		return Math.min(animation.scale(), 16);
+		return animation.scale();
 	}
 
-	/** Whether a {@code width × height} poster is {@code animation}'s: 64×32 at {@link #posterScale}. */
+	/**
+	 * Whether a {@code width × height} poster is {@code animation}'s: 64×32 at its own scale ({@link #posterScale}), or at 16 px
+	 * per unit for an HD one (the Store's posters before HD posters: frame 0 halved).
+	 */
 	static boolean posterFits(CapeAnimation animation, long width, long height) {
 		int s = posterScale(animation);
-		return width == 64L * s && height == 32L * s;
+		int halved = Math.min(s, 16);
+		return width == 64L * s && height == 32L * s || width == 64L * halved && height == 32L * halved;
 	}
 
 	/** Whether {@code width × height} is a cape texture's size: 64×32 at a whole multiple the Store allows. */

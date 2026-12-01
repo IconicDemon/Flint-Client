@@ -38,6 +38,10 @@ public final class HudPageScreen extends KitScreen implements MenuParent {
 	public HudPageScreen(@Nullable Object parent) {
 		super("Flint HUD", MIN_WIDTH, MIN_HEIGHT);
 		this.parent = parent;
+		// The player found the menu: the "RShift · Flint menu" hint isn't shown again (not when it is only readied out of sight).
+		if (!MenuRehearsal.constructing()) {
+			com.flintclient.client.control.store.MenuHint.opened();
+		}
 		this.editor = new HudEditor(this, parent, ControlState.layout());
 		editor.exitWith(this::fadeOut);
 	}
@@ -76,6 +80,13 @@ public final class HudPageScreen extends KitScreen implements MenuParent {
 		return parent;
 	}
 
+	/** Readied out of sight (MenuRehearsal): drawn as it looks once open, nothing played. */
+	void rehearsed() {
+		motion.settle();
+		framed = true;
+		opened = true;
+	}
+
 	HudEditor editor() {
 		return editor;
 	}
@@ -108,10 +119,18 @@ public final class HudPageScreen extends KitScreen implements MenuParent {
 		}
 	}
 
-	/** The page is in Minecraft's font (its own type), and so are its tooltips; the HUD editor below keeps the HUD's own. */
+	/**
+	 * The page's own type follows the font setting (MenuStyle), and so do its tooltips and the editor's words; the HUD drawn
+	 * in the editor keeps the HUD's own font, so the screen itself opens no Minecraft-font scope.
+	 */
+	@Override
+	protected boolean minecraftFont() {
+		return false;
+	}
+
 	@Override
 	protected boolean minecraftTooltips() {
-		return true;
+		return com.flintclient.client.render.UiFont.minecraft();
 	}
 
 	/** Dawn's tooltip: a #2C3033 panel with 8 corners, no edge, the title in white over grey lines. */

@@ -8,10 +8,30 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class FlintLegacy implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		// Launch attestation (anti-tamper): report-only until a release turns enforcement on (Integrity.ENFORCE); with it on,
+		// a launch that wasn't started by the Flint launcher stops here with Flint's features off.
+		if (!com.flintclient.client.integrity.Integrity.active()) {
+			org.apache.logging.log4j.LogManager.getLogger("Flint").warn("Flint: this launch was not verified; Flint's features are off for it.");
+			return;
+		}
+		// The Store handoff is watched off the game thread (a blocked file stat there was a 255 ms frame on 1.21.11).
+		com.flintclient.client.control.store.StoreHandoff.statInBackground();
 		// A standby game of Instant Swap steps back in the system before it loads anything.
 		com.flintclient.client.module.social.InstantSwap.standbyStarting();
 		Flint.init(FabricLoader.getInstance().getConfigDir());
+		// Recap (instant replay clips): the shared engine, as on every line; its encoder loads only when the buffer first starts.
+		if (com.flintclient.client.FlintFeatures.RECAP) {
+			com.flintclient.legacy.recap.Recap189.install(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir().resolve("flintclient"));
+		}
 		Glyph.preload();
+		// The menu shape atlas finds shapes without allocating and adds new ones into free space, uploaded once per frame part
+		// (Frame.flush), as on the other lines (their atlasBatching module; 1.8.9 has no Performance Core): without it every new
+		// shape rebuilt and re-uploaded the whole atlas, and each lookup allocated (the Right Shift menu opened in 233 ms).
+		com.flintclient.client.render.MaskAtlas.useBatching(true);
+		// POV of saved clips (Recap): 1.8.9's viewer.
+		if (com.flintclient.client.FlintFeatures.RECAP) {
+			com.flintclient.legacy.pov.PovViewer189.install();
+		}
 		// The main menu's artwork, decoded while the game starts.
 		com.flintclient.client.ui.Backdrop.preload();
 		GameFolders.start(FabricLoader.getInstance().getGameDir());

@@ -23,6 +23,9 @@ public final class Faces {
 
 	/** The signed-in player's face, {@code size} pixels square at ({@code x}, {@code y}) in the frame's pixel space. */
 	public static void own(Frame frame, int x, int y, int size) {
+		if (Frame.silent()) {
+			return;
+		}
 		PlayerFaceExtractor.extractRenderState(frame.graphics(), AccountSkin.current(), x, y, size);
 	}
 
@@ -31,6 +34,9 @@ public final class Faces {
 	 * until it has loaded.
 	 */
 	public static void of(Frame frame, String uuid, int x, int y, int size) {
+		if (Frame.silent()) {
+			return;
+		}
 		PlayerFaceExtractor.extractRenderState(frame.graphics(), AccountSkin.of(uuid), x, y, size);
 	}
 }

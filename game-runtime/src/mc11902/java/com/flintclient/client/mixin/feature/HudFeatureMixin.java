@@ -200,10 +200,10 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 
 	// ---------- crosshair (whether vanilla draws its own: HudCrosshairMixin) ----------
 
-	/** Crosshair (Custom Crosshair Mod): Minecraft's whole crosshair is left out; Flint's is drawn over the HUD (CrosshairLayerMixin). */
+	/** Crosshair (Custom Crosshair Mod): Minecraft's whole crosshair is left out (and under Flint's screens); Flint's is drawn over the HUD (CrosshairLayerMixin). */
 	@Inject(method = "renderCrosshair", at = @At("HEAD"), cancellable = true)
 	private void flint$customCrosshair(CallbackInfo callback) {
-		if (com.flintclient.client.control.platform.Mc263Crosshair.replacesVanilla()) {
+		if (com.flintclient.client.control.platform.Mc263Crosshair.skipsVanilla()) {
 			callback.cancel();
 		}
 	}
@@ -214,6 +214,56 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 	}
 
 	// ---------- titles ----------
+
+	/**
+	 * Titles' Action Bar settings: 1.19.2 draws the action bar inline, its backdrop and text (the first of each in render) on a pose
+	 * already moved to the bar's centre, so each is drawn moved and scaled from there, or not at all.
+	 */
+	@WrapOperation(method = "render", at = @At(value = "INVOKE", ordinal = 0,
+		target = "Lnet/minecraft/client/gui/Gui;drawBackdrop(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/gui/Font;III)V"))
+	private void flint$actionBarBackdrop(Gui hud, PoseStack pose, Font font, int y, int width, int color, Operation<Void> original) {
+		int how = Mc263Features.actionBar();
+		if (how == Mc263Features.ACTION_BAR_HIDDEN) {
+			return;
+		}
+		if (how != Mc263Features.ACTION_BAR_MOVED) {
+			original.call(hud, pose, font, y, width, color);
+			return;
+		}
+		pose.pushPose();
+		try {
+			flint$actionBarPose(pose);
+			original.call(hud, pose, font, y, width, color);
+		} finally {
+			pose.popPose();
+		}
+	}
+
+	@WrapOperation(method = "render", at = @At(value = "INVOKE", ordinal = 0,
+		target = "Lnet/minecraft/client/gui/Font;drawShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/network/chat/Component;FFI)I"))
+	private int flint$actionBarText(Font font, PoseStack pose, Component text, float x, float y, int color, Operation<Integer> original) {
+		int how = Mc263Features.actionBar();
+		if (how == Mc263Features.ACTION_BAR_HIDDEN) {
+			return 0;
+		}
+		if (how != Mc263Features.ACTION_BAR_MOVED) {
+			return original.call(font, pose, text, x, y, color);
+		}
+		pose.pushPose();
+		try {
+			flint$actionBarPose(pose);
+			return original.call(font, pose, text, x, y, color);
+		} finally {
+			pose.popPose();
+		}
+	}
+
+	@Unique
+	private static void flint$actionBarPose(PoseStack pose) {
+		float scale = Mc263Features.ACTION_BAR[0];
+		pose.translate(Mc263Features.ACTION_BAR[1], Mc263Features.ACTION_BAR[2], 0);
+		pose.scale(scale, scale, 1);
+	}
 
 	/** Titles hidden: 1.19.2 draws them inline when there is one, so the title reads as none. */
 	@ModifyExpressionValue(method = "render", at = @At(value = "FIELD", ordinal = 0,
@@ -383,6 +433,7 @@ abstract class HudFeatureMixin implements com.flintclient.client.control.platfor
 
 	@Unique
 	private static int flint$sidebarText(Font font, PoseStack pose, Component text, float x, float y, int color, Operation<Integer> original) {
+		text = Mc263Overlay.screenText(text);
 		int ink = Mc263Overlay.scoreboardText(color);
 		return Mc263Overlay.scoreboardShadow(false) ? font.drawShadow(pose, text, x, y, ink) : original.call(font, pose, text, x, y, ink);
 	}

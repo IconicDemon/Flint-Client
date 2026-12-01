@@ -23,13 +23,11 @@ public final class RewardsCard extends FlintButton {
 
 	private final DailyRewards rewards = DailyRewards.get();
 	private final TextLine heading;
-	private final TextLine title = new TextLine(FlintFonts.STRONG, "");
-	private final TextLine summary = new TextLine(FlintFonts.STRONG, "");
+	private final Fit title = new Fit(FlintFonts.STRONG);
+	private final Fit summary = new Fit(FlintFonts.STRONG);
 	private final TextLine badge = new TextLine(FlintFonts.SMALL, "");
 	private String badgeText = "";
 	private boolean summaryGold;
-	private String titleText = "";
-	private String summaryText = "";
 	private final long shownAt = Clock.millis();
 
 	public RewardsCard(Runnable action) {
@@ -81,23 +79,68 @@ public final class RewardsCard extends FlintButton {
 		int left = iconCx + icon / 2 + c.px(6);
 		int inner = x + w - pad - left;
 		c.text(heading, left, y + c.px(8.6F), waiting ? GOLD_LIGHT : Palette.ACCENT_TEXT);
-		c.text(title, left, y + c.px(17.2F), Palette.TEXT, inner);
-		c.text(summary, left, y + c.px(25.6F), summaryGold ? GOLD_LIGHT : Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover), inner);
+		paintWeek(c, left, x + w - pad, y + h - c.px(3.4F), waiting);
+		c.text(title.fit(c, inner), left, y + c.px(17.2F), Palette.TEXT, inner);
+		c.text(summary.fit(c, inner), left, y + c.px(25.6F), summaryGold ? GOLD_LIGHT : Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover), inner);
+	}
+
+	/**
+	 * The week as the Daily Rewards window shows it, in small: a bar of seven segments from {@code left} to {@code right} along
+	 * the card's foot (its bottom at {@code bottom}), the claimed days in the accent, today's in gold (breathing while it
+	 * waits), day 7 a wider segment in gold.
+	 */
+	private void paintWeek(Canvas c, int left, int right, int bottom, boolean waiting) {
+		RewardsClient.Rewards data = rewards.rewards();
+		if (data == null || data.track().isEmpty()) {
+			return;
+		}
+		int n = Math.min(7, data.track().size());
+		int gap = Math.max(1, c.px(1.0F));
+		int pip = Math.max(2, c.px(1.3F));
+		float unit = (right - left - (n - 1) * gap) / (n - 1 + 1.5F);
+		if (unit < 2) {
+			return;
+		}
+		int top = bottom - pip;
+		float at = left;
+		float breathe = Kit.reduced() ? 1 : 0.6F + 0.4F * (float) Math.sin((Clock.millis() - shownAt) / 520.0);
+		for (int i = 0; i < n; i++) {
+			RewardsClient.Day day = data.track().get(i);
+			boolean bonus = day.day() % 7 == 0;
+			boolean claimed = data.streak() > 0 && day.day() <= data.streak();
+			boolean today = waiting && day.day() == data.nextDay();
+			float sw = bonus ? unit * 1.5F : unit;
+			int ink = claimed ? Palette.ACCENT
+				: today ? Palette.withAlpha(GOLD, breathe)
+				: bonus ? Palette.withAlpha(GOLD, 0.4F) : Palette.withAlpha(Palette.TEXT, 0.14F);
+			int x0 = Math.round(at);
+			c.roundRect(x0, top, Math.max(1, Math.round(at + sw) - x0), pip, Math.max(1, pip / 2), ink);
+			at += sw + gap;
+		}
 	}
 
 	/** What the card says now. */
 	private void refresh(long now, boolean waiting) {
 		RewardsClient.Rewards data = rewards.rewards();
+		// Each line from its longest wording to its shortest: the card shows the longest that fits its width (Fit), so a
+		// message is never cut off in the middle.
 		String t;
+		String t2;
 		String s;
+		String s2;
 		if (data != null) {
 			if (waiting) {
 				t = "Check in now";
+				t2 = "Check in";
 				s = "for " + data.nextReward() + " Merits!";
+				s2 = "+" + data.nextReward() + " Merits";
 			} else {
 				long minutes = (rewards.untilNext(now) + 59_999) / 60_000;
 				t = minutes >= 60 ? "Back in " + minutes / 60 + "h " + minutes % 60 + "m" : "Back in " + Math.max(1, minutes) + "m";
-				s = (data.streak() > 0 ? data.streak() + " day streak · " : "") + String.format(Locale.ROOT, "%,d", rewards.shownBalance(now)) + " Merits";
+				t2 = minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : Math.max(1, minutes) + "m";
+				String balance = String.format(Locale.ROOT, "%,d", rewards.shownBalance(now)) + " Merits";
+				s = (data.streak() > 0 ? data.streak() + " day streak · " : "") + balance;
+				s2 = balance;
 			}
 			summaryGold = waiting;
 			String b = "+" + data.nextReward();
@@ -109,34 +152,74 @@ public final class RewardsCard extends FlintButton {
 			summaryGold = false;
 			switch (rewards.state()) {
 				case NO_ACCOUNT -> {
-					t = "Merits every day";
 					s = "Needs a Microsoft account";
+					s2 = "Sign in needed";
 				}
 				case OFFLINE -> {
-					t = "Merits every day";
 					s = "Can't reach Flint right now";
+					s2 = "Offline";
 				}
 				case UNAVAILABLE, PAUSED -> {
-					t = "Merits every day";
 					s = "Coming soon to Flint";
+					s2 = "Coming soon";
 				}
 				case STORE_ACCOUNT -> {
-					t = "Merits every day";
 					s = "Sign in to the Flint Store first";
+					s2 = "Sign in first";
 				}
 				default -> {
-					t = "Merits every day";
 					s = "Getting your rewards…";
+					s2 = "Loading…";
 				}
 			}
+			t = "Merits every day";
+			t2 = "Daily Merits";
 		}
-		if (!t.equals(titleText)) {
-			titleText = t;
-			title.set(t);
+		title.say(t, t2);
+		summary.say(s, s2);
+	}
+
+	/**
+	 * One of the card's lines, said in its longer or its shorter wording: the longer while it fits the card's width, else the
+	 * shorter. Measured again only when the wording, the width or the scale changes.
+	 */
+	private static final class Fit {
+		private final TextLine line;
+		private String longer = "";
+		private String shorter = "";
+		private String shown = "";
+		private int forWidth = -1;
+		private int forScale = -1;
+
+		Fit(FlintFonts face) {
+			this.line = new TextLine(face, "");
 		}
-		if (!s.equals(summaryText)) {
-			summaryText = s;
-			summary.set(s);
+
+		void say(String longer, String shorter) {
+			if (!longer.equals(this.longer) || !shorter.equals(this.shorter)) {
+				this.longer = longer;
+				this.shorter = shorter;
+				forWidth = -1;
+			}
+		}
+
+		TextLine fit(Canvas c, int maxPx) {
+			if (maxPx != forWidth || c.scale() != forScale) {
+				forWidth = maxPx;
+				forScale = c.scale();
+				show(longer);
+				if (c.width(line) > maxPx) {
+					show(shorter);
+				}
+			}
+			return line;
+		}
+
+		private void show(String text) {
+			if (!text.equals(shown)) {
+				shown = text;
+				line.set(text);
+			}
 		}
 	}
 }

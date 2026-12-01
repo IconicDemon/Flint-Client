@@ -60,6 +60,17 @@ public final class Preparations<K, V extends AutoCloseable> {
 		return scale;
 	}
 
+	/** Whether {@code key}'s job has finished (made, or failed); false when nothing is prepared under it. */
+	public boolean done(K key) {
+		Job<V> job = jobs.get(key);
+		return job != null && job.result.isDone();
+	}
+
+	/** Whether something is prepared (or being prepared) under {@code key}. */
+	public boolean has(K key) {
+		return jobs.containsKey(key);
+	}
+
 	/** Keys prepared and not taken yet. */
 	public int size() {
 		return jobs.size();

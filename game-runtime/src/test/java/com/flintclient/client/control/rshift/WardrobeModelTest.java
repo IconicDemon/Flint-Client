@@ -142,45 +142,54 @@ class WardrobeModelTest {
 	}
 
 	@Test
-	void theWardrobeFitsEveryWindowFromSmallToUltrawideAndFourK() {
+	void theFeatherWindowFitsEveryWindowFromSmallToUltrawideAndFourK() {
 		int[][] sizes = {{854, 480}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}, {5120, 2880},
 			{1024, 768}, {800, 600}};
 		for (int[] size : sizes) {
-			float[] b = block(size[0], size[1]);
-			float winW = b[0];
-			float winH = b[1];
+			int s = MenuStyle.apply(size[0], size[1]);
+			float w = size[0] / (float) s;
+			float h = size[1] / (float) s;
 			String at = size[0] + "x" + size[1];
-			assertTrue(winW > 0 && winW <= b[3] && winH <= b[4], at + ": the window is inside the screen");
-			WardrobePage.Columns cols = WardrobePage.columns(winW);
-			float used = 2 * cols.pad() + cols.side() + cols.centre() + cols.load() + 2 * MenuStyle.d(16);
-			assertTrue(Math.abs(used - winW) < 0.01F, at + ": the columns fill the window exactly (" + used + " of " + winW + ")");
-			assertTrue(cols.centre() >= MenuStyle.d(280) && cols.load() >= MenuStyle.d(170) && cols.side() > 0, at + ": every column keeps its room " + cols);
-			// Height: the header, then the loadout's caption, its smallest stage and its button (the lists scroll).
-			float body = winH - 2 * cols.pad() - MenuStyle.d(56);
-			assertTrue(body >= MenuStyle.d(40) + MenuStyle.d(140) + MenuStyle.d(40) + MenuStyle.d(20), at + ": the loadout fits its stage and button (" + body + ")");
+			WardrobePage.Frame f = WardrobePage.frame(0, 0, w, h);
+			assertTrue(f.s() > 0 && f.s() <= 1.1F, at + ": scale " + f.s());
+			assertTrue(f.x() >= 0 && f.x() + f.w() <= w + 0.01F, at + ": the window is inside the screen across");
+			assertTrue(f.y() >= 0 && f.contentY() + f.contentH() <= h + 0.01F, at + ": the window is inside the screen down");
+			float used = 2 * f.u(24) + f.leftW() + f.u(24) + f.previewW();
+			assertTrue(Math.abs(used - f.w()) < 0.01F, at + ": the list and the preview fill the content exactly (" + used + " of " + f.w() + ")");
+			assertTrue(f.previewW() > 0.5F * f.leftW(), at + ": the preview keeps Feather's share");
+			assertTrue(f.tabsY() > f.y() && f.contentY() > f.tabsY(), at + ": title, tabs, content in order");
 		}
 	}
 
 	@Test
-	void compactCardsFiveOrSixToARowAt1080p() {
-		int at1080 = cardsPerRow(1920, 1080);
-		assertTrue(at1080 >= 5 && at1080 <= 6, "1920x1080: " + at1080);
-		int at720 = cardsPerRow(1280, 720);
-		assertTrue(at720 >= 3 && at720 <= 5, "1280x720: " + at720);
-		for (int[] size : new int[][] {{854, 480}, {3440, 1440}, {3840, 2160}}) {
-			int n = cardsPerRow(size[0], size[1]);
-			assertTrue(n >= 2 && n <= 8, size[0] + "x" + size[1] + ": " + n);
+	void fourTilesToARowAsFeathersGrid() {
+		for (int[] size : new int[][] {{854, 480}, {1280, 720}, {1920, 1080}, {3440, 1440}, {3840, 2160}}) {
+			int s = MenuStyle.apply(size[0], size[1]);
+			WardrobePage.Frame f = WardrobePage.frame(0, 0, size[0] / (float) s, size[1] / (float) s);
+			assertEquals(4, WardrobePage.tilesPerRow(f), size[0] + "x" + size[1]);
+			// With the scroll bar beside the grid (it took a row of four down to three: owner, 1.0.5 round 6).
+			assertEquals(4, WardrobePage.tilesPerRow(f, f.leftW() - f.u(16)), size[0] + "x" + size[1] + " with the scroll bar");
 		}
 	}
 
-	/** As the grid counts them: cards about 136 window pixels wide at Large (less at a smaller Menu size), 12 design pixels apart. */
-	private static int cardsPerRow(int pxW, int pxH) {
-		float[] b = block(pxW, pxH);
-		WardrobePage.Columns cols = WardrobePage.columns(b[0]);
-		int scale = (int) b[2];
-		int px = Math.round((cols.centre() - 2 * MenuStyle.d(4)) * scale);
-		int gap = Math.round(MenuStyle.d(12) * scale);
-		return Math.max(2, Math.min(8, (px + gap) / (WardrobePage.cardPx() + gap)));
+	@Test
+	void theStoreHasFourTilesToARowAt1080pAndFewerWhenNarrow() {
+		for (int[] size : new int[][] {{854, 480}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
+			int s = MenuStyle.apply(size[0], size[1]);
+			WardrobePage.Frame f = WardrobePage.frame(0, 0, size[0] / (float) s, size[1] / (float) s);
+			// The Store's grid: the content's whole width, less its padding and the grid's.
+			int px = Math.round((f.w() - 4 * f.u(24)) * s);
+			int per = WardrobePage.storePerRow(px);
+			String at = size[0] + "x" + size[1] + " (" + px + " px)";
+			if (size[0] >= 1920) {
+				assertEquals(4, per, at);
+			} else {
+				assertTrue(per >= 2 && per <= 4, at + ": " + per);
+			}
+		}
+		assertEquals(3, WardrobePage.storePerRow(800));
+		assertEquals(2, WardrobePage.storePerRow(500));
+		assertEquals(1, WardrobePage.storePerRow(300));
 	}
 
 	@Test
@@ -195,5 +204,63 @@ class WardrobeModelTest {
 			"an item for sale is the Store's");
 		assertNull(WardrobeModel.unlock(new Item("00000000-0000-4000-8000-000000000904", "Mine", "cape", false, null, false, 1, null, true, -1, 0, null, "discord_member")),
 			"an owned reward has nothing to unlock");
+	}
+	private static Item priced(int n, String name, long merit, long minor, String currency) {
+		return new Item(String.format("00000000-0000-4000-8000-%012d", n), name, "cape", false, null, false, 1, null, false, merit, 0, null, null, null,
+			minor, currency);
+	}
+
+	@Test
+	void theSidebarHasTheStoresEightKindsAndOwnedCosmeticsCountsEverythingOwned() {
+		assertEquals(List.of(Category.CAPES, Category.WINGS, Category.HEADWEAR, Category.AURAS, Category.PETS, Category.SHIELDS, Category.GLOVES,
+			Category.EMOTES), WardrobeModel.KINDS, "no Bodywear anywhere");
+		assertEquals(3, WardrobeModel.ownedTotal(c), "two capes and the wings; a kind Flint doesn't know isn't counted");
+		assertEquals(0, WardrobeModel.ownedTotal(null));
+	}
+
+	@Test
+	void theOwnedViewListsWhatIsOwnedAndAKindOnlyWhatIsntNothingTwice() {
+		assertEquals(List.of("Ember Cape", "Frost Cape"), names(WardrobeModel.items(c, Category.CAPES, true, "", Sort.NEWEST, Filter.ALL, i -> false)),
+			"no locked items in the Owned view");
+		assertTrue(WardrobeModel.items(c, Category.CAPES, true, "", Sort.NEWEST, Filter.ANIMATED, i -> false).isEmpty(), "none animated");
+		assertEquals(List.of("Frost Cape"), names(WardrobeModel.items(c, Category.CAPES, true, "fro", Sort.NAME, Filter.ALL, i -> false)));
+		assertEquals(List.of("Glass Wings"), names(WardrobeModel.items(c, Category.WINGS, true, "", Sort.NAME, Filter.ALL, i -> false)));
+		assertEquals(List.of("Aurora Cape", "Copper Cape"), names(WardrobeModel.items(c, Category.CAPES, false, "", Sort.NEWEST, Filter.ALL, i -> false)),
+			"a kind lists only what isn't owned (Frost, owned and in the shop too, isn't listed twice)");
+		assertTrue(WardrobeModel.items(c, Category.WINGS, false, "", Sort.NAME, Filter.ALL, i -> false).isEmpty(), "every wing owned: nothing to get");
+		assertEquals(2, WardrobeModel.count(c, Category.CAPES), "Owned counts what the account owns");
+		assertEquals(2, WardrobeModel.forSale(c, Category.CAPES), "a kind counts what it lists: the Store's, not owned");
+		assertEquals(0, WardrobeModel.forSale(c, Category.WINGS));
+		assertEquals(0, WardrobeModel.forSale(null, Category.CAPES));
+	}
+
+	@Test
+	void aLockedItemShowsItsMoneyInThePlayersLocaleThenItsMerit() {
+		Item monarch = priced(10, "Monarch's Cape", 1615, 594, "USD");
+		assertEquals("$5.94 · 1615 Merit", WardrobeModel.priceText(monarch, java.util.Locale.US));
+		assertEquals("$4.99 · 1615 Merit", WardrobeModel.priceText(priced(11, "x", 1615, 499, "USD"), WardrobeModel.locale("en_us")));
+		assertEquals("350 Merit", WardrobeModel.priceText(priced(12, "x", 350, -1, null), java.util.Locale.US), "Merit only without a money price");
+		assertEquals("$9.99", WardrobeModel.priceText(priced(13, "x", -1, 999, "USD"), java.util.Locale.US), "money only");
+		assertNull(WardrobeModel.priceText(priced(14, "x", -1, -1, null), java.util.Locale.US), "neither: In the Store");
+		assertNull(WardrobeModel.priceText(ember, java.util.Locale.US), "owned: no price");
+		String fr = WardrobeModel.priceText(monarch, WardrobeModel.locale("fr_fr"));
+		assertTrue(fr.startsWith("5,94") && fr.contains("$") && fr.endsWith(" · 1615 Merit"), fr);
+		assertTrue(fr.chars().noneMatch(ch -> ch == 0xA0 || ch == 0x202F), "plain spaces only (Minecraft's font): " + fr);
+		assertTrue(WardrobeModel.priceText(monarch, WardrobeModel.locale("en_gb")).startsWith("US$5.94"), "another country's dollars say so");
+		assertEquals("€4.99", WardrobeModel.money(499, "EUR", java.util.Locale.US));
+		assertEquals("¥500", WardrobeModel.money(500, "JPY", java.util.Locale.US), "a currency without minor units");
+		assertNull(WardrobeModel.money(499, "XYZ1", java.util.Locale.US));
+		assertEquals("$5.94 · 1615 Merit", WardrobePage.lockedLine(monarch, java.util.Locale.US));
+		assertEquals("In the Store", WardrobePage.lockedLine(priced(15, "x", -1, -1, null), java.util.Locale.US));
+	}
+
+	@Test
+	void minecraftsLanguageCodesBecomeJavaLocales() {
+		assertEquals(java.util.Locale.US, WardrobeModel.locale("en_us"));
+		assertEquals("pt-BR", WardrobeModel.locale("pt_br").toLanguageTag());
+		assertEquals("de-DE", WardrobeModel.locale("de_de").toLanguageTag());
+		assertEquals(java.util.Locale.US, WardrobeModel.locale("lol_us"), "Minecraft's own LOLCAT: US English");
+		assertEquals(java.util.Locale.US, WardrobeModel.locale(null));
+		assertEquals(java.util.Locale.US, WardrobeModel.locale("not a code"));
 	}
 }

@@ -24,7 +24,28 @@ export type CapeAnimation = {
   durationMs: number;
   framesPerStrip: number;
   strips: { frames: number }[];
+  /**
+   * The Store's lighter copy: the same frames and timing at a smaller scale (an HD cape's ~28 MB of strips are ~3 MB
+   * there). Its strips come with `preview: true`. Absent when the Store made none.
+   */
+  preview?: CapeAnimation | null;
 };
+
+/**
+ * The Store's 16 px-per-unit copy of an HD animation (owner round 13, Store 1.0.5): what a preview draws anyway (previews
+ * never draw more than 16 px per unit: HD strips were decoded and halved), for about a quarter of the bytes. Only exactly
+ * 16 (older copies at 8 are too small for YOUR PLAYER: owner round 8), with every frame; else null (the full strips).
+ */
+export function stagePreviewOf(a: CapeAnimation): CapeAnimation | null {
+  const p = previewOf(a);
+  return p && p.scale === MAX_PREVIEW_SCALE && a.scale > MAX_PREVIEW_SCALE ? p : null;
+}
+
+/** The animation's lighter copy, when it has a playable one. */
+export function previewOf(a: CapeAnimation): CapeAnimation | null {
+  const p = a.preview;
+  return p && p.scale < a.scale && isPlayable(p) && p.frameCount === a.frameCount ? p : null;
+}
 
 export const ATLAS = { width: 22, height: 17 } as const;
 /** Previews never draw more than 16 px per unit (a 1024×512 texture): HD frames are halved, as the Store's pages do. */
@@ -90,3 +111,49 @@ export function textureSize(a: Pick<CapeAnimation, "scale">): { width: number; h
 
 /** Whether strips are decoded at half size (HD, 32 px per unit): an HD 120-frame cape is then ~46 MB as RGBA, not 184. */
 export const decodesHalved = (a: Pick<CapeAnimation, "scale">) => a.scale > MAX_PREVIEW_SCALE;
+
+/**
+ * Points `t` (a strip of `n` frames) at its frame `local`: the cape's UV (u, v) over the 64×32 texture, the 22×17 atlas at
+ * its top left (v = 1 at the top), lands on that frame of the strip (v' = 0 at the strip's top, as it isn't flipped).
+ */
+export function aimStrip(t: { offset: { set(x: number, y: number): void }; repeat: { set(x: number, y: number): void } }, local: number, n: number) {
+  t.repeat.set(64 / 22, -32 / (17 * n));
+  t.offset.set(0, (17 * local + 32) / (17 * n));
+}
+
+// ---------- streaming: frames shown while the rest still load (owner round 13) ----------
+
+/** How far ahead of the wall clock a strip load starts: about one strip's fetch and decode, so it is in when its frames are due. */
+export const LOAD_LEAD_MS = 250;
+
+/**
+ * The order strips load in (owner round 13: a cape moves within a second): from the strip the wall clock will show `leadMs` from
+ * `epochMs` onwards, wrapping around, so the frames come in the order they are played and the first strip in is the one due.
+ */
+export function playOrder(a: Pick<CapeAnimation, "durationsMs" | "durationMs" | "framesPerStrip" | "strips">, epochMs: number, leadMs = LOAD_LEAD_MS): number[] {
+  const n = a.strips.length;
+  const first = Math.floor(frameAt(a as CapeAnimation, epochMs + leadMs) / a.framesPerStrip) % n;
+  return Array.from({ length: n }, (_, k) => (first + k) % n);
+}
+
+/**
+ * The frame to show for frame `f` while only some are in (`has(g)`): `f` itself, else the nearest one before it in loop order
+ * (wrapping), so a cape still loading holds its latest frame rather than jumping; -1 when none is in.
+ */
+export function heldFrame(frameCount: number, f: number, has: (g: number) => boolean): number {
+  for (let k = 0; k < frameCount; k++) {
+    const g = (((f - k) % frameCount) + frameCount) % frameCount;
+    if (has(g)) return g;
+  }
+  return -1;
+}
+
+/**
+ * A strip's image type from its first bytes: the Store's lossless WebP strips (Store 1.0.5+, fetched first when it lists
+ * them: src-tauri store/anim.rs) or its PNG ones. WebView2 decodes both.
+ */
+export function stripType(bytes: ArrayBuffer): "image/webp" | "image/png" {
+  const head = new Uint8Array(bytes, 0, Math.min(12, bytes.byteLength));
+  const ascii = (from: number, text: string) => [...text].every((c, i) => head[from + i] === c.charCodeAt(0));
+  return head.length >= 12 && ascii(0, "RIFF") && ascii(8, "WEBP") ? "image/webp" : "image/png";
+}

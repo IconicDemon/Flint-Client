@@ -1,5 +1,5 @@
 import { useT, type MessageKey } from "../lib/i18n";
-import { FONTS, THEMES, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
+import { ACCENTS, FONTS, THEMES, type AccentId, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
 import { Icon } from "./Icon";
 
 /*
@@ -29,6 +29,7 @@ export const THEME_NAMES: Record<ThemeId, MessageKey> = {
 export const FONT_TEXT: Record<FontId, { name: MessageKey; note: MessageKey }> = {
   default: { name: "appearance.fonts.default.name", note: "appearance.fonts.default.note" },
   minecraft: { name: "appearance.fonts.minecraft.name", note: "appearance.fonts.minecraft.note" },
+  gothic: { name: "appearance.fonts.gothic.name", note: "appearance.fonts.gothic.note" },
 };
 
 export const EFFECT_TEXT: Record<EffectsLevel, { name: MessageKey; note: MessageKey }> = {
@@ -95,6 +96,39 @@ export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: F
             <span className="pick-note">{t(FONT_TEXT[f.id].note)}</span>
           </span>
           <Check active={value === f.id} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const ACCENT_NAMES: Record<AccentId, MessageKey> = {
+  theme: "appearance.accents.theme",
+  amber: "appearance.accents.amber",
+  rose: "appearance.accents.rose",
+  mint: "appearance.accents.mint",
+  sky: "appearance.accents.sky",
+  violet: "appearance.accents.violet",
+};
+
+/** A row of round swatches: the theme's own accent first (drawn in the current theme's colour), then the curated ones. */
+export function AccentPicker({ value, onChange }: { value: AccentId; onChange: (v: AccentId) => void }) {
+  const t = useT();
+  return (
+    <div className="accent-pick" role="radiogroup" aria-label={t("settings.appearance.accent.title")}>
+      {ACCENTS.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="radio"
+          aria-checked={value === a.id}
+          aria-label={t(ACCENT_NAMES[a.id])}
+          title={t(ACCENT_NAMES[a.id])}
+          className={`accent-swatch ${a.swatch ? "" : "is-theme"} ${value === a.id ? "is-active" : ""}`}
+          style={a.swatch ? { background: a.swatch } : undefined}
+          onClick={() => onChange(a.id)}
+        >
+          {value === a.id && <Icon name="check" size={12} />}
         </button>
       ))}
     </div>

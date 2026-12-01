@@ -29,7 +29,7 @@ public final class MenuButton extends FlintButton {
 	private final TextLine label;
 	/** A count shown at the button's right (Discover's partner servers); none while it is 0. */
 	private java.util.function.IntSupplier count = () -> 0;
-	private final TextLine countText = new TextLine(com.flintclient.client.render.PixelFace.of(FlintFonts.SMALL.size), "");
+	private final TextLine countText = new TextLine(FlintFonts.SMALL, "");
 	private int shownCount;
 
 	public MenuButton(Component message, Icon icon, Style style, Runnable action) {

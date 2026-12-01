@@ -71,12 +71,12 @@ public abstract class Screen extends net.minecraft.client.gui.screen.Screen {
 	}
 
 	/**
-	 * Every face in Minecraft's font, at the whole scale nearest its size, until {@code PixelFace.end}: 1.8.9 has no other font,
-	 * and laying out and drawing must measure alike (a bundled face drawn in Minecraft's font would stay at one pixel a font
-	 * pixel whatever its size). Returns the mode to go back to.
+	 * The font setting's font until {@code PixelFace.end} ({@code render.UiFont}): every face in Minecraft's font at the whole
+	 * scale nearest its size, or Flint's own faces (1.8.9's TrueType text, {@code platform.TrueTypeText}); laying out and drawing
+	 * measure alike. Returns the mode to go back to.
 	 */
 	public static int minecraftFont() {
-		return com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
+		return com.flintclient.client.render.UiFont.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 	}
 
 	/** The window changed size: the screen is laid out again. */
@@ -328,7 +328,7 @@ public abstract class Screen extends net.minecraft.client.gui.screen.Screen {
 		int ex = Mouse.getEventX();
 		int ey = Mouse.getEventY();
 		// GUI units from the window's GUI scale, as Minecraft hands them to a screen (a menu screen's own size is in menu units).
-		double scale = com.flintclient.client.platform.Frame.windowGuiScale();
+		double scale = com.flintclient.client.platform.Frame.windowGuiRatio();
 		double x = ex / scale;
 		double y = (game.height - ey - 1) / scale;
 		int button = Mouse.getEventButton();

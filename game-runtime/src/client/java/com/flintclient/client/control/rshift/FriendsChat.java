@@ -115,6 +115,10 @@ final class FriendsChat extends Node {
 	private boolean askedLatest;
 	private long readUpTo;
 	private String shownKey = "";
+	/** The rows' inputs as of the last rebuild check: unchanged, nothing is made again this frame. */
+	private final ChatInputs inputs = new ChatInputs();
+	/** Their newest message's id in this chat, from the last rebuild (for marking it read). */
+	private long lastTheirs;
 	/** After the messages change: scroll to the newest ({@code toBottom}), or keep the distance from the bottom. */
 	private boolean toBottom = true;
 	private float keepFromBottom = -1;
@@ -157,6 +161,8 @@ final class FriendsChat extends Node {
 		askedLatest = false;
 		readUpTo = 0;
 		shownKey = "";
+		inputs.reset();
+		lastTheirs = 0;
 		toBottom = true;
 		firstScroll = true;
 		field.setText("");
@@ -208,13 +214,8 @@ final class FriendsChat extends Node {
 				}
 			}, code -> askedLatest = false);
 		}
-		// Read: what they sent, while this chat is open.
-		long lastTheirs = 0;
-		for (Message m : merged()) {
-			if (m.from().equals(f.uuid())) {
-				lastTheirs = Math.max(lastTheirs, m.id());
-			}
-		}
+		// Read: what they sent, while this chat is open (their newest, kept by syncMessages).
+		long lastTheirs = this.lastTheirs;
 		if (f.unread() > 0 && lastTheirs > readUpTo) {
 			readUpTo = lastTheirs;
 			long upTo = lastTheirs;
@@ -371,8 +372,29 @@ final class FriendsChat extends Node {
 
 	/** Makes the message rows again when what they show changed. */
 	private void syncMessages(Friend f) {
-		List<Message> all = merged();
 		Chat chat = chat();
+		int sending = 0;
+		int failed = 0;
+		long sends = 0;
+		for (Pending p : pending) {
+			if (p.to.equals(f.uuid())) {
+				sending++;
+				failed += p.failed ? 1 : 0;
+				sends = sends * 31 + System.identityHashCode(p);
+			}
+		}
+		if (!inputs.changed(chat, older.size(), older.isEmpty() ? 0 : older.firstKey(), confirmed.size(), confirmed.isEmpty() ? 0 : confirmed.lastKey(), sending, failed, sends,
+				revealed.size(), revealed.hashCode(), complete ? 1 : 0, loadingOlder ? 1 : 0, f.name().hashCode(), System.currentTimeMillis() / 60_000)) {
+			return;
+		}
+		List<Message> all = merged();
+		long theirs = 0;
+		for (Message m : all) {
+			if (m.from().equals(f.uuid())) {
+				theirs = Math.max(theirs, m.id());
+			}
+		}
+		lastTheirs = theirs;
 		boolean more = !complete && (chat == null || chat.more() || !older.isEmpty() || all.size() >= 30);
 		StringBuilder key = new StringBuilder().append(more).append(loadingOlder).append(complete).append(LocalDate.now());
 		for (Message m : all) {

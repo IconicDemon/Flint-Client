@@ -26,9 +26,10 @@ public final class ModuleState {
 	 */
 	private static final AtomicInteger CHANGES = new AtomicInteger();
 
-	/** Off, with every default. */
+	/** Off (on for a module {@link ModuleDescriptor#onByDefault()}), with every default. */
 	public ModuleState(ModuleDescriptor descriptor) {
 		this.descriptor = descriptor;
+		this.enabled = descriptor.onByDefault();
 		this.values = new Object[descriptor.settings().size()];
 		for (int i = 0; i < values.length; i++) {
 			values[i] = descriptor.settings().get(i).defaultValue();

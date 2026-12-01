@@ -201,7 +201,7 @@ public final class Mc263Nametags {
 			Component out = name;
 			Minecraft mc = Minecraft.getInstance();
 			if (entity == mc.player && state.bool(Nametags.OWN_COLOR)) {
-				out = out.copy().withColor(state.rgb(Nametags.OWN_RGB));
+				out = ownColored(out, entity, state.rgb(Nametags.OWN_RGB));
 			}
 			if (entity instanceof Player player && state.bool(Nametags.PING) && mc.getSingleplayerServer() == null) {
 				ClientPacketListener connection = mc.getConnection();
@@ -218,6 +218,25 @@ public final class Mc263Nametags {
 	}
 
 	/**
+	 * Your name in your colour: every piece that has no colour of its own, or the team's, takes it (a rank prefix in its own
+	 * colour keeps it). Piece by piece, so it also works when Nick Hider or Streamer Mode rebuilt the name in pieces that each
+	 * carry the team colour.
+	 */
+	private static Component ownColored(Component name, Entity you, int rgb) {
+		net.minecraft.network.chat.TextColor own = net.minecraft.network.chat.TextColor.fromRgb(rgb);
+		// The team's colour as RGB (-1: none), as each line reads it.
+		int team = you.getTeam() instanceof net.minecraft.world.scores.PlayerTeam t ? com.flintclient.client.compat.McCompat.teamRgb(t, -1) : -1;
+		net.minecraft.network.chat.MutableComponent out = Component.empty();
+		name.visit((style, piece) -> {
+			net.minecraft.network.chat.TextColor color = style.getColor();
+			boolean teams = team != -1 && color != null && (color.getValue() & 0xFFFFFF) == (team & 0xFFFFFF);
+			out.append(Component.literal(piece).withStyle(color == null || teams ? style.withColor(own) : style));
+			return java.util.Optional.empty();
+		}, Style.EMPTY);
+		return out;
+	}
+
+	/**
 	 * The Flint mark before the name of a player on Flint (you; others once Flint can know, see {@link FlintPlayers}): theirs,
 	 * the default unless Flint gave them another, while Flint's "Flint icon on nametags" option is on. Independent of the
 	 * Nametags mod.
@@ -227,13 +246,14 @@ public final class Mc263Nametags {
 			return name;
 		}
 		// Tier Tagger's tier goes right before the name, the Flint mark before both.
-		Component tiered = Mc263Tiers.nametag(player, name);
+		// The Hypixel module's Player stats go before both.
+		Component tiered = Mc263HypixelStats.withStats(player.getUUID(), Mc263Tiers.nametag(player, name), false);
 		return BADGE.on() ? badge(player.getUUID(), tiered) : tiered;
 	}
 
 	/** {@link #badge(Entity, Component)} for a name in the player list (Tab). */
 	public static Component tabBadge(net.minecraft.client.multiplayer.PlayerInfo info, Component name) {
-		Component tiered = Mc263Tiers.playerList(info.getProfile().id(), name);
+		Component tiered = Mc263HypixelStats.withStats(info.getProfile().id(), Mc263Tiers.playerList(info.getProfile().id(), name), true);
 		return BADGE.on() ? badge(info.getProfile().id(), tiered) : tiered;
 	}
 

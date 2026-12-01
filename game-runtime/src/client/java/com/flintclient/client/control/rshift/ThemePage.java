@@ -27,8 +27,9 @@ final class ThemePage extends Node {
 	private static final float TITLE = 74;
 	private static final float THEME_H = 330;
 
+	// No font choice here: in the game every Flint screen is in Minecraft's own font (ThemeSync); the app's font is the app's.
 	private final Label title = new Label(Type.PAGE_TITLE, "Theme");
-	private final Label about = new Label(Type.EMPTY_NOTE, "Choose how Flint looks and sounds. A theme shows at once, here and in the Flint app.");
+	private final Label about = new Label(Type.EMPTY_NOTE, "Choose how Flint looks and sounds. A choice shows at once, here and in the Flint app.");
 	private final Label themesTitle = new Label(Type.SECTION_TITLE, "Themes");
 	private final Label soundTitle = new Label(Type.SECTION_TITLE, "Sounds");
 	private final TextButton reset;
@@ -36,7 +37,8 @@ final class ThemePage extends Node {
 	private final List<Node> soundRows = new ArrayList<>();
 
 	ThemePage(Host host) {
-		reset = add(new TextButton("Reset", Glyph.RESET, PageControls.Look.PLAIN, () -> set(MenuTheme.FLINT)));
+		// Back to Flint's own look.
+		reset = add(new TextButton("Reset", Glyph.RESET, PageControls.Look.PLAIN, () -> set(theme().withLook(MenuTheme.FLINT.look()))));
 		for (MenuTheme.Look look : MenuTheme.Look.values()) {
 			themes.add(add(new ThemeCard(look)));
 		}

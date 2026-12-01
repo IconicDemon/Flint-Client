@@ -5,6 +5,7 @@ import com.flintclient.client.control.model.MenuTheme;
 import com.flintclient.client.control.store.ControlSettings;
 import com.flintclient.client.module.account.LauncherLink;
 import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.UiFont;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -17,7 +18,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One theme everywhere: the player's theme in the Flint app is the game's too (the Right Shift menu, the main menu, notices,
- * Friends, Cosmetics, every Flint screen), and a theme picked on the Right Shift menu's Theme page becomes the app's.
+ * Friends, Cosmetics, every Flint screen), and a theme picked on the Right Shift menu's Theme page becomes the app's. The app's
+ * font (Settings › Appearance › Font) is the app's own: inside the game every Flint screen, notice and HUD text is drawn in
+ * Minecraft's font ({@link UiFont}), whatever the app shows, for the vanilla feel the owner asked for.
  *
  * <ul>
  * <li>At start-up ({@link #init}) the theme the app wrote for this launch ({@code config/flint-performance.json},
@@ -35,6 +38,8 @@ public final class ThemeSync {
 	/** How often the app is asked while a Flint screen is open. */
 	static final long POLL_MILLIS = 2000;
 	private static final String CONFIG_FILE = "flint-performance.json";
+	/** The font of every Flint screen, notice and HUD text in the game: Minecraft's own, never the app's choice. */
+	static final UiFont.Family IN_GAME_FONT = UiFont.Family.MINECRAFT;
 
 	/** The look {@link Palette} was last given; null before the first. */
 	private static MenuTheme.@Nullable Look applied;
@@ -50,16 +55,24 @@ public final class ThemeSync {
 	private static volatile @Nullable Heard heard;
 	private static @Nullable ExecutorService worker;
 
+	/**
+	 * What a worker heard. {@code take}: whether to apply the theme, or only note what the app shows (after an in-game pick the
+	 * app couldn't take).
+	 */
 	private record Heard(String theme, boolean take, int generation) {
 	}
 
 	private ThemeSync() {
 	}
 
-	/** Takes the theme the app wrote for this launch, then gives {@link Palette} the look (called by {@code ControlState.init}). */
+	/**
+	 * Takes the theme the app wrote for this launch, then gives {@link Palette} the look and {@link UiFont} Minecraft's font
+	 * (called by {@code ControlState.init}).
+	 */
 	static void init(Path configDir) {
 		try {
-			String theme = launchTheme(configDir.resolve(CONFIG_FILE));
+			Path file = configDir.resolve(CONFIG_FILE);
+			String theme = launchTheme(file);
 			if (theme != null) {
 				launcherTheme = theme;
 				take(theme);
@@ -100,9 +113,9 @@ public final class ThemeSync {
 		int asked = generation;
 		run(() -> {
 			try {
-				String theme = link.theme();
-				if (theme != null) {
-					heard = new Heard(theme, true, asked);
+				LauncherLink.Appearance shown = link.appearance();
+				if (shown.theme() != null) {
+					heard = new Heard(shown.theme(), true, asked);
 				}
 			} catch (LauncherLink.LinkException e) {
 				if (!e.unreachable()) {
@@ -155,9 +168,14 @@ public final class ThemeSync {
 		}
 	}
 
-	/** Gives {@link Palette} the accent of the chosen look, when it changed. */
+	/**
+	 * Gives {@link Palette} the accent of the chosen look, when it changed, and {@link UiFont} Minecraft's font: in the game
+	 * Flint's text is always Minecraft's own, without a shadow (the app's font setting is for the app).
+	 */
 	private static void apply() {
-		MenuTheme.Look look = ControlState.settings().menuTheme().look();
+		MenuTheme theme = ControlState.settings().menuTheme();
+		UiFont.setFamily(IN_GAME_FONT);
+		MenuTheme.Look look = theme.look();
 		if (look == applied) {
 			return;
 		}
@@ -189,6 +207,11 @@ public final class ThemeSync {
 
 	/** {@code ui.theme} in a config's text; null when absent or not text. */
 	static @Nullable String themeIn(String json) {
+		return uiString(json, "theme");
+	}
+
+	/** {@code ui.<key>} in a config's text; null when absent or not text. */
+	static @Nullable String uiString(String json, String key) {
 		JsonElement root = JsonParser.parseString(json);
 		if (!root.isJsonObject()) {
 			return null;
@@ -197,8 +220,8 @@ public final class ThemeSync {
 		if (ui == null || !ui.isJsonObject()) {
 			return null;
 		}
-		JsonElement theme = ((JsonObject) ui).get("theme");
-		return theme != null && theme.isJsonPrimitive() && theme.getAsJsonPrimitive().isString() ? theme.getAsString() : null;
+		JsonElement value = ((JsonObject) ui).get(key);
+		return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() ? value.getAsString() : null;
 	}
 
 	private static synchronized void run(Runnable task) {

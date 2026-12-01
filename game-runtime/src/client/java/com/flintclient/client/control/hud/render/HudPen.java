@@ -4,6 +4,7 @@ import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.DigitRun;
 import com.flintclient.client.render.Icon;
 import com.flintclient.client.render.TextLine;
+import com.flintclient.client.render.UiFont;
 import com.flintclient.client.platform.Frame;
 import com.flintclient.client.platform.ItemPainter;
 import com.flintclient.client.platform.Texture;
@@ -34,6 +35,9 @@ final class HudPen {
 	private Canvas c;
 	HudStyle s = new HudStyle();
 	private boolean recording;
+	/** The font scope {@link #enter} opened (what {@link UiFont#end} takes back), and how deep text calls are nested. */
+	private int scopeWas;
+	private int scopeDepth;
 	/** x, y, w, h, kind, colour, radius per record. */
 	private int[] records = new int[7 * 64];
 	private int recordCount;
@@ -98,8 +102,9 @@ final class HudPen {
 
 	// ---------- text metrics ----------
 
+	/** Every HUD text is in Flint's one font setting ({@link HudFaces#ui}): the Flint app's Font changes the whole HUD. */
 	private int face(int role) {
-		return role == HudFaces.LABEL ? s.labelFace : s.valueFace;
+		return HudFaces.ui(s.theme);
 	}
 
 	/** Cap height in pixels of {@code role}'s face. */
@@ -302,6 +307,11 @@ final class HudPen {
 
 	/** Classic text is drawn at its own whole pixel scale; returns whether that nested a canvas scale. */
 	private boolean enter() {
+		// The HUD's own font scope: the font setting's face at the HUD's scale, also inside a Flint screen (a module page's live
+		// preview), whose own scope would draw Minecraft's font at the window's pixel scale instead.
+		if (scopeDepth++ == 0) {
+			scopeWas = UiFont.begin();
+		}
 		if (c.scale() == s.textScale) {
 			return false;
 		}
@@ -312,6 +322,9 @@ final class HudPen {
 	private void exit(boolean nested) {
 		if (nested) {
 			c.end();
+		}
+		if (--scopeDepth == 0) {
+			UiFont.end(scopeWas);
 		}
 	}
 
@@ -330,7 +343,10 @@ final class HudPen {
 		}
 	}
 
-	/** A filled rectangle with corners of {@code radius} px (square at 0), drawn with corner masks only. */
+	/**
+	 * A filled rectangle with corners of {@code radius} px (square at 0): one pre-rasterised quad for the first sizes a session
+	 * draws ({@link QuadBoxes}), else corner masks and fills; the same pixels either way.
+	 */
 	void box(int x, int y, int w, int h, int radius, int argb) {
 		if (w <= 0 || h <= 0) {
 			return;
@@ -339,8 +355,35 @@ final class HudPen {
 			record(PANEL, x, y, w, h, argb, radius);
 		} else if (radius <= 0) {
 			c.fill(x, y, x + w, y + h, argb);
+		} else if (QuadBoxes.take(w, h, radius)) {
+			// Canvas.roundRect's button-size path: one quad. The corners-and-fills path is seven GUI elements, each one Minecraft's
+			// GUI state checks against the others it holds every frame (QA R20, 26.2: the core HUD modules were about a third of
+			// the render thread's extra work over the same mods without Flint).
+			c.roundRect(x, y, w, h, radius, argb);
 		} else {
 			c.roundRectCorners(x, y, w, h, radius, argb);
+		}
+	}
+
+	/**
+	 * The box sizes drawn as one quad. Each is one shape in the menu atlas, kept for the session, so only the first {@link #KEPT}
+	 * sizes (small ones) take that path; a box that keeps changing size with its text draws any further sizes with corner
+	 * masks, as before, and the atlas stays bounded. Render thread.
+	 */
+	static final class QuadBoxes {
+		static final int KEPT = 96;
+		static final int MAX_AREA = 160 * 160;
+		private static final java.util.HashSet<Long> SIZES = new java.util.HashSet<>();
+
+		private QuadBoxes() {
+		}
+
+		static boolean take(int w, int h, int radius) {
+			if (w * h > MAX_AREA || radius > 255 || h > 0xFFFFFF) {
+				return false;
+			}
+			long key = ((long) w << 32) | ((long) h << 8) | radius;
+			return SIZES.contains(key) || SIZES.size() < KEPT && SIZES.add(key);
 		}
 	}
 

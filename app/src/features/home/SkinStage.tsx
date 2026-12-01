@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { SkinViewer, type PlayerObject } from "skinview3d";
 import { bodyFromSkin } from "../../lib/avatar";
-import { createCapeDriver, type CapeDriver, type DisplayedCape } from "../../lib/displayedCape";
+import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
+import type { DisplayedCape } from "../../lib/displayedCape";
 import { useT } from "../../lib/i18n";
 import { applyTrueColor } from "../../lib/trueColor";
 import { onWindowFocus } from "../../lib/windowFocus";

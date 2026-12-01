@@ -53,7 +53,7 @@ public abstract class GameGuiMixin extends GuiElement {
 
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/chat/ChatGui;render(I)V"))
 	private void flint$hud(float tickDelta, CallbackInfo ci) {
-		if (!Flint.ready() || !Flint.hudOn()) {
+		if (!Flint.ready() || !Flint.hudOn() || com.flintclient.legacy.pov.PovSession189.open()) {
 			return;
 		}
 		// The shared HUD sets up its own projection (window pixels), so where Minecraft has moved to for chat doesn't matter.
@@ -68,6 +68,21 @@ public abstract class GameGuiMixin extends GuiElement {
 			if (com.flintclient.legacy.HudTiming.ON) {
 				com.flintclient.legacy.HudTiming.add(start);
 			}
+		}
+	}
+
+	/** Drop Prevention's highlight on the hotbar slots holding protected items, right after the hotbar. */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GameGui;renderHotbar(Lnet/minecraft/client/render/Window;F)V",
+		shift = At.Shift.AFTER))
+	private void flint$dropPrevention(float tickDelta, CallbackInfo ci) {
+		if (Flint.ready() && Flint.modules().dropPrevention.enabled()) {
+			try {
+				Flint.modules().dropPrevention.hotbar(HudData.guiWidth(), HudData.guiHeight());
+			} catch (RuntimeException e) {
+				Flint.fault(Flint.modules().dropPrevention, e);
+			}
+			GlStateManager.color4f(1, 1, 1, 1);
+			minecraft.getTextureManager().bind(ICONS_LOCATION);
 		}
 	}
 
@@ -89,13 +104,26 @@ public abstract class GameGuiMixin extends GuiElement {
 		}
 	}
 
+	/**
+	 * The crosshair: Flint's in Minecraft's place while Custom Crosshair is on, and none while one of Flint's screens is open
+	 * (they are see-through over the game and the rest of the HUD stays live under them, but the crosshair would show through
+	 * between their buttons).
+	 */
 	@Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GameGui;hasCrosshair()Z"))
 	private boolean flint$crosshair(GameGui gui) {
+		if (minecraft.screen != null && minecraft.screen.getClass().getName().startsWith("com.flintclient.")
+			&& !com.flintclient.legacy.pov.PovSession189.inHudPass()) {
+			return false;
+		}
 		boolean shown = hasCrosshair();
+		com.flintclient.legacy.ui.QaCrosshair.Listener qa = com.flintclient.legacy.ui.QaCrosshair.listener;
+		if (qa != null) {
+			qa.beforeDraw(shown);
+		}
 		if (!Flint.ready() || !Flint.modules().crosshair.replaces()) {
 			return shown;
 		}
-		if (shown) {
+		if (shown || minecraft.screen == null && Flint.modules().crosshair.overDebug()) {
 			try {
 				Flint.modules().crosshair.draw();
 			} catch (RuntimeException e) {
@@ -105,6 +133,23 @@ public abstract class GameGuiMixin extends GuiElement {
 			GlStateManager.enableBlend();
 		}
 		return false;
+	}
+
+	/** QA (the QA mod's listener, QaCrosshair): right after Minecraft's crosshair is drawn (the blend set back after it), and at the end of the HUD. */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/platform/GlStateManager;blendFuncSeparate(IIII)V", ordinal = 2))
+	private void flint$qaCrosshairDrawn(float tickDelta, CallbackInfo ci) {
+		com.flintclient.legacy.ui.QaCrosshair.Listener qa = com.flintclient.legacy.ui.QaCrosshair.listener;
+		if (qa != null) {
+			qa.afterDraw(false);
+		}
+	}
+
+	@Inject(method = "render", at = @At("TAIL"))
+	private void flint$qaHudDone(float tickDelta, CallbackInfo ci) {
+		com.flintclient.legacy.ui.QaCrosshair.Listener qa = com.flintclient.legacy.ui.QaCrosshair.listener;
+		if (qa != null) {
+			qa.afterDraw(true);
+		}
 	}
 
 	@Redirect(method = "render", at = @At(value = "INVOKE",
@@ -121,12 +166,26 @@ public abstract class GameGuiMixin extends GuiElement {
 		}
 	}
 
+	/** Streamer Mode on Minecraft's own sidebar (Scoreboard off): its title and lines with your name and the server's address hidden. */
+	@Redirect(method = "renderScoreboardObjective", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/TextRenderer;draw(Ljava/lang/String;III)I"))
+	private int flint$sidebarText(net.minecraft.client.render.TextRenderer font, String text, int x, int y, int color) {
+		return font.draw(Flint.ready() ? Flint.modules().streamerMode.screen(text) : text, x, y, color);
+	}
+
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GameGui;renderStatusBars(Lnet/minecraft/client/render/Window;)V",
 		shift = At.Shift.AFTER))
 	private void flint$saturation(float tickDelta, CallbackInfo ci) {
 		if (Flint.ready() && Flint.modules().saturation.enabled()) {
 			Flint.modules().saturation.drawOverlay(HudData.guiWidth(), HudData.guiHeight());
 			minecraft.getTextureManager().bind(ICONS_LOCATION);
+		}
+	}
+
+	/** Item Info takes the place of Minecraft's item name over the hotbar while it is on, as on every line. */
+	@Inject(method = "renderSelectedItemName", at = @At("HEAD"), cancellable = true)
+	private void flint$itemInfo(Window window, CallbackInfo ci) {
+		if (Flint.ready() && Flint.modules().itemInfo.enabled()) {
+			ci.cancel();
 		}
 	}
 }

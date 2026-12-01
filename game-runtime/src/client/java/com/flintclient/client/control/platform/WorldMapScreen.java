@@ -406,8 +406,8 @@ public final class WorldMapScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		FlintFrame.begin(graphics);
 		Canvas c = Canvas.begin(Frame.of(graphics));
-		// Minecraft's own font, as the Right Shift menu: each face at its nearest whole pixel scale.
-		int fontMode = com.flintclient.client.render.PixelFace.begin(Math.max(1, c.guiScale() - 1));
+		// The font setting's font, as the Right Shift menu (Minecraft's: one pixel scale; the map's labels keep their own).
+		int fontMode = com.flintclient.client.render.UiFont.begin(Math.max(1, c.guiScale() - 1));
 		try {
 			gs = c.guiScale();
 			mousePxX = mouseX * gs;

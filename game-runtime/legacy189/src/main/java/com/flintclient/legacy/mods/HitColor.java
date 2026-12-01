@@ -22,7 +22,7 @@ public final class HitColor extends Module {
 	private boolean potionKeyWas;
 
 	public HitColor() {
-		super("animations", "damage_tint");
+		super("animations", "animations");
 	}
 
 	@Override

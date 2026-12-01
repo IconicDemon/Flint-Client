@@ -54,6 +54,15 @@ class ThemeSyncTest {
 	}
 
 	@Test
+	void theAppsFontStaysTheAppsAndTheGameDrawsMinecrafts(@TempDir Path dir) throws Exception {
+		assertEquals(com.flintclient.client.render.UiFont.Family.MINECRAFT, ThemeSync.IN_GAME_FONT,
+				"every Flint screen in the game (Right Shift first) is in Minecraft's own font, whatever the app's font is");
+		Path file = dir.resolve("flint-performance.json");
+		Files.writeString(file, "{\"ui\":{\"theme\":\"moss\",\"font\":\"default\"}}");
+		assertEquals("moss", ThemeSync.launchTheme(file), "the app's font in the config doesn't get in the theme's way");
+	}
+
+	@Test
 	void theAccentFollowsTheLookEverywhere() {
 		assertTrue(Palette.ember());
 		ThemeSync.useLook(MenuTheme.Look.DUSK);

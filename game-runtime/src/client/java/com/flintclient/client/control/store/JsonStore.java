@@ -73,6 +73,9 @@ public final class JsonStore {
 	private @Nullable String notice;
 	private @Nullable Path damagedCopy;
 	private boolean dirty;
+	/** Whether a damaged file gives up the settings it still holds whole ({@link #salvaging}). */
+	private boolean salvage;
+	private boolean recovered;
 
 	/** A store for {@code file}, which this version writes as {@code schema}. */
 	public JsonStore(Path file, int schema) {
@@ -87,6 +90,16 @@ public final class JsonStore {
 
 	public Path file() {
 		return file;
+	}
+
+	/**
+	 * A damaged file (cut short, a stray character, not UTF-8) gives up every value it still holds whole instead of all
+	 * defaults: the copy is kept as always, and the original is still only replaced by a later deliberate save. Call before
+	 * the first read.
+	 */
+	public JsonStore salvaging() {
+		salvage = true;
+		return this;
 	}
 
 	/** The file's contents (read on first use). Update fields in place, then {@link #markDirty()}. */
@@ -113,6 +126,12 @@ public final class JsonStore {
 	public @Nullable String notice() {
 		load();
 		return notice;
+	}
+
+	/** Whether a damaged file's whole settings were kept ({@link #salvaging}) instead of defaults. */
+	public boolean recovered() {
+		load();
+		return recovered;
 	}
 
 	/** The copy made of a damaged file, or null. */
@@ -194,8 +213,9 @@ public final class JsonStore {
 		try {
 			text = Files.readString(file, StandardCharsets.UTF_8);
 		} catch (CharacterCodingException e) {
-			// Not UTF-8 (saved by an editor in another encoding, say): unusable, but its bytes can still be copied aside.
-			damaged();
+			// Not UTF-8 (saved by an editor in another encoding, say): unusable as is, but its bytes can still be copied aside,
+			// and read as Latin-1 (every byte a character; the keys are ASCII) for what can be salvaged.
+			damaged(latin1());
 			return;
 		} catch (IOException | RuntimeException e) {
 			// Not even readable: copying would fail too, so leave the file exactly as it is.
@@ -215,7 +235,7 @@ public final class JsonStore {
 			parsed = null;
 		}
 		if (parsed == null || !parsed.isJsonObject()) {
-			damaged();
+			damaged(text);
 			return;
 		}
 		JsonObject object = parsed.getAsJsonObject();
@@ -236,7 +256,7 @@ public final class JsonStore {
 		state = State.LOADED;
 	}
 
-	private void damaged() {
+	private void damaged(@Nullable String text) {
 		try {
 			damagedCopy = copyOfDamaged();
 		} catch (IOException | RuntimeException e) {
@@ -246,8 +266,105 @@ public final class JsonStore {
 			return;
 		}
 		state = State.DAMAGED;
+		JsonObject kept = salvage && text != null ? salvaged(text) : null;
+		int keptSchema = kept == null ? UNKNOWN_SCHEMA : schemaOf(kept);
+		if (kept != null && kept.size() > (kept.has(SCHEMA_KEY) ? 1 : 0) && keptSchema != UNKNOWN_SCHEMA && keptSchema <= schema) {
+			// What was whole is used (nothing is written until something changes, and then over the copy-protected original).
+			root = kept;
+			fileSchema = keptSchema;
+			recovered = true;
+			notice = name() + " was damaged. Flint saved a copy as " + damagedCopy.getFileName() + " and kept the settings it could read.";
+			LOGGER.warn("{} was damaged; kept a copy as {} and recovered the settings it could read", file, damagedCopy.getFileName());
+			return;
+		}
 		notice = name() + " couldn't be read. Flint saved a copy as " + damagedCopy.getFileName() + " and is using defaults.";
 		LOGGER.warn("{} couldn't be read; kept a copy as {} and using defaults", file, damagedCopy.getFileName());
+	}
+
+	private @Nullable String latin1() {
+		try {
+			return new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Every member of {@code text}'s top-level object that is whole, read strictly up to the first fault: a member counts only
+	 * once what follows it (a comma or the closing brace) has been read too, so a value cut short ({@code 0.6} cut to {@code 0})
+	 * is never taken. Objects inside are salvaged the same way. Null when the text doesn't start as an object.
+	 */
+	static @Nullable JsonObject salvaged(String text) {
+		JsonObject out = new JsonObject();
+		try (com.google.gson.stream.JsonReader in = new com.google.gson.stream.JsonReader(new java.io.StringReader(text.startsWith("\uFEFF") ? text.substring(1) : text))) {
+			if (in.peek() != com.google.gson.stream.JsonToken.BEGIN_OBJECT) {
+				return null;
+			}
+			salvageObject(in, out);
+		} catch (IOException | RuntimeException e) {
+			// The fault: what was whole before it is kept.
+		}
+		return out;
+	}
+
+	private static void salvageObject(com.google.gson.stream.JsonReader in, JsonObject into) throws IOException {
+		in.beginObject();
+		while (in.hasNext()) {
+			String name = in.nextName();
+			if (in.peek() == com.google.gson.stream.JsonToken.BEGIN_OBJECT) {
+				JsonObject child = new JsonObject();
+				try {
+					salvageObject(in, child);
+				} finally {
+					if (child.size() > 0) {
+						into.add(name, child);
+					}
+				}
+				continue;
+			}
+			JsonElement value = value(in);
+			// Whole only once the next comma or the closing brace is there.
+			in.peek();
+			into.add(name, value);
+		}
+		in.endObject();
+	}
+
+	private static JsonElement value(com.google.gson.stream.JsonReader in) throws IOException {
+		switch (in.peek()) {
+			case STRING:
+				return new JsonPrimitive(in.nextString());
+			case NUMBER:
+				return new JsonPrimitive(new java.math.BigDecimal(in.nextString()));
+			case BOOLEAN:
+				return new JsonPrimitive(in.nextBoolean());
+			case NULL:
+				in.nextNull();
+				return com.google.gson.JsonNull.INSTANCE;
+			case BEGIN_ARRAY: {
+				com.google.gson.JsonArray array = new com.google.gson.JsonArray();
+				in.beginArray();
+				while (in.hasNext()) {
+					array.add(in.peek() == com.google.gson.stream.JsonToken.BEGIN_OBJECT ? wholeObject(in) : value(in));
+				}
+				in.endArray();
+				return array;
+			}
+			default:
+				throw new IOException("unexpected " + in.peek());
+		}
+	}
+
+	/** An object inside an array: whole or not at all (the array it is in is then not taken either). */
+	private static JsonObject wholeObject(com.google.gson.stream.JsonReader in) throws IOException {
+		JsonObject object = new JsonObject();
+		in.beginObject();
+		while (in.hasNext()) {
+			String name = in.nextName();
+			object.add(name, in.peek() == com.google.gson.stream.JsonToken.BEGIN_OBJECT ? wholeObject(in) : value(in));
+		}
+		in.endObject();
+		return object;
 	}
 
 	/** Copies the damaged file next to itself, reusing an identical earlier copy so restarts don't pile them up. */
@@ -330,13 +447,34 @@ public final class JsonStore {
 		Path temp = target.resolveSibling(target.getFileName() + ".tmp");
 		try {
 			Files.writeString(temp, content, StandardCharsets.UTF_8);
-			try {
-				Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-			} catch (AtomicMoveNotSupportedException e) {
-				Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+			// Windows: an antivirus or indexer briefly holding the target (or a reader mid-open) makes the rename fail with
+			// AccessDenied; it clears within milliseconds, so a few short retries keep the write from failing for nothing.
+			for (int attempt = 0; ; attempt++) {
+				try {
+					moveIntoPlace(temp, target);
+					break;
+				} catch (java.nio.file.FileSystemException e) {
+					if (attempt >= 9 || !(e instanceof java.nio.file.AccessDeniedException)) {
+						throw e;
+					}
+					try {
+						Thread.sleep(15L * (attempt + 1));
+					} catch (InterruptedException ie) {
+						Thread.currentThread().interrupt();
+						throw e;
+					}
+				}
 			}
 		} finally {
 			Files.deleteIfExists(temp);
+		}
+	}
+
+	private static void moveIntoPlace(Path temp, Path target) throws IOException {
+		try {
+			Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+		} catch (AtomicMoveNotSupportedException e) {
+			Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
 		}
 	}
 }

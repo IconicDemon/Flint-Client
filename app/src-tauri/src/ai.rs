@@ -30,8 +30,12 @@ const CATEGORIES: [&str; 15] = [
 ];
 
 /// A staging gateway's access key, from the environment at run time only (never compiled in and
-/// never stored): `FLINT_AI_ACCESS_KEY`. Production gateways rely on Mojang-verified sessions.
+/// never stored): `FLINT_AI_ACCESS_KEY`, development and measurement builds only. Production gateways rely on
+/// Mojang-verified sessions.
 fn access_key() -> Option<String> {
+    if !crate::channel::dev_overrides_allowed() {
+        return None;
+    }
     std::env::var("FLINT_AI_ACCESS_KEY").ok().map(|k| k.trim().to_owned()).filter(|k| k.len() >= 32 && k.len() <= 256 && k.chars().all(|c| c.is_ascii_graphic()))
 }
 
@@ -56,12 +60,14 @@ fn authorize(request: reqwest::RequestBuilder, session: &str) -> reqwest::Reques
 }
 
 async fn gateway_session(app: &AppHandle, state: &AppState, gateway: &str) -> CmdResult<String> {
-    if let Some(cached) = state.gateway_session.lock().unwrap().as_ref() {
-        if cached.expires > Instant::now() {
+    let account = active_account(state).ok_or("AI_UNAVAILABLE: Connect a Minecraft account first.")?;
+    // Only the active account's own session: after an account switch (or sign-out) the cached one is another player's,
+    // and their searches and allowance must not be used.
+    if let Some((owner, cached)) = state.gateway_session.lock().unwrap().as_ref() {
+        if *owner == account.uuid && cached.expires > Instant::now() {
             return Ok(cached.token.clone());
         }
     }
-    let account = active_account(state).ok_or("AI_UNAVAILABLE: Connect a Minecraft account first.")?;
     if account.qa {
         if !state.qa {
             return Err("AI_UNAVAILABLE".into());
@@ -98,7 +104,7 @@ async fn gateway_session(app: &AppHandle, state: &AppState, gateway: &str) -> Cm
                 }
                 // An older gateway that doesn't know proofs: use the hasJoined path below.
                 400 => break,
-                _ => return store_session(state, response).await,
+                _ => return store_session(state, &account.uuid, response).await,
             }
         }
     }
@@ -121,11 +127,11 @@ async fn gateway_session(app: &AppHandle, state: &AppState, gateway: &str) -> Cm
         .send()
         .await
         .map_err(|e| format!("AI_UNAVAILABLE: {}", friendly_network(&e)))?;
-    store_session(state, response).await
+    store_session(state, &account.uuid, response).await
 }
 
-/// Reads a /v1/session answer and keeps the token for this run (until shortly before it expires).
-async fn store_session(state: &AppState, response: reqwest::Response) -> CmdResult<String> {
+/// Reads a /v1/session answer and keeps the token for this run (until shortly before it expires), for account `owner`.
+async fn store_session(state: &AppState, owner: &str, response: reqwest::Response) -> CmdResult<String> {
     match response.status().as_u16() {
         429 => return Err("AI_RATE_LIMIT".into()),
         401 => return Err("AI_UNAVAILABLE: Could not verify your Minecraft account.".into()),
@@ -135,10 +141,13 @@ async fn store_session(state: &AppState, response: reqwest::Response) -> CmdResu
     let body = response_json(response, "AI_UNAVAILABLE").await?;
     let token = body["token"].as_str().filter(|t| !t.is_empty() && t.len() <= 4096).ok_or("AI_UNAVAILABLE: gateway returned no session")?.to_owned();
     let ttl = body["expiresIn"].as_u64().unwrap_or(900).clamp(60, 3600);
-    *state.gateway_session.lock().unwrap() = Some(CachedToken {
-        token: token.clone(),
-        expires: Instant::now() + Duration::from_secs(ttl - 30),
-    });
+    *state.gateway_session.lock().unwrap() = Some((
+        owner.to_owned(),
+        CachedToken {
+            token: token.clone(),
+            expires: Instant::now() + Duration::from_secs(ttl - 30),
+        },
+    ));
     Ok(token)
 }
 

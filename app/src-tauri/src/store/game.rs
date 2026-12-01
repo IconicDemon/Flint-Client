@@ -48,9 +48,16 @@ pub fn game_model(asset: Option<&Asset>) -> Option<Value> {
     asset.and_then(|a| a.model.as_ref()).and_then(|m| serde_json::to_value(m).ok())
 }
 
-/// The most bytes of animation manifests sent to a game in one list: with 500 items the list stays well inside the 512 KiB
-/// a game (1.0.2 and earlier included) takes for it.
-pub const GAME_ANIMATION_BYTES: usize = 192 * 1024;
+/// The most bytes of animation manifests sent to a game in one list. A manifest names every strip's two addresses (an HD
+/// 120-frame cape: 40 strips, about 20 KB with its card preview), and the production catalog's 22 animated capes take about
+/// 270 KB together: the 1.0.4 budgets (192 KiB owned, 128 KiB locked) left half of them without their manifest, so they
+/// never moved in the game's Store and Cosmetics (owner round 8, shot 186). A game from 1.0.5 on reads these lists up to
+/// 4 MiB (`SocialLink.MAX_STORE_REPLY`); an item is owned or locked, never both, so one list carries the catalog's manifests
+/// once at most (a 1.0.4 game, which reads 512 KiB, still gets today's catalog whole).
+pub const GAME_ANIMATION_BYTES: usize = 1024 * 1024;
+
+/// The most bytes of locked items' animation manifests in one list (on top of [`GAME_ANIMATION_BYTES`] for owned ones).
+pub const GAME_SHOP_ANIMATION_BYTES: usize = 1024 * 1024;
 
 /// One cosmetic the account doesn't own, shown locked in a game's wardrobe ([`shop`]).
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -63,6 +70,16 @@ pub struct GameShopItem {
     pub name: String,
     /// The Merit price; none for a reward (earned) or one not sold for Merit.
     pub price_coins: Option<i64>,
+    /// The money price in the currency's minor unit (499 is $4.99) and its ISO 4217 currency; none when it isn't sold for money.
+    /// Older games ignore them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_minor: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// An animated locked cape's manifest, as [`GameItem::animation`] (within [`GAME_SHOP_ANIMATION_BYTES`] for the list), so
+    /// the wardrobe's preview player plays it; absent for a still item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animation: Option<Value>,
     /// Its picture's version (ask `cosmeticArt` for it), or none when it has none.
     pub art: Option<i64>,
     pub animated: bool,
@@ -163,23 +180,35 @@ pub async fn cosmetics(state: &AppState, uuid: &str) -> CmdResult<GameCosmetics>
 
 /// The locked items a game shows: [`shop::for_game`] in the game's shape.
 pub async fn shop_for_game(state: &AppState, owned: &HashSet<String>) -> Vec<GameShopItem> {
-    shop::for_game(state, owned)
-        .await
-        .into_iter()
-        .map(|s| GameShopItem {
-            art: s.asset.as_ref().map(|a| a.version),
-            model: game_model(s.asset.as_ref()),
-            id: s.cosmetic_id,
-            slug: s.slug,
-            kind: s.kind,
-            slot: s.slot,
-            name: s.name,
-            price_coins: s.price_coins,
-            animated: s.animated,
-            source: s.source,
-            unlock: s.unlock,
-        })
-        .collect()
+    let mut budget = GAME_SHOP_ANIMATION_BYTES;
+    shop::for_game(state, owned).await.into_iter().map(|s| game_shop_item(s, &mut budget)).collect()
+}
+
+/// A listed item in the game's shape; its animation manifest only while it fits in `budget` (bytes left for the list).
+pub fn game_shop_item(s: shop::ShopItem, budget: &mut usize) -> GameShopItem {
+    GameShopItem {
+        animation: s.asset.as_ref().and_then(|a| a.animation.as_ref()).and_then(anim::manifest).filter(|m| {
+            let bytes = m.to_string().len();
+            let fits = bytes <= *budget;
+            if fits {
+                *budget -= bytes;
+            }
+            fits
+        }),
+        price_minor: s.direct_price_minor,
+        currency: s.direct_currency,
+        art: s.asset.as_ref().map(|a| a.version),
+        model: game_model(s.asset.as_ref()),
+        id: s.cosmetic_id,
+        slug: s.slug,
+        kind: s.kind,
+        slot: s.slot,
+        name: s.name,
+        price_coins: s.price_coins,
+        animated: s.animated,
+        source: s.source,
+        unlock: s.unlock,
+    }
 }
 
 /// Wears `id` in `slot` (or empties the slot): the Store decides, and every running game is told. `heard` gets the Store's

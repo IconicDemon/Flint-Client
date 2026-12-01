@@ -17,22 +17,23 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { api, followStoreAnswers } from "./api";
-import { isPlayable } from "./capeAnimation";
+import { isPlayable, playOrder } from "./capeAnimation";
 import { chooseCape, createCapeSource, NO_CAPE, sameCape, settleCape, type DisplayedCape, type FlintCapeState, type Settled } from "./capeSource";
-import { loadStrips, releaseStrips } from "./capeTexture";
+import { loadStrips, releaseStrips } from "./capeStrips";
 import { useStoreSelect } from "./store";
 import { canonicalUuid, storeFeed } from "./storeSync";
 import { onWindowFocus } from "./windowFocus";
 
 export type { DisplayedCape } from "./capeSource";
-export { createCapeDriver, type CapeDriver } from "./capeTexture";
 
 /** The app's one cape source (exported for the dev tour and tests of the previews). */
 export const capeSource = createCapeSource<ImageBitmap>({
   inventory: (uuid) => api.storeInventory(uuid, false),
   changes: (uuid, since) => api.storeChanges(uuid, since),
   poster: (uuid, cosmeticId) => api.storeAsset(uuid, cosmeticId),
-  strips: (uuid, cosmeticId, manifest) => loadStrips(manifest, (index) => api.storeCapeStrip(uuid, cosmeticId, index)),
+  // Streamed (owner round 13): handed over with the strip due first, the rest fill in while it plays.
+  strips: (uuid, cosmeticId, manifest, preview) =>
+    loadStrips(manifest, (index) => api.storeCapeStrip(uuid, cosmeticId, index, !!preview), undefined, { order: playOrder(manifest, Date.now()) }),
   release: releaseStrips,
   isPlayable,
   preload: (uuid, cosmeticId) => void api.storeAsset(uuid, cosmeticId).catch(() => {}),

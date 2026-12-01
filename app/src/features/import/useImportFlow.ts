@@ -75,6 +75,8 @@ export function useImportFlow({ resume = false }: { resume?: boolean } = {}) {
   // Answers that arrive after the player moved on are dropped.
   const scanReq = useRef(0);
   const openReq = useRef(0);
+  /** The preview shown answers what is chosen now (not an earlier choice still being re-checked). */
+  const previewFresh = useRef(false);
   const current = useRef({ listing, folder });
   current.current = { listing, folder };
   const progressRef = useRef(progress);
@@ -150,10 +152,21 @@ export function useImportFlow({ resume = false }: { resume?: boolean } = {}) {
     const keys = listing.profiles.filter((p) => chosen.has(p.key)).map((p) => p.key);
     setPreviewLoading(true);
     setPreviewError(null);
+    // The preview shown is for what was asked before (the worlds choice, say): until this answer, Import is not allowed.
+    previewFresh.current = false;
     api
       .importPreview({ launcher: listing.launcher.id, folder, keys, worlds })
-      .then((p) => live && setPreview(p))
-      .catch((e) => live && setPreviewError(errorText(e)))
+      .then((p) => {
+        if (!live) return;
+        previewFresh.current = true;
+        setPreview(p);
+      })
+      .catch((e) => {
+        if (!live) return;
+        // The earlier preview no longer says what would be imported (or whether it fits): the error shows instead.
+        setPreview(null);
+        setPreviewError(errorText(e));
+      })
       .finally(() => live && setPreviewLoading(false));
     return () => {
       live = false;
@@ -168,7 +181,7 @@ export function useImportFlow({ resume = false }: { resume?: boolean } = {}) {
 
   const confirm = useCallback(async () => {
     const { listing: list, folder: path } = current.current;
-    if (!preview || !list || !preview.enoughSpace) return;
+    if (!preview || !list || !preview.enoughSpace || !previewFresh.current) return;
     // Blocked profiles are listed in the preview and left out here.
     const keys = preview.profiles.filter((p) => !p.blocker).map((p) => p.key);
     if (!keys.length) return;

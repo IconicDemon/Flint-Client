@@ -291,6 +291,51 @@ impl Snapshot {
         a.synced_at = other.synced_at;
         &a == other
     }
+
+    /// What the app's window is sent: everything, but only the open chat's conversation (`focus`). The others stay here
+    /// and come with their chat (a focus publishes at once); a typing note or a friend's status no longer carries every
+    /// conversation (up to 200 messages each) across to the window. Borrowed: nothing is copied to send it.
+    pub fn window_view(&self) -> WindowView<'_> {
+        WindowView {
+            configured: self.configured,
+            phase: self.phase,
+            account: &self.account,
+            me: &self.me,
+            friends: &self.friends,
+            incoming: &self.incoming,
+            outgoing: &self.outgoing,
+            conversations: self.focus.as_deref().and_then(|f| self.conversations.get_key_value(f)).map(|(k, v)| (k.as_str(), v)).into_iter().collect(),
+            offline: self.offline,
+            error: &self.error,
+            synced_at: self.synced_at,
+            focus: &self.focus,
+            stale: self.stale,
+            live: self.live,
+            typing: &self.typing,
+        }
+    }
+}
+
+/// [`Snapshot::window_view`]: the same fields and names, the open chat's conversation only. (`Clone`: Tauri's emit asks
+/// for it; it copies references only.)
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowView<'a> {
+    configured: bool,
+    phase: Phase,
+    account: &'a Option<String>,
+    me: &'a Option<Me>,
+    friends: &'a [Friend],
+    incoming: &'a [FriendRequest],
+    outgoing: &'a [FriendRequest],
+    conversations: BTreeMap<&'a str, &'a Conversation>,
+    offline: bool,
+    error: &'a Option<String>,
+    synced_at: Option<u64>,
+    focus: &'a Option<String>,
+    stale: bool,
+    live: bool,
+    typing: &'a [String],
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -1202,7 +1247,9 @@ impl Social {
 
     pub async fn search(&self, mc: &dyn Minecraft, query: &str) -> Result<Vec<Player>, Fail> {
         let query = query.trim();
-        if query.is_empty() || query.chars().count() > 16 {
+        // The backend answers only 2-16 of [A-Za-z0-9_] and counts its rate limit before checking: anything else would
+        // spend the player's searches and come back "invalid", so it is no match without asking.
+        if query.len() < 2 || !is_player_name(query) {
             return Ok(Vec::new());
         }
         let (_, body) = self.authed(mc, "flint_social_search", |token| json!({ "p_token": token, "p_query": query })).await?;
@@ -1476,7 +1523,7 @@ impl live::Out for AppOut {
         let _ = self.0.emit("social:event", event);
     }
     fn update(&self, snapshot: &Snapshot) {
-        let _ = self.0.emit("social:update", snapshot);
+        let _ = self.0.emit("social:update", snapshot.window_view());
     }
 }
 
@@ -1531,8 +1578,8 @@ fn interactive(app: &AppHandle) -> AppMinecraft {
 }
 
 #[tauri::command]
-pub fn social_snapshot(state: State<'_, AppState>) -> Snapshot {
-    state.social.snapshot()
+pub fn social_snapshot(state: State<'_, AppState>) -> Value {
+    serde_json::to_value(state.social.snapshot().window_view()).unwrap_or(Value::Null)
 }
 
 /// The player is typing to a friend: they see "typing…" (sent only while live, at most every 3 s).
@@ -1541,12 +1588,16 @@ pub fn social_typing(state: State<'_, AppState>, to: String) {
     state.social.typing(&to);
 }
 
-/// The chat open on the Friends page, or none: polling is faster while one is.
+/// The chat open on the Friends page, or none: polling is faster while one is. A change is published at once, so the
+/// window has the newly open chat's conversation (the window's snapshot carries only that one) without waiting for a sync.
 #[tauri::command]
-pub fn social_focus(state: State<'_, AppState>, chat: Option<String>) {
+pub fn social_focus(app: AppHandle, state: State<'_, AppState>, chat: Option<String>) {
     let opened = chat.is_some();
-    if state.social.set_focus(chat) && opened {
-        state.social.wake.notify_one();
+    if state.social.set_focus(chat) {
+        publish(&app, &state.social);
+        if opened {
+            state.social.wake.notify_one();
+        }
     }
 }
 

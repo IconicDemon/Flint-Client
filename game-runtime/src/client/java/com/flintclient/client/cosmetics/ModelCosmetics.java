@@ -66,6 +66,15 @@ public final class ModelCosmetics<T> {
 		/** A {@code width × height} texture of {@code argb} pixels (row by row), named {@code name} ([a-z0-9/._-]). */
 		T upload(String name, int width, int height, int[] argb);
 
+		/**
+		 * A model's own texture: {@code smooth} when it is HD art ({@link com.flintclient.client.control.feature.CapeSampling#smoothModel}:
+		 * then with mipmaps and linear filtering, its transparent edges already bled), else pixel art, drawn as Minecraft draws
+		 * entity textures. Default: {@link #upload}.
+		 */
+		default T uploadModel(String name, int width, int height, int[] argb, boolean smooth) {
+			return upload(name, width, height, argb);
+		}
+
 		void release(T texture);
 	}
 
@@ -138,6 +147,14 @@ public final class ModelCosmetics<T> {
 	private final Map<UUID, ModelItem[]> extra = new HashMap<>();
 	private volatile Map<UUID, Loaded<T>[]> visible = Map.of();
 	private boolean dirty;
+	/**
+	 * What players just put on or took off ({@link com.flintclient.client.control.feature.ModelPicks}: the launcher's handoff),
+	 * shown over the Store's answer: by player, per {@link CosmeticKind#WORN} index, the item, or {@link #TAKEN_OFF}.
+	 */
+	private final Map<UUID, Object[]> picked = new HashMap<>();
+	private int picksSeen = -1;
+	/** A pick of nothing in that slot. */
+	private static final Object TAKEN_OFF = new Object();
 	private boolean enabled = true;
 	private long now;
 	private int answers;
@@ -176,7 +193,11 @@ public final class ModelCosmetics<T> {
 	/** A lookup the Store answered ({@code StoreCapes.Answers}): the asked players' worn 3D slots. Game thread. */
 	public void answered(List<UUID> asked, StoreCosmeticsClient.Lookup lookup) {
 		answers++;
+		com.flintclient.client.control.feature.StoreCapes<?> capes = com.flintclient.client.control.feature.StoreCapes.shared();
+		int serial = capes == null ? Integer.MAX_VALUE : capes.answering();
 		for (UUID id : asked) {
+			// A pick that was released ends with this answer: it is the truth now.
+			com.flintclient.client.control.feature.ModelPicks.answered(id, serial);
 			JsonObject entry = lookup.players().get(id);
 			Player p = players.get(id);
 			if (p == null) {
@@ -247,8 +268,8 @@ public final class ModelCosmetics<T> {
 			return;
 		}
 		enabled = true;
-		for (UUID id : inView) {
-			Player p = players.get(id);
+		for (UUID seen : inView) {
+			Player p = players.get(as(seen));
 			if (p != null) {
 				p.lastWanted = now;
 			}
@@ -261,7 +282,8 @@ public final class ModelCosmetics<T> {
 				dirty = true;
 			}
 		}
-		for (UUID id : inView) {
+		for (UUID seen : inView) {
+			UUID id = as(seen);
 			Player p = players.get(id);
 			if (p != null) {
 				for (ModelItem item : p.items) {
@@ -270,7 +292,21 @@ public final class ModelCosmetics<T> {
 					}
 				}
 			}
-			ModelItem[] x = extra.get(id);
+			Object[] picks = picked.get(id);
+			if (picks != null) {
+				for (Object pick : picks) {
+					if (pick instanceof ModelItem m) {
+						want(m, now);
+					}
+				}
+			}
+			// Extra items are kept under the player as they are in the world (wearExtra), not the account they are looked up as: on an
+			// offline-mode server the two differ (OfflineIdentities), and asking by the account left your dev items and the
+			// Cosmetics window's preview never loaded there.
+			ModelItem[] x = extra.get(seen);
+			if (x == null) {
+				x = extra.get(id);
+			}
 			if (x != null) {
 				for (ModelItem item : x) {
 					if (item != null) {
@@ -287,12 +323,19 @@ public final class ModelCosmetics<T> {
 
 	/** The models {@code player} shows now, by {@link CosmeticKind#WORN} index (null entries: none), or null. Any thread. */
 	public Loaded<T> @Nullable [] worn(UUID player) {
-		return visible.get(player);
+		Loaded<T>[] w = visible.get(player);
+		return w != null ? w : visible.get(as(player));
 	}
 
 	/** Whether {@code player} shows any 3D cosmetic. Any thread. */
 	public boolean wears(UUID player) {
-		return visible.containsKey(player);
+		return visible.containsKey(player) || visible.containsKey(as(player));
+	}
+
+	/** The account {@code player} (a UUID in the world) is looked up as: on an offline-mode server, see {@code OfflineIdentities}. */
+	private static UUID as(UUID player) {
+		com.flintclient.client.control.feature.StoreCapes<?> capes = com.flintclient.client.control.feature.StoreCapes.shared();
+		return capes == null ? player : capes.as(player);
 	}
 
 	/**
@@ -306,7 +349,7 @@ public final class ModelCosmetics<T> {
 	// ---------- the Cosmetics window's turntables ----------
 
 	/** At most this many turntables are kept (the oldest asked for go first). */
-	static final int MAX_THUMBS = 48;
+	static final int MAX_THUMBS = 24;
 
 	/** One item's turntable ({@link ModelThumbnails}): {@link #texture} once made and uploaded. */
 	public static final class Thumb<T> {
@@ -315,6 +358,8 @@ public final class ModelCosmetics<T> {
 		public @Nullable T texture;
 		int @Nullable [] argb;
 		@Nullable String reason;
+		/** Its key in {@code thumbs} (a tile asks every frame: found by its item's identity first, then checked by this). */
+		@Nullable String key;
 
 		Thumb(int size) {
 			this.size = size;
@@ -323,12 +368,119 @@ public final class ModelCosmetics<T> {
 		public int state() {
 			return state;
 		}
+
+		// ---------- an animated preview's atlas ({@link #motion}): cells of its loop, row by row ----------
+		/** Cells in the atlas, and its columns. */
+		public int cells = ModelThumbnails.ANGLES;
+		public int columns = ModelThumbnails.COLUMNS;
+		/** One loop of the animation, in milliseconds (0: a turntable, or a still model). */
+		public long loopMs;
+
+		/** The atlas's width and height in pixels (a turntable's is square: {@link ModelThumbnails#atlasSize}). */
+		public int atlasWidth() {
+			return cells == ModelThumbnails.ANGLES && columns == ModelThumbnails.COLUMNS ? ModelThumbnails.atlasSize(size) : size * columns;
+		}
+
+		public int atlasHeight() {
+			return cells == ModelThumbnails.ANGLES && columns == ModelThumbnails.COLUMNS ? ModelThumbnails.atlasSize(size)
+				: size * ((cells + columns - 1) / columns);
+		}
+
+		/** The cell that shows at {@code millis} (the wall clock): the loop's frame then. */
+		public int cellAt(long millis) {
+			if (loopMs <= 0 || cells <= 1) {
+				return 0;
+			}
+			return (int) Math.min(cells - 1, Math.floorMod(millis, loopMs) * cells / loopMs);
+		}
 	}
 
 	private record ThumbResult<T>(Thumb<T> thumb, int @Nullable [] argb, @Nullable String reason) {
 	}
 
+	// ---------- animated previews (PetPreview): the model playing its idle clip ----------
+
+	/** At most this many animated previews are kept (each up to {@link ModelThumbnails#MOTION_MAX_TEXELS} texels). */
+	static final int MAX_MOTIONS = 8;
+	private final Map<String, Thumb<T>> motions = new java.util.LinkedHashMap<>(16, 0.75F, true);
+
+	/**
+	 * {@code item} playing its idle clip (and its texture's frames) seen from {@code yawDegrees}, in cells of {@code size}
+	 * pixels: made on the loader thread the first time it is asked for (the frames of one loop, {@link ModelThumbnails#motion}),
+	 * then uploaded by {@link #upload}; drawing it is one cell of one texture ({@link Thumb#cellAt}). Game thread.
+	 */
+	public Thumb<T> motion(ModelItem item, int size, int yawDegrees) {
+		String key = item.key() + "@m" + size + "/" + yawDegrees;
+		Thumb<T> t = motions.get(key);
+		if (t != null) {
+			return t;
+		}
+		Thumb<T> made = new Thumb<>(size);
+		made.key = key;
+		made.cells = 1;
+		made.columns = 1;
+		motions.put(key, made);
+		while (motions.size() > MAX_MOTIONS) {
+			Iterator<Thumb<T>> it = motions.values().iterator();
+			Thumb<T> old = it.next();
+			it.remove();
+			if (old.texture != null) {
+				textures.release(old.texture);
+				old.texture = null;
+			}
+			old.state = FAILED;
+		}
+		try {
+			loader.execute(() -> thumbResults.add(makeMotion(made, item, yawDegrees)));
+		} catch (RejectedExecutionException e) {
+			made.state = FAILED;
+		}
+		return made;
+	}
+
+	private ThumbResult<T> makeMotion(Thumb<T> t, ModelItem item, int yawDegrees) {
+		try {
+			// Evicted before its turn on the loader thread (more tiles asked than are kept, a preview turned on): its result would be
+			// dropped (takeThumbs), so it isn't made: a full fetch, bake and render that held up every model behind it.
+			if (t.state != LOADING) {
+				return new ThumbResult<>(t, null, "evicted");
+			}
+			if (item.geometry() == null || item.texture() == null) {
+				return new ThumbResult<>(t, null, "no model to show");
+			}
+			CosmeticModel model = CosmeticModel.bake(CosmeticGeometry.parse(fetch(item.geometry(), CosmeticLimits.MAX_GEOMETRY_BYTES)),
+				item.anchor(), false);
+			CosmeticAnimation animation = item.animation() == null ? null
+				: CosmeticAnimation.parse(fetch(item.animation(), CosmeticLimits.MAX_ANIMATION_BYTES), CosmeticLimits.MAX_ANIMATION_SECONDS);
+			CapePng.Image image = texture(fetch(item.texture(), CosmeticLimits.MAX_TEXTURE_BYTES), item.frames());
+			// An animated preview plays the model's real idle loop; when it has no clip named "idle", its first moving clip stands in
+			// (owner round 7: a pet must show its actual animation, not sit dead-still or spin on a turntable).
+			ModelPose pose = new ModelPose(model, animation, true);
+			CosmeticAnimation.Clip idle = animation == null ? null : animation.clip("idle");
+			if (idle == null && animation != null) {
+				idle = animation.firstMoving();
+			}
+			double loop = idle != null && idle.length() > 0 && pose.animated() ? idle.length()
+				: item.frames() > 1 ? item.cycleMs() / 1000.0 : 0;
+			int count = ModelThumbnails.motionFrames(loop, t.size);
+			int[] argb = ModelThumbnails.motion(model, pose, image.argb(), image.width(), image.height(), item.frames(), item.frameMs(), loop,
+				count, t.size, yawDegrees);
+			// Read by the game's thread once the result is taken (the queue orders it).
+			t.cells = count;
+			t.columns = ModelThumbnails.motionColumns(count);
+			t.loopMs = count > 1 ? Math.round(loop * 1000) : 0;
+			return new ThumbResult<>(t, argb, null);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return new ThumbResult<>(t, null, "interrupted");
+		} catch (Exception e) {
+			return new ThumbResult<>(t, null, String.valueOf(e));
+		}
+	}
+
 	private final Map<String, Thumb<T>> thumbs = new java.util.LinkedHashMap<>(16, 0.75F, true);
+	/** The turntable each item (by identity) was last given. */
+	private final Map<ModelItem, Thumb<T>> lastThumbs = new java.util.IdentityHashMap<>();
 	private final ConcurrentLinkedQueue<ThumbResult<T>> thumbResults = new ConcurrentLinkedQueue<>();
 
 	/**
@@ -336,13 +488,24 @@ public final class ModelCosmetics<T> {
 	 * from the disk cache once loaded), then uploaded by {@link #upload}. Game thread.
 	 */
 	public Thumb<T> thumbnail(ModelItem item, int size) {
+		Thumb<T> last = lastThumbs.get(item);
+		if (last != null && last.size == size && last.key != null && thumbs.get(last.key) == last) {
+			// The same item as before (its tile, every frame): nothing allocated, and it stays the most recently used.
+			return last;
+		}
 		String key = item.key() + "@" + size;
 		Thumb<T> t = thumbs.get(key);
 		if (t != null) {
+			lastThumbs.put(item, t);
 			return t;
 		}
 		Thumb<T> made = new Thumb<>(size);
+		made.key = key;
 		thumbs.put(key, made);
+		if (lastThumbs.size() > 4 * MAX_THUMBS) {
+			lastThumbs.clear();
+		}
+		lastThumbs.put(item, made);
 		while (thumbs.size() > MAX_THUMBS) {
 			Iterator<Thumb<T>> it = thumbs.values().iterator();
 			Thumb<T> old = it.next();
@@ -363,6 +526,11 @@ public final class ModelCosmetics<T> {
 
 	private ThumbResult<T> makeThumb(Thumb<T> t, ModelItem item) {
 		try {
+			// Evicted before its turn on the loader thread (more tiles asked than are kept, a preview turned on): its result would be
+			// dropped (takeThumbs), so it isn't made: a full fetch, bake and render that held up every model behind it.
+			if (t.state != LOADING) {
+				return new ThumbResult<>(t, null, "evicted");
+			}
 			if (item.geometry() == null || item.texture() == null) {
 				return new ThumbResult<>(t, null, "no model to show");
 			}
@@ -394,9 +562,9 @@ public final class ModelCosmetics<T> {
 				t.reason = r.reason();
 				continue;
 			}
-			int side = ModelThumbnails.atlasSize(t.size);
 			try {
-				t.texture = textures.upload("cosmetics3d/thumb-" + Integer.toHexString(System.identityHashCode(t)), side, side, r.argb());
+				t.texture = textures.upload("cosmetics3d/thumb-" + Integer.toHexString(System.identityHashCode(t)), t.atlasWidth(), t.atlasHeight(),
+					r.argb());
 				t.state = UPLOADED;
 				uploaded++;
 			} catch (RuntimeException e) {
@@ -715,6 +883,9 @@ public final class ModelCosmetics<T> {
 	public void upload(int budget) {
 		take(now);
 		takeThumbs();
+		if (com.flintclient.client.control.feature.ModelPicks.version() != picksSeen) {
+			readPicks();
+		}
 		for (int done = 0; done < budget && !ready.isEmpty(); done++) {
 			Loaded<T> l = ready.poll();
 			if (l.state != READY || loaded.get(l.item.key()) != l) {
@@ -727,8 +898,11 @@ public final class ModelCosmetics<T> {
 					if (texels() + (long) image.width() * image.height() > MAX_TEXELS) {
 						evict(now);
 					}
-					l.texture = textures.upload("cosmetics3d/" + l.item.key().replace(':', '_').substring(0, Math.min(40, l.item.key().length()))
-						+ "-" + Integer.toHexString(l.item.key().hashCode()), image.width(), image.height(), image.argb());
+					// HD art (rare: most models are pixel art) is drawn smoothly with mipmaps; decided once, here.
+					boolean smooth = com.flintclient.client.control.feature.CapeSampling.smoothModel(image.argb(), image.width(), image.height());
+					int[] argb = smooth ? com.flintclient.client.control.feature.CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000) : image.argb();
+					l.texture = textures.uploadModel("cosmetics3d/" + l.item.key().replace(':', '_').substring(0, Math.min(40, l.item.key().length()))
+						+ "-" + Integer.toHexString(l.item.key().hashCode()), image.width(), image.height(), argb, smooth);
 					l.textureWidth = image.width();
 					l.textureHeight = image.height();
 				}
@@ -796,6 +970,40 @@ public final class ModelCosmetics<T> {
 	}
 
 	@SuppressWarnings("unchecked")
+	/** Takes {@link com.flintclient.client.control.feature.ModelPicks}: each pick as a model item, asked for at once. */
+	private void readPicks() {
+		picksSeen = com.flintclient.client.control.feature.ModelPicks.version();
+		picked.clear();
+		for (com.flintclient.client.control.feature.ModelPicks.Pick pick : com.flintclient.client.control.feature.ModelPicks.picks()) {
+			int k = -1;
+			for (int i = 0; i < CosmeticKind.WORN.length; i++) {
+				if (CosmeticKind.WORN[i].slot.equals(pick.slot())) {
+					k = i;
+				}
+			}
+			ModelItem m = pick.item() == null ? null : modelOf(pick.item());
+			if (k < 0 || pick.item() != null && m == null) {
+				continue;
+			}
+			picked.computeIfAbsent(pick.player(), id -> new Object[CosmeticKind.WORN.length])[k] = m == null ? TAKEN_OFF : m;
+			if (m != null) {
+				want(m, now);
+			}
+		}
+		dirty = true;
+	}
+
+	/** A wardrobe item as a model item (its files from its addresses, else through the Flint app), or null when it has no model. */
+	private @Nullable ModelItem modelOf(com.flintclient.client.module.social.SocialLink.Item item) {
+		CosmeticKind kind = CosmeticKind.of(com.flintclient.client.control.feature.CosmeticKinds.normalize(item.kind()));
+		JsonObject model = item.model();
+		if (kind == null || model == null) {
+			return null;
+		}
+		ModelItem m = ModelItem.model(item.id(), kind, model, client.endpoint());
+		return m != null ? m : ModelItem.linked(item.id(), kind, model);
+	}
+
 	private void publish() {
 		dirty = false;
 		Map<UUID, Loaded<T>[]> next = new HashMap<>();
@@ -806,6 +1014,22 @@ public final class ModelCosmetics<T> {
 			}
 			for (Map.Entry<UUID, ModelItem[]> e : extra.entrySet()) {
 				fill(next, e.getKey(), e.getValue(), make);
+			}
+			for (Map.Entry<UUID, Object[]> e : picked.entrySet()) {
+				Object[] items = e.getValue();
+				for (int k = 0; k < items.length; k++) {
+					if (items[k] == TAKEN_OFF) {
+						Loaded<T>[] shown = next.get(e.getKey());
+						if (shown != null) {
+							shown[k] = null;
+						}
+					} else if (items[k] instanceof ModelItem m) {
+						Loaded<T> l = loaded.get(m.key());
+						if (l != null && l.state == UPLOADED) {
+							next.computeIfAbsent(e.getKey(), make)[k] = l;
+						}
+					}
+				}
 			}
 		}
 		visible = Map.copyOf(next);
@@ -841,6 +1065,14 @@ public final class ModelCosmetics<T> {
 			t.state = FAILED;
 		}
 		thumbs.clear();
+		for (Thumb<T> t : motions.values()) {
+			if (t.texture != null) {
+				textures.release(t.texture);
+				t.texture = null;
+			}
+			t.state = FAILED;
+		}
+		motions.clear();
 		players.clear();
 		dirty = false;
 	}

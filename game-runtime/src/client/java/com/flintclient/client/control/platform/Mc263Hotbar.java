@@ -89,6 +89,15 @@ public final class Mc263Hotbar {
 					set(1, 0, 0, 0, -overExperience - STATUS_HEIGHT * (tallest - 1));
 				}
 			}
+			// Each bar's own move from where it stacks (0, 0 unless chosen on its page).
+			switch (part) {
+				case EXPERIENCE -> nudge(s, Hotbar.EXPERIENCE_X, Hotbar.EXPERIENCE_Y);
+				case HEALTH -> nudge(s, Hotbar.HEALTH_X, Hotbar.HEALTH_Y);
+				case HUNGER -> nudge(s, Hotbar.HUNGER_X, Hotbar.HUNGER_Y);
+				case ARMOR -> nudge(s, Hotbar.ARMOR_X, Hotbar.ARMOR_Y);
+				default -> {
+				}
+			}
 			return scale != 1 || moveX != 0 || moveY != 0;
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
@@ -98,6 +107,11 @@ public final class Mc263Hotbar {
 
 	private static float size(ModuleState s, BoolSetting follows, FloatSetting own, float hotbar) {
 		return s.bool(follows) ? hotbar : s.decimal(own);
+	}
+
+	private static void nudge(ModuleState s, com.flintclient.client.control.model.IntSetting x, com.flintclient.client.control.model.IntSetting y) {
+		moveX += s.integer(x);
+		moveY += s.integer(y);
 	}
 
 	private static void set(float size, float x, float y, float dx, float dy) {

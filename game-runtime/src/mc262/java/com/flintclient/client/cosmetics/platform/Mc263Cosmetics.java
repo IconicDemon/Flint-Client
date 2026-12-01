@@ -77,6 +77,12 @@ public final class Mc263Cosmetics {
 		}
 
 		@Override
+		public Texture uploadModel(String name, int width, int height, int[] argb, boolean smooth) {
+			// HD art: mipmaps and linear filtering (smooth near, no sparkle far); pixel art as Minecraft draws entity textures.
+			return smooth ? Texture.uploadMipmapped(name, width, height, argb, true) : Texture.upload(name, width, height, argb, false);
+		}
+
+		@Override
 		public void release(Texture texture) {
 			texture.release();
 		}
@@ -132,6 +138,7 @@ public final class Mc263Cosmetics {
 			WORN.clear();
 			CosmeticPreview.install(PREVIEW);
 			com.flintclient.client.control.feature.CosmeticPreview.register(WARDROBE);
+			com.flintclient.client.cosmetics.PetPreview.register(WARDROBE::animated);
 		}
 		return s;
 	}
@@ -261,6 +268,7 @@ public final class Mc263Cosmetics {
 		GUARD.fail(e);
 		try {
 			com.flintclient.client.control.feature.CosmeticPreview.register(null);
+			com.flintclient.client.cosmetics.PetPreview.register(null);
 		} catch (RuntimeException | LinkageError ignored) {
 			// Off either way.
 		}
@@ -310,7 +318,7 @@ public final class Mc263Cosmetics {
 				} else if (inst == null || inst.loaded != l) {
 					w.instances[k] = new Worn.Instance(l);
 				}
-				if (l != null && l.item.hidesCape()) {
+				if (l != null && l.drawable() && l.item.hidesCape()) {
 					hidesCape = true;
 				}
 			}
@@ -320,6 +328,8 @@ public final class Mc263Cosmetics {
 				: state.walkAnimationSpeed > 0.15F ? ModelPose.WALK : ModelPose.IDLE;
 			Minecraft mc = Minecraft.getInstance();
 			w.ownView = self && mc.options.getCameraType() == CameraType.FIRST_PERSON && dolls == 0;
+			w.helmet = !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty();
+			w.elytra = player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.ELYTRA);
 			w.emote = !emoting ? null : self ? Mc263Emotes.playing() : remote;
 			w.emoteSeconds = !emoting ? 0 : self ? Mc263Emotes.seconds() : REMOTE_SECONDS[0];
 			w.emoteWeight = !emoting ? 0 : self ? Mc263Emotes.weight() : com.flintclient.client.cosmetics.EmotePose.weight(remote, REMOTE_SECONDS[0]);
@@ -368,10 +378,14 @@ public final class Mc263Cosmetics {
 	private static long perfFrames;
 
 	/** Dev tours: the 3D cosmetics' own cost per frame since the last call (render thread time), then starts again. */
+	/** Models posed (a new pose worked out): about one a frame per animated model drawn means it moves every frame. */
+	static long poses;
+
 	public static String perf() {
 		long f = Math.max(1, perfFrames);
-		String out = String.format(java.util.Locale.ROOT, "3D cosmetics cost: %.1f us/frame posing+submitting, %.1f us/frame writing %d vertices/frame (%d frames)",
-			submitNanos / 1000.0 / f, drawNanos / 1000.0 / f, vertices / f, perfFrames);
+		String out = String.format(java.util.Locale.ROOT, "3D cosmetics: %.2f poses/frame; cost: %.1f us/frame posing+submitting, %.1f us/frame writing %d vertices/frame (%d frames)",
+			poses / (double) f, submitNanos / 1000.0 / f, drawNanos / 1000.0 / f, vertices / f, perfFrames);
+		poses = 0;
 		submitNanos = 0;
 		drawNanos = 0;
 		vertices = 0;
@@ -490,7 +504,7 @@ public final class Mc263Cosmetics {
 				} else if (inst == null || inst.loaded != l) {
 					w.instances[k] = new Worn.Instance(l);
 				}
-				hides |= l != null && l.item.hidesCape();
+				hides |= l != null && l.drawable() && l.item.hidesCape();
 			}
 			w.hidesCape = hides;
 			w.motion = ModelPose.IDLE;
@@ -522,6 +536,28 @@ public final class Mc263Cosmetics {
 		return w != null && w.hidesCape && GUARD.on();
 	}
 
+	/** Your gloves on your first-person arm ({@link CosmeticsLayer#submitHand}): their own copy, made again when they change. */
+	private static Worn.@Nullable Instance handGloves;
+	private static final int GLOVES = java.util.Arrays.asList(com.flintclient.client.cosmetics.CosmeticKind.WORN)
+		.indexOf(com.flintclient.client.cosmetics.CosmeticKind.GLOVES);
+
+	/** Your gloves for your first-person arm, or null (none worn, or not loaded yet). Render thread. */
+	static Worn.@Nullable Instance handGloves() {
+		ModelCosmetics<Texture> s = service;
+		LocalPlayer player = Minecraft.getInstance().player;
+		Loaded<Texture>[] loaded = s == null || player == null ? null : s.worn(player.getUUID());
+		Loaded<Texture> l = loaded == null || GLOVES < 0 ? null : loaded[GLOVES];
+		if (l == null || !l.drawable()) {
+			handGloves = null;
+			return null;
+		}
+		Worn.Instance inst = handGloves;
+		if (inst == null || inst.loaded != l) {
+			inst = new Worn.Instance(l);
+			handGloves = inst;
+		}
+		return inst;
+	}
 	/** Your own worn cosmetics (first person's shield), or null. */
 	static @Nullable Worn self() {
 		LocalPlayer player = Minecraft.getInstance().player;

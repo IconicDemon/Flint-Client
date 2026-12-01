@@ -28,7 +28,11 @@ public final class UtilityMods {
 		public static final BoolSetting TIMESTAMPS = new BoolSetting("timestamps", "Add timestamps to messages", false);
 		public static final OptionSetting TIME_FORMAT = new OptionSetting("timeFormat", "Timestamp format", null, 0, "24h", "14:05", "12h",
 			"2:05 PM", "seconds", "14:05:09");
+		public static final OptionSetting TIME_BRACKETS = new OptionSetting("timeBrackets", "Timestamp brackets", "What goes around the time",
+			0, "square", "[14:05]", "round", "(14:05)", "none", "14:05");
 		public static final RgbSetting TIME_COLOR = new RgbSetting("timeColor", "Timestamp color", null, 0x8A8A8A);
+		public static final BoolSetting SESSION_MARKERS = new BoolSetting("sessionMarkers", "Session markers",
+			"A line in chat each time you join a world or a server, with the time", false);
 		public static final BoolSetting STACK = new BoolSetting("stack", "Stack repeated messages", "Shows a repeat as (2), (3)... instead", true);
 		public static final BoolSetting CONSECUTIVE = new BoolSetting("consecutiveOnly", "Consecutive messages only",
 			"Only stacks a message repeated right after itself", true);
@@ -76,6 +80,8 @@ public final class UtilityMods {
 		public static final BoolSetting AVATARS = new BoolSetting("displayChatAvatars", "Player heads", "The sender's head before their messages",
 			true);
 		public static final BoolSetting ROUND_AVATARS = new BoolSetting("circularAvatars", "Round heads", false);
+		public static final BoolSetting HIDE_REPEAT_HEADS = new BoolSetting("hideHeadsOnConsecutive", "Hide repeated heads",
+			"Hide the head on consecutive messages: only the first of several in a row from the same player shows it", false);
 		public static final BoolSetting ALIGN = new BoolSetting("alignChat", "Offset non-player text",
 			"All text lines up: lines without a head start where the others' text does (Before line only)", true);
 		// Chat Heads (dzwdz, MPL-2.0)
@@ -101,21 +107,36 @@ public final class UtilityMods {
 			"Learns a nickname from a /realname answer (\"Nick is Name\") on EssentialsX servers", true);
 		public static final OptionSetting COPY = new OptionSetting("copyOnClick", "Copy on click", "Copies a message's text, while chat is open", 1,
 			"off", "Off", "ctrlRight", "Ctrl + right click", "right", "Right click");
+		public static final KeySetting PEEK_KEY = new KeySetting("peekKey", "Chat peek key",
+			"Hold it while playing to see recent chat as if it were open; let go to hide it", KeySetting.NONE);
+		public static final IntSetting PEEK_LINES = new IntSetting("peekLines", "Peek lines", "How many of the newest lines show while you hold it", 10,
+			1, 30, 1, "");
+		public static final OptionSetting SHOT_CLICK = new OptionSetting("screenshotClick", "Screenshot a message",
+			"Takes a picture of one message, as chat shows it, while chat is open", 1, "off", "Off", "ctrlLeft", "Ctrl + left click");
+		public static final OptionSetting SHOT_TO = new OptionSetting("screenshotTo", "Save the picture to", null, 0, "clipboard", "Clipboard",
+			"file", "Screenshots folder", "both", "Both");
+		public static final BoolSetting SHIFT_ENTER = new BoolSetting("shiftEnterKeepsOpen", "Shift+Enter keeps chat open",
+			"Sends what you typed and leaves chat open for the next line (Enter alone sends and closes it)", false);
+		public static final BoolSetting DRAFTS = new BoolSetting("saveDrafts", "Keep unsent text",
+			"Closing chat keeps what you typed for next time. Sending it, or Escape twice, clears it", true);
 		public static final IntSetting MOVE_X = new IntSetting("moveRight", "Move right", null, 0, 0, 400, 1, "px");
 		public static final IntSetting MOVE_Y = new IntSetting("moveUp", "Move up", null, 0, 0, 300, 1, "px");
+		public static final TextSetting SHORTCUTS = new TextSetting("chatShortcuts", "Shortcuts",
+			"word=what it sends, separated by ; (brb=be right back;/l=/lobby). Empty sends everything as typed", "", 1000);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Chat", "Tweak your chat display")
-			.keywords("chat", "timestamps", "history", "stack", "tabs", "search", "calculator", "heads", "copy").icon(IconId.GAUGE)
+			.keywords("chat", "timestamps", "history", "stack", "tabs", "search", "calculator", "heads", "copy", "peek", "screenshot", "draft").icon(IconId.GAUGE)
 			.category(Category.UTILITY)
 			.section("General", NO_BRACKETS, SEARCH, SEARCH_KEY, TOGGLE_KEY, BACKGROUND)
 			.section("Smooth Chat", SMOOTH, SMOOTH_TIME, SMOOTH_INPUT, INPUT_TIME, INPUT_OFFSET, INPUT_EASING)
 			.section("Chat Tabs", TABS, TAB_OWN, TAB_KEY, TAB_NAME, TAB_WORDS)
 			.section("Chat Calculator", CALC, CALC_PLACES, CALC_INPUT, CALC_OUTPUT, CALC_ERROR)
 			.section("Chat Avatars", AVATARS, HEAD_POSITION, THREE_D, ALIGN, SENDER_DETECTION, SMART_HEURISTICS, SYSTEM_MESSAGES, HEAD_SHADOW,
-				HEAD_PADDING, NAME_ALIASES, DETECT_ALIASES, ROUND_AVATARS)
-			.section("Message Timestamps", TIMESTAMPS, TIME_FORMAT, TIME_COLOR).section("Stack Messages", STACK, CONSECUTIVE)
-			.section("Chat Settings", HISTORY, KEEP, COPY).section("Mentions", MENTIONS, MENTION_COLOR)
-			.section("Position", MOVE_X, MOVE_Y)
-			.note("Changes only how chat shows on your screen: what you send, and Minecraft's chat signing, its secure-chat indicators and "
+				HEAD_PADDING, NAME_ALIASES, DETECT_ALIASES, ROUND_AVATARS, HIDE_REPEAT_HEADS)
+			.section("Message Timestamps", TIMESTAMPS, TIME_FORMAT, TIME_BRACKETS, TIME_COLOR, SESSION_MARKERS).section("Stack Messages", STACK, CONSECUTIVE)
+			.section("Chat Settings", HISTORY, KEEP, COPY, DRAFTS, SHIFT_ENTER).section("Chat Peek", PEEK_KEY, PEEK_LINES)
+			.section("Message Screenshot", SHOT_CLICK, SHOT_TO).section("Mentions", MENTIONS, MENTION_COLOR)
+			.section("Position", MOVE_X, MOVE_Y).section("Chat Shortcuts", SHORTCUTS)
+			.note("Apart from your own shortcuts, changes only how chat shows on your screen: what you send, and Minecraft's chat signing, its secure-chat indicators and "
 				+ "reporting stay as they are. Translating chat would need a translation service, so it isn't offered.").build();
 
 		/** One of Minecraft's 16 chat colours, in their own order (black 0 … white 15). */
@@ -139,6 +160,14 @@ public final class UtilityMods {
 		public static final RgbSetting PING_BAD = new RgbSetting("pingColorBad", "Bad ping color", "100 to 199 ms", 0xFF9500);
 		public static final RgbSetting PING_TERRIBLE = new RgbSetting("pingColorTerrible", "Terrible ping color", "200 ms and more", 0xFF3B3B);
 		public static final RgbSetting PING_UNKNOWN = new RgbSetting("pingColorUnknown", "Unknown ping color", "Shown as N/A", 0x555555);
+
+		/**
+		 * Whether a player-list latency is a real one: negative is unknown, and 0 or 1 ms is what servers such as Hypixel send for
+		 * every player when they hide pings, so it is shown as unknown too, not as a perfect green.
+		 */
+		public static boolean pingKnown(int latency) {
+			return latency > 1;
+		}
 		public static final BoolSetting PING_MS = new BoolSetting("showMs", "Show 'ms' suffix", true);
 		public static final BoolSetting PING_NAMETAGS = new BoolSetting("showNametagPing", "Show ping on nametags",
 			"Each player's ping after their name, in the same colors", false);
@@ -199,10 +228,18 @@ public final class UtilityMods {
 		public static final BoolSetting PRINT = new BoolSetting("printTitles", "Print title & subtitle to chat", false);
 		public static final BoolSetting PRINT_ACTIONBAR = new BoolSetting("printActionbar", "Print actionbar title to chat",
 			"Repeats of the same text aren't printed again", false);
+		public static final BoolSetting ACTION_BAR_HIDE = new BoolSetting("hideActionBar", "Hide action bar",
+			"The line over the hotbar servers and beds write to", false);
+		public static final IntSetting ACTION_BAR_SCALE = new IntSetting("actionBarScale", "Action bar scale", null, 100, 25, 300, 5, "%");
+		public static final IntSetting ACTION_BAR_X = new IntSetting("actionBarX", "Action bar left / right", "GUI units from its own spot", 0,
+			-400, 400, 1, "");
+		public static final IntSetting ACTION_BAR_Y = new IntSetting("actionBarY", "Action bar up / down", "GUI units from its own spot; up is "
+			+ "negative", 0, -300, 300, 1, "");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Titles", "Improvements and customization for titles")
 			.keywords("title", "subtitle", "actionbar", "chat", "title tweaks").icon(IconId.GAUGE).category(Category.UTILITY)
 			.section("Title Tweaks", DISABLE, SCALE, AUTO_SCALE, TITLE_OFFSET, SUBTITLE_OFFSET, OPACITY, NO_SHADOW, CLEAR_ON_DISCONNECT)
 			.section("Print Titles to Chat", PRINT, PRINT_ACTIONBAR)
+			.section("Action Bar", ACTION_BAR_HIDE, ACTION_BAR_SCALE, ACTION_BAR_X, ACTION_BAR_Y)
 			.note("Printed lines go into your own chat only, marked as a title.").build();
 	}
 
@@ -399,10 +436,17 @@ public final class UtilityMods {
 			"Any tooltip can be moved, even one that fits", false);
 		public static final BoolSetting LINE_SHIFT = new BoolSetting("lineShift", "Line shift mode",
 			"Moves a whole line per notch at once instead of gliding", false);
+		public static final IntSetting SCROLL_SPEED = new IntSetting("scrollSpeed", "Scroll speed", "Lines a tooltip moves per wheel notch",
+			1, 1, 5, 1, "x");
+		public static final BoolSetting INVERT = new BoolSetting("invertScroll", "Invert scrolling",
+			"The wheel moves the tooltip the other way", false);
+		public static final BoolSetting ARROW_KEYS = new BoolSetting("arrowKeys", "Arrow keys scroll",
+			"Hold an arrow key to move a tooltip that doesn't fit", false);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Scrollable Tooltips",
 				"Read tooltips longer than your window")
-			.keywords("tooltip", "scroll", "long", "items", "lore").icon(IconId.GAUGE).category(Category.UTILITY)
-			.section("Scrolling", SNAP_START, VERTICAL_KEY, HORIZONTAL_KEY, FREE, LINE_SHIFT).section("Scale", SCALE_KEY, DEFAULT_SCALE)
+			.keywords("tooltip", "scroll", "long", "items", "lore", "arrow", "keyboard").icon(IconId.GAUGE).category(Category.UTILITY)
+			.section("Scrolling", SNAP_START, VERTICAL_KEY, HORIZONTAL_KEY, FREE, LINE_SHIFT, SCROLL_SPEED, INVERT, ARROW_KEYS)
+			.section("Scale", SCALE_KEY, DEFAULT_SCALE)
 			.note("Turn the mouse wheel while a tooltip is showing. The wheel only moves tooltips that don't fit (unless free scrolling is "
 				+ "on), so scrolling lists works as before.").build();
 	}

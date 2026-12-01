@@ -125,10 +125,10 @@ final class EditorStage extends Node {
 
 	private final float[] box = new float[4];
 
-	/** The editor's marks and words over the HUD; the words in Minecraft's font, as the rest of the Right Shift menu. */
+	/** The editor's marks and words over the HUD; the words in the font setting's font, as the rest of the Right Shift menu. */
 	@Override
 	protected void paint(Canvas c) {
-		int font = com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
+		int font = com.flintclient.client.render.UiFont.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 		try {
 			paintMarks(c);
 		} finally {

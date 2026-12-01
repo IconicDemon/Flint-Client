@@ -23,6 +23,8 @@ public abstract class HostScreen extends Screen {
 	private boolean open;
 	/** A step of the screen threw: it draws and takes nothing more and closes (see {@link #broke}). */
 	private boolean broken;
+	/** Readied out of sight ({@code control.rshift.MenuRehearsal}): never shown, so nothing an opening does runs. */
+	private boolean rehearsal;
 	private int heldButton = -1;
 	private int lastX = Integer.MIN_VALUE;
 	private int lastY = Integer.MIN_VALUE;
@@ -75,6 +77,28 @@ public abstract class HostScreen extends Screen {
 
 	private static Minecraft mc() {
 		return Minecraft.getInstance();
+	}
+
+	/** Readies the screen out of sight at the window's GUI size: its size and {@link #opened}, nothing an opening shows or plays. */
+	protected final void hostRehearse() {
+		rehearsal = true;
+		width = Frame.windowGuiWidth();
+		height = Frame.windowGuiHeight();
+		try {
+			opened();
+		} catch (RuntimeException | LinkageError e) {
+			broken = true;
+			throw e;
+		}
+	}
+
+	protected final boolean hostBroken() {
+		return broken;
+	}
+
+	/** 1.8.9 has no narrator. */
+	public static boolean hostNarrating() {
+		return false;
 	}
 
 	protected final int hostWindowWidth() {
@@ -153,9 +177,9 @@ public abstract class HostScreen extends Screen {
 		return true;
 	}
 
-	/** Behind a menu opened without a world: Flint's black. */
+	/** Behind a menu opened without a world: Flint's artwork, as on every line (its theme's colour until it is decoded). */
 	protected final void hostPaintMenuBackdrop(Canvas c) {
-		c.fill(0, 0, c.px(width) + c.scale(), c.px(height) + c.scale(), 0xFF0D0F12);
+		com.flintclient.client.ui.Backdrop.paintBehindWindow(c, width, height);
 	}
 
 	/** The engine's own screen object shown now (for screens that remember where they were opened from). */
@@ -258,9 +282,101 @@ public abstract class HostScreen extends Screen {
 			Frame frame = Frame.get();
 			paintBackground(frame);
 			paint(frame);
+			// Other mods' buttons on this screen (hostSetGuests), drawn by themselves over it.
+			for (int i = 0; i < guests.size(); i++) {
+				drawGuest(i, null, mouseX, mouseY, tickDelta);
+			}
 		} catch (RuntimeException | LinkageError e) {
 			broke(e);
 		}
+	}
+
+	// ---------- other mods' buttons ----------
+
+	/** Buttons of other mods shown on this screen as themselves (Flint's pause screen: their pause buttons), in GUI units. */
+	private final java.util.List<Object> guests = new java.util.ArrayList<>();
+	private java.util.function.Consumer<Object> guestPress = button -> {
+	};
+
+	/** Shows {@code buttons} (1.8.9 buttons another screen made) on this screen: drawn by themselves, pressed as themselves. */
+	protected final void hostSetGuests(java.util.List<Object> buttons, java.util.function.Consumer<Object> press) {
+		guests.clear();
+		guestAt.clear();
+		guests.addAll(buttons);
+		guestPress = press;
+	}
+
+	/** For the QA tours: a left click at the middle of the shown screen's guest {@code index}, through the same hit test as the mouse. */
+	public static boolean qaClickGuest(int index) {
+		Object shown = current();
+		if (!(shown instanceof HostScreen host) || index >= host.guests.size()) {
+			return false;
+		}
+		Object guest = host.guests.get(index);
+		int[] box = com.flintclient.client.compat.McCompat.widgetBox(guest);
+		float[] at = host.guestAt.getOrDefault(guest, new float[] {box[0], box[1], 1.0F});
+		return host.guestClicked(at[0] + box[2] * at[2] / 2.0, at[1] + box[3] * at[2] / 2.0, 0);
+	}
+
+	/** For the QA tours' real clicks: the middle of the shown screen's guest {@code index} in GUI units, or null. */
+	public static double @Nullable [] qaGuestPoint(int index) {
+		Object shown = current();
+		if (!(shown instanceof HostScreen host) || index >= host.guests.size()) {
+			return null;
+		}
+		Object guest = host.guests.get(index);
+		int[] box = com.flintclient.client.compat.McCompat.widgetBox(guest);
+		float[] at = host.guestAt.getOrDefault(guest, new float[] {box[0], box[1], 1.0F});
+		return new double[] {at[0] + box[2] * at[2] / 2.0, at[1] + box[3] * at[2] / 2.0};
+	}
+
+	/** No mod layer on 1.8.9 (see PauseHost.layer). */
+	protected final void hostLayerAnchor(int x, int y) {
+	}
+
+	/** No mod layer on 1.8.9. */
+	protected final void hostSetLayer(@Nullable Object screen, double guiScale) {
+	}
+
+	/** Each guest's place: its top left (GUI units) and its scale; a guest not placed is drawn where and as it is. */
+	private final java.util.Map<Object, float[]> guestAt = new java.util.IdentityHashMap<>();
+
+	/** Draws guest {@code index} at ({@code x}, {@code y}) and {@code scale} times its size (its pointer mapped back to it). */
+	protected final void hostPlaceGuest(int index, float x, float y, float scale) {
+		guestAt.put(guests.get(index), new float[] {x, y, scale});
+	}
+
+	/** The pointer at ({@code x}, {@code y}) in guest {@code guest}'s own units. */
+	private double[] toGuest(Object guest, double x, double y) {
+		float[] at = guestAt.get(guest);
+		if (at == null) {
+			return new double[] {x, y};
+		}
+		int[] box = com.flintclient.client.compat.McCompat.widgetBox(guest);
+		return new double[] {(x - at[0]) / at[2] + box[0], (y - at[1]) / at[2] + box[1]};
+	}
+
+	private void drawGuest(int index, Object graphics, int mouseX, int mouseY, float partialTick) {
+		Object guest = guests.get(index);
+		int[] box = com.flintclient.client.compat.McCompat.widgetBox(guest);
+		float[] at = guestAt.getOrDefault(guest, new float[] {box[0], box[1], 1.0F});
+		double[] local = toGuest(guest, mouseX, mouseY);
+		com.flintclient.client.compat.McCompat.drawWidgetAt(guest, graphics, at[0], at[1], at[2], (int) Math.floor(local[0]), (int) Math.floor(local[1]), partialTick);
+	}
+
+	/** A left click on a guest button presses it; true when one took it. */
+	private boolean guestClicked(double x, double y, int button) {
+		if (button != 0) {
+			return false;
+		}
+		for (Object guest : guests) {
+			double[] local = toGuest(guest, x, y);
+			if (((net.minecraft.client.gui.widget.ButtonWidget) guest).mouseClicked(mc(), (int) Math.floor(local[0]), (int) Math.floor(local[1]))) {
+				guestPress.accept(guest);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
@@ -284,6 +400,7 @@ public abstract class HostScreen extends Screen {
 
 	private void mouse() {
 		Minecraft mc = mc();
+		FrameInput.handledMouse();
 		int ex = Mouse.getEventX();
 		int ey = Mouse.getEventY();
 		double x = ex * (double) width / Math.max(1, mc.width);
@@ -294,7 +411,9 @@ public abstract class HostScreen extends Screen {
 				if (heldButton < 0) {
 					heldButton = button;
 				}
-				pointerDown(x, y, button);
+				if (!guestClicked(x, y, button)) {
+					pointerDown(x, y, button);
+				}
 			} else {
 				if (button == heldButton) {
 					heldButton = -1;
@@ -393,7 +512,9 @@ public abstract class HostScreen extends Screen {
 	/** A click in whole GUI units (Minecraft's own path, used by the QA tour; real input arrives through {@link #handleMouse}). */
 	@Override
 	protected void mouseClicked(int mouseX, int mouseY, int button) {
-		pointerDown(mouseX + 0.5, mouseY + 0.5, button);
+		if (!guestClicked(mouseX, mouseY, button)) {
+			pointerDown(mouseX + 0.5, mouseY + 0.5, button);
+		}
 	}
 
 	@Override

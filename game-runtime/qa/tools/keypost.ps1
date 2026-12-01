@@ -1,8 +1,8 @@
 # Dev-only (Windows): brings a game window to the front and posts a real key press, as a player's key would arrive (scan
 # code and virtual key, through user32), then gives the front back to the window that had it and puts the game behind.
 # The Windows counterpart of keypost.swift.
-# usage: powershell -NoProfile -ExecutionPolicy Bypass -File keypost.ps1 <processId> rshift|lshift|<a-z>
-param([Parameter(Mandatory = $true)][int]$ProcessId, [Parameter(Mandatory = $true)][ValidatePattern('^(rshift|lshift|[a-z])$')][string]$Key)
+# usage: powershell -NoProfile -ExecutionPolicy Bypass -File keypost.ps1 <processId> rshift|lshift|f8|<a-z>
+param([Parameter(Mandatory = $true)][int]$ProcessId, [Parameter(Mandatory = $true)][ValidatePattern('^(rshift|lshift|f8|[a-z])$')][string]$Key)
 
 Add-Type @"
 using System;
@@ -31,6 +31,7 @@ if ([FlintKeyPost]::GetForegroundWindow() -ne $window) { Write-Output "not in fr
 $letters = @(0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C)
 if ($Key -eq 'rshift') { $vk = 0xA1; $scan = 0x36 }
 elseif ($Key -eq 'lshift') { $vk = 0xA0; $scan = 0x2A }
+elseif ($Key -eq 'f8') { $vk = 0x77; $scan = 0x42 }
 else { $i = [int][char]$Key - [int][char]'a'; $vk = 0x41 + $i; $scan = $letters[$i] }
 [FlintKeyPost]::keybd_event($vk, $scan, 0, [UIntPtr]::Zero)
 Start-Sleep -Milliseconds 90

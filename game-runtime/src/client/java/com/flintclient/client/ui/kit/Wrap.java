@@ -16,6 +16,8 @@ public final class Wrap {
 	private String text;
 	private int wrappedFor = -1;
 	private int wrappedScale = -1;
+	/** The font mode it was wrapped in ({@code PixelFace.everywhere}: the font setting, or the screen's own). */
+	private int wrappedFont = Integer.MIN_VALUE;
 
 	public Wrap(FontFace face, String text) {
 		this.face = face;
@@ -39,9 +41,11 @@ public final class Wrap {
 
 	/** The lines that fit {@code maxPx}; a word wider than that is left whole on its own line. */
 	public List<TextLine> lines(Canvas c, int maxPx) {
-		if (maxPx != wrappedFor || c.scale() != wrappedScale) {
+		int font = com.flintclient.client.render.PixelFace.everywhere();
+		if (maxPx != wrappedFor || c.scale() != wrappedScale || font != wrappedFont) {
 			wrappedFor = maxPx;
 			wrappedScale = c.scale();
+			wrappedFont = font;
 			lines.clear();
 			if (text.isEmpty()) {
 				return lines;

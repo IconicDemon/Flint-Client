@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { ImportPart, ImportPartPreview, ImportProfilePreview, ImportSourceProfile } from "../../lib/api";
 import { bytes, number } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { sound } from "../../lib/sound";
 import { versionMeta } from "../../lib/versions";
 import { Button, Callout, Checkbox, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
@@ -140,10 +139,7 @@ function PlanCard({ plan, source, worlds, startOpen }: { plan: ImportProfilePrev
         type="button"
         className="imp-plan-head"
         aria-expanded={open}
-        onClick={() => {
-          sound.play("tap");
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
       >
         <span className="imp-picon is-lg" aria-hidden>
           {source?.icon ? <img src={source.icon} alt="" /> : <Icon name="cube" size={16} />}

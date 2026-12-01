@@ -22,6 +22,7 @@ import "./styles/import.css";
 import "./styles/friends.css";
 import "./styles/store.css";
 import "./styles/wardrobe.css";
+import "./styles/cosmetics.css";
 import "./styles/partners.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
@@ -64,7 +65,7 @@ async function boot() {
   // Spelled out (not PERF) so the bundler drops the scenarios chunk entirely from normal builds.
   if (import.meta.env.MODE === "perf" && info.perfRun) {
     // Measurement builds only: the scripted scenarios start once the app has settled.
-    void import("./lib/perfScenarios").then((m) => m.runSuite(info.perfRun!));
+    void import("./lib/perfScenarios").then((m) => (!info.perfRun!.startsWith("snappy") ? m.runSuite(info.perfRun!) : info.perfRun!.startsWith("snappy-early") ? m.runSnappyEarly(info.perfRun!) : sessionStorage.getItem("snappy-reloaded") === "1" ? m.runSnappyAfterReload(info.perfRun!) : m.runSnappy(info.perfRun!)));
   }
 }
 

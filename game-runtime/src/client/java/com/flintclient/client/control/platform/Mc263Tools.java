@@ -17,7 +17,6 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -59,6 +58,7 @@ public final class Mc263Tools {
 			boolean playing = Mc263Features.gameplay();
 			keys(playing);
 			flash();
+			Mc263LegacyHands.tick();
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			releaseAll();
@@ -157,11 +157,15 @@ public final class Mc263Tools {
 	/** The overlay armor is drawn with while {@link #beginArmor}'s wearer is drawn. */
 	private static int armorOverlay = -1;
 
-	/** Before a humanoid's armor is drawn: with Armor hurt color, it takes the wearer's red flash. */
-	public static void beginArmor(HumanoidRenderState state) {
+	/**
+	 * Before a humanoid's armor is drawn: with Armor hurt color, it takes the overlay its wearer's body is drawn with
+	 * ({@code coords}: Minecraft's LivingEntityRenderer.getOverlayCoords, which Damage Tint points at its own colour and fade
+	 * for as long as its tint lasts), so armor and body flash alike; none while the body has none.
+	 */
+	public static void beginArmor(int coords) {
 		armorOverlay = -1;
-		if (GUARD.on() && state.hasRedOverlay && Mods.on(ANIMATIONS) && Mods.state(ANIMATIONS).bool(Animations.ARMOR_HURT)) {
-			armorOverlay = OverlayTexture.pack(OverlayTexture.u(0), OverlayTexture.v(true));
+		if (GUARD.on() && coords != OverlayTexture.NO_OVERLAY && Mods.on(ANIMATIONS) && Mods.state(ANIMATIONS).bool(Animations.ARMOR_HURT)) {
+			armorOverlay = coords;
 		}
 	}
 
@@ -173,10 +177,27 @@ public final class Mc263Tools {
 		return armorOverlay == -1 ? original : armorOverlay;
 	}
 
+	/**
+	 * Whether the armor being drawn takes its wearer's flash: then it is drawn with the entity cutout render type, whose shader
+	 * reads the overlay texture the flash is in (armor's own reads none), so it goes red exactly as the body does, as in 1.8.
+	 * Only while the wearer flashes with Armor hurt color on; otherwise Minecraft's armor render type is used untouched.
+	 */
+	public static boolean armorHurt() {
+		return armorOverlay != -1;
+	}
+
+
 	private static int flashShown = VANILLA_FLASH;
+	/** Damage Tint held the overlay's red rows (so they're written again once it lets go). */
+	private static boolean tintHeld;
 
 	/** Keeps Minecraft's hurt flash (the red rows of its overlay texture) in Animations' colour, or Minecraft's own. */
 	private static void flash() {
+		// Damage Tint's hurt tint holds the red rows while it's on.
+		if (Mc263DamageTint.overlay(((com.flintclient.client.mixin.feature.OverlayTextureAccessor) mc().gameRenderer.overlayTexture()).flint$texture())) {
+			tintHeld = true;
+			return;
+		}
 		int wanted = VANILLA_FLASH;
 		if (Mods.on(ANIMATIONS)) {
 			ModuleState s = Mods.state(ANIMATIONS);
@@ -186,9 +207,10 @@ public final class Mc263Tools {
 				wanted = keep << 24 | s.rgb(Animations.DAMAGE_COLOR);
 			}
 		}
-		if (wanted == flashShown) {
+		if (wanted == flashShown && !tintHeld) {
 			return;
 		}
+		tintHeld = false;
 		DynamicTexture texture = ((com.flintclient.client.mixin.feature.OverlayTextureAccessor) mc().gameRenderer.overlayTexture()).flint$texture();
 		NativeImage pixels = texture.getPixels();
 		if (pixels == null) {

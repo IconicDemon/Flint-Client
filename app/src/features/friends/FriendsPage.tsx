@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
-import { errorKey, friendSections, giftUrl, isPlayerName, MY_STATUS_KEYS, type Friend, type FriendRequest, type MyStatus, type SearchPlayer, type SocialSnapshot } from "../../lib/social";
+import { errorKey, friendSections, giftUrl, isPlayerName, MY_STATUS_KEYS, sameFriend, type Friend, type FriendRequest, type MyStatus, type SearchPlayer, type SocialSnapshot } from "../../lib/social";
 import { sound } from "../../lib/sound";
 import { useStoreSelect } from "../../lib/store";
 import { Button, EmptyState, IconButton, Spinner, Switch, Tabs, TextField } from "../../ui/controls";
@@ -34,7 +34,12 @@ export default function FriendsPage({ navigate, target }: { navigate: Navigate; 
   }, []);
   useEffect(() => {
     setView({ open: true, chat });
-    void api.socialFocus(chat).catch(() => {});
+    // The fast chat poll only while the window can be seen: minimized or hidden, Friends syncs at the idle pace (the push
+    // socket still brings messages at once); shown again, the chat is focused and synced right away.
+    const apply = () => void api.socialFocus(document.visibilityState === "hidden" ? null : chat).catch(() => {});
+    apply();
+    document.addEventListener("visibilitychange", apply);
+    return () => document.removeEventListener("visibilitychange", apply);
   }, [chat, setView]);
   useEffect(
     () => () => {
@@ -297,6 +302,11 @@ function SearchResults({ query, snapshot, onOpen }: { query: string; snapshot: S
 
   useEffect(() => {
     const id = ++asked.current;
+    // Flint's search starts at 2 characters (the backend refuses one, and counts it against the player's searches).
+    if (query.trim().length < 2) {
+      setResults([]);
+      return;
+    }
     setResults(null);
     const timer = window.setTimeout(() => {
       void api
@@ -337,7 +347,9 @@ function SearchResults({ query, snapshot, onOpen }: { query: string; snapshot: S
           <Spinner size={14} /> {t("friends.search.searching")}
         </div>
       ) : results.length === 0 ? (
-        <p className="friends-hint">{valid ? t("friends.search.notOnFlint", { name: query }) : t("friends.search.notAName")}</p>
+        valid && query.trim().length < 2 ? null : (
+          <p className="friends-hint">{valid ? t("friends.search.notOnFlint", { name: query }) : t("friends.search.notAName")}</p>
+        )
       ) : (
         <ul className="friend-rows">
           {results.map((player) => {
@@ -382,14 +394,13 @@ function SearchResults({ query, snapshot, onOpen }: { query: string; snapshot: S
 /** `stale`: the list is the last run's, until the first sync: no status shows, nothing is marked offline. */
 function FriendList({ friends, chat, actions, stale }: { friends: Friend[]; chat: string | null; actions: Actions; stale: boolean }) {
   const t = useT();
-  const statusText = useStatusText();
   const anchor = useRef<HTMLElement | null>(null);
   const [menuFor, setMenuFor] = useState<Friend | null>(null);
-  const { pinned, online, offline } = friendSections(friends);
-  const openMenu = (friend: Friend, at: HTMLElement) => {
+  const { pinned, online, offline } = useMemo(() => friendSections(friends), [friends]);
+  const openMenu = useCallback((friend: Friend, at: HTMLElement) => {
     anchor.current = at;
     setMenuFor(friend);
-  };
+  }, []);
 
   if (friends.length === 0) return <p className="friends-hint">{t("friends.list.empty")}</p>;
 
@@ -402,30 +413,7 @@ function FriendList({ friends, chat, actions, stale }: { friends: Friend[]; chat
         </h2>
         <ul className="friend-rows">
           {list.map((friend) => (
-            <li
-              key={friend.uuid}
-              className={`friend-row ${chat === friend.uuid ? "is-active" : ""} ${!stale && friend.status === "offline" ? "is-offline" : ""}`}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                openMenu(friend, e.currentTarget.querySelector<HTMLElement>(".friend-more") ?? e.currentTarget);
-              }}
-            >
-              <button type="button" className="friend-main" aria-current={chat === friend.uuid ? "true" : undefined} onClick={() => actions.open(friend.uuid)}>
-                <FriendHead uuid={friend.uuid} name={friend.name} status={stale ? undefined : friend.status} />
-                <span className="friend-text">
-                  <strong>{friend.name}</strong>
-                  <span className={`friend-sub ${!stale && friend.inGame && friend.status !== "offline" ? "is-playing" : ""}`}>{stale ? t("friends.list.connecting") : statusText(friend)}</span>
-                </span>
-                {friend.unread > 0 && (
-                  <span className="friend-unread" aria-label={t("friends.list.unread", { count: friend.unread })}>
-                    {friend.unread > 99 ? "99+" : friend.unread}
-                  </span>
-                )}
-              </button>
-              <button type="button" className="friend-more" aria-label={t("friends.menu.label", { name: friend.name })} aria-haspopup="menu" onClick={(e) => openMenu(friend, e.currentTarget)}>
-                <Icon name="more" size={15} />
-              </button>
-            </li>
+            <FriendRow key={friend.uuid} friend={friend} active={chat === friend.uuid} stale={stale} onOpen={actions.open} onMenu={openMenu} />
           ))}
         </ul>
       </section>
@@ -442,6 +430,42 @@ function FriendList({ friends, chat, actions, stale }: { friends: Friend[]; chat
     </>
   );
 }
+
+type RowProps = { friend: Friend; active: boolean; stale: boolean; onOpen: (uuid: string) => void; onMenu: (friend: Friend, at: HTMLElement) => void };
+
+/** One friend in the list. Memoized: a push (a message, typing, another friend's status) re-renders only rows that changed. */
+const FriendRow = memo(
+  function FriendRow({ friend, active, stale, onOpen, onMenu }: RowProps) {
+    const t = useT();
+    const statusText = useStatusText();
+    return (
+      <li
+        className={`friend-row ${active ? "is-active" : ""} ${!stale && friend.status === "offline" ? "is-offline" : ""}`}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onMenu(friend, e.currentTarget.querySelector<HTMLElement>(".friend-more") ?? e.currentTarget);
+        }}
+      >
+        <button type="button" className="friend-main" aria-current={active ? "true" : undefined} onClick={() => onOpen(friend.uuid)}>
+          <FriendHead uuid={friend.uuid} name={friend.name} status={stale ? undefined : friend.status} />
+          <span className="friend-text">
+            <strong>{friend.name}</strong>
+            <span className={`friend-sub ${!stale && friend.inGame && friend.status !== "offline" ? "is-playing" : ""}`}>{stale ? t("friends.list.connecting") : statusText(friend)}</span>
+          </span>
+          {friend.unread > 0 && (
+            <span className="friend-unread" aria-label={t("friends.list.unread", { count: friend.unread })}>
+              {friend.unread > 99 ? "99+" : friend.unread}
+            </span>
+          )}
+        </button>
+        <button type="button" className="friend-more" aria-label={t("friends.menu.label", { name: friend.name })} aria-haspopup="menu" onClick={(e) => onMenu(friend, e.currentTarget)}>
+          <Icon name="more" size={15} />
+        </button>
+      </li>
+    );
+  },
+  (a, b) => a.active === b.active && a.stale === b.stale && a.onOpen === b.onOpen && a.onMenu === b.onMenu && sameFriend(a.friend, b.friend),
+);
 
 export function FriendMenu({ friend, actions, onClose }: { friend: Friend; actions: Actions; onClose: () => void }) {
   const t = useT();

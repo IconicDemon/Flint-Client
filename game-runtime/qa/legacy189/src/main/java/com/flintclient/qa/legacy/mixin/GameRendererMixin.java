@@ -36,4 +36,21 @@ public abstract class GameRendererMixin {
 		// LWJGL counts from the bottom of the window.
 		return FlintQa.ENABLED && FlintQa.mouseY >= 0 ? minecraft.height - 1 - FlintQa.mouseY : Mouse.getY();
 	}
+
+	/** QaFeel189: the hidden window counts as active for the one frame a QA mouse movement is applied in. */
+	@Redirect(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;isActive()Z", remap = false), require = 0)
+	private boolean flintqa$feelActive() {
+		return com.flintclient.qa.legacy.QaFeel189.active(org.lwjgl.opengl.Display.isActive());
+	}
+
+	/** QaFeel189: the QA mouse movement, right after Minecraft read the real one. */
+	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Mouse;tick()V", shift = At.Shift.AFTER), require = 0)
+	private void flintqa$feelMouse(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.qa.legacy.QaFeel189.afterMouseTick(minecraft);
+	}
+
+	@Inject(method = "render(FJ)V", at = @At("TAIL"), require = 0)
+	private void flintqa$feelResult(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.qa.legacy.QaFeel189.afterRender(minecraft);
+	}
 }

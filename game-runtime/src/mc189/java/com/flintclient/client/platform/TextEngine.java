@@ -4,7 +4,7 @@ import net.minecraft.client.render.TextRenderer;
 
 /**
  * Turns text into runs the {@link Frame} draws, and measures them, on Minecraft 1.8.9: Minecraft's own font renderer and
- * glyph widths (so a resource pack's font applies). {@code render.TextLine} prepares its runs once and caches them, so drawing
+ * glyph widths (so a resource pack's font applies), or Flint's TrueType faces ({@link TrueTypeText}). {@code render.TextLine} prepares its runs once and caches them, so drawing
  * allocates nothing. Platform class (see {@link Clock}). Render thread.
  */
 public final class TextEngine {
@@ -40,8 +40,11 @@ public final class TextEngine {
 		return engine;
 	}
 
-	/** {@code text} in {@code face} (always Minecraft's font here), ready to measure and draw. */
+	/** {@code text} in {@code face}, ready to measure and draw. */
 	public TextRun run(String text, FontRef face) {
+		if (face.trueType()) {
+			return new TextRun(text, face);
+		}
 		boolean simple = true;
 		for (int i = 0; i < text.length() && simple; i++) {
 			char c = text.charAt(i);
@@ -50,8 +53,11 @@ public final class TextEngine {
 		return new TextRun(text, simple);
 	}
 
-	/** A run's advance in font units (Minecraft's own measure, each glyph's width and its one-unit gap). */
+	/**
+	 * A run's advance in font units: Minecraft's own measure (each glyph's width and its one-unit gap), or a TrueType run's
+	 * advances in GUI units.
+	 */
 	public float width(TextRun run) {
-		return font.getWidth(run.text);
+		return run.face != null ? run.width : font.getWidth(run.text);
 	}
 }

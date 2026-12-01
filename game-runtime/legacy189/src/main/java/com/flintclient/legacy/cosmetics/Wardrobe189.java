@@ -60,7 +60,7 @@ public final class Wardrobe189 {
 			} else if (inst == null || inst.loaded != l) {
 				w.instances[k] = new Worn189.Instance(l);
 			}
-			hides |= l != null && l.item.hidesCape();
+			hides |= l != null && l.drawable() && l.item.hidesCape();
 		}
 		w.hidesCape = hides;
 		w.motion = ModelPose.IDLE;
@@ -140,7 +140,7 @@ public final class Wardrobe189 {
 				GlStateManager.popMatrix();
 			}
 			if (worn != null) {
-				CosmeticsLayer189.draw(model, worn, 0, true, false, false);
+				CosmeticsLayer189.draw(model, worn, 0, true, false, false, false);
 			}
 		} finally {
 			GlStateManager.disableRescaleNormal();
@@ -181,7 +181,8 @@ public final class Wardrobe189 {
 
 	/** The wardrobe's 3D renderer ({@link CosmeticPreview.Renderer}). */
 	static final class Renderer implements CosmeticPreview.Renderer {
-		static final int CELL = 64;
+		/** A turntable cell: sharp in a Cosmetics or Store tile at 1080p (64 was stretched about twice). */
+		static final int CELL = 112;
 		private static final int MAX_ITEMS = 256;
 		private final Map<Item, ModelItem> items = new IdentityHashMap<>();
 		private final Map<Item, Boolean> none = new IdentityHashMap<>();
@@ -228,6 +229,17 @@ public final class Wardrobe189 {
 				frame.blit(texture, x + (w - side) / 2, y + (h - side) / 2, (cell % ModelThumbnails.COLUMNS) * CELL,
 					(cell / ModelThumbnails.COLUMNS) * CELL, side, side, CELL, CELL, atlas, atlas, -1);
 				return true;
+			} catch (RuntimeException | LinkageError e) {
+				return false;
+			}
+		}
+
+		@Override
+		public boolean animated(Frame frame, Item item, int x, int y, int w, int h, float yaw, long millis) {
+			try {
+				ModelCosmetics<Texture> s = Cosmetics189.service();
+				ModelItem m = s == null || !Cosmetics189.GUARD.on() ? null : item(item, s);
+				return m != null && com.flintclient.client.cosmetics.PetSprites.draw(s, m, frame, x, y, w, h, yaw, millis);
 			} catch (RuntimeException | LinkageError e) {
 				return false;
 			}

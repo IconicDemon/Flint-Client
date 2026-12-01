@@ -955,8 +955,10 @@ final class FriendsPage extends Node {
 		private final Lines lastSeenNote = new Lines(Type.ROW_NOTE, "Who can see when you were last on.");
 		private final Label giftsLabel = new Label(Type.ROW_LABEL, "Gifts");
 		private final Lines giftsNote = new Lines(Type.ROW_NOTE, "Who can send you Store gifts.");
-		private final Label noticeLabel = new Label(Type.ROW_LABEL, "Notifications in game");
-		private final Lines noticeNote = new Lines(Type.ROW_NOTE, "A note in game for messages, requests and friends coming online.");
+		private final Label messageLabel = new Label(Type.ROW_LABEL, "Message notifications");
+		private final Lines messageNote = new Lines(Type.ROW_NOTE, "A card in game when a friend sends you a message. Off by default.");
+		private final Label noticeLabel = new Label(Type.ROW_LABEL, "Friend request notifications");
+		private final Lines noticeNote = new Lines(Type.ROW_NOTE, "A card in game when someone asks to be friends, accepts your request or comes online.");
 		private final Label linkedHeading = new Label(Type.SECTION_TITLE, "LINKED ACCOUNTS");
 		private final Label discordLabel = new Label(Type.ROW_LABEL, "Discord");
 		private final Lines discordNote = new Lines(Type.ROW_NOTE, "");
@@ -964,12 +966,14 @@ final class FriendsPage extends Node {
 		private final PageControls.Switch allow;
 		private final PageControls.Segmented lastSeen;
 		private final PageControls.Segmented gifts;
+		private final PageControls.Switch messages;
 		private final PageControls.Switch notices;
 		private final Button link;
 		/** Where each row starts, worked out by {@link #layout} (-1: the row isn't shown). */
 		private float allowY;
 		private float lastSeenY = -1;
 		private float giftsY = -1;
+		private float messageY;
 		private float noticeY;
 		private float linkedY = -1;
 		private String shape = "";
@@ -983,11 +987,10 @@ final class FriendsPage extends Node {
 			gifts = add(new PageControls.Segmented(new String[] {"Everyone", "Friends", "Nobody"},
 				() -> SocialLink.GIFTS.indexOf(giftsValue()), i -> setGifts(SocialLink.GIFTS.get(i))));
 			gifts.name("Gifts");
-			notices = add(new PageControls.Switch(SettingsPanel::noticesOn, () -> {
-				ControlState.settings().setGame(GameOptions.FRIEND_NOTICES, !noticesOn());
-				ControlState.saveAll();
-			}));
-			notices.name("Notifications in game");
+			messages = add(new PageControls.Switch(() -> on(GameOptions.FRIEND_MESSAGE_NOTICES), () -> flip(GameOptions.FRIEND_MESSAGE_NOTICES)));
+			messages.name("Message notifications");
+			notices = add(new PageControls.Switch(() -> on(GameOptions.FRIEND_NOTICES), () -> flip(GameOptions.FRIEND_NOTICES)));
+			notices.name("Friend request notifications");
 			link = add(new Button("Link", Glyph.LINK, PageControls.Look.ACCENT, FriendsPage.this::linkDiscord));
 			link.name("Link Discord");
 		}
@@ -1017,12 +1020,17 @@ final class FriendsPage extends Node {
 			return f == null || f.me() == null ? null : f.me().gifts();
 		}
 
-		private static boolean noticesOn() {
+		private static boolean on(com.flintclient.client.control.model.BoolSetting option) {
 			try {
-				return ControlState.settings().gameBool(GameOptions.FRIEND_NOTICES);
+				return ControlState.settings().gameBool(option);
 			} catch (RuntimeException | LinkageError e) {
-				return true;
+				return option.defaultValue();
 			}
+		}
+
+		private static void flip(com.flintclient.client.control.model.BoolSetting option) {
+			ControlState.settings().setGame(option, !on(option));
+			ControlState.saveAll();
 		}
 
 		/** The Discord row, when the Flint Store has Discord linking for this account (an older app or Store: no row). */
@@ -1083,6 +1091,9 @@ final class FriendsPage extends Node {
 			} else {
 				giftsY = -1;
 			}
+			messageY = yy;
+			messages.setBounds(right - sw, messageY + d(12) - sh / 2, sw, sh);
+			yy = messageY + d(26) + messageNote.height(m, textWidth()) + d(24);
 			noticeY = yy;
 			notices.setBounds(right - sw, noticeY + d(12) - sh / 2, sw, sh);
 			yy = noticeY + d(26) + noticeNote.height(m, textWidth()) + d(30);
@@ -1118,6 +1129,8 @@ final class FriendsPage extends Node {
 				MenuStyle.text(c, giftsLabel, left, giftsY + d(12), MenuStyle.TEXT);
 				giftsNote.paint(c, left, giftsY + d(26), Math.max(d(80), gifts.x() - d(20) - left), MenuStyle.NEUTRAL);
 			}
+			MenuStyle.text(c, messageLabel, left, messageY + d(12), MenuStyle.TEXT);
+			messageNote.paint(c, left, messageY + d(26), textW, MenuStyle.NEUTRAL);
 			MenuStyle.text(c, noticeLabel, left, noticeY + d(12), MenuStyle.TEXT);
 			noticeNote.paint(c, left, noticeY + d(26), textW, MenuStyle.NEUTRAL);
 			if (linkedY >= 0) {

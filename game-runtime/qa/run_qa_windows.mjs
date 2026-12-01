@@ -30,6 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cachedGame, cachedJavaRuntime } from "./mc_cache.mjs";
 import { aotPlan, buildCache } from "./aot_cache.mjs";
+import { attestEnv } from "./tools/attest.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -190,9 +191,11 @@ function argv(game, out, script, args, files) {
 		"-Dminecraft.launcher.brand=flint-qa", ...fabric.arguments.jvm,
 		// FLINTQA_JVM: extra JVM flags for this run (a profiler recording, say), split on spaces.
 		...(process.env.FLINTQA_JVM ? process.env.FLINTQA_JVM.split(" ").filter(Boolean) : []), `-Dflintqa.script=${script}`, `-Dflintqa.out=${out}`,
-		"-cp", files.jars.join(";")];
-	const game_ = ["--username", "FlintQA", "--version", FABRIC, "--gameDir", game, "--assetsDir", files.assetsDir,
-		"--assetIndex", vanilla.assetIndex.id, "--uuid", "f1e7a000-0000-4000-8000-00000000f1a7", "--accessToken", "0", "--clientId", "0",
+		// FLINTQA_CP: extra jars on the class path (the launcher-provisioned Recap encoder, say), ";"-separated.
+		"-cp", [...files.jars, ...(process.env.FLINTQA_CP ? process.env.FLINTQA_CP.split(";").filter(Boolean) : [])].join(";")];
+	// FLINTQA_USER / FLINTQA_UUID: another offline identity (two QA clients on one server need two names).
+	const game_ = ["--username", process.env.FLINTQA_USER || "FlintQA", "--version", FABRIC, "--gameDir", game, "--assetsDir", files.assetsDir,
+		"--assetIndex", vanilla.assetIndex.id, "--uuid", process.env.FLINTQA_UUID || "f1e7a000-0000-4000-8000-00000000f1a7", "--accessToken", "0", "--clientId", "0",
 		"--xuid", "0", "--versionType", "release"];
 	if (args.size) {
 		const [w, h] = args.size.split("x");
@@ -278,7 +281,9 @@ async function main() {
 	const logPath = path.join(out, "game.log");
 	const log = fs.openSync(logPath, "w");
 	console.log(`[qa] launching ${run} in ${game}`);
-	const proc = spawn(java, javaArgs, { cwd: game, stdio: ["ignore", log, log], windowsHide: false });
+	// A genuine Flint launch (signed right after the lock: a signature is only accepted for 10 minutes); FLINTQA_ATTEST=off: foreign.
+	const env = attestEnv(game, MC);
+	const proc = spawn(java, javaArgs, { cwd: game, env, stdio: ["ignore", log, log], windowsHide: false });
 	let exited = null;
 	proc.on("exit", (code) => (exited = code));
 	// FLINTQA_PRIORITY=idle: the lowest process priority, as the launcher starts a standby game (swap.rs STANDBY_FLAGS).
@@ -294,7 +299,7 @@ async function main() {
 	for (;;) {
 		await sleep(500);
 		const text = fs.readFileSync(logPath, "utf8");
-		for (const m of text.matchAll(/QA await-key ([\w-]+) (rshift|lshift|[a-z])\b/g)) {
+		for (const m of text.matchAll(/QA await-key ([\w-]+) (rshift|lshift|f8|[a-z])\b/g)) {
 			const [, name, key] = m;
 			if (handled.has(name)) continue;
 			handled.add(name);

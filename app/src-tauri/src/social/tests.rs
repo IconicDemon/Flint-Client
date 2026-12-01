@@ -886,3 +886,28 @@ fn only_the_pages_actions_are_read_from_a_game() {
     assert!(!GameAction::Search { query: "a".into() }.changes_view());
     assert!(GameAction::History { with: ALEX.into(), before: None }.changes_view(), "the latest page fills the page's chat too");
 }
+
+#[test]
+fn the_window_gets_only_the_open_chat_and_everything_else_as_is() {
+    let conversation = |loaded| Conversation { loaded, ..Default::default() };
+    let mut snapshot = Snapshot {
+        configured: true,
+        phase: Phase::Ready,
+        focus: Some(ALEX.into()),
+        typing: vec![ALEX.into()],
+        conversations: BTreeMap::from([(ALEX.to_string(), conversation(true)), (STEVE.to_string(), conversation(false))]),
+        ..Default::default()
+    };
+    let full = serde_json::to_value(&snapshot).unwrap();
+    let window = serde_json::to_value(snapshot.window_view()).unwrap();
+    assert_eq!(window["conversations"].as_object().unwrap().keys().collect::<Vec<_>>(), [ALEX], "the open chat only");
+    assert_eq!(window["conversations"][ALEX], full["conversations"][ALEX]);
+    let rest = |mut v: Value| {
+        v.as_object_mut().unwrap().remove("conversations");
+        v
+    };
+    assert_eq!(rest(window), rest(full), "every other field, same names and values");
+
+    snapshot.focus = None;
+    assert!(serde_json::to_value(snapshot.window_view()).unwrap()["conversations"].as_object().unwrap().is_empty(), "no chat open: none");
+}

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ImportSourceProfile } from "../../lib/api";
 import { useT } from "../../lib/i18n";
-import { sound } from "../../lib/sound";
 import { Button, Checkbox } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Popover, Tooltip } from "../../ui/overlays";
@@ -51,10 +50,7 @@ export function SelectionBar({
   const worldCount = items.reduce((n, p) => n + p.worlds, 0);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [listOpen, setListOpen] = useState(false);
-  const remove = (key: string) => {
-    sound.play("tap");
-    onSelect(toggleKey(selected, key, false));
-  };
+  const remove = (key: string) => onSelect(toggleKey(selected, key, false));
 
   return (
     <div className={`imp-bar ${className}`}>
@@ -80,10 +76,7 @@ export function SelectionBar({
           <button
             type="button"
             className="imp-clear"
-            onClick={() => {
-              sound.play("tap");
-              onSelect([]);
-            }}
+            onClick={() => onSelect([])}
           >
             {t("import.selection.clear")}
           </button>

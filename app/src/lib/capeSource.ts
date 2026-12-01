@@ -109,7 +109,7 @@ export type CapeSourceDeps<S> = {
   /** The item's checked texture, as a data URL (`store_asset`). */
   poster(uuid: string, cosmeticId: string): Promise<string>;
   /** Every strip of the item's animation, checked and decoded; rejects if any fails (the poster then stays). */
-  strips(uuid: string, cosmeticId: string, manifest: CapeAnimation): Promise<S[]>;
+  strips(uuid: string, cosmeticId: string, manifest: CapeAnimation, preview?: boolean): Promise<S[]>;
   /** Frees decoded strips no longer shown. */
   release(strips: S[]): void;
   isPlayable(manifest: CapeAnimation | null | undefined): manifest is CapeAnimation;
@@ -223,9 +223,12 @@ export function createCapeSource<S>(deps: CapeSourceDeps<S>) {
         if (!current()) return;
         art.poster = poster;
         update(e);
-        const manifest = worn.item.asset?.animation;
-        if (!deps.isPlayable(manifest)) return;
-        deps.strips(e.uuid, art.cosmeticId, manifest).then(
+        const full = worn.item.asset?.animation;
+        if (!deps.isPlayable(full)) return;
+        // An HD cape's 16 px-per-unit copy when the Store has one: what the preview draws, a quarter of the bytes.
+        const light = deps.isPlayable(full.preview) && full.preview.scale === 16 && full.scale > 16 && full.preview.frameCount === full.frameCount ? full.preview : null;
+        const manifest = light ?? full;
+        deps.strips(e.uuid, art.cosmeticId, manifest, !!light).then(
           (strips) => {
             if (!current()) return deps.release(strips);
             art.animation = { manifest, strips };

@@ -1,0 +1,27 @@
+// Recap (Flint's instant-replay clips) encodes with FFmpeg in-process through bytedeco JavaCV/JavaCPP, the stack Flashback
+// uses. Flint compiles against the Java API only: the jars and FFmpeg's natives are not in Flint's jar or the app; the Flint
+// app fetches them once from Maven Central (pinned SHA-256, app/src-tauri/src/recap_natives.rs) and puts them on the game's
+// class path. Keep these versions equal to the app's pins.
+ext.recapBytedeco = [
+	"org.bytedeco:javacv:1.5.14",
+	"org.bytedeco:javacpp:1.5.14",
+	"org.bytedeco:ffmpeg:8.1.2-1.5.14",
+]
+// The unit tests really encode (Windows and Linux x86-64): the natives the app provisions for this system, the GPL FFmpeg build.
+ext.recapNativeOs = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux") ? "linux" : "windows"
+ext.recapBytedecoNatives = [
+	"org.bytedeco:javacpp:1.5.14:${recapNativeOs}-x86_64",
+	"org.bytedeco:ffmpeg:8.1.2-1.5.14:${recapNativeOs}-x86_64-gpl",
+]
+
+ext.addRecapDependencies = { String compileConfiguration ->
+	dependencies {
+		recapBytedeco.each {
+			add(compileConfiguration, it) { transitive = false }
+			add("testImplementation", it) { transitive = false }
+		}
+		recapBytedecoNatives.each {
+			add("testRuntimeOnly", it) { transitive = false }
+		}
+	}
+}

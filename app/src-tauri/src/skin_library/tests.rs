@@ -166,9 +166,61 @@ fn removing_takes_the_picture_too_and_the_list_keeps_its_newest_skins() {
 }
 
 #[test]
+fn one_unreadable_entry_is_skipped_and_the_rest_kept_without_rewriting_the_file() {
+    let dir = temp_dir("lenient");
+    let base = SavedSkin { id: String::new(), name: "a".into(), source: "url".into(), origin: "x".into(), variant: "classic".into(), legacy: false, added_at: 1 };
+    let first = keep_in(&dir, &skin_png(64, 64, false), base.clone()).unwrap();
+    let second = keep_in(&dir, &skin_png(64, 64, true), base.clone()).unwrap();
+    // A hand edit or an older/newer Flint leaves one entry Flint can't read (a field of the wrong type, a missing field).
+    let mut entries: Vec<Value> = serde_json::from_slice(&std::fs::read(dir.join("library.json")).unwrap()).unwrap();
+    entries.insert(1, json!({ "id": first.id, "name": 5 }));
+    entries.push(json!("junk"));
+    let written = serde_json::to_vec_pretty(&entries).unwrap();
+    std::fs::write(dir.join("library.json"), &written).unwrap();
+    let listed = list_in(&dir);
+    assert_eq!(listed.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), vec![second.id.clone(), first.id.clone()]);
+    assert_eq!(std::fs::read(dir.join("library.json")).unwrap(), written, "reading the list leaves the file as it was");
+    // A change by the player saves the readable list.
+    remove_in(&dir, &second.id).unwrap();
+    assert_eq!(list_in(&dir), vec![first]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_session_profile_names_its_skin_and_arm_model() {
     let textures = json!({ "textures": { "SKIN": { "url": "http://textures.minecraft.net/texture/1", "metadata": { "model": "slim" } } } }).to_string();
     let profile = json!({ "properties": [{ "name": "textures", "value": base64::engine::general_purpose::STANDARD.encode(textures) }] });
     assert_eq!(texture_of(&profile), Some(("http://textures.minecraft.net/texture/1".into(), "slim")));
     assert_eq!(texture_of(&json!({ "properties": [] })), None);
+}
+
+#[test]
+fn an_uploaded_png_is_kept_with_the_arm_model_chosen_and_its_file_name() {
+    let dir = temp_dir("upload");
+    let bytes = skin_png(64, 64, false);
+    let skin = upload_in(&dir, r"C:\Users\Steve\Downloads\My Cool Skin.png", &bytes, "slim").unwrap();
+    assert_eq!(skin.name, "My Cool Skin");
+    assert_eq!(skin.source, "file");
+    assert_eq!(skin.variant, "slim");
+    assert!(!skin.legacy);
+    assert_eq!(png_in(&dir, &skin.id).unwrap(), bytes);
+    assert_eq!(list_in(&dir), vec![skin.clone()]);
+    // A 64×32 (pre-1.8) skin is a skin too.
+    let old = upload_in(&dir, "old.png", &skin_png(64, 32, false), "classic").unwrap();
+    assert!(old.legacy);
+    assert_eq!(list_in(&dir).len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_upload_that_is_not_a_skin_or_has_no_arm_model_is_refused_and_nothing_is_kept() {
+    let dir = temp_dir("upload-bad");
+    let wrong = upload_in(&dir, "big.png", &skin_png(128, 128, false), "classic").unwrap_err();
+    assert!(wrong.contains("128×128"), "{wrong}");
+    let not_png = upload_in(&dir, "skin.png", b"GIF89a not a png at all, really not", "classic").unwrap_err();
+    assert!(not_png.starts_with("That file isn't a PNG"), "{not_png}");
+    assert_eq!(upload_in(&dir, "a.png", &skin_png(64, 64, false), "wide").unwrap_err(), "Choose Classic or Slim.");
+    assert!(list_in(&dir).is_empty());
+    assert_eq!(name_from_file("/tmp/.png"), "Uploaded skin");
+    assert_eq!(name_from_file("a/b/Steve<script>.PNG"), "Stevescript");
 }

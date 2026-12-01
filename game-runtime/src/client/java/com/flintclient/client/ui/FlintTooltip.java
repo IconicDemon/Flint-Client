@@ -25,6 +25,8 @@ public final class FlintTooltip {
 	private static @Nullable ScreenRectangle anchor;
 	private static @Nullable List<TextLine> wrapSource;
 	private static int wrapWidth = -1;
+	/** The font mode the rows were wrapped in (the font setting, or the screen's own). */
+	private static int wrapFont = Integer.MIN_VALUE;
 	private static int wrapScale = -1;
 	private static final List<TextLine> ROWS = new ArrayList<>();
 	private static int titleRows;
@@ -83,12 +85,14 @@ public final class FlintTooltip {
 	}
 
 	private static List<TextLine> wrap(Canvas c, List<TextLine> lines, int maxPx) {
-		if (lines == wrapSource && maxPx == wrapWidth && c.scale() == wrapScale) {
+		int font = com.flintclient.client.render.PixelFace.everywhere();
+		if (lines == wrapSource && maxPx == wrapWidth && c.scale() == wrapScale && font == wrapFont) {
 			return ROWS;
 		}
 		wrapSource = lines;
 		wrapWidth = maxPx;
 		wrapScale = c.scale();
+		wrapFont = font;
 		ROWS.clear();
 		titleRows = 0;
 		for (int i = 0; i < lines.size(); i++) {

@@ -58,7 +58,7 @@
 
 .ob-stepper-text strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ob-dots {
@@ -649,7 +649,7 @@
 
 .ob-signin-progress li.is-current {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ob-signin-dot {
@@ -864,7 +864,7 @@
 .ob-version-id {
   font-family: var(--font-display);
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--fg);
 }
 
@@ -1344,7 +1344,7 @@
 
 .ob-row strong {
   color: var(--fg);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ob-row .muted {
@@ -1391,14 +1391,14 @@
 .ob-review-head h3 {
   font-family: var(--font-ui);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-3);
 }
 
 .ob-edit {
   color: var(--accent-text);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ob-edit:hover {
@@ -1450,7 +1450,7 @@
   gap: 2px 8px;
   color: var(--text);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ob-review-list-label .faint {

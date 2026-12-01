@@ -77,6 +77,8 @@ public final class QaSweep189 {
 				planButtons(what);
 			} else if (what.equals("mods")) {
 				planModules(c.length > 2 ? c[2] : "1920x1080", c.length > 3 ? java.util.Arrays.asList(c[3].split(",")) : null);
+			} else if (what.equals("audit")) {
+				planAudit(c.length > 2 ? java.util.Arrays.asList(c[2].split(",")) : null);
 			} else if (what.equals("rshift")) {
 				planMenu(mc);
 			} else if (what.equals("net")) {
@@ -112,6 +114,79 @@ public final class QaSweep189 {
 		}
 		waitUntilFrame = LegacyFrames.frames + Math.max(1, next.frames);
 		return false;
+	}
+
+	// ---------- the feature audit (round 13) ----------
+
+	/**
+	 * {@code sweep audit [ids]}, as the modern QaSweep's: every module in turn switched on in the world and drawn 20 frames, a
+	 * screenshot with it active, its page opened in the Right Shift menu and shot, then put back as it was; one {@code audit <id>
+	 * PASS|FAIL|NA} line each (NA: not on 1.8.9 by design, with the reason).
+	 */
+	private static void planAudit(List<String> only) throws Exception {
+		List<?> modules = (List<?>) call(cls("com.flintclient.client.control.model.ModuleRegistry"), "all");
+		for (Object descriptor : modules) {
+			final String id = (String) call(descriptor, "id");
+			final String name = (String) call(descriptor, "name");
+			if (only != null && !only.contains(id)) {
+				continue;
+			}
+			Object status = call(descriptor, "status");
+			boolean usable = (Boolean) call(status, "usable");
+			boolean runs = (Boolean) call(cls("com.flintclient.client.control.rshift.Catalog"), "runs", descriptor);
+			if (!usable || !runs) {
+				FlintQa.log("audit " + id + " NA " + name + ": " + (usable ? "not run on 1.8.9 (Catalog.runs)" : String.valueOf(status)));
+				continue;
+			}
+			if (DENY_MODULE.matcher(id).matches()) {
+				FlintQa.log("audit " + id + " SKIP " + name + ": never switched on from a QA game");
+				continue;
+			}
+			final Object[] saved = new Object[1];
+			final int[] failsBefore = new int[1];
+			final String tag = id.replaceAll("[^a-z0-9_]", "_");
+			TASKS.add(new Task(name + ": on", 20, new Action() {
+				public void run(Minecraft mc) throws Exception {
+					failsBefore[0] = FAILS.size();
+					mc.openScreen(null);
+					Object state = state(id);
+					saved[0] = call(state, "copy");
+					call(state, "setEnabled", true);
+				}
+			}));
+			TASKS.add(new Task(name + ": active in the world", 3, new Action() {
+				public void run(Minecraft mc) throws Exception {
+					if (!(Boolean) call(state(id), "enabled")) {
+						fail(name + ": active in the world", "switched itself off after 20 frames", null);
+					}
+					FlintQa.shotNamed(mc, "m-" + tag + "-on");
+				}
+			}));
+			TASKS.add(new Task(name + ": its page in the Right Shift menu", 10, new Action() {
+				public void run(Minecraft mc) throws Exception {
+					openPage(mc, id);
+				}
+			}));
+			TASKS.add(new Task(name + ": its page shot", 3, new Action() {
+				public void run(Minecraft mc) throws Exception {
+					FlintQa.shotNamed(mc, "m-" + tag + "-page");
+				}
+			}));
+			TASKS.add(new Task(name + ": back as it was", 4, new Action() {
+				public void run(Minecraft mc) throws Exception {
+					mc.openScreen(null);
+					if (saved[0] != null) {
+						call(state(id), "copyFrom", saved[0]);
+					}
+				}
+			}));
+			TASKS.add(new Task(name + ": verdict", 1, new Action() {
+				public void run(Minecraft mc) {
+					int n = FAILS.size() - failsBefore[0];
+					FlintQa.log("audit " + id + " " + (n == 0 ? "PASS" : "FAIL") + " " + name + (n == 0 ? "" : " failures=" + n));
+				}
+			}));
+		}
 	}
 
 	// ---------- modules and settings ----------
@@ -275,6 +350,12 @@ public final class QaSweep189 {
 			throw new IllegalStateException("no module state for " + id);
 		}
 		return state;
+	}
+
+	/** {@code call com.flintclient.qa.legacy.QaSweep189.page ID}: the Right Shift menu over the game on module ID's page (a tour's own look at it). */
+	public static String page(String moduleId) throws Exception {
+		openPage(Minecraft.getInstance(), moduleId);
+		return "page " + moduleId;
 	}
 
 	private static void openPage(Minecraft mc, String moduleId) throws Exception {

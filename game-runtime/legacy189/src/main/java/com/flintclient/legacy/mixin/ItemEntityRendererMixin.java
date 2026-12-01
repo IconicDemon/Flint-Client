@@ -15,6 +15,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ItemEntityRenderer.class)
 public abstract class ItemEntityRendererMixin {
+	/** Item Despawn: an item in a hidden half of its flash isn't drawn this frame (before it goes, as on every line). */
+	@Inject(method = "render(Lnet/minecraft/entity/ItemEntity;DDDFF)V", at = @At("HEAD"), cancellable = true)
+	private void flint$despawnFlash(ItemEntity entity, double x, double y, double z, float yaw, float tickDelta, CallbackInfo ci) {
+		if (!Flint.ready()) {
+			return;
+		}
+		try {
+			if (Flint.modules().itemDespawn.hidden(entity.getAge())) {
+				ci.cancel();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			Flint.fault(Flint.modules().itemDespawn, e);
+		}
+	}
+
 	@Inject(method = "render(Lnet/minecraft/entity/ItemEntity;DDDFF)V", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/render/entity/ItemEntityRenderer;applyItemBobbing(Lnet/minecraft/entity/ItemEntity;DDDFLnet/minecraft/client/render/model/block/BakedModel;)I",
 		shift = At.Shift.AFTER))

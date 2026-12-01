@@ -681,6 +681,25 @@ public final class FlintQa implements ClientModInitializer {
 			}
 			case "window-size" -> log("window " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight() + " gui scale " + mc.getWindow().getGuiScale()
 				+ " gui " + mc.getWindow().getGuiScaledWidth() + "x" + mc.getWindow().getGuiScaledHeight());
+			case "click-widget-at" -> {
+				// click-widget-at FX LABEL: a left click on a widget FX (0..1) across its width and half way down (a half of the menu
+				// switch), as the newer lines' step.
+				net.minecraft.client.gui.components.AbstractWidget found = widget(screen, rest(c, 2));
+				if (found == null) {
+					fail("widget '" + rest(c, 2) + "' not found on " + name(screen));
+				} else {
+					double k = menuToGui(mc, screen);
+					double x = (found.getX() + found.getWidth() * Double.parseDouble(c[1])) * k;
+					double y = (found.getY() + found.getHeight() / 2.0) * k;
+					screen.mouseMoved(x, y);
+					boolean handled = screen.mouseClicked(x, y, QaInput.LEFT);
+					Screen after = QaGame.screen(mc);
+					if (after != null) {
+						after.mouseReleased(x, y, QaInput.LEFT);
+					}
+					log("click-widget-at " + c[1] + " '" + found.getMessage().getString() + "' handled=" + handled);
+				}
+			}
 			case "hover-widget-at" -> {
 				// hover-widget-at FX LABEL: the pointer over a widget, FX (0..1) across its width and half way down; no click.
 				net.minecraft.client.gui.components.AbstractWidget found = widget(screen, rest(c, 2));
@@ -716,6 +735,26 @@ public final class FlintQa implements ClientModInitializer {
 					QaNames.field(net.minecraft.client.MouseHandler.class, "ypos").setDouble(mc.mouseHandler, y * scale);
 					screen.mouseMoved(x, y);
 					log("hovered node '" + found[0] + "' at " + Math.round(x) + "," + Math.round(y));
+				}
+			}
+			case "hover-guest", "hover-layer" -> {
+				// hover-guest N / hover-layer DX DY: the real pointer (Minecraft's mouse handler position, as the window's cursor callback
+				// sets it) over the shown screen's hosted mod widget N, or over its mod layer DX DY of the layer's units from its anchor;
+				// then "mouse left down" / "mouse left up" press it through Minecraft's own button handler, as a real click.
+				Class<?> host = Class.forName("com.flintclient.client.platform.HostScreen");
+				double[] at = c[0].equals("hover-guest")
+					? (double[]) host.getMethod("qaGuestPoint", int.class).invoke(null, Integer.parseInt(c[1]))
+					: (double[]) host.getMethod("qaLayerPoint", int.class, int.class).invoke(null, Integer.parseInt(c[1]), Integer.parseInt(c[2]));
+				if (at == null) {
+					fail(c[0] + " " + rest(c, 1) + ": nothing there on " + name(screen));
+				} else {
+					double scale = mc.getWindow().getGuiScale();
+					QaNames.field(net.minecraft.client.MouseHandler.class, "xpos").setDouble(mc.mouseHandler, at[0] * scale);
+					QaNames.field(net.minecraft.client.MouseHandler.class, "ypos").setDouble(mc.mouseHandler, at[1] * scale);
+					if (screen != null) {
+						screen.mouseMoved(at[0], at[1]);
+					}
+					log(c[0] + " " + rest(c, 1) + " at " + Math.round(at[0] * 10) / 10.0 + "," + Math.round(at[1] * 10) / 10.0);
 				}
 			}
 			case "hover" -> {
@@ -763,6 +802,8 @@ public final class FlintQa implements ClientModInitializer {
 			}
 			case "sweep" -> {
 				// sweep title|mods [WxH]|pause|rshift|net|summary: the crash sweep (QaSweep), driven by Flint's registries.
+				QaSweep.shooter = n -> Screenshot.grab(out.toFile(), n + ".png", QaGame.mainRenderTarget(mc), m -> {
+				});
 				return QaSweep.step(mc, c, (s, x, y) -> {
 					s.mouseMoved(x, y);
 					s.mouseClicked(x, y, 0);
@@ -831,7 +872,7 @@ public final class FlintQa implements ClientModInitializer {
 				return out;
 			}
 			double perUi = (int) kit.getMethod("uiScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
-			walk(kit.getMethod("root").invoke(screen), perUi, out);
+			walk(kit.getMethod("inputRoot").invoke(screen), perUi, out);
 		} catch (ReflectiveOperationException e) {
 			LOG.error("QA could not read the kit screen", e);
 		}
