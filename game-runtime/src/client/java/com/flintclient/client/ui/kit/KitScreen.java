@@ -247,7 +247,8 @@ public abstract class KitScreen extends HostScreen {
 	 * proportions to keep may choose differently.
 	 */
 	protected int computeUiScale(int windowW, int windowH) {
-		return UiScale.compute(Kit.prefs().uiScaleDelta(), windowW, windowH, minWidth, minHeight);
+		return UiScale.compute(Kit.prefs().uiScaleDelta(), windowW, windowH, minWidth, minHeight, hostGuiScale(),
+			Frame.backingScale());
 	}
 
 	public int uiScale() {
@@ -343,7 +344,8 @@ public abstract class KitScreen extends HostScreen {
 
 	/** Where the IME's candidate window goes (the caret), in UI units; from a focused text field's drawing. */
 	public void setTextInputArea(float x0, float y0, float x1, float y1) {
-		float k = (float) uiScale / hostGuiScale();
+		// UI units to GUI units: window pixels per GUI unit are the window over its GUI size (a fraction at a half-step scale).
+		float k = (float) uiScale * hostScaledWidth() / Math.max(1, hostWindowWidth());
 		hostTextInputArea(Math.round(x0 * k), Math.round(y0 * k), Math.round(x1 * k), Math.round(y1 * k));
 	}
 

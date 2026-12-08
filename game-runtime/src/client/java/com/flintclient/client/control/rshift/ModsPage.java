@@ -179,7 +179,7 @@ final class ModsPage extends Node {
 		}
 		if (favoritesOnly && shown == 0 && words.length == 0) {
 			empty.set("No favourite mods here");
-			emptyNote.set("Star a mod to add it, or turn off the favourites filter to see them all.");
+			emptyNote.set("Press a mod's heart to add it, or turn off the favourites filter to see them all.");
 		} else {
 			empty.set("No matches");
 			emptyNote.set("Try another name or setting, or another category.");
@@ -216,6 +216,7 @@ final class ModsPage extends Node {
 
 	/** Opens {@code mod}'s settings page in place of the grid. */
 	void open(Catalog.Mod mod) {
+		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
 		closePage();
 		pageMod = mod;
 		scrolled = scroll.model().target();
@@ -274,9 +275,14 @@ final class ModsPage extends Node {
 
 	/**
 	 * What a mod's page says above its settings: for a mod that works, nothing (Motion Blur: how it runs with a shader pack on);
-	 * for one that is coming, that it is.
+	 * for one that is coming, that it is; for one another mod took over (Better GUI Scale, VulkanMod), why, since its settings
+	 * then wait out of sight and the page would otherwise be empty.
 	 */
 	static @Nullable String note(Catalog.Mod mod) {
+		String other = mod.module() != null ? com.flintclient.client.ModConflicts.moduleHandledBy(mod.module().id()) : null;
+		if (other != null) {
+			return other;
+		}
 		if (works(mod)) {
 			return mod.module() != null && com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID.equals(mod.module().id())
 				? com.flintclient.client.control.fx.ShaderPacks.motionBlurNote() : null;
@@ -624,6 +630,10 @@ final class ModsPage extends Node {
 			}
 			float rad = MenuStyle.radius();
 			MenuStyle.block(c, x, y, w, h, rad, Math.max(hover, press), 0);
+			if (lit > 0.01F) {
+				// An enabled mod's card is edged faintly in its status colour, so what is on reads at a glance across the grid.
+				MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1.25F))), Palette.withAlpha(MenuStyle.ENABLED_TEXT, 0.28F * lit * (1 - 0.5F * hover)));
+			}
 			MenuStyle.pressed(c, x, y, w, h, rad, press);
 			int iconInk = Palette.lerp(MenuStyle.ICON_OFF, MenuStyle.ICON_ON, lit);
 			int nameInk = Palette.lerp(MenuStyle.NAME_OFF, MenuStyle.NAME_ON, lit);
@@ -876,9 +886,20 @@ final class ModsPage extends Node {
 
 		@Override
 		protected void paint(Canvas c) {
-			MenuStyle.button(c, x, y, w, h, false, hover, press);
+			// Only the heart at rest; its button fades in under the pointer (a box on every card made the grid busy).
+			float shown = Math.max(hover, press);
+			if (shown > 0.01F) {
+				float opacity = c.opacity();
+				c.setOpacity(opacity * shown);
+				try {
+					MenuStyle.button(c, x, y, w, h, false, hover, press);
+				} finally {
+					c.setOpacity(opacity);
+				}
+			}
 			float rad = Math.min(MenuStyle.radius(), h / 2);
-			Glyph.HEART.draw(c, x + w / 2, y + h / 2, h * 0.5F, on() ? MenuStyle.STAR_ON : Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover));
+			int idle = Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, 0.25F);
+			Glyph.HEART.draw(c, x + w / 2, y + h / 2, h * 0.5F, on() ? MenuStyle.STAR_ON : Palette.lerp(idle, MenuStyle.TEXT, hover));
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}
 	}

@@ -30,8 +30,18 @@ const ATTEST_PAD: [u8; 32] = [
     0xc2, 0x76, 0x4d, 0xbb, 0x91, 0x08, 0xef, 0x5a, 0x33, 0xd7, 0x6e, 0x1c, 0xa0, 0x49, 0x82, 0xf5,
 ];
 
-/// The development signing key, for local builds that don't set `FLINT_ATTEST_SK`. Machine-specific, absent on CI/elsewhere.
-const DEV_ATTEST_KEY_FILE: &str = r"C:\Users\dchau\FlintQA\.integrity-keys\attest-dev-sk.pkcs8.b64";
+/// The development signing key's file, for local builds that don't set `FLINT_ATTEST_SK`: `FLINT_ATTEST_SK_FILE` when set,
+/// else `%USERPROFILE%\FlintQA\.integrity-keys\attest-dev-sk.pkcs8.b64` (the development computer's layout, found the same
+/// way it always was, without a user name written into the source). Absent on CI and elsewhere, so those build without it.
+fn dev_attest_key_file() -> Option<std::path::PathBuf> {
+    println!("cargo:rerun-if-env-changed=FLINT_ATTEST_SK_FILE");
+    println!("cargo:rerun-if-env-changed=USERPROFILE");
+    if let Some(file) = std::env::var_os("FLINT_ATTEST_SK_FILE").filter(|v| !v.is_empty()) {
+        return Some(file.into());
+    }
+    let home = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty())?;
+    Some(std::path::Path::new(&home).join("FlintQA").join(".integrity-keys").join("attest-dev-sk.pkcs8.b64"))
+}
 
 /// Bakes the launcher's launch-signing key into the binary (obfuscated) so a shipped launcher signs genuine launches with
 /// no environment set on the player's PC. The key comes from `FLINT_ATTEST_SK` (base64 PKCS#8 DER) in the build environment
@@ -47,18 +57,24 @@ const DEV_ATTEST_KEY_FILE: &str = r"C:\Users\dchau\FlintQA\.integrity-keys\attes
 ///   `FLINT_ATTEST_ALLOW_UNSIGNED=1` says that is intended (an unofficial build that will run with Flint off).
 fn embed_attest_key() {
     use base64::Engine;
-    println!("cargo:rerun-if-changed={DEV_ATTEST_KEY_FILE}");
+    let dev_key_file = dev_attest_key_file();
+    if let Some(file) = &dev_key_file {
+        println!("cargo:rerun-if-changed={}", file.display());
+    }
     println!("cargo:rerun-if-env-changed=FLINT_ATTEST_ALLOW_UNSIGNED");
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let from_env = std::env::var("FLINT_ATTEST_SK").ok().filter(|v| !v.trim().is_empty());
-    let source = if from_env.is_some() { "FLINT_ATTEST_SK" } else { DEV_ATTEST_KEY_FILE };
-    let b64 = from_env.or_else(|| std::fs::read_to_string(DEV_ATTEST_KEY_FILE).ok());
+    let source = match (&from_env, &dev_key_file) {
+        (Some(_), _) | (None, None) => "FLINT_ATTEST_SK".to_owned(),
+        (None, Some(file)) => file.display().to_string(),
+    };
+    let b64 = from_env.or_else(|| dev_key_file.and_then(|file| std::fs::read_to_string(file).ok()));
     let obf: Vec<u8> = match b64 {
         Some(b64) => {
             let der = base64::engine::general_purpose::STANDARD
                 .decode(b64.trim())
                 .expect("FLINT_ATTEST_SK / the dev key must be valid base64 PKCS#8 DER");
-            check_attest_key_matches_runtime(&der, source);
+            check_attest_key_matches_runtime(&der, &source);
             der.iter().enumerate().map(|(i, b)| b ^ ATTEST_PAD[i % ATTEST_PAD.len()]).collect()
         }
         None => {

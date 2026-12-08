@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { api, initBridge } from "./lib/api";
 import { describeBootFailure, withTimeout } from "./lib/boot";
+import { markBootMounted, resetUiData, shortErrorMessage } from "./lib/bootGuard";
 import { applyAppearance, normalizeSettings, SettingsProvider, useSettings } from "./lib/settings";
 import { setLanguage, useT } from "./lib/i18n";
 import { StoreProvider } from "./lib/store";
@@ -24,6 +25,7 @@ import "./styles/store.css";
 import "./styles/wardrobe.css";
 import "./styles/cosmetics.css";
 import "./styles/partners.css";
+import "./styles/season.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 
@@ -50,16 +52,18 @@ async function boot() {
   document.documentElement.dataset.platform = info.platform;
   root.render(
     <React.StrictMode>
-      <ToastProvider>
-        <SettingsProvider initial={settings}>
-          <StoreProvider info={info}>
-            <PerfArea id="app">
-              <LanguageSync />
-              <App onboarding={onboarding} />
-            </PerfArea>
-          </StoreProvider>
-        </SettingsProvider>
-      </ToastProvider>
+      <RootErrorBoundary>
+        <ToastProvider>
+          <SettingsProvider initial={settings}>
+            <StoreProvider info={info}>
+              <PerfArea id="app">
+                <LanguageSync />
+                <App onboarding={onboarding} />
+              </PerfArea>
+            </StoreProvider>
+          </SettingsProvider>
+        </ToastProvider>
+      </RootErrorBoundary>
     </React.StrictMode>,
   );
   // Spelled out (not PERF) so the bundler drops the scenarios chunk entirely from normal builds.
@@ -80,6 +84,60 @@ function LanguageSync() {
     return () => window.removeEventListener("languagechange", onChange);
   }, [language]);
   return null;
+}
+
+/**
+ * Last line of defence: if the interface crashes while drawing (for example on data an earlier run saved), this
+ * shows Reload and "Reset interface data and reload" instead of an empty window. Plain English on purpose, like the
+ * start-up screen in index.html: it must work even if the crash is in loading a language.
+ */
+class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: unknown }> {
+  state: { error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error ?? new Error("Unknown error") };
+  }
+
+  componentDidMount() {
+    // Drawn (the app, the start-up failure or this screen): the start-up watchdog stands down.
+    markBootMounted();
+  }
+
+  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+    console.error("Flint interface crashed:", error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error === null) return this.props.children;
+    return <InterfaceCrash error={this.state.error} />;
+  }
+}
+
+function InterfaceCrash({ error }: { error: unknown }) {
+  const [busy, setBusy] = React.useState(false);
+  const reload = (reset: boolean) => {
+    setBusy(true);
+    if (reset) resetUiData(window.localStorage, window.sessionStorage);
+    window.location.reload();
+  };
+  return (
+    <div className="fatal" role="alert">
+      <h1>Flint couldn't show this screen</h1>
+      <p>Reload to try again. If it keeps happening, reset the interface data: your accounts, settings, profiles and worlds are kept.</p>
+      <div className="fatal-actions">
+        <button type="button" className="btn btn-primary btn-md" disabled={busy} onClick={() => reload(false)}>
+          Reload
+        </button>
+        <button type="button" className="btn btn-secondary btn-md" disabled={busy} onClick={() => reload(true)}>
+          Reset interface data and reload
+        </button>
+      </div>
+      <details className="fatal-details">
+        <summary>Show details</summary>
+        <pre>{shortErrorMessage(error)}</pre>
+      </details>
+    </div>
+  );
 }
 
 function StartupFailure({ error }: { error: unknown }) {
@@ -113,5 +171,9 @@ function StartupFailure({ error }: { error: unknown }) {
 
 boot().catch((error) => {
   console.error("Flint start-up failed:", error);
-  root.render(<StartupFailure error={error} />);
+  root.render(
+    <RootErrorBoundary>
+      <StartupFailure error={error} />
+    </RootErrorBoundary>,
+  );
 });

@@ -74,6 +74,7 @@ pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, pla
     if let Some(pid) = pid {
         let game_dir = game_dir.to_path_buf();
         std::thread::spawn(move || {
+            windows::physical_pixels();
             let found = windows::wait_for_game_window(pid, WINDOW_WAIT);
             if let Some(hwnd) = found {
                 windows::place(hwnd, place);
@@ -81,7 +82,10 @@ pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, pla
             // A game that never showed a window (it failed while loading) leaves Flint where it is; so does one whose window
             // closed again during the placement checks: its exit was already handled with nothing stepped aside,
             // so minimizing or hiding Flint now would hide the crash message.
-            let open = found.is_some() && (matches!(place, Place::Leave | Place::Fullscreen { .. }) || windows::game_window(pid).is_some());
+            // A window only hidden for a moment (SDL3/Vulkan re-creating its swapchain as it starts) is still the game's, so
+            // this waits a few seconds for it rather than looking once; a crashed game has no window and Flint stays.
+            let open = found.is_some()
+                && (matches!(place, Place::Leave | Place::Fullscreen { .. }) || windows::wait_for_game_window(pid, std::time::Duration::from_secs(5)).is_some());
             done(if open { step_aside(&app, on_start) } else { SteppedAside::default() });
             if found.is_some() {
                 windows::keep_noting(pid, &game_dir);
@@ -100,6 +104,7 @@ pub fn follow_game(pid: Option<u32>, game_dir: &Path) {
     if let Some(pid) = pid {
         let game_dir = game_dir.to_path_buf();
         std::thread::spawn(move || {
+            windows::physical_pixels();
             if windows::wait_for_game_window(pid, WINDOW_WAIT).is_some() {
                 windows::keep_noting(pid, &game_dir);
             }
@@ -146,10 +151,50 @@ fn show_tray(app: &AppHandle) -> bool {
 /// Brings Flint back to the front (and takes its tray icon away).
 pub fn bring_back(app: &AppHandle) {
     let _ = app.remove_tray_by_id(TRAY_ID);
+    // macOS: the app itself may be hidden (Hide Flint Client, or the window hidden to the Dock); unhide it first.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+/// How Flint's window was before a game's question brought it forward (gamelink.rs), so it can step aside again after.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BeforePrompt {
+    minimized: bool,
+    hidden: bool,
+}
+
+/// Brings Flint's window in front of the running game for a question only the player may answer (a game asking to play as
+/// another account). Windows doesn't let a background app take the focus from the game, so the window is also put above
+/// other windows while the question is open, and its taskbar button flashes. The tray icon stays: the window goes back.
+pub fn forward_for_prompt(app: &AppHandle) -> BeforePrompt {
+    let Some(window) = app.get_webview_window("main") else { return BeforePrompt::default() };
+    let before = BeforePrompt { minimized: window.is_minimized().unwrap_or(false), hidden: !window.is_visible().unwrap_or(true) };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_focus();
+    let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    before
+}
+
+/// The question is over: Flint's window stops staying on top and, while a game still runs (`step_aside`), steps aside
+/// again as it was (minimized, or hidden in the tray), so the game is in front again.
+pub fn back_after_prompt(app: &AppHandle, before: BeforePrompt, step_aside: bool) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.set_always_on_top(false);
+    let _ = window.request_user_attention(None);
+    if !step_aside {
+        return;
+    }
+    if before.hidden {
+        let _ = window.hide();
+    } else if before.minimized {
+        let _ = window.minimize();
     }
 }
 
@@ -330,6 +375,7 @@ mod windows {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT};
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetWindowPos, ShowWindow, GWL_EXSTYLE,
         GWL_STYLE, GW_OWNER, SWP_NOACTIVATE, SWP_NOZORDER, SW_MAXIMIZE, SW_RESTORE, WINDOWPLACEMENT, WS_CAPTION, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
@@ -443,9 +489,29 @@ mod windows {
         }
     }
 
-    /// See `super::opening_size`: the outer rectangle less a normal window's frame.
+    /// This thread counts in physical pixels (per-monitor aware), as the game's window does, whatever the process default:
+    /// a DPI-virtualized thread would read and place a 150% laptop's game window at two thirds of its real size and place.
+    pub fn physical_pixels() {
+        // SAFETY: a setting of the calling thread only.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    }
+
+    /// See `super::opening_size`: the outer rectangle less a normal window's frame at the DPI of the monitor it opens on (a
+    /// 150% monitor's title bar and borders are half again a 100% one's; the plain frame size is the sign-in monitor's, wrong
+    /// for a window on another monitor with its own scaling). Physical pixels, as the game's window (GLFW, SDL3) counts them.
     pub fn opening_size(place: Place) -> Option<(i32, i32)> {
-        let (_, _, w, h) = match place {
+        // SAFETY: a setting of this thread only, put back before returning.
+        let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let size = opening_size_physical(place);
+        if !before.is_null() {
+            // SAFETY: as above.
+            unsafe { SetThreadDpiAwarenessContext(before) };
+        }
+        size
+    }
+
+    fn opening_size_physical(place: Place) -> Option<(i32, i32)> {
+        let (x, y, w, h) = match place {
             Place::Leave | Place::Fullscreen { normal: None } => return None,
             Place::Maximize { normal: Some(rect) } | Place::Fullscreen { normal: Some(rect) } => on_a_monitor(rect),
             Place::Window { x, y, w, h } => on_a_monitor((x, y, w, h)),
@@ -461,9 +527,17 @@ mod windows {
                 (work.left, work.top, work.right - work.left, work.bottom - work.top)
             }
         };
+        // SAFETY: a plain rectangle in; the DPI out-parameters are plain integers.
+        let monitor = unsafe { MonitorFromRect(&RECT { left: x, top: y, right: x + w, bottom: y + h }, MONITOR_DEFAULTTONEAREST) };
+        let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+        let dpi = if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0 { dpi_y } else { 0 };
         let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         // SAFETY: a plain rectangle in, the same out.
-        unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0) };
+        if dpi == 0 || unsafe { AdjustWindowRectExForDpi(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0, dpi) } == 0 {
+            frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            // SAFETY: as above.
+            unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0) };
+        }
         Some(((w - (frame.right - frame.left)).max(super::MIN_W), (h - (frame.bottom - frame.top)).max(super::MIN_H)))
     }
 
@@ -688,6 +762,19 @@ mod tests {
         std::fs::write(dir.0.join("options.txt"), "fullscreen:false\n").unwrap();
         set_fullscreen_option(&dir.0, true);
         assert!(wants_fullscreen(&std::fs::read(dir.0.join("options.txt")).unwrap()));
+    }
+
+    /// The opening size is the client area of a real window on this machine's monitors: positive, never under the smallest
+    /// window, and smaller than the outer rectangle by a frame (any scaling; mixed-DPI monitors take each one's own frame).
+    #[cfg(windows)]
+    #[test]
+    fn the_opening_size_is_a_real_client_area() {
+        let (w, h) = opening_size(Place::Maximize { normal: None }).expect("a primary monitor");
+        assert!(w >= MIN_W && h >= MIN_H, "{w}x{h}");
+        let (w, h) = opening_size(Place::Window { x: 100, y: 100, w: 1280, h: 760 }).unwrap();
+        assert!(w < 1280 && h < 760 && w >= 1280 - 120 && h >= 760 - 160, "a frame's worth less: {w}x{h}");
+        assert_eq!(opening_size(Place::Leave), None);
+        assert_eq!(opening_size(Place::Fullscreen { normal: None }), None);
     }
 
     #[test]

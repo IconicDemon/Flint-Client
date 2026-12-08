@@ -66,7 +66,7 @@ public final class Mc263Cosmetics {
 	private static boolean devRead;
 	private static ModelItem @Nullable [] preview;
 	private static int ticks;
-	private static final double[] REMOTE_SECONDS = new double[1];
+	private static final double[] REMOTE_SECONDS = new double[2];
 	private static int posedThisFrame;
 	private static long frames;
 
@@ -346,7 +346,7 @@ public final class Mc263Cosmetics {
 			w.elytra = player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.ELYTRA);
 			w.emote = !emoting ? null : self ? Mc263Emotes.playing() : remote;
 			w.emoteSeconds = !emoting ? 0 : self ? Mc263Emotes.seconds() : REMOTE_SECONDS[0];
-			w.emoteWeight = !emoting ? 0 : self ? Mc263Emotes.weight() : com.flintclient.client.cosmetics.EmotePose.weight(remote, REMOTE_SECONDS[0]);
+			w.emoteWeight = !emoting ? 0 : self ? Mc263Emotes.weight() : (float) REMOTE_SECONDS[1];
 			cs.flint$worn(w);
 		} catch (RuntimeException | LinkageError e) {
 			failed(e);

@@ -128,13 +128,12 @@ fn cpu_name() -> Option<String> {
     }
 }
 
-/// The system's name and version ("Windows 10.0.26300", "macOS 15.1", "Ubuntu 24.04 LTS").
+/// The system's name and version ("Windows 10.0.26300.7171", "macOS 15.1", "Ubuntu 24.04 LTS").
 fn os_version() -> String {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let ver = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(0x0800_0000).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-        ver.and_then(|v| v.split("Version ").nth(1).map(|n| n.trim().trim_end_matches(']').to_owned())).map_or_else(|| "Windows".to_owned(), |n| format!("Windows {n}"))
+        // The number `ver` prints, read from the system (winver.rs) rather than a hidden cmd.exe.
+        crate::winver::current().map_or_else(|| "Windows".to_owned(), |v| format!("Windows {}", v.full()))
     }
     #[cfg(target_os = "macos")]
     {

@@ -28,8 +28,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
-      "devCsp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1421; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media:; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media: ws://localhost:1421; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -95,7 +95,7 @@
         "displayLanguageSelector": false
       },
       "webviewInstallMode": {
-        "type": "downloadBootstrapper"
+        "type": "embedBootstrapper"
       }
     },
     "createUpdaterArtifacts": true

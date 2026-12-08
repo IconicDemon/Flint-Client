@@ -17,7 +17,8 @@ public final class SuperSample {
 	/** The target drawn into and a spare: Auto's next size made ahead, or the size it just left (a step back is then a swap). */
 	private static final TargetPair<RenderTarget> TARGETS = new TargetPair<>(SuperSample::make, RenderTarget::destroyBuffers);
 	private static boolean active;
-	private static boolean failed;
+	// Off from the start when another mod draws instead of OpenGL (VulkanMod: ModConflicts): its GL calls would crash the game.
+	private static boolean failed = !com.flintclient.client.ModConflicts.openGl();
 	private static long lastBegin;
 	private static long lastScaled;
 	private static int maxW;
@@ -39,7 +40,10 @@ public final class SuperSample {
 		VisualPolish.autoFrame(now, lastBegin == 0 ? 0 : now - lastBegin, targetFps(), GpuTimer.lastNanos(),
 			looker == null ? Float.NaN : looker.getYRot(), looker == null ? Float.NaN : looker.getXRot());
 		lastBegin = now;
-		GpuTimer.begin();
+		// The card's timing is only for Auto: no GL timer query every frame while Render quality is off.
+		if (VisualPolish.renderScaleWanted()) {
+			GpuTimer.begin();
+		}
 		if (VisualPolish.renderScaleWanted()) {
 			SuperSampleGl.prepare(); // the resolve compiled before Auto's first step needs it, not during it
 		}

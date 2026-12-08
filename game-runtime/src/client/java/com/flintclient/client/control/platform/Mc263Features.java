@@ -166,7 +166,7 @@ public final class Mc263Features {
 		"LookMods.tick", "LootBeams.tick", "Animations.tick", "Bars.tick", "DarkMode.tick", "Tools.tick", "BetterF3.tick",
 		"SoundFilters.tick", "SoundActivity.tick", "HurtCam.tick", "Zoom.tick", "Crosshair.tick", "ArmorHud.tick", "Toasts.tick",
 		"ScreenshotClipboard.tick", "OriginalHud.tick", "HealthIndicators.tick", "Maps.tick", "ModelFix.tick", "FallingLeaves.tick",
-		"Food.tick", "ChatSafety.tick", "sound.SoundPhysics.tick", "ambient.AmbientSounds.tick", "FriendNotices.tick", "Streamer.tick"};
+		"Food.tick", "ChatSafety.tick", "sound.SoundPhysics.tick", "ambient.AmbientSounds.tick", "FriendNotices.tick", "Streamer.tick", "WinterMusic.tick"};
 	/** The step that latches Toggle Sprint and Sneak: while it is off, nothing is held for you. */
 	private static final int MOVEMENT_STEP = 1;
 	private static final HookGuard[] TICK_GUARDS = new HookGuard[TICK_STEPS.length];
@@ -252,6 +252,7 @@ public final class Mc263Features {
 			case 45 -> com.flintclient.client.control.platform.ambient.AmbientSounds.tick();
 			case 46 -> Mc263FriendNotices.tick();
 			case 47 -> Mc263Streamer.tick();
+			case 48 -> Mc263WinterMusic.tick();
 			default -> {
 			}
 		}
@@ -871,7 +872,8 @@ public final class Mc263Features {
 
 	/** Whether the GUI Scale module is on (then it decides the window's GUI scale, including the half steps). */
 	public static boolean guiScaleModOn() {
-		return Mods.on(GUI_SCALE);
+		// Better GUI Scale installed: it sets the scale (ModConflicts); two would fight over the GUI size.
+		return Mods.on(GUI_SCALE) && com.flintclient.client.ModConflicts.handledBy(com.flintclient.client.ModConflicts.GUI_SCALE) == null;
 	}
 
 	/**

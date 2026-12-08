@@ -36,8 +36,8 @@ public final class VanillaTitleExtras {
 		BooleanSupplier drawn = () -> !MenuBlend.coveringVanilla() && !MenuBlend.drawingGhost();
 		List<MenuScaled> parts = new ArrayList<>();
 		float px = MenuScale.pixels();
-		int width = Math.max(1, (int) (minecraft.getWindow().getWidth() / px));
-		int height = Math.max(1, (int) (minecraft.getWindow().getHeight() / px));
+		int width = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawWidth() / px));
+		int height = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawHeight() / px));
 
 		MenuToggle toggle = new MenuToggle(Component.translatable("flintclient.menu.choice.open", Component.translatable("flintclient.menu.choice.vanilla")),
 			Component.translatable("flintclient.menu.choice.flint"), Component.translatable("flintclient.menu.choice.vanilla"), true, vanilla -> {
@@ -57,7 +57,7 @@ public final class VanillaTitleExtras {
 			: new MenuScaled(new NewsCard(note, () -> minecraft.gui.setScreen(new WhatsNewScreen(screen, note))), drawn);
 		MenuScaled rewards = new MenuScaled(new RewardsCard(() -> minecraft.gui.setScreen(new DailyRewardsScreen(screen))), drawn);
 		// Clear of Minecraft's buttons: their column's right edge, in menu units.
-		int columnRight = (int) Math.ceil((guiWidth / 2 + COLUMN_HALF) * Frame.windowGuiScale() / px) + CLEAR;
+		int columnRight = (int) Math.ceil((guiWidth / 2 + COLUMN_HALF) * Frame.windowGuiRatio() / px) + CLEAR;
 		int topBarBottom = spot.bottom();
 		MenuLayout.placeCards(news == null ? null : spot(news), spot(rewards), width, height, columnRight, topBarBottom);
 		if (news != null) {
@@ -77,7 +77,7 @@ public final class VanillaTitleExtras {
 		com.flintclient.client.ui.FlintFrame.begin(graphics);
 		com.flintclient.client.render.Canvas frame = com.flintclient.client.render.Canvas.beginAtGuiScale(Frame.of(graphics), px);
 		try {
-			com.flintclient.client.ui.FlintTooltip.draw(graphics, (int) (minecraft.getWindow().getWidth() / px), (int) (minecraft.getWindow().getHeight() / px));
+			com.flintclient.client.ui.FlintTooltip.draw(graphics, (int) (com.flintclient.client.platform.Frame.drawWidth() / px), (int) (com.flintclient.client.platform.Frame.drawHeight() / px));
 		} finally {
 			frame.end();
 			com.flintclient.client.ui.FlintFrame.end();

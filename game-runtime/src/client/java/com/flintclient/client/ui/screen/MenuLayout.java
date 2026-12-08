@@ -127,7 +127,7 @@ final class MenuLayout {
 
 	/** Minecraft's copyright line along the bottom of its title screen, in menu units, with a little room. */
 	private static int copyright(float unit) {
-		return (int) Math.ceil(11.0F * com.flintclient.client.platform.Frame.windowGuiScale() / unit) + 3;
+		return (int) Math.ceil(11.0F * com.flintclient.client.platform.Frame.windowGuiRatio() / unit) + 3;
 	}
 
 	/**

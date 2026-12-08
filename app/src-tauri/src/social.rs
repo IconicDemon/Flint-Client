@@ -1438,7 +1438,7 @@ pub fn forget_account(state: &AppState, uuid: &str) {
 impl Minecraft for AppMinecraft {
     fn account(&self) -> Option<Identity> {
         let state = self.app.state::<AppState>();
-        let account = crate::auth::active_account(&state).filter(|a| !a.qa)?;
+        let account = crate::auth::active_account(&state).filter(|a| !a.is_offline())?;
         Some(Identity { uuid: canonical(&account.uuid)?, name: account.username })
     }
 

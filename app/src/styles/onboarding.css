@@ -1036,10 +1036,9 @@
   align-items: baseline;
   gap: 8px;
   margin: 0 0 6px 2px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--text-2);
 }
 
@@ -1187,10 +1186,9 @@
   align-items: baseline;
   gap: 2px 8px;
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--text-2);
 }
 
@@ -1313,9 +1311,8 @@
 .ob-label {
   margin-bottom: 10px;
   font-family: var(--font-ui);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0;
   color: var(--text-3);
 }
 
@@ -1630,4 +1627,64 @@
   .ob-version {
     aspect-ratio: 16 / 8.5;
   }
+}
+
+/* While a Microsoft sign-in waits for the browser: the code for another device and the page's link (SignInHelp.tsx). */
+.signin-help {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  text-align: left;
+}
+
+.signin-help-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.signin-help-code,
+.signin-help-link {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+}
+
+.signin-help-code-value {
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  user-select: all;
+}
+
+.signin-help-url {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.signin-help-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

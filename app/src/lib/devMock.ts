@@ -37,6 +37,11 @@ let db: Db = params.has("reset") ? blank() : { ...blank(), ...JSON.parse(localSt
 const MOCK_PACK_ICON = "https://cdn.modrinth.com/data/1KVo5zza/d8152911f8fd5d7e9a8c499fe89045af81fe816e_96.webp";
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 if (params.has("reset")) save();
+// `?gameAsk` (`?gameAsk=remove`): a running game's question in the launcher (features/shell/GameLinkConfirm.tsx).
+if (params.has("gameAsk")) {
+  const kind = params.get("gameAsk") === "remove" ? "remove" : "play";
+  setTimeout(() => emit("game-link-confirm", { id: 1, kind, uuid: "ec561538f3fd461daff5086b22154bce", username: "Alex", profile: "Survival 26.3" }), 1500);
+}
 // `?demo`: a signed-in player with a 26.2 profile that has logs and a crash report (to look at pages without clicking
 // through onboarding: `?demo&page=profiles:demo262:logs`), and one profile already imported from the Modrinth App.
 if (params.has("demo")) {
@@ -201,6 +206,7 @@ const DEMO_LOG = Array.from({ length: 120 }, (_, i) => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = params.get("fail") ?? "";
+let mockSignInCancel: (() => void) | null = null;
 const states: Record<string, ProfileState> = {};
 // `?running=<profile id>`: that profile's game is running (packs then go into it live, mods wait for a restart).
 if (params.get("running")) states[params.get("running")!] = { profileId: params.get("running")!, state: "running" } as ProfileState;
@@ -790,8 +796,16 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
   if (cmd.startsWith("partners_")) return partnersMock(cmd, args);
   if (cmd.startsWith("showcase_")) return showcaseMock(cmd, args);
   switch (cmd) {
+    case "game_link_answer":
+      return true;
     case "app_info":
       return { version: appPackage.version, build: null, commit: null, platform: params.get("platform") ?? "macos", arch: "aarch64", dataDir: "~/Library/Application Support/Flint Client", qa: params.has("qa"), forceOnboarding: params.has("onboarding"), gatewayConfigured: fail !== "ai", discordUrl: "https://discord.gg/flintclient", qaStartPage: params.get("page") ?? undefined, perfRun: params.get("perfRun") ?? undefined };
+    case "season_media_base":
+      return null;
+    case "season_get":
+    case "season_refresh":
+      // ?season=<id>[@MM-DDTHH:mm[:ss]] stands in for FLINT_SEASON_PREVIEW; without it, the real dates.
+      return { config: (await import("./season")).DEFAULT_SEASON_CONFIG, source: "builtin", preview: params.get("season") };
     case "settings_get":
       return db.settings;
     case "settings_set":
@@ -803,8 +817,17 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       db.onboarding = args.value;
       return save();
     case "auth_sign_in": {
-      emit("auth-status", { stage: "browser" });
-      await sleep(1400);
+      // ?fail=auth-stuck: the browser never opens and the sign-in waits until Cancel (the waiting screen's link and code).
+      const url = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=mock&response_type=code";
+      const waiting = { stage: "browser", url, code: "FLNT7K2Q", codeUrl: "https://www.microsoft.com/link" };
+      emit("auth-status", waiting);
+      await sleep(fail === "auth-stuck" ? 300 : 1400);
+      if (fail === "auth-stuck") {
+        emit("auth-status", { ...waiting, opened: false });
+        await new Promise<void>((resolve) => (mockSignInCancel = resolve));
+        emit("auth-status", { stage: "failed" });
+        throw "Sign-in was cancelled.";
+      }
       if (fail === "auth") throw "Microsoft sign-in was cancelled.";
       for (const stage of ["exchange", "xbox", "minecraft", "ownership", "profile"]) {
         emit("auth-status", { stage });
@@ -816,6 +839,10 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return NOTCH;
     }
     case "auth_cancel":
+      mockSignInCancel?.();
+      mockSignInCancel = null;
+      return;
+    case "auth_open_again":
       return;
     case "auth_qa_account": {
       const qa = { uuid: "00000000000040008000000000f11a7e", username: "FlintQA", addedAt: Date.now() / 1000, qa: true };
@@ -833,6 +860,18 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return save();
     case "accounts_refresh":
       return db.accounts.find((a) => a.uuid === args.uuid);
+    case "accounts_add_offline": {
+      const username = String(args.username ?? "").trim();
+      if (!db.accounts.some((a) => !a.offline)) throw "Add a Microsoft account before creating offline accounts.";
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) throw "Use 3 to 16 letters, numbers or underscores.";
+      if (db.accounts.some((a) => a.username.toLowerCase() === username.toLowerCase())) throw `You already have an account called ${username}.`;
+      const hex = Array.from(username, (c) => c.charCodeAt(0).toString(16)).join("");
+      const offline: Account = { uuid: `0ff11e00${hex}`.padEnd(32, "0").slice(0, 32), username, addedAt: Date.now() / 1000, skinModel: "classic", offline: true };
+      db.accounts = [...db.accounts, offline];
+      db.active = offline.uuid;
+      save();
+      return offline;
+    }
     case "accounts_remove":
       db.accounts = db.accounts.filter((a) => a.uuid !== args.uuid);
       if (db.active === args.uuid) db.active = db.accounts[0]?.uuid ?? null;
@@ -1368,6 +1407,13 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return !!db.settings.launchAtLogin;
     case "launch_at_login_set":
       return args.enabled;
+    // `?machineStartup=1`: an older Flint's all-users startup entry, for Settings → Troubleshooting.
+    case "login_item_machine_entry":
+      return { present: params.get("machineStartup") === "1" };
+    case "login_item_machine_entry_remove":
+      await sleep(600);
+      params.delete("machineStartup");
+      return { present: false };
     // .flintpack: `?pack=<name>` opens the import preview for a file at start-up, as a double-click would.
     case "flintpack_take_opened": {
       const name = params.get("pack");

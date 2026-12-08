@@ -155,6 +155,11 @@ public final class Frame {
 		return scaleFor;
 	}
 
+	/** Framebuffer pixels per window point: 1.8.9's window is measured in pixels everywhere it runs. */
+	public static float backingScale() {
+		return 1;
+	}
+
 	/**
 	 * Window pixels per GUI unit now, exactly: the whole scale at Minecraft's own scales, the fraction at a half-step GUI scale
 	 * (the GUI Scale module's 1.5, 2.5, 3.5), so Flint draws on whole window pixels at any scale.
@@ -174,6 +179,16 @@ public final class Frame {
 	public static int windowGuiHeight() {
 		refreshScale();
 		return unitsHigh;
+	}
+
+	/** The width in pixels of what Flint draws into: the window (1.8.9 draws its GUI straight to it). */
+	public static int drawWidth() {
+		return Math.max(1, Minecraft.getInstance().width);
+	}
+
+	/** The height in pixels of what Flint draws into: the window. */
+	public static int drawHeight() {
+		return Math.max(1, Minecraft.getInstance().height);
 	}
 
 	/** The text engine for measuring outside a frame (layout). */
@@ -199,6 +214,8 @@ public final class Frame {
 			text = TextEngine.of(mc.textRenderer);
 			return text;
 		}
+		// Sharp half-step GUI (SharpGui189): Flint draws in window pixels straight onto the window, over the GUI drawn so far.
+		com.flintclient.legacy.mods.SharpGui189.windowBegin();
 		GlStateManager.matrixMode(GL11.GL_PROJECTION);
 		GlStateManager.pushMatrix();
 		GlStateManager.loadIdentity();
@@ -241,6 +258,7 @@ public final class Frame {
 		if (clipDepth > 0) {
 			clipDepth = 0;
 			GL11.glDisable(GL11.GL_SCISSOR_TEST);
+			com.flintclient.legacy.mods.SharpGui189.scissorOff();
 		}
 		GlStateManager.shadeModel(GL11.GL_FLAT);
 		GlStateManager.enableAlphaTest();
@@ -251,6 +269,7 @@ public final class Frame {
 		GlStateManager.popMatrix();
 		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
 		GlStateManager.popMatrix();
+		com.flintclient.legacy.mods.SharpGui189.windowEnd();
 	}
 
 	// ---------- transforms ----------
@@ -437,11 +456,12 @@ public final class Frame {
 	private void applyClip() {
 		if (clipDepth == 0) {
 			GL11.glDisable(GL11.GL_SCISSOR_TEST);
+			com.flintclient.legacy.mods.SharpGui189.scissorOff();
 			return;
 		}
 		int p = (Math.min(clipDepth, clips.length / 4) - 1) * 4;
 		GL11.glEnable(GL11.GL_SCISSOR_TEST);
-		GL11.glScissor(clips[p], windowHeight - clips[p + 3], clips[p + 2] - clips[p], clips[p + 3] - clips[p + 1]);
+		com.flintclient.legacy.mods.SharpGui189.scissor(clips[p], windowHeight - clips[p + 3], clips[p + 2] - clips[p], clips[p + 3] - clips[p + 1]);
 	}
 
 	// ---------- the batch ----------

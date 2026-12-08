@@ -44,6 +44,14 @@
   image-rendering: pixelated;
 }
 
+/* An offline account has no skin to show: its initial on a warm tile. */
+.avatar.is-offline {
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.08));
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
+  color: var(--accent-text, var(--accent));
+  font-family: var(--font-display, inherit);
+}
+
 .fatal {
   display: grid;
   place-content: center;
@@ -57,6 +65,13 @@
 .fatal p {
   max-width: 440px;
   color: var(--text-2);
+}
+
+.fatal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .fatal-details {
@@ -76,10 +91,14 @@
   user-select: text;
 }
 
+/* A page whose code is still loading: the spinner sits in the middle of the page, and only shows once the wait is long
+   enough to notice, so a quick load never flashes it. */
 .page-loading {
   display: grid;
   place-items: center;
-  min-height: 200px;
+  height: 100%;
+  padding-left: var(--content-left);
+  animation: fade-in var(--t-fast) var(--ease-out) 300ms backwards;
 }
 
 /* Shell */
@@ -108,6 +127,50 @@
   box-shadow:
     inset 0 0 0 1px rgba(var(--ink-rgb), 0.07),
     0 18px 40px rgba(0, 0, 0, 0.35);
+  /* When the launcher opens, the rail settles in from the left and its pages follow one after another. */
+  animation: rail-in 460ms var(--ease-out) backwards;
+}
+
+.rail > ul > li {
+  animation: rail-item-in var(--t-card) var(--ease-out) backwards;
+}
+
+.rail > ul > li:nth-child(1) {
+  animation-delay: 120ms;
+}
+
+.rail > ul > li:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.rail > ul > li:nth-child(3) {
+  animation-delay: 200ms;
+}
+
+.rail > ul > li:nth-child(4) {
+  animation-delay: 240ms;
+}
+
+.rail > ul > li:nth-child(5) {
+  animation-delay: 280ms;
+}
+
+.rail > ul > li:nth-child(n + 6) {
+  animation-delay: 320ms;
+}
+
+@keyframes rail-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes rail-item-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
 }
 
 .platform-macos .rail {
@@ -453,6 +516,18 @@
   background: var(--accent);
 }
 
+/* The marker grows out of the rail's edge as a page becomes active, so a page change starts in the rail. */
+:is(.rail-item, .rail-combo).is-active::before {
+  animation: rail-mark-in var(--t-slow) var(--ease-out);
+}
+
+@keyframes rail-mark-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.25);
+  }
+}
+
 .rail-version {
   margin-top: auto;
   font-size: 10px;
@@ -665,6 +740,20 @@
   backdrop-filter: blur(14px);
 }
 
+/* An offline account in the top bar: a small mark after the name. */
+.account-chip-offline {
+  display: inline-flex;
+  align-items: center;
+  margin-left: -3px;
+  color: var(--text-3);
+}
+
+.account-row .account-kind {
+  margin-left: 2px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
 .account-chip:hover,
 .account-chip[aria-expanded="true"] {
   background: rgba(var(--bg-rgb), 0.78);
@@ -758,8 +847,22 @@
 .page {
   position: absolute;
   inset: 0;
-  /* A short fade-up on arrival; the page is interactive from the first frame. */
+  /* A calm fade-up on arrival; the page is interactive from the first frame. */
   animation: page-in var(--t-route) var(--ease-out);
+}
+
+/* The page's own blocks follow its header a beat apart, so a page settles in one top-to-bottom move instead of popping in
+   as a slab. Zero specificity: a block with its own entrance keeps it. */
+:where(.page-body > :nth-child(2)) {
+  animation: page-in var(--t-card) var(--ease-out) calc(var(--stagger) * 1) backwards;
+}
+
+:where(.page-body > :nth-child(3)) {
+  animation: page-in var(--t-card) var(--ease-out) calc(var(--stagger) * 2) backwards;
+}
+
+:where(.page-body > :nth-child(n + 4)) {
+  animation: page-in var(--t-card) var(--ease-out) calc(var(--stagger) * 3) backwards;
 }
 
 .page-home.is-parked {
@@ -769,7 +872,7 @@
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(10px);
   }
 }
 

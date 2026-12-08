@@ -3,7 +3,7 @@ use crate::core::*;
 use crate::data::{find_profile, load_settings, update_profile, Profile};
 use crate::perfcore::JvmPolicy;
 use crate::timing::Steps;
-use futures_util::{StreamExt, TryStreamExt};
+use futures_util::TryStreamExt;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
@@ -57,6 +57,9 @@ pub struct Installed {
     natives_dir: PathBuf,
     java: PathBuf,
     logging_arg: Option<String>,
+    /// The architecture the game runs as ([game_arch]): x86_64 under Rosetta 2 on Apple silicon for a version without
+    /// arm64 macOS natives, otherwise this computer's.
+    arch: &'static str,
 }
 
 // ---------- state events ----------
@@ -123,23 +126,64 @@ fn cancelled(flag: &AtomicBool) -> CmdResult<()> {
 
 // ---------- rules & paths ----------
 
-fn rule_matches(rule: &Value) -> bool {
-    rule_matches_on(rule, os_version())
+/// The architecture a game runs as: this computer's own, or x86_64 when it runs under Rosetta 2 ([needs_rosetta]).
+fn game_arch(rosetta: bool) -> &'static str {
+    if rosetta {
+        "x86_64"
+    } else {
+        std::env::consts::ARCH
+    }
 }
 
-fn rule_matches_on(rule: &Value, os_version: Option<&str>) -> bool {
+/// Whether a version's macOS native code has no Apple silicon build, so it runs as x86_64 under Rosetta 2, as the official
+/// launcher runs it (Mojang's Intel Java and Intel natives). Read from the version's own libraries, never from its number:
+/// those allowed on an Apple silicon Mac carry macOS natives (a `natives.osx` classifier, LWJGL 2's way, or a library named
+/// `natives-macos…` / `natives-osx…`, LWJGL 3's), and none of them is an arm64 build. 1.8.9's LWJGL 2.9 has none; 1.19 and
+/// later list `natives-macos-arm64` beside `natives-macos` and run natively. A version with no macOS natives at all runs
+/// natively. `loader` is the Fabric/Ornithe profile, whose libraries count too.
+fn needs_rosetta(version: &Value, loader: Option<&Value>) -> bool {
+    let is_arm = |classifier: &str| classifier.contains("arm64") || classifier.contains("aarch64");
+    let mac_classifier = |name: &str| name.split(':').nth(3).filter(|c| c.starts_with("natives-macos") || c.starts_with("natives-osx")).map(str::to_owned);
+    let mut natives: Vec<String> = Vec::new();
+    for lib in version["libraries"].as_array().into_iter().flatten() {
+        if !rules_allow_on(lib.get("rules"), "osx", os_version(), "aarch64") {
+            continue;
+        }
+        natives.extend(lib["natives"]["osx"].as_str().map(str::to_owned));
+        natives.extend(lib["name"].as_str().and_then(mac_classifier));
+    }
+    for lib in loader.and_then(|l| l["libraries"].as_array()).into_iter().flatten() {
+        natives.extend(lib["name"].as_str().and_then(mac_classifier));
+    }
+    !natives.is_empty() && !natives.iter().any(|c| is_arm(c))
+}
+
+/// Whether a rule's `arch` names this computer's (Rust's `std::env::consts::ARCH`). Mojang and loader metadata spell Apple
+/// silicon and ARM Windows/Linux "arm64" while Rust says "aarch64", and 64-bit Intel "x86_64", "x64" or "amd64".
+fn arch_matches(rule_arch: &str, current: &str) -> bool {
+    fn canon(a: &str) -> &str {
+        match a {
+            "arm64" | "aarch64" => "aarch64",
+            "x64" | "amd64" | "x86_64" => "x86_64",
+            other => other,
+        }
+    }
+    canon(rule_arch) == canon(current)
+}
+
+/// A rule checked against a system: Mojang's name of its OS ("osx"), its version, and the architecture the game runs as.
+fn rule_matches_on(rule: &Value, os_name: &str, os_version: Option<&str>, game_arch: &str) -> bool {
     if rule.get("features").is_some() {
         return false;
     }
     if let Some(os) = rule.get("os") {
         if let Some(name) = os["name"].as_str() {
-            if name != mojang_os() {
+            if name != os_name {
                 return false;
             }
         }
         if let Some(arch) = os["arch"].as_str() {
-            let current = if std::env::consts::ARCH == "x86" { "x86" } else { std::env::consts::ARCH };
-            if arch != current {
+            if !arch_matches(arch, game_arch) {
                 return false;
             }
         }
@@ -179,12 +223,8 @@ fn os_version() -> Option<&'static str> {
         .get_or_init(|| {
             #[cfg(windows)]
             {
-                use std::os::windows::process::CommandExt;
-                let out = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(0x0800_0000).output().ok()?;
-                let text = String::from_utf8_lossy(&out.stdout).into_owned();
-                let number = text.split("Version ").nth(1)?.trim().trim_end_matches(']').to_owned();
-                // "10.0.26300.7171": Mojang's ranges name major.minor.build.
-                Some(number.split('.').take(3).collect::<Vec<_>>().join("."))
+                // Mojang's ranges name major.minor.build ("10.0.26300"), read from the system (winver.rs), not `ver`.
+                crate::winver::current().map(|v| v.mojang())
             }
             #[cfg(target_os = "macos")]
             {
@@ -198,11 +238,17 @@ fn os_version() -> Option<&'static str> {
         .as_deref()
 }
 
-fn rules_allow(rules: Option<&Value>) -> bool {
+/// Whether a library or argument's rules allow it on this computer, with the game running as `arch` ([game_arch]).
+fn rules_allow(rules: Option<&Value>, arch: &str) -> bool {
+    rules_allow_on(rules, mojang_os(), os_version(), arch)
+}
+
+/// [rules_allow] on a given system (Mojang's OS name, its version, the game's architecture).
+fn rules_allow_on(rules: Option<&Value>, os_name: &str, os_version: Option<&str>, arch: &str) -> bool {
     let Some(rules) = rules.and_then(Value::as_array) else { return true };
     let mut allowed = false;
     for rule in rules {
-        if rule_matches(rule) {
+        if rule_matches_on(rule, os_name, os_version, arch) {
             allowed = rule["action"].as_str() == Some("allow");
         }
     }
@@ -275,10 +321,11 @@ fn launch_java(state: &AppState, profile: &Profile, version: &Value) -> Option<c
     crate::runtime::java_for_mods(major, mods).or(flint)
 }
 
-/// Java 8 versions need Mojang's Intel-only runtime and x86_64 LWJGL 2 natives, which don't run reliably on Apple silicon.
-fn check_platform(game_version: &str, component: &str) -> CmdResult<()> {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && component == "jre-legacy" {
-        return Err(format!("Minecraft {game_version} isn't supported on Apple silicon Macs yet."));
+/// A version that runs under Rosetta 2 ([needs_rosetta]) can't start on a Mac without it: said before anything downloads,
+/// with Install Rosetta on Home (Fix-it, repair.rs, installs it and starts the game).
+fn check_platform(game_version: &str, rosetta: bool) -> CmdResult<()> {
+    if rosetta && !crate::rosetta::installed() {
+        return Err(crate::rosetta::missing_message(game_version));
     }
     Ok(())
 }
@@ -302,17 +349,11 @@ fn sha1_file(path: &Path) -> Option<String> {
 
 async fn fetch_verified_text(state: &AppState, url: &str, sha1: Option<&str>, context: &str) -> CmdResult<String> {
     check_host(url)?;
-    let text = state
-        .http
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("{context}: {}", friendly_network(&e)))?
-        .error_for_status()
-        .map_err(|e| format!("{context}: {e}"))?
-        .text()
-        .await
-        .map_err(|e| format!("{context}: {e}"))?;
+    // Asked again when the line drops or freezes (core::get_body).
+    let (status, text) = get_body(&state.http, url, None).await.map_err(|e| format!("{context}: {e}"))?;
+    if !status.is_success() {
+        return Err(format!("{context}: HTTP {}", status.as_u16()));
+    }
     if let Some(expected) = sha1 {
         if hex::encode(Sha1::digest(text.as_bytes())) != expected {
             return Err(format!("{context}: the file failed its integrity check"));
@@ -611,9 +652,12 @@ async fn download_fabric_profile(state: &AppState, source: LoaderSource, game: &
     Ok(value)
 }
 
-fn runtime_platform(index: &Value, component: &str) -> Option<&'static str> {
+/// The platform of Mojang's runtime index a launch takes its Java from. `rosetta`: the game runs as x86_64 under Rosetta 2
+/// on Apple silicon, so on Mojang's Intel Java (`mac-os`), as the official launcher does.
+fn runtime_platform(index: &Value, component: &str, rosetta: bool) -> Option<&'static str> {
     let has = |p: &str| index[p][component].as_array().is_some_and(|a| !a.is_empty());
     let candidates: &[&'static str] = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", _) if rosetta => &["mac-os"],
         ("macos", "aarch64") => &["mac-os-arm64", "mac-os"],
         ("macos", _) => &["mac-os"],
         ("windows", "aarch64") => &["windows-arm64", "windows-x64"],
@@ -702,12 +746,14 @@ async fn runtime_manifest(state: &AppState, url: &str, sha1: Option<&str>, cache
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn java_runtime(
     state: &AppState,
     game_version: &str,
     component: &str,
     fallback: Option<&str>,
     required_major: Option<u64>,
+    rosetta: bool,
     downloads: &mut Vec<Download>,
     links: &mut Vec<(PathBuf, String)>,
 ) -> CmdResult<PathBuf> {
@@ -728,10 +774,10 @@ async fn java_runtime(
     let index = runtime_index(state).await?;
     // Where Mojang has no build of the Java Flint picked for this line, the line's own (runtime::JAVA_FOR_LINE).
     let component = match fallback {
-        Some(other) if runtime_platform(&index, component).is_none() && runtime_platform(&index, other).is_some() => other,
+        Some(other) if runtime_platform(&index, component, rosetta).is_none() && runtime_platform(&index, other, rosetta).is_some() => other,
         _ => component,
     };
-    let platform = runtime_platform(&index, component)
+    let platform = runtime_platform(&index, component, rosetta)
         .ok_or_else(|| format!("Mojang has no Java runtime ({component}) for this computer"))?;
     let entry = &index[platform][component][0];
     let dir = state.paths.runtimes().join(component).join(platform);
@@ -993,29 +1039,37 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
     // paused), a partial file worth continuing stays for the next attempt or Retry (resume.rs); anything else goes. It is
     // renamed away on success.
     let _guard = PartialGuard { path: &part };
-    let mut last_error = String::new();
+    let mut last = crate::resume::Failure::from("no attempt was made");
+    let mut checksum_failures = 0;
     // Range files an earlier, interrupted ranged download left are continued as ranges whatever `ranges` says.
     let mut try_ranges = item.size.is_some_and(|size| size >= crate::resume::RANGED_MIN) && (ranges || crate::resume::range_part(&part, 0).exists());
-    for attempt in 0..3 {
+    // A dropped or stalled connection and a busy server are tried again (resume::ATTEMPTS, waiting resume::backoff or the
+    // server's Retry-After), each attempt continuing what the last one kept; a refusal (404) is not.
+    for attempt in 0..crate::resume::ATTEMPTS {
         if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(600 * attempt)).await;
+            let Some(wait) = crate::resume::backoff(attempt, last.retry) else { break };
+            let until = std::time::Instant::now() + wait;
+            while std::time::Instant::now() < until {
+                cancelled(cancel)?;
+                tokio::time::sleep(until.saturating_duration_since(std::time::Instant::now()).min(Duration::from_millis(250))).await;
+            }
         }
         cancelled(cancel)?;
         // Bytes this attempt added to the shown progress, taken back if it fails (the retry counts them again).
         let counted = AtomicU64::new(0);
-        let result: CmdResult<()> = async {
+        let result: Result<(), crate::resume::Failure> = async {
             // A large file whose server serves ranges comes in a few ranges at once, each continued after an interruption.
             if let (true, Some(size)) = (try_ranges, item.size) {
                 match fetch_ranges(state, item, &part, size, done, &counted, cancel).await {
                     Ok(true) => {
                         eprintln!("[flint] download in ranges: {} ({} KB)", item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), size / 1024);
-                        return finish_download(item, &part).await;
+                        return Ok(finish_download(item, &part).await?);
                     }
                     Ok(false) => try_ranges = false,
                     Err(e) => {
                         // Wrong bytes: nothing of it is kept, and the next attempt is one plain stream. A dropped connection
                         // keeps the ranges, which the next attempt continues.
-                        if e == "integrity check failed" || e == "size mismatch" {
+                        if e.message == "integrity check failed" || e.message == "size mismatch" {
                             let _ = std::fs::remove_file(&part);
                             crate::resume::discard_ranges(&part);
                             try_ranges = false;
@@ -1037,6 +1091,8 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
             if from > 0 {
                 request = request.header(reqwest::header::RANGE, crate::resume::range_from(from));
             }
+            // A request slot shared with every other download (resume::INFLIGHT_MAX), held until this stream ends.
+            let _slot = crate::resume::slot().await;
             let response = request.send().await.map_err(|e| friendly_network(&e))?;
             let from = if from > 0 {
                 let content_range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
@@ -1044,18 +1100,20 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
                     eprintln!("[flint] download continued: {} from {} KB", item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), from / 1024);
                     from
                 } else {
-                    // The server sent the whole file (or something else): start again from zero.
+                    // A busy server keeps the partial file for the next attempt; one that sent the whole file (or something
+                    // else) starts again from zero.
+                    crate::resume::check_status(&response).or_else(|e| if e.retry == crate::resume::Retry::Never { Ok(()) } else { Err(e) })?;
                     let _ = std::fs::remove_file(&part);
                     hasher = Sha1::new();
                     if response.status() != reqwest::StatusCode::OK {
-                        return Err(format!("the server didn't continue the download ({})", response.status()));
+                        return Err(format!("the server didn't continue the download ({})", response.status()).into());
                     }
                     0
                 }
             } else {
                 0
             };
-            let response = response.error_for_status().map_err(|e| e.to_string())?;
+            crate::resume::check_status(&response)?;
             let mut file = if from > 0 {
                 tokio::fs::OpenOptions::new().append(true).open(&part).await.map_err(|e| e.to_string())?
             } else {
@@ -1065,9 +1123,10 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
             counted.fetch_add(from, Ordering::Relaxed);
             let mut written = from;
             let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
+            // A stream that stalls is cut (resume::Watch) and the next attempt continues the partial file.
+            let mut watch = crate::resume::Watch::new();
+            while let Some(chunk) = watch.next(&mut stream).await? {
                 cancelled(cancel)?;
-                let chunk = chunk.map_err(|e| friendly_network(&e))?;
                 hasher.update(&chunk);
                 file.write_all(&chunk).await.map_err(|e| e.to_string())?;
                 written += chunk.len() as u64;
@@ -1089,7 +1148,7 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
                     return Err("size mismatch".into());
                 }
             }
-            finish_download(item, &part).await
+            Ok(finish_download(item, &part).await?)
         }
         .await;
         if result.is_err() {
@@ -1097,11 +1156,20 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
         }
         match result {
             Ok(()) => return Ok(()),
-            Err(e) if e == "__cancelled__" => return Err(e),
-            Err(e) => last_error = e,
+            Err(e) if e.message == "__cancelled__" => return Err(e.message),
+            Err(mut e) => {
+                if e.message == "integrity check failed" {
+                    checksum_failures += 1;
+                    if checksum_failures >= crate::resume::CHECKSUM_ATTEMPTS {
+                        e.retry = crate::resume::Retry::Never;
+                    }
+                }
+                eprintln!("[flint] download attempt {} failed: {}: {}", attempt + 1, item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), e.message);
+                last = e;
+            }
         }
     }
-    Err(download_failure(state, item, &last_error))
+    Err(download_failure(state, item, &last.message))
 }
 
 /// Moves a checked download into place.
@@ -1116,7 +1184,7 @@ async fn finish_download(item: &Download, part: &Path) -> CmdResult<()> {
 
 /// Fetches `item` (`size` bytes) into `part` as a few ranges at once (resume.rs), its SHA-1 taken over the whole file as the
 /// ranges are joined. `Ok(false)`: the server doesn't serve ranges (the caller fetches it as one stream).
-async fn fetch_ranges(state: &AppState, item: &Download, part: &Path, size: u64, done: &AtomicU64, counted: &AtomicU64, cancel: &AtomicBool) -> CmdResult<bool> {
+async fn fetch_ranges(state: &AppState, item: &Download, part: &Path, size: u64, done: &AtomicU64, counted: &AtomicU64, cancel: &AtomicBool) -> Result<bool, crate::resume::Failure> {
     let progress = |n: u64| {
         done.fetch_add(n, Ordering::Relaxed);
         counted.fetch_add(n, Ordering::Relaxed);
@@ -1234,19 +1302,23 @@ async fn download_all(
             let state = app.state::<AppState>();
             let mut shown = 0;
             let started = std::time::Instant::now();
-            let (mut measured, mut owed) = (false, 0usize);
+            let (mut link, mut owed, mut lowered) = (crate::resume::SlowLink::new(parallel), 0usize, 0usize);
             while !finished.load(Ordering::Relaxed) {
                 // A retried file briefly lowers the count; the display holds its highest value.
                 shown = (base_bytes + done.load(Ordering::Relaxed)).min(totals.bytes).max(shown);
                 emit(&app, &state, &id, download_progress(&label, shown, base_files + files.load(Ordering::Relaxed), totals));
-                // Four seconds in, the link's speed decides how many files go on at once; slots in use are taken out as
-                // they free up.
-                if !measured && started.elapsed() >= Duration::from_secs(4) {
-                    measured = true;
-                    let rate = done.load(Ordering::Relaxed) as f64 / started.elapsed().as_secs_f64();
-                    owed = parallel - crate::resume::parallel_for_link(parallel, rate);
-                    if owed > 0 {
-                        eprintln!("[flint] slow link ({:.0} KB/s): {} files at once instead of {parallel}", rate / 1000.0, parallel - owed);
+                // The link's speed decides how many files go on at once (resume::SlowLink: fewer only when that kept the
+                // speed); slots in use are taken out as they free up.
+                match link.tick(started.elapsed(), done.load(Ordering::Relaxed)) {
+                    crate::resume::LinkStep::Keep => {}
+                    crate::resume::LinkStep::Lower(n) => {
+                        (owed, lowered) = (n, n);
+                        eprintln!("[flint] slow link: trying {} files at once instead of {parallel}", parallel - n);
+                    }
+                    crate::resume::LinkStep::Restore(n) => {
+                        gate.add_permits(n.min(lowered) - owed);
+                        owed = 0;
+                        eprintln!("[flint] fewer files at once were slower: back to {parallel}");
                     }
                 }
                 if owed > 0 {
@@ -1413,8 +1485,26 @@ async fn install_inner_as(app: &AppHandle, state: &AppState, profile: &Profile, 
     if !installed.java.exists() {
         return Err("The Java runtime didn't install correctly.".into());
     }
+    ensure_executable(&installed.java);
     step(steps, "natives");
     Ok(installed)
+}
+
+/// Gives the Java binary its executable bits on macOS and Linux when they are missing: a runtime already on disk is only
+/// hash-checked, never chmodded again, so one copied or unpacked without its modes failed with "Permission denied".
+fn ensure_executable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(meta) = std::fs::metadata(path) {
+            let mode = meta.permissions().mode();
+            if mode & 0o111 != 0o111 {
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o755));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn step(steps: Option<&Steps>, name: &'static str) {
@@ -1430,10 +1520,20 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
     if !quiet {
         emit_stage(app, state, id, "checking", "validate", "Validating version");
     }
-    let version = vanilla_version(state, &profile.game_version).await?;
+    // The version file (Mojang) and the Fabric profile (Fabric's meta) don't depend on each other: both are asked for at
+    // once (a new profile spent a round trip or three on each, one after the other). Errors are reported in the same order.
+    let loader_fetch = async {
+        if profile.loader == "fabric" {
+            Some(fabric_profile(state, &profile.game_version, profile.loader_version.as_deref()).await)
+        } else {
+            None
+        }
+    };
+    let (version, loader_fetched) = futures_util::future::join(vanilla_version(state, &profile.game_version), loader_fetch).await;
+    let version = version?;
     step(steps, "version file");
-    let fabric = if profile.loader == "fabric" {
-        let (value, loader) = fabric_profile(state, &profile.game_version, profile.loader_version.as_deref()).await?;
+    let fabric = if let Some(fetched) = loader_fetched {
+        let (value, loader) = fetched?;
         if profile.loader_version.as_deref() != Some(loader.as_str()) {
             update_profile(state, id, |p| p.loader_version = Some(loader.clone())).await?;
         }
@@ -1478,9 +1578,13 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
             libraries.push(Library { key: library_key(name), path, native_extract: None });
         }
     }
+    // On Apple silicon, a version without arm64 macOS natives (1.8.9's LWJGL 2) runs as x86_64 under Rosetta 2: Mojang's
+    // Intel Java, and its libraries chosen as on an Intel Mac.
+    let rosetta = cfg!(all(target_os = "macos", target_arch = "aarch64")) && needs_rosetta(&version, fabric.as_ref());
+    let arch = game_arch(rosetta);
     let fabric_keys: HashSet<String> = libraries.iter().map(|l| l.key.clone()).collect();
     for lib in version["libraries"].as_array().into_iter().flatten() {
-        if !rules_allow(lib.get("rules")) {
+        if !rules_allow(lib.get("rules"), arch) {
             continue;
         }
         let name = lib["name"].as_str().unwrap_or_default();
@@ -1524,17 +1628,31 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
     let asset_index = &version["assetIndex"];
     let index_id = asset_index["id"].as_str().ok_or("Version has no asset index")?;
     let index_path = game.join("assets/indexes").join(format!("{index_id}.json"));
-    let index: Value = match read_json_opt::<Value>(&index_path)
-        .filter(|_| sha1_file(&index_path).as_deref() == asset_index["sha1"].as_str())
-    {
-        Some(value) => value,
-        None => {
-            let text = fetch_verified_text(state, asset_index["url"].as_str().ok_or("Bad asset index")?, asset_index["sha1"].as_str(), "Asset index").await?;
-            std::fs::create_dir_all(index_path.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&index_path, &text).map_err(|e| e.to_string())?;
-            serde_json::from_str(&text).map_err(|e| e.to_string())?
+    let index_fetch = async {
+        match read_json_opt::<Value>(&index_path).filter(|_| sha1_file(&index_path).as_deref() == asset_index["sha1"].as_str()) {
+            Some(value) => Ok::<Value, String>(value),
+            None => {
+                let text = fetch_verified_text(state, asset_index["url"].as_str().ok_or("Bad asset index")?, asset_index["sha1"].as_str(), "Asset index").await?;
+                std::fs::create_dir_all(index_path.parent().unwrap()).map_err(|e| e.to_string())?;
+                std::fs::write(&index_path, &text).map_err(|e| e.to_string())?;
+                serde_json::from_str(&text).map_err(|e| e.to_string())
+            }
         }
     };
+    // Rosetta is about the natives, not the Java: 1.8.9's LWJGL 2 natives are x86_64 whichever Java runs them.
+    let platform = check_platform(&profile.game_version, rosetta);
+    let (component, required_major, fallback) = java_for(&version, launch_java(state, profile, &version));
+    let (mut links, mut java_downloads) = (Vec::new(), Vec::new());
+    // The asset index and Java's file list (two of Mojang's files, a round trip or two each) are fetched at once; their
+    // errors are reported in the order they were before (asset index, platform, Java).
+    let java_fetch = async {
+        if platform.is_err() {
+            return None;
+        }
+        Some(java_runtime(state, &profile.game_version, component, fallback, required_major, rosetta, &mut java_downloads, &mut links).await)
+    };
+    let (index, java) = futures_util::future::join(index_fetch, java_fetch).await;
+    let index = index?;
     let mut seen = HashSet::new();
     for object in index["objects"].as_object().into_iter().flat_map(|o| o.values()) {
         let Some(hash) = object["hash"].as_str() else { continue };
@@ -1565,11 +1683,9 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
         logging_arg = Some(argument.replace("${path}", &path.display().to_string()));
     }
 
-    // The platform check stays on the version file's Java: 1.8.9's LWJGL 2 natives are x86_64 whichever Java runs them.
-    check_platform(&profile.game_version, version["javaVersion"]["component"].as_str().unwrap_or("jre-legacy"))?;
-    let (component, required_major, fallback) = java_for(&version, launch_java(state, profile, &version));
-    let mut links = Vec::new();
-    let java = java_runtime(state, &profile.game_version, component, fallback, required_major, &mut downloads, &mut links).await?;
+    platform?;
+    let java = java.ok_or("Java runtime wasn't checked")??;
+    downloads.append(&mut java_downloads);
     cancelled(cancel)?;
     step(steps, "java runtime list");
 
@@ -1597,7 +1713,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
         pending,
         totals,
         links,
-        installed: Installed { version, fabric, libraries, client_jar, natives_dir, java, logging_arg },
+        installed: Installed { version, fabric, libraries, client_jar, natives_dir, java, logging_arg, arch },
     })
 }
 
@@ -1762,7 +1878,12 @@ fn fail(app: &AppHandle, state: &AppState, id: &str, error: &str) -> String {
         }
         "Installation paused.".into()
     } else {
-        emit(app, state, id, json!({ "state": "error", "message": error }));
+        // `fix`: the one-press fix Home offers instead of Fix-it's usual reading of the logs (Install Rosetta).
+        let mut shown = json!({ "state": "error", "message": error });
+        if crate::rosetta::is_missing_error(error) {
+            shown["fix"] = json!("rosetta");
+        }
+        emit(app, state, id, shown);
         crate::troubleshoot::record_profile(state, id, "profile", error);
         error.to_owned()
     }
@@ -1839,11 +1960,11 @@ fn substitute(arg: &str, vars: &HashMap<&str, String>) -> String {
     out
 }
 
-fn collect_args(list: Option<&Value>, vars: &HashMap<&str, String>, out: &mut Vec<String>) {
+fn collect_args(list: Option<&Value>, vars: &HashMap<&str, String>, arch: &str, out: &mut Vec<String>) {
     for item in list.and_then(Value::as_array).into_iter().flatten() {
         match item {
             Value::String(s) => out.push(substitute(s, vars)),
-            Value::Object(_) if rules_allow(item.get("rules")) => match &item["value"] {
+            Value::Object(_) if rules_allow(item.get("rules"), arch) => match &item["value"] {
                 Value::String(s) => out.push(substitute(s, vars)),
                 Value::Array(values) => out.extend(values.iter().filter_map(Value::as_str).map(|s| substitute(s, vars))),
                 _ => {}
@@ -1929,6 +2050,12 @@ fn jvm_args(installed: &Installed, policy: JvmPolicy, memory_mb: u64, extra: &[S
     jvm_args_with(installed, policy, memory_mb, extra, vars, crate::perfcore::MemoryCleaner::Official, None)
 }
 
+/// macOS only: the game's name in the Dock and the menu bar ("Minecraft* 26.2", as the official launcher names it)
+/// instead of "java". A name the player set in the extra Java arguments is kept.
+fn dock_name_arg(game_version: &str, extra: &[String], mac: bool) -> Option<String> {
+    (mac && !extra.iter().any(|a| a.starts_with("-Xdock:name="))).then(|| format!("-Xdock:name=Minecraft* {game_version}"))
+}
+
 /// [jvm_args] with the memory cleaner the launch uses (`MemoryCleaner::for_launch`) and the major version of the Java it starts.
 fn jvm_args_with(
     installed: &Installed,
@@ -1942,13 +2069,13 @@ fn jvm_args_with(
     let version = &installed.version;
     let mut args = crate::perfcore::heap_args(memory_mb);
     args.push("-Dminecraft.launcher.brand=flint".to_owned());
-    match recommended_jvm(version, vars, memory_mb, extra) {
+    match recommended_jvm(version, vars, installed.arch, memory_mb, extra) {
         Some(own) => args.extend(own),
         None => args.extend(crate::perfcore::tuning_args_for(policy, extra, cleaner, java)),
     }
     args.extend(extra.iter().cloned());
     if version.get("arguments").is_some() {
-        collect_args(version["arguments"].get("jvm"), vars, &mut args);
+        collect_args(version["arguments"].get("jvm"), vars, installed.arch, &mut args);
     } else {
         // Legacy versions use LWJGL 2, which deadlocks on macOS when started with -XstartOnFirstThread.
         args.push(format!("-Djava.library.path={}", installed.natives_dir.display()));
@@ -1956,7 +2083,7 @@ fn jvm_args_with(
         args.push(vars["classpath"].clone());
     }
     if let Some(fabric) = &installed.fabric {
-        collect_args(fabric["arguments"].get("jvm"), vars, &mut args);
+        collect_args(fabric["arguments"].get("jvm"), vars, installed.arch, &mut args);
     }
     if let Some(logging) = &installed.logging_arg {
         args.push(logging.clone());
@@ -1970,10 +2097,10 @@ fn jvm_args_with(
 /// garbage-collector crashes in G1 on Java 25 (Mojang's 25.0.1 has a G1 bug, JDK-8377811); the official launcher doesn't
 /// run 26.x on G1. The heap's ceiling stays the profile's memory setting; Mojang's starting size is kept when it fits
 /// under it. A collector the player chose in the extra arguments replaces Mojang's.
-fn recommended_jvm(version: &Value, vars: &HashMap<&str, String>, memory_mb: u64, extra: &[String]) -> Option<Vec<String>> {
+fn recommended_jvm(version: &Value, vars: &HashMap<&str, String>, arch: &str, memory_mb: u64, extra: &[String]) -> Option<Vec<String>> {
     let list = version["arguments"].get("default-user-jvm")?;
     let mut args = Vec::new();
-    collect_args(Some(list), vars, &mut args);
+    collect_args(Some(list), vars, arch, &mut args);
     let collector_flag = |a: &str| a == "-XX:+UseZGC" || a == "-XX:+UseG1GC" || a.starts_with("-XX:G1") || a.starts_with("-XX:MaxGCPauseMillis");
     let player_collector = crate::perfcore::chosen_collector(extra).is_some() || extra.iter().any(|a| a == "-XX:+UseG1GC");
     args.retain(|a| {
@@ -1998,6 +2125,31 @@ fn heap_mb(size: &str) -> Option<u64> {
         "k" => Some(number / 1024),
         _ => size.parse::<u64>().ok().map(|bytes| bytes / (1024 * 1024)),
     }
+}
+
+/// The game's process creation flags on Windows: no console window, and Above Normal priority so background apps don't
+/// take the CPU time a frame needs (the launcher itself is idle while the game runs; never High or Realtime).
+#[cfg(windows)]
+const GAME_FLAGS: u32 = 0x0800_0000 | 0x0000_8000;
+
+/// Java options from the environment (`_JAVA_OPTIONS`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`) apply to every Java on the
+/// PC: a stray system-wide `-Xmx256m` there silently overrides the profile's memory and wrecks the frame rate. The game
+/// gets only the options Flint and the player chose in Flint.
+const JAVA_ENV_OPTIONS: [&str; 3] = ["_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"];
+
+fn prepare_java_env(command: &mut tokio::process::Command) {
+    for name in JAVA_ENV_OPTIONS {
+        command.env_remove(name);
+    }
+}
+
+/// Java's own crash file (`hs_err_pid….log`, a native crash in a graphics driver or Java) in the profile's crash-reports
+/// folder instead of the game folder's root, unless the player's extra arguments name one. Every Java from 8 on takes it.
+fn error_file_arg(game_dir: &Path, extra: &[String]) -> Option<String> {
+    if extra.iter().any(|a| a.starts_with("-XX:ErrorFile=")) {
+        return None;
+    }
+    Some(format!("-XX:ErrorFile={}", game_dir.join("crash-reports").join("hs_err_pid%p.log").display()))
 }
 
 /// A game that exits with an error within this window failed to start, rather than crashing later.
@@ -2100,6 +2252,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     let steps = Steps::new();
     let profile = find_profile(state, &id)?;
     let account = active_account(state).ok_or("Connect a Minecraft account to play.")?;
+    crate::auth::check_offline_play(state, &account)?;
     // Mods the in-game Library took out while the last game ran leave before this one starts.
     crate::content::ingame::settle_pending(state, &id).await;
     // A mods folder Fabric would refuse (Sodium 0.9.3 next to Iris 1.11.7, a required mod missing): the reason stays on
@@ -2111,8 +2264,8 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     let reservation = JobReservation { app: &app, state, id: id.clone() };
     // Signing in (a token refresh is a few network round trips) runs beside the file check instead of after it.
     let sign_in = async {
-        if account.qa {
-            Ok(("0".to_owned(), !qa_full_game(state)))
+        if account.is_offline() {
+            Ok(("0".to_owned(), account.qa && !qa_full_game(state)))
         } else {
             crate::auth::minecraft_token_explicit(&app, state, &account.uuid).await.map(|token| (token, false))
         }
@@ -2282,12 +2435,17 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         cleaner,
         java_major.map(u64::from),
     );
+    args.extend(error_file_arg(&game_dir, &extra));
+    args.extend(dock_name_arg(&profile.game_version, &extra, cfg!(target_os = "macos")));
     let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
     args.extend(java_flags);
     // Decided on the final options, which the cache must match; the build after a recorded launch reuses them.
     let cache_plan = if client_jar.is_some() { crate::jvmcache::plan(&state.paths, &installed.java, &args) } else { crate::jvmcache::Plan::off() };
     let cache_build = (crate::jvmcache::dir(&state.paths), installed.java.clone(), args.clone());
     args.extend(cache_plan.jvm_args());
+    // The seasonal look's config, effects switch and QA preview (season.rs): after the start cache's options, which they
+    // never change.
+    args.extend(crate::season::launch_args(state));
     steps.step("start cache");
     let main_class = installed
         .fabric
@@ -2297,12 +2455,12 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         .ok_or("Version has no main class")?;
     args.push(main_class.to_owned());
     if modern {
-        collect_args(version["arguments"].get("game"), &vars, &mut args);
+        collect_args(version["arguments"].get("game"), &vars, installed.arch, &mut args);
     } else {
         args.extend(version["minecraftArguments"].as_str().unwrap_or_default().split_whitespace().map(|a| substitute(a, &vars)));
     }
     if let Some(fabric) = &installed.fabric {
-        collect_args(fabric["arguments"].get("game"), &vars, &mut args);
+        collect_args(fabric["arguments"].get("game"), &vars, installed.arch, &mut args);
     }
     if demo {
         args.push("--demo".into());
@@ -2363,8 +2521,10 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     }
     #[cfg(windows)]
     {
-        command.creation_flags(0x0800_0000);
+        command.creation_flags(GAME_FLAGS);
     }
+    prepare_java_env(&mut command);
+    crate::gpupref::prepare(&load_settings(state), &installed.java, &mut command);
     // The game link (see gamelink.rs): this game's own secret, in its environment only. Without the link the game's account
     // card still works, saying accounts are switched in Flint.
     let link_secret = match state.game_link.address(|| crate::gamelink::AppBackend { app: app.clone() }).await {
@@ -2483,8 +2643,13 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
             _ if handing_over => {}
             _ => emit(&app_handle, &state, &id, json!({ "state": "ready" })),
         }
-        // A Flint hidden in the tray comes back when its last game ends (a minimized one stays in the taskbar).
-        if !handing_over && crate::gamewindow::hidden_in_tray(&app_handle) && state.running.lock().unwrap().is_empty() {
+        // A Flint hidden in the tray comes back when its last game ends (a minimized one stays in the taskbar). On macOS
+        // Flint always comes back to the front then, minimized to the Dock or hidden there alike: a minimized window
+        // there shows nowhere the player would look once the game is gone.
+        if !handing_over
+            && (cfg!(target_os = "macos") || crate::gamewindow::hidden_in_tray(&app_handle))
+            && state.running.lock().unwrap().is_empty()
+        {
             crate::gamewindow::bring_back(&app_handle);
         }
         // Auto Sync records what the player changed in this game (after a crash, only files that read back
@@ -2539,6 +2704,7 @@ pub async fn qa_launch(app: &AppHandle, state: &AppState, id: &str) -> CmdResult
 pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generation: u64) -> CmdResult<()> {
     let profile = find_profile(state, id)?;
     let account = active_account(state).ok_or("Connect a Minecraft account to play.")?;
+    crate::auth::check_offline_play(state, &account)?;
     let game_dir = state.paths.profile_dir(id);
     // What Fabric would refuse to start with is said now, and the player keeps the game they have.
     crate::content::launch_preflight(state, id)?;
@@ -2550,8 +2716,8 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     let tag = format!("{generation}-{}", random_hex(2));
     let installed = Installed { logging_arg: standby_logging(&installed, &game_dir, &tag), ..installed };
     let tuning = launch_tuning(state, &profile).await?;
-    let (token, demo) = if account.qa {
-        ("0".to_owned(), !qa_full_game(state))
+    let (token, demo) = if account.is_offline() {
+        ("0".to_owned(), account.qa && !qa_full_game(state))
     } else {
         (crate::auth::minecraft_token_explicit(app, state, &account.uuid).await?, false)
     };
@@ -2606,8 +2772,11 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         cleaner,
         java_major.map(u64::from),
     );
+    args.extend(error_file_arg(&game_dir, &extra));
+    args.extend(dock_name_arg(&profile.game_version, &extra, cfg!(target_os = "macos")));
     let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
     args.extend(java_flags);
+    args.extend(crate::season::launch_args(state));
     // A mod taken out that couldn't be deleted yet stays out of this one.
     let pending = crate::content::ingame::pending_names(state, id);
     if let Some(folder) = crate::swap::mods_without_pending(&game_dir, &pending)? {
@@ -2616,12 +2785,12 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     let main_class = installed.fabric.as_ref().and_then(|f| f["mainClass"].as_str()).or_else(|| version["mainClass"].as_str()).ok_or("Version has no main class")?;
     args.push(main_class.to_owned());
     if modern {
-        collect_args(version["arguments"].get("game"), &vars, &mut args);
+        collect_args(version["arguments"].get("game"), &vars, installed.arch, &mut args);
     } else {
         args.extend(version["minecraftArguments"].as_str().unwrap_or_default().split_whitespace().map(|a| substitute(a, &vars)));
     }
     if let Some(fabric) = &installed.fabric {
-        collect_args(fabric["arguments"].get("game"), &vars, &mut args);
+        collect_args(fabric["arguments"].get("game"), &vars, installed.arch, &mut args);
     }
     if demo {
         args.push("--demo".into());
@@ -2639,6 +2808,8 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     {
         command.creation_flags(crate::swap::URGENT_FLAGS);
     }
+    prepare_java_env(&mut command);
+    crate::gpupref::prepare(&load_settings(state), &installed.java, &mut command);
     let address = state.game_link.address(|| crate::gamelink::AppBackend { app: app.clone() }).await?;
     let secret = state.game_link.registry.register(id, &account.uuid);
     command
@@ -2893,14 +3064,130 @@ mod tests {
     fn rules_follow_the_last_matching_rule() {
         let os = mojang_os();
         let other = if os == "osx" { "windows" } else { "osx" };
-        assert!(rules_allow(None), "no rules means allowed");
-        assert!(rules_allow(Some(&json!([{ "action": "allow" }]))));
-        assert!(rules_allow(Some(&json!([{ "action": "allow", "os": { "name": os } }]))));
-        assert!(!rules_allow(Some(&json!([{ "action": "allow", "os": { "name": other } }]))));
-        assert!(!rules_allow(Some(&json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": os } }]))));
-        assert!(rules_allow(Some(&json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": other } }]))));
+        let arch = std::env::consts::ARCH;
+        assert!(rules_allow(None, arch), "no rules means allowed");
+        assert!(rules_allow(Some(&json!([{ "action": "allow" }])), arch));
+        assert!(rules_allow(Some(&json!([{ "action": "allow", "os": { "name": os } }])), arch));
+        assert!(!rules_allow(Some(&json!([{ "action": "allow", "os": { "name": other } }])), arch));
+        assert!(!rules_allow(Some(&json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": os } }])), arch));
+        assert!(rules_allow(Some(&json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": other } }])), arch));
         // Feature-gated arguments (demo user, custom resolution, quick play) are never enabled implicitly.
-        assert!(!rules_allow(Some(&json!([{ "action": "allow", "features": { "is_demo_user": true } }]))));
+        assert!(!rules_allow(Some(&json!([{ "action": "allow", "features": { "is_demo_user": true } }])), arch));
+    }
+
+    #[test]
+    fn rules_follow_the_architecture_the_game_runs_as() {
+        // Apple silicon: a library for arm64 only, one for Intel only, and one for every Mac.
+        let arm = json!([{ "action": "allow", "os": { "name": "osx", "arch": "arm64" } }]);
+        let intel = json!([{ "action": "allow", "os": { "name": "osx", "arch": "x86_64" } }]);
+        let any_mac = json!([{ "action": "allow", "os": { "name": "osx" } }]);
+        let not_on_arm = json!([{ "action": "allow" }, { "action": "disallow", "os": { "arch": "aarch64" } }]);
+        // Natively on Apple silicon: the arm64 library, never the Intel one.
+        assert!(rules_allow_on(Some(&arm), "osx", Some("15.1"), "aarch64"));
+        assert!(!rules_allow_on(Some(&intel), "osx", Some("15.1"), "aarch64"));
+        assert!(!rules_allow_on(Some(&not_on_arm), "osx", Some("15.1"), "aarch64"));
+        // Under Rosetta 2 (game_arch): exactly what an Intel Mac gets.
+        assert_eq!(game_arch(true), "x86_64");
+        assert!(!rules_allow_on(Some(&arm), "osx", Some("15.1"), game_arch(true)));
+        assert!(rules_allow_on(Some(&intel), "osx", Some("15.1"), game_arch(true)));
+        assert!(rules_allow_on(Some(&not_on_arm), "osx", Some("15.1"), game_arch(true)));
+        assert!(rules_allow_on(Some(&any_mac), "osx", Some("15.1"), game_arch(true)) && rules_allow_on(Some(&any_mac), "osx", Some("15.1"), "aarch64"));
+        assert!(!rules_allow_on(Some(&any_mac), "windows", None, game_arch(true)), "the OS still has to match");
+        assert_eq!(game_arch(false), std::env::consts::ARCH);
+    }
+
+    /// Mojang's own macOS libraries, trimmed to the parts the decision reads (1.8.9, 1.19.4, 1.21.11 and 26.3 as listed in
+    /// December 2026).
+    fn mac_libraries(game: &str) -> Value {
+        let mac = json!([{ "action": "allow", "os": { "name": "osx" } }]);
+        let not_mac = json!([{ "action": "allow" }, { "action": "disallow", "os": { "name": "osx" } }]);
+        let natives = json!({ "linux": "natives-linux", "osx": "natives-osx", "windows": "natives-windows" });
+        let libraries = match game {
+            "1.8.9" => json!([
+                { "name": "com.mojang:netty:1.8.8" },
+                { "name": "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209", "rules": not_mac },
+                { "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209", "rules": not_mac, "natives": natives },
+                { "name": "org.lwjgl.lwjgl:lwjgl:2.9.2-nightly-20140822", "rules": mac },
+                { "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.2-nightly-20140822", "rules": mac, "natives": natives },
+                { "name": "net.java.jinput:jinput-platform:2.0.5", "natives": natives },
+                { "name": "tv.twitch:twitch-platform:6.5", "rules": [{ "action": "allow" }, { "action": "disallow", "os": { "name": "linux" } }], "natives": { "osx": "natives-osx", "windows": "natives-windows-${arch}" } }
+            ]),
+            "1.19.4" => json!([
+                { "name": "ca.weblite:java-objc-bridge:1.1", "rules": mac },
+                { "name": "org.lwjgl:lwjgl:3.3.1" },
+                { "name": "org.lwjgl:lwjgl:3.3.1:natives-macos", "rules": mac },
+                { "name": "org.lwjgl:lwjgl:3.3.1:natives-macos-arm64", "rules": mac },
+                { "name": "org.lwjgl:lwjgl:3.3.1:natives-windows", "rules": [{ "action": "allow", "os": { "name": "windows" } }] }
+            ]),
+            _ => json!([
+                { "name": "com.mojang:jtracy:1.0.37:natives-macos", "rules": mac },
+                { "name": "com.mojang:jtracy:1.0.37:natives-macos-arm64", "rules": mac },
+                { "name": "io.netty:netty-transport-native-kqueue:4.2.7.Final:osx-aarch_64", "rules": mac },
+                { "name": "org.lwjgl:lwjgl-freetype:3.3.3:natives-macos-arm64", "rules": mac },
+                { "name": "org.lwjgl:lwjgl-freetype:3.3.3:natives-macos-patch", "rules": mac },
+                { "name": "org.lwjgl:lwjgl:3.3.3:natives-macos", "rules": mac },
+                { "name": "org.lwjgl:lwjgl:3.3.3:natives-macos-arm64", "rules": mac }
+            ]),
+        };
+        json!({ "libraries": libraries })
+    }
+
+    #[test]
+    fn rosetta_is_chosen_from_the_versions_own_macos_natives() {
+        // LWJGL 2 (1.8.9): Intel-only natives, so Rosetta 2, as the official launcher.
+        assert!(needs_rosetta(&mac_libraries("1.8.9"), None));
+        // LWJGL 3 lines list arm64 natives beside the Intel ones: native on Apple silicon.
+        for game in ["1.19.4", "1.21.11", "26.3"] {
+            assert!(!needs_rosetta(&mac_libraries(game), None), "{game}");
+        }
+        // Ornithe's profile for 1.8.9 is pure Java: still Rosetta.
+        let ornithe = json!({ "libraries": [{ "name": "net.fabricmc:fabric-loader:0.20.1" }, { "name": "net.ornithemc:calamus-intermediary-gen2:1.8.9" }] });
+        assert!(needs_rosetta(&mac_libraries("1.8.9"), Some(&ornithe)));
+        // A loader profile bringing arm64 macOS natives makes the version native.
+        let arm_loader = json!({ "libraries": [{ "name": "org.lwjgl:lwjgl:3.3.3:natives-macos-arm64" }] });
+        assert!(!needs_rosetta(&mac_libraries("1.8.9"), Some(&arm_loader)));
+        // A future version decides the same way, by its data: Intel-only natives (an `aarch64` spelling counts as arm).
+        let intel_only = json!({ "libraries": [{ "name": "org.lwjgl:lwjgl:3.9.0:natives-macos", "rules": [{ "action": "allow", "os": { "name": "osx" } }] }] });
+        assert!(needs_rosetta(&intel_only, None));
+        let aarch64 = json!({ "libraries": [{ "name": "x:y:1:natives-macos" }, { "name": "x:y:1:natives-macos-aarch64" }] });
+        assert!(!needs_rosetta(&aarch64, None));
+        // arm64 natives only for another OS, or arm64 natives a rule keeps off Apple silicon, don't count.
+        let elsewhere = json!({ "libraries": [
+            { "name": "x:y:1:natives-macos" },
+            { "name": "x:y:1:natives-windows-arm64" },
+            { "name": "x:y:1:natives-macos-arm64", "rules": [{ "action": "allow", "os": { "name": "osx", "arch": "x86_64" } }] }
+        ] });
+        assert!(needs_rosetta(&elsewhere, None));
+        // No macOS natives at all, or no libraries: nothing needs Intel, so native.
+        assert!(!needs_rosetta(&json!({ "libraries": [{ "name": "com.google.guava:guava:21.0" }] }), None));
+        assert!(!needs_rosetta(&json!({}), None));
+    }
+
+    #[test]
+    fn rosetta_takes_mojangs_intel_java() {
+        let index = json!({
+            "mac-os": { "jre-legacy": [{}], "java-runtime-delta": [{}] },
+            "mac-os-arm64": { "jre-legacy": [], "java-runtime-delta": [{}] },
+            "windows-x64": { "jre-legacy": [{}], "java-runtime-delta": [{}] },
+            "linux": { "jre-legacy": [{}], "java-runtime-delta": [{}] }
+        });
+        if std::env::consts::OS == "macos" {
+            assert_eq!(runtime_platform(&index, "jre-legacy", true), Some("mac-os"));
+            assert_eq!(runtime_platform(&index, "java-runtime-delta", true), Some("mac-os"), "Flint's Java 21 for 1.8.9, Intel build");
+            let native = if std::env::consts::ARCH == "aarch64" { "mac-os-arm64" } else { "mac-os" };
+            assert_eq!(runtime_platform(&index, "java-runtime-delta", false), Some(native));
+        } else {
+            // Rosetta is never chosen off macOS; the flag changes nothing there.
+            assert_eq!(runtime_platform(&index, "jre-legacy", true), runtime_platform(&index, "jre-legacy", false));
+        }
+    }
+
+    #[test]
+    fn rule_arch_names_match_rusts() {
+        assert!(arch_matches("arm64", "aarch64"), "Apple silicon in Mojang's spelling");
+        assert!(arch_matches("x64", "x86_64") && arch_matches("x86_64", "x86_64"));
+        assert!(arch_matches("x86", "x86"));
+        assert!(!arch_matches("arm64", "x86_64") && !arch_matches("x86", "x86_64"));
     }
 
     #[test]
@@ -3278,7 +3565,7 @@ mod tests {
         let v1_21 = json!({ "javaVersion": { "component": "java-runtime-delta", "majorVersion": 21 }, "arguments": { "jvm": jvm, "game": [] } });
         let fabric = json!({ "id": "fabric-loader-0.19.5-1.21.11", "arguments": { "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "], "game": [] } });
         let installed = installed_with(v1_21, Some(fabric), None);
-        let g1 = ["-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC", "-XX:G1NewSizePercent=20", "-XX:G1ReservePercent=20", "-XX:MaxGCPauseMillis=50", "-XX:G1HeapRegionSize=32M"];
+        let g1 = ["-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC", "-XX:G1NewSizePercent=20", "-XX:G1ReservePercent=20", "-XX:MaxGCPauseMillis=50", "-XX:G1HeapRegionSize=32M", "-XX:+ParallelRefProcEnabled", "-XX:+ExplicitGCInvokesConcurrent"];
         let tail = ["-Djava.library.path=/game/versions/v/natives", "-Dminecraft.launcher.brand=flint", "-cp", "/lib/a.jar:/game/versions/v/v.jar", "-DFabricMcEmu= net.minecraft.client.main.Main "];
         let expect = |collector: &[&str]| -> Vec<String> {
             ["-Xmx4096M", "-Dminecraft.launcher.brand=flint"].iter().chain(collector).chain(tail.iter()).map(|a| a.to_string()).collect()
@@ -3328,7 +3615,15 @@ mod tests {
             natives_dir: PathBuf::from("/game/versions/v/natives"),
             java: PathBuf::from("/runtimes/java"),
             logging_arg: logging_arg.map(str::to_owned),
+            arch: std::env::consts::ARCH,
         }
+    }
+
+    #[test]
+    fn the_game_is_named_minecraft_in_the_macos_dock() {
+        assert_eq!(dock_name_arg("26.2", &[], true).as_deref(), Some("-Xdock:name=Minecraft* 26.2"));
+        assert_eq!(dock_name_arg("26.2", &[], false), None, "Windows and Linux: unchanged");
+        assert_eq!(dock_name_arg("1.8.9", &["-Xdock:name=Mine".into()], true), None, "the player's own name is kept");
     }
 
     /// With the legacy policy (Automatic Optimization off, or a version that runs on Java older than
@@ -3350,7 +3645,7 @@ mod tests {
         let flint_0_4_0_head = |memory: u64| -> Vec<String> {
             let mut head = vec![format!("-Xmx{memory}M"), "-Dminecraft.launcher.brand=flint".into()];
             head.extend(
-                ["-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC", "-XX:G1NewSizePercent=20", "-XX:G1ReservePercent=20", "-XX:MaxGCPauseMillis=50", "-XX:G1HeapRegionSize=32M"]
+                ["-XX:+UnlockExperimentalVMOptions", "-XX:+UseG1GC", "-XX:G1NewSizePercent=20", "-XX:G1ReservePercent=20", "-XX:MaxGCPauseMillis=50", "-XX:G1HeapRegionSize=32M", "-XX:+ParallelRefProcEnabled", "-XX:+ExplicitGCInvokesConcurrent"]
                     .map(str::to_owned),
             );
             head
@@ -3543,14 +3838,26 @@ mod tests {
         let zgc = json!({ "action": "allow", "os": { "name": mojang_os(), "versionRange": { "min": "10.0.17134" } } });
         let g1 = json!({ "action": "allow", "os": { "name": mojang_os(), "versionRange": { "max": "10.0.17134" } } });
         for (version, want_zgc) in [("10.0.26300", true), ("10.0.17134", true), ("10.0.17133", false), ("6.1.7601", false)] {
-            assert_eq!(rule_matches_on(&zgc, Some(version)), want_zgc, "{version}");
-            assert_eq!(rule_matches_on(&g1, Some(version)), !want_zgc, "{version}: never both, never neither");
+            assert_eq!(rule_matches_on(&zgc, mojang_os(), Some(version), std::env::consts::ARCH), want_zgc, "{version}");
+            assert_eq!(rule_matches_on(&g1, mojang_os(), Some(version), std::env::consts::ARCH), !want_zgc, "{version}: never both, never neither");
         }
-        assert!(!rule_matches_on(&zgc, None) && !rule_matches_on(&g1, None), "an unknown system gets neither: Java's own default");
+        assert!(!rule_matches_on(&zgc, mojang_os(), None, std::env::consts::ARCH) && !rule_matches_on(&g1, mojang_os(), None, std::env::consts::ARCH), "an unknown system gets neither: Java's own default");
         assert!(version_cmp("10.0.9999", "10.0.17134").is_lt() && version_cmp("11", "10.0.26300").is_gt());
         assert_eq!(heap_mb("2G"), Some(2048));
         assert_eq!(heap_mb("512m"), Some(512));
         assert_eq!(heap_mb("nonsense"), None);
+    }
+
+    /// This computer's version as the rules see it: major.minor.build, three numbers, read without a child process.
+    #[cfg(windows)]
+    #[test]
+    fn this_windows_version_is_three_numbers_the_rules_can_compare() {
+        let version = os_version().expect("Windows reports its version");
+        let parts: Vec<u32> = version.split('.').map(|p| p.parse().expect("a number")).collect();
+        assert_eq!(parts.len(), 3, "{version}");
+        assert!(version_cmp(version, "10.0.10240").is_ge(), "{version}");
+        let zgc = json!({ "action": "allow", "os": { "name": "windows", "versionRange": { "min": "10.0.17134" } } });
+        assert_eq!(rule_matches_on(&zgc, mojang_os(), Some(version), std::env::consts::ARCH), version_cmp(version, "10.0.17134").is_ge());
     }
 
     #[test]
@@ -3689,5 +3996,37 @@ mod tests {
         std::fs::write(&jar, b"other").unwrap();
         std::fs::File::options().write(true).open(&jar).unwrap().set_modified(before + std::time::Duration::from_secs(2)).unwrap();
         assert!(needs_download(&item, true, &mut verified, true));
+    }
+}
+
+#[cfg(test)]
+mod launch_env_tests {
+    use super::*;
+
+    #[test]
+    fn java_options_from_the_environment_never_reach_the_game() {
+        let mut command = tokio::process::Command::new("java");
+        command.env("_JAVA_OPTIONS", "-Xmx256m");
+        prepare_java_env(&mut command);
+        let removed: Vec<_> = command.as_std().get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        for name in JAVA_ENV_OPTIONS {
+            assert!(removed.iter().any(|r| r == name), "{name} removed");
+        }
+    }
+
+    #[test]
+    fn native_crash_files_go_to_crash_reports_unless_the_player_chose_a_place() {
+        let dir = Path::new("profiles").join("p");
+        let arg = error_file_arg(&dir, &[]).unwrap();
+        assert!(arg.starts_with("-XX:ErrorFile=") && arg.ends_with("hs_err_pid%p.log") && arg.contains("crash-reports"), "{arg}");
+        assert_eq!(error_file_arg(&dir, &["-XX:ErrorFile=C:/x.log".to_owned()]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_game_starts_above_normal_without_a_console() {
+        assert_eq!(GAME_FLAGS & 0x0800_0000, 0x0800_0000, "CREATE_NO_WINDOW");
+        assert_eq!(GAME_FLAGS & 0x0000_8000, 0x0000_8000, "ABOVE_NORMAL_PRIORITY_CLASS");
+        assert_eq!(GAME_FLAGS & (0x80 | 0x100 | 0x40 | 0x4000), 0, "never High, Realtime, Idle or Below Normal");
     }
 }

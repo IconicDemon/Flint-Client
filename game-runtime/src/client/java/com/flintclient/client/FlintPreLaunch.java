@@ -18,6 +18,16 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class FlintPreLaunch implements PreLaunchEntrypoint {
 	@Override
 	public void onPreLaunch() {
+		// VulkanMod sets Vulkan up on LWJGL's per-thread stack (64 KiB unless set): a driver with many extensions overflows it
+		// ("Out of stack space" at start-up, VulkanMod 0.3 on 1.19.2). A bigger one unless the player chose a size. Read by
+		// LWJGL when it first makes a stack, after this.
+		try {
+			if (FabricLoader.getInstance().isModLoaded("vulkanmod") && System.getProperty("org.lwjgl.system.stackSize") == null) {
+				System.setProperty("org.lwjgl.system.stackSize", "512");
+			}
+		} catch (RuntimeException | LinkageError e) {
+			FlintClient.LOGGER.warn("Flint: couldn't size LWJGL's stack for VulkanMod", e);
+		}
 		// Work out the launch attestation now (off any hot path) so its verdict is logged early and ready for init.
 		try {
 			com.flintclient.client.integrity.Integrity.evaluate();
@@ -29,6 +39,13 @@ public final class FlintPreLaunch implements PreLaunchEntrypoint {
 			com.flintclient.client.control.ControlState.readAhead(FabricLoader.getInstance().getConfigDir());
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.warn("Flint: couldn't start reading the settings ahead; they're read at start-up instead", e);
+		}
+		// Sodium's one-time donation pop-up is marked seen before Sodium reads its options (only that flag is written).
+		try {
+			FabricLoader.getInstance().getModContainer("sodium").ifPresent(sodium -> com.flintclient.client.compat.SodiumDonationPrompt
+				.markSeen(FabricLoader.getInstance().getConfigDir(), sodium.getMetadata().getVersion().getFriendlyString()));
+		} catch (RuntimeException | LinkageError e) {
+			FlintClient.LOGGER.debug("Flint: couldn't check Sodium's options", e);
 		}
 		// Essential's classes, when its loader put them on the class path before this step (else FlintClient adds it at start-up).
 		com.flintclient.client.thirdparty.EssentialMixins.register(false);

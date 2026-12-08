@@ -1,48 +1,22 @@
-// Run with `npm test`. Drives the sound engine with a fake AudioContext (no audio device, nothing is ever heard).
+// Run with `npm test`. Drives the sound engine with a fake AudioContext (no audio device, nothing is ever heard), and
+// checks the rendered samples by analysis only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CUES, CUE_GAIN_CAP, MIN_ATTACK, NOTE_GAIN_CAP, QUIET_CUES, UiSound, type Cue } from "./sound.ts";
+import { CUE_SOUND, QUIET_CUES, UiSound, type Cue } from "./sound.ts";
+import { MATERIALS, recipes, render, renderCue, SHIPPED_SET, type CueName } from "./uiSynth.ts";
 
-type Event = { kind: "set" | "linear" | "exp"; value: number; time: number };
-type Scheduled = { freq: number; peak: number; at: number; stop: number; events: Event[] };
-
-const ALL = Object.keys(CUES) as Cue[];
+const RATE = 44100;
+const ALL = Object.keys(CUE_SOUND) as Cue[];
 const OUTCOMES: Cue[] = ["success", "error", "launch"];
+const GAME: CueName[] = ["open", "close", "click", "tick"];
 
 function fakeAudio(initial: "running" | "suspended" = "running") {
-  const scheduled: Scheduled[] = [];
   const log: string[] = [];
-  const nodes: string[] = [];
-  const param = () => {
-    const p = {
-      value: 0,
-      peak: 0,
-      events: [] as Event[],
-      setValueAtTime(v: number, time: number) {
-        p.value = v;
-        p.events.push({ kind: "set", value: v, time });
-        return p;
-      },
-      linearRampToValueAtTime(v: number, time: number) {
-        p.peak = Math.max(p.peak, v);
-        p.events.push({ kind: "linear", value: v, time });
-        return p;
-      },
-      exponentialRampToValueAtTime(v: number, time: number) {
-        p.peak = Math.max(p.peak, v);
-        p.events.push({ kind: "exp", value: v, time });
-        return p;
-      },
-    };
-    return p;
-  };
-  const node = (name: string, extra: object) => {
-    nodes.push(name);
-    return { ...extra, connect: (n: unknown) => n };
-  };
+  const started: { at: number; length: number }[] = [];
   const ctx = {
     state: initial as string,
     currentTime: 1,
+    sampleRate: RATE,
     destination: {},
     resume() {
       log.push("resume");
@@ -54,38 +28,26 @@ function fakeAudio(initial: "running" | "suspended" = "running") {
       return Promise.resolve();
     },
     createGain() {
-      return node("gain", { gain: param() });
+      return { gain: { value: 0 }, connect: (to: unknown) => to };
     },
-    createBiquadFilter() {
-      return node("filter", { type: "lowpass", frequency: param(), Q: param() });
+    createBuffer(_channels: number, length: number) {
+      const data = new Float32Array(length);
+      return { length, getChannelData: () => data };
     },
-    createDelay() {
-      return node("delay", { delayTime: param() });
-    },
-    createOscillator() {
-      const frequency = param();
-      const osc = {
-        type: "sine",
-        frequency,
-        connect(g: { gain: ReturnType<typeof param> }) {
-          osc.gainNode = g;
-          return g;
-        },
-        gainNode: null as null | { gain: ReturnType<typeof param> },
-        startAt: 0,
+    createBufferSource() {
+      const src = {
+        buffer: null as { length: number } | null,
+        connect: (to: unknown) => to,
         start(at: number) {
           log.push("start");
-          osc.startAt = at;
-        },
-        stop(at: number) {
-          const g = osc.gainNode!.gain;
-          scheduled.push({ freq: frequency.events[0]?.value ?? frequency.value, peak: g.peak, at: osc.startAt, stop: at, events: g.events });
+          started.push({ at, length: src.buffer!.length });
         },
       };
-      return osc;
+      return src;
     },
   };
-  return { ctx, scheduled, log, nodes };
+  // `scheduled` kept as the name the behaviour tests below use: every sound actually started.
+  return { ctx, scheduled: started, log };
 }
 
 function engine(initial: "running" | "suspended" = "running") {
@@ -95,80 +57,92 @@ function engine(initial: "running" | "suspended" = "running") {
   return { ui, audio, advance: (ms: number) => (clock += ms) };
 }
 
-const loudest = (cue: Cue) => Math.max(...CUES[cue].map((n) => n.gain));
-const length = (cue: Cue) => Math.max(...CUES[cue].map((n) => n.at + n.dur));
+const db = (x: number) => 20 * Math.log10(x);
+const peak = (y: Float32Array) => y.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+/** Milliseconds until the sound has fallen for good below -40 dB of its peak. */
+const audibleMs = (y: Float32Array) => {
+  const p = peak(y);
+  let last = 0;
+  for (let i = 0; i < y.length; i++) if (Math.abs(y[i]) > p * 0.01) last = i;
+  return (last / RATE) * 1000;
+};
+/** Share of the energy above `hz` (a naive DFT on a few bins is enough for these short sounds). */
+function energyAbove(y: Float32Array, hz: number) {
+  let total = 0, high = 0;
+  for (let f = 50; f < 12000; f += 50) {
+    let re = 0, im = 0;
+    for (let i = 0; i < y.length; i++) {
+      const a = (2 * Math.PI * f * i) / RATE;
+      re += y[i] * Math.cos(a);
+      im -= y[i] * Math.sin(a);
+    }
+    const p = re * re + im * im;
+    total += p;
+    if (f > hz) high += p;
+  }
+  return high / total;
+}
 
-test("every cue plays audible notes", () => {
-  for (const cue of ALL) {
-    assert.ok(CUES[cue].length > 0, `${cue} has notes`);
-    const { ui, audio } = engine();
-    assert.equal(ui.play(cue), true, cue);
-    assert.equal(audio.scheduled.length, CUES[cue].length, `${cue} schedules every note`);
-    assert.ok(audio.scheduled.every((n) => n.peak > 0), `${cue} is audible`);
+test("every launcher cue and every in-game sound renders audible, quiet samples", () => {
+  for (const cue of [...ALL.map((c) => CUE_SOUND[c]), ...GAME]) {
+    const y = renderCue(cue, RATE);
+    const p = db(peak(y));
+    assert.ok(p <= -17.9 && p >= -24, `${cue} peaks at ${p.toFixed(1)} dBFS`);
   }
 });
 
-test("every note fades in over at least 4 ms and fades out to silence before it stops (no clicks or pops)", () => {
-  for (const cue of ALL) {
-    for (const note of CUES[cue]) assert.ok((note.attack ?? 0.006) >= MIN_ATTACK, `${cue} ${note.freq} Hz attack`);
-    const { ui, audio } = engine();
-    ui.play(cue);
-    for (const n of audio.scheduled) {
-      const [first, rise, ...rest] = n.events;
-      const last = rest[rest.length - 1];
-      assert.deepEqual([first.kind, first.value, first.time], ["set", 0, n.at], `${cue} starts from silence at its start`);
-      assert.equal(rise.kind, "linear", `${cue} fades in, not jumps`);
-      assert.ok(rise.time - first.time >= MIN_ATTACK - 1e-9, `${cue} attack >= 4 ms`);
-      assert.ok(rest.some((e) => e.kind === "exp"), `${cue} decays smoothly`);
-      assert.equal(last.value, 0, `${cue} ends at true silence`);
-      assert.ok(last.time < n.stop, `${cue} is silent before the oscillator stops`);
-      assert.ok(n.events.every((e, i) => i === 0 || e.time > n.events[i - 1].time), `${cue} envelope moves forward in time`);
+test("no clicks or pops: every sound starts and ends at silence, fades in gently and has no DC offset", () => {
+  for (const cue of Object.keys(recipes(SHIPPED_SET)) as CueName[]) {
+    const y = renderCue(cue, RATE);
+    assert.equal(y[0], 0, `${cue} starts at zero`);
+    assert.equal(y[y.length - 1], 0, `${cue} ends at zero`);
+    const p = peak(y);
+    // In the first millisecond the attack has barely begun (a raised cosine over 2 ms or more).
+    for (let i = 0; i < RATE / 1000; i++) assert.ok(Math.abs(y[i]) < p * 0.3, `${cue} rises gently`);
+    for (let i = y.length - 20; i < y.length; i++) assert.ok(Math.abs(y[i]) < p * 0.01, `${cue} has faded out`);
+    const mean = y.reduce((s, v) => s + v, 0) / y.length;
+    assert.ok(Math.abs(mean) < 1e-4, `${cue} has no DC offset`);
+  }
+});
+
+test("short: clicks under 100 ms, open and close under 150 ms, nothing past 400 ms", () => {
+  assert.ok(audibleMs(renderCue("click", RATE)) < 100);
+  assert.ok(audibleMs(renderCue("tick", RATE)) < 70);
+  assert.ok(audibleMs(renderCue("open", RATE)) < 150);
+  assert.ok(audibleMs(renderCue("close", RATE)) < 150);
+  for (const cue of Object.keys(recipes(SHIPPED_SET)) as CueName[]) assert.ok(audibleMs(renderCue(cue, RATE)) < 400, cue);
+});
+
+test("no noise, air or whoosh, and nothing bright: almost all energy sits below 3 kHz", () => {
+  for (const cue of ["click", "open", "close", "launch", "success", "error"] as CueName[]) {
+    assert.ok(energyAbove(renderCue(cue, RATE), 3000) < 0.01, `${cue} has no bright or noisy part`);
+  }
+});
+
+test("no ringing sine: every tap of every set decays within tens of milliseconds", () => {
+  for (const set of ["A", "B", "C"] as const) {
+    for (const [name, recipe] of Object.entries(recipes(set))) {
+      for (const tap of recipe.taps) assert.ok(tap.tau <= 0.06, `${set}/${name} tap decay ${tap.tau}`);
+      assert.ok(MATERIALS[set].attack >= 0.002, `${set} attack never clicks`);
+      assert.ok(render(recipe, MATERIALS[set], RATE).length > 0);
     }
   }
 });
 
-test("every cue stays under the gain cap, soft sine tones only", () => {
-  for (const cue of ALL) {
-    assert.ok(CUES[cue].every((n) => n.gain > 0 && n.gain <= NOTE_GAIN_CAP), `${cue} notes under ${NOTE_GAIN_CAP}`);
-    assert.ok(CUES[cue].reduce((sum, n) => sum + n.gain, 0) <= CUE_GAIN_CAP, `${cue} total under ${CUE_GAIN_CAP}`);
-    assert.ok(CUES[cue].every((n) => (n.type ?? "sine") === "sine"), `${cue} is a sine`);
-    assert.ok(length(cue) <= 0.9, `${cue} is short`);
-  }
+test("interaction cues are lighter than outcome cues, and friends' cues are no louder than success", () => {
+  const level = (c: Cue) => peak(renderCue(CUE_SOUND[c], RATE));
+  for (const cue of ["toggle", "sent"] as Cue[]) assert.ok(level(cue) < level("success"), cue);
+  for (const cue of ["message", "request", "online", "sent"] as Cue[]) assert.ok(level(cue) <= level("success"), cue);
 });
 
-test("frequent interaction cues are short and stay well below outcome cues", () => {
-  for (const quiet of ["tap", "toggle", "open"] as const) {
-    assert.ok(length(quiet) <= 0.25, `${quiet} is brief`);
-    for (const outcome of OUTCOMES) assert.ok(loudest(quiet) < loudest(outcome) / 1.5, `${quiet} below ${outcome}`);
-  }
-  assert.ok(loudest("tap") <= 0.035, "a primary click is barely there");
-});
-
-test("pitches stay warm and consonant: no shrill highs, no rumble", () => {
-  for (const cue of ALL) {
-    for (const n of CUES[cue]) {
-      assert.ok(n.freq >= 250 && n.freq <= 1800, `${cue} ${n.freq} Hz in range`);
-      if (n.to) assert.ok(Math.abs(Math.log2(n.to / n.freq)) <= 0.25, `${cue} glides at most a minor third`);
-    }
-  }
-});
-
-test("friends cues are soft, short and below success", () => {
-  for (const cue of ["message", "request", "online", "sent"] as const) {
-    assert.ok(loudest(cue) < loudest("success"), `${cue} is quieter than success`);
-    assert.ok(length(cue) <= 0.45, `${cue} is short`);
-  }
-  assert.ok(loudest("sent") < loudest("message"), "your own send is the quietest");
-});
-
-test("the tone runs through a lowpass and a quiet room tail, and still plays without filters", () => {
-  const { ui, audio } = engine();
+test("the cue is rendered once and reused", () => {
+  const { ui, audio, advance } = engine();
   ui.play("success");
-  assert.ok(audio.nodes.includes("filter") && audio.nodes.includes("delay"));
-  const bare = fakeAudio();
-  const plain = new UiSound(() => ({ ...bare.ctx, createBiquadFilter: undefined, createDelay: undefined }) as unknown as AudioContext, () => 0);
-  assert.equal(plain.play("success"), true);
-  assert.ok(bare.scheduled.length > 0);
+  advance(200);
+  ui.play("success");
+  assert.equal(audio.scheduled.length, 2);
+  const buffers = (ui as unknown as { buffers: Map<Cue, unknown> }).buffers;
+  assert.equal(buffers.size, 1);
 });
 
 test("the volume setting scales the master level and Off silences everything", () => {

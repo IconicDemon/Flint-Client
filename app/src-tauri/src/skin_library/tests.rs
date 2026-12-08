@@ -224,3 +224,106 @@ fn an_upload_that_is_not_a_skin_or_has_no_arm_model_is_refused_and_nothing_is_ke
     assert_eq!(name_from_file("/tmp/.png"), "Uploaded skin");
     assert_eq!(name_from_file("a/b/Steve<script>.PNG"), "Stevescript");
 }
+
+#[test]
+fn only_public_addresses_count_as_public() {
+    use crate::partners::rules::public_ip;
+    for private in [
+        "127.0.0.1", "127.8.9.10", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.2", "169.254.169.254", "100.64.0.1",
+        "100.127.255.254", "0.0.0.0", "0.1.2.3", "224.0.0.1", "239.255.255.250", "255.255.255.255", "240.0.0.1",
+        "::", "::1", "fe80::1", "fc00::1", "fd12:3456::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1", "::ffff:8.8.8.8",
+        "64:ff9b::a00:1", "2002:c0a8:101::1", "2001:db8::1",
+    ] {
+        assert!(!public_ip(private.parse().unwrap()), "{private}");
+    }
+    for public in ["8.8.8.8", "1.1.1.1", "93.184.215.14", "172.32.0.1", "100.128.0.1", "2606:4700:4700::1111", "2a00:1450:4001::200e"] {
+        assert!(public_ip(public.parse().unwrap()), "{public}");
+    }
+}
+
+#[test]
+fn private_ip_literals_are_refused_before_any_lookup() {
+    for bad in [
+        "https://100.64.0.1/s.png", "https://0.0.0.0/s.png", "https://224.0.0.1/s.png", "https://169.254.169.254/latest", "https://172.20.0.1/s.png",
+        "https://[::1]/s.png", "https://[::ffff:127.0.0.1]/s.png", "https://[fd00::1]/s.png", "https://0x7f.1/s.png", "https://2130706433/s.png",
+    ] {
+        assert_eq!(skin_url(bad, false).unwrap_err(), LOCAL_NETWORK, "{bad}");
+    }
+    assert!(skin_url("https://8.8.8.8/s.png", false).is_ok());
+}
+
+#[tokio::test]
+async fn a_name_is_only_downloaded_from_when_every_address_it_resolves_to_is_public() {
+    for local in ["localhost", "127.0.0.1", "10.1.2.3", "192.168.0.10", "::1", "::ffff:192.168.0.1", "fd00::5"] {
+        assert_eq!(public_addresses(local, 443).await.unwrap_err(), LOCAL_NETWORK, "{local}");
+    }
+    let found = public_addresses("8.8.8.8", 443).await.unwrap();
+    assert_eq!(found, vec!["8.8.8.8:443".parse().unwrap()]);
+    assert!(public_addresses("no-such-host.invalid", 443).await.unwrap_err().contains("wasn't found"));
+}
+
+/// A server on this computer whose `/r/<n>` paths redirect: to the skin, to private or plain-http addresses, or to itself.
+async fn redirecting_server(texture: Vec<u8>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let paths: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = paths.clone();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (seen, texture) = (seen.clone(), texture.clone());
+            tokio::spawn(async move {
+                let mut buffer = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while !buffer.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buffer.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let path = String::from_utf8_lossy(&buffer).split(' ').nth(1).unwrap_or_default().to_owned();
+                seen.lock().unwrap().push(path.clone());
+                let location = match path.as_str() {
+                    "/r/skin" => Some("/r/skin-2"),
+                    "/r/skin-2" => Some("/skins/mine.png"),
+                    "/r/private" => Some("https://10.0.0.1/s.png"),
+                    "/r/metadata" => Some("https://169.254.169.254/latest/meta-data/"),
+                    "/r/localhost" => Some("https://localhost/s.png"),
+                    "/r/plain" => Some("http://example.com/s.png"),
+                    "/r/mapped" => Some("https://[::ffff:192.168.1.1]/s.png"),
+                    "/r/loop" => Some("/r/loop"),
+                    _ => None,
+                };
+                let out = match location {
+                    Some(to) => format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes(),
+                    None if path == "/skins/mine.png" => {
+                        let mut out = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", texture.len()).into_bytes();
+                        out.extend_from_slice(&texture);
+                        out
+                    }
+                    None => b"HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                };
+                let _ = stream.write_all(&out).await;
+                let _ = stream.shutdown().await;
+            });
+        }
+    });
+    (base, paths)
+}
+
+#[tokio::test]
+async fn a_pasted_address_follows_redirects_only_to_addresses_it_could_have_been_given() {
+    let png = skin_png(64, 64, false);
+    let (base, paths) = redirecting_server(png.clone()).await;
+    let fetch = |path: &str| {
+        let url = skin_url(&format!("{base}{path}"), true).unwrap();
+        async move { download_pasted(&url, true).await }
+    };
+    assert_eq!(fetch("/r/skin").await.unwrap(), png, "redirects within allowed addresses are followed");
+    for path in ["/r/private", "/r/metadata", "/r/localhost", "/r/mapped"] {
+        assert_eq!(fetch(path).await.unwrap_err(), LOCAL_NETWORK, "{path}");
+    }
+    assert_eq!(fetch("/r/plain").await.unwrap_err(), "Use the picture's https:// address.");
+    assert!(fetch("/r/loop").await.unwrap_err().contains("too many"));
+    let loops = paths.lock().unwrap().iter().filter(|p| *p == "/r/loop").count();
+    assert_eq!(loops, MAX_SKIN_REDIRECTS + 1, "the first request and each allowed redirect, then it stops");
+}

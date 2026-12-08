@@ -43,4 +43,23 @@ public final class QaFullscreen189 {
 			+ Display.getWidth() + "x" + Display.getHeight() + " at " + Display.getX() + "," + Display.getY() + " mode " + mode.getWidth() + "x" + mode.getHeight()
 			+ " | minecraft " + mc.width + "x" + mc.height + " | sizes " + (sizes ? "MATCH" : "MISMATCH");
 	}
+
+	/**
+	 * {@code call com.flintclient.qa.legacy.QaFullscreen189.staleDesktop W H}: while the borderless window is up, as if it was made
+	 * at a W x H desktop before the player changed the desktop resolution: the window is W x H at the monitor's top left and Flint's
+	 * record says so. Within a second the window must cover the monitor again and the game take its size (sizes MATCH).
+	 */
+	public static String staleDesktop(int width, int height) throws Exception {
+		Class<?> b = Class.forName("com.flintclient.legacy.BorderlessWindow189");
+		java.lang.reflect.Field applied = b.getDeclaredField("applied");
+		applied.setAccessible(true);
+		int[] was = (int[]) applied.get(null);
+		if (was == null) {
+			return "borderless not up: " + state();
+		}
+		applied.set(null, new int[] {was[0], was[1], was[0] + width, was[1] + height});
+		Display.setDisplayMode(new DisplayMode(width, height));
+		Display.setLocation(was[0], was[1]);
+		return "stale desktop " + width + "x" + height + ": " + state();
+	}
 }

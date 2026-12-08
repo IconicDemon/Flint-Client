@@ -68,6 +68,9 @@ async fn gateway_session(app: &AppHandle, state: &AppState, gateway: &str) -> Cm
             return Ok(cached.token.clone());
         }
     }
+    if account.offline {
+        return Err("AI_UNAVAILABLE: Switch to a Microsoft account to use Flint AI.".into());
+    }
     if account.qa {
         if !state.qa {
             return Err("AI_UNAVAILABLE".into());
@@ -81,53 +84,59 @@ async fn gateway_session(app: &AppHandle, state: &AppState, gateway: &str) -> Cm
     let uuid = account.uuid.replace('-', "").to_ascii_lowercase();
     let token = minecraft_token(app, state, &account.uuid).await?;
 
-    // Preferred: a signed certificate proof. Mojang's hasJoined check is refused from Cloudflare,
-    // and the proof needs no call to Mojang at all; no token is sent to the gateway either way.
-    if let Ok(cert) = crate::mcproof::certificate(state, &uuid, &token).await {
-        let mut issued_at = crate::mcproof::now_millis();
-        for attempt in 0..2 {
-            let proof = cert.proof(&uuid, &random_hex(16), issued_at);
-            let response = with_access(state.http.post(format!("{gateway}/v1/session")))
-                .json(&json!({ "proof": proof }))
-                .send()
-                .await
-                .map_err(|e| format!("AI_UNAVAILABLE: {}", friendly_network(&e)))?;
-            match response.status().as_u16() {
-                // A refused proof may only mean this computer's clock is off: retry once at the
-                // gateway's own time (from its Date header).
-                401 if attempt == 0 => {
-                    let server_now = response.headers().get(reqwest::header::DATE).and_then(|d| d.to_str().ok()).and_then(crate::mcproof::http_date_millis);
-                    match server_now {
-                        Some(now) if (now - issued_at).abs() > 60_000 => issued_at = now,
-                        _ => return Err("AI_UNAVAILABLE: Could not verify your Minecraft account.".into()),
-                    }
+    // The only way in: a signed certificate proof (Minecraft services sign a key for the account; the gateway checks the
+    // signature). It needs no call to Mojang's session server, and the access token goes to Minecraft services only. Flint
+    // used to fall back to Mojang's `join` + `hasJoined` for a gateway that didn't know proofs; that path is gone: a `join`
+    // for a server id the gateway chose lets whoever answers as the gateway act as the player on a Minecraft server for it.
+    let cert = crate::mcproof::certificate(state, &uuid, &token).await.map_err(|_| PROOF_UNAVAILABLE.to_owned())?;
+    let mut issued_at = crate::mcproof::now_millis();
+    for attempt in 0..2 {
+        let proof = cert.proof(&uuid, &random_hex(16), issued_at);
+        let response = with_access(state.http.post(format!("{gateway}/v1/session")))
+            .json(&json!({ "proof": proof }))
+            .send()
+            .await
+            .map_err(|e| format!("AI_UNAVAILABLE: {}", friendly_network(&e)))?;
+        match proof_step(response.status().as_u16(), attempt) {
+            // A refused proof may only mean this computer's clock is off: retry once at the gateway's own time (from its
+            // Date header).
+            ProofStep::RetryAtServerTime => {
+                let server_now = response.headers().get(reqwest::header::DATE).and_then(|d| d.to_str().ok()).and_then(crate::mcproof::http_date_millis);
+                match server_now {
+                    Some(now) if (now - issued_at).abs() > 60_000 => issued_at = now,
+                    _ => return Err("AI_UNAVAILABLE: Could not verify your Minecraft account.".into()),
                 }
-                // An older gateway that doesn't know proofs: use the hasJoined path below.
-                400 => break,
-                _ => return store_session(state, &account.uuid, response).await,
             }
+            ProofStep::Refused(message) => return Err(message.into()),
+            ProofStep::Answer => return store_session(state, &account.uuid, response).await,
         }
     }
+    Err("AI_UNAVAILABLE: Could not verify your Minecraft account.".into())
+}
 
-    // Fallback: Mojang's hasJoined check. The access token only goes to Mojang's own join
-    // endpoint; the gateway checks the join with Mojang and never sees it.
-    let server_id = random_hex(20);
-    let joined = state
-        .http
-        .post("https://sessionserver.mojang.com/session/minecraft/join")
-        .json(&json!({ "accessToken": token, "selectedProfile": account.uuid, "serverId": server_id }))
-        .send()
-        .await
-        .map_err(|e| format!("AI_UNAVAILABLE: {}", friendly_network(&e)))?;
-    if !joined.status().is_success() {
-        return Err("AI_UNAVAILABLE: Could not verify your Minecraft session.".into());
+/// Minecraft services gave the account no certificate this time, so it can't prove who it is to Flint AI.
+const PROOF_UNAVAILABLE: &str = "AI_UNAVAILABLE: Could not verify your Minecraft account. Try again in a moment.";
+/// A gateway that answers 400 to a certificate proof is an old one that only knew Mojang's `hasJoined` check, which Flint
+/// no longer uses.
+const OLD_GATEWAY: &str = "AI_UNAVAILABLE: This Flint AI server is out of date. Try again later.";
+
+/// What a `/v1/session` answer to a certificate proof means.
+#[derive(Debug, PartialEq)]
+enum ProofStep {
+    /// 401 on the first try: maybe this computer's clock; try once more at the gateway's time.
+    RetryAtServerTime,
+    /// Refused for good, with the message to show.
+    Refused(&'static str),
+    /// Anything else is the session answer itself (`store_session` reads it, refusals included).
+    Answer,
+}
+
+fn proof_step(status: u16, attempt: u32) -> ProofStep {
+    match status {
+        401 if attempt == 0 => ProofStep::RetryAtServerTime,
+        400 => ProofStep::Refused(OLD_GATEWAY),
+        _ => ProofStep::Answer,
     }
-    let response = with_access(state.http.post(format!("{gateway}/v1/session")))
-        .json(&json!({ "username": account.username, "serverId": server_id }))
-        .send()
-        .await
-        .map_err(|e| format!("AI_UNAVAILABLE: {}", friendly_network(&e)))?;
-    store_session(state, &account.uuid, response).await
 }
 
 /// Reads a /v1/session answer and keeps the token for this run (until shortly before it expires), for account `owner`.
@@ -624,6 +633,23 @@ mod tests {
         assert!(validate_intents(&json!({ "goals": "performance" })).is_none());
         assert!(validate_intents(&json!({ "mods": [{ "name": "Sodium" }] })).is_none());
         assert!(validate_intents(&answer(json!([{ "category": "other", "label": "x", "searches": ["a"], "projects": [] }]))).is_none());
+    }
+
+    #[test]
+    fn a_session_is_only_ever_proven_with_a_certificate() {
+        assert_eq!(proof_step(401, 0), ProofStep::RetryAtServerTime, "a refused proof is tried once more at the gateway's time");
+        assert_eq!(proof_step(401, 1), ProofStep::Answer, "the second refusal is the answer (store_session: could not verify)");
+        // An old gateway that doesn't know proofs: a clear refusal, never Mojang's join + hasJoined.
+        assert_eq!(proof_step(400, 0), ProofStep::Refused(OLD_GATEWAY));
+        assert_eq!(proof_step(400, 1), ProofStep::Refused(OLD_GATEWAY));
+        assert!(OLD_GATEWAY.starts_with("AI_UNAVAILABLE") && PROOF_UNAVAILABLE.starts_with("AI_UNAVAILABLE"));
+        for status in [200, 403, 429, 500] {
+            assert_eq!(proof_step(status, 0), ProofStep::Answer);
+        }
+        // Flint AI never asks Mojang's session server to join a server id.
+        let code = include_str!("ai.rs");
+        let code = &code[..code.find("#[cfg(test)]").unwrap()];
+        assert!(!code.contains("sessionserver.mojang.com") && !code.contains("serverId"), "the hasJoined fallback is back");
     }
 
     #[test]

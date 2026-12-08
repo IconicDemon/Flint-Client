@@ -789,6 +789,9 @@ function Skeletons({ view }: { view: "grid" | "list" }) {
           </span>
           <span className="sk sk-line" style={{ width: "92%" }} />
           <span className="sk sk-line" style={{ width: "70%" }} />
+          {/* The stats row and the Install button, so the card keeps its height when the results arrive. */}
+          <span className="sk sk-line sk-meta" style={{ width: "46%" }} />
+          {view === "grid" && <span className="sk sk-btn" />}
         </div>
       ))}
     </div>

@@ -82,12 +82,19 @@ fn source(row: Row, profiles: &Path) -> Source {
     s
 }
 
+/// The only tables of `app.db` Flint reads (any other read is refused by the copy, `DbCopy`): never its sign-in tables
+/// (`minecraft_users`, `minecraft_device_tokens`, `modrinth_users` and the like).
+pub(super) const TABLES: &[&str] = &["settings", "instances", "instance_content_sets", "instance_quarantines", "profiles"];
+
 fn read_db(root: &Path, env: &Env) -> Found {
-    let copy = match DbCopy::open(&root.join("app.db"), &env.temp) {
+    let copy = match DbCopy::open(&root.join("app.db"), &env.temp, TABLES) {
         Ok(copy) => copy,
         Err(e) => return Found::Unreadable(format!("Flint couldn't read the Modrinth App's profile list. {e}")),
     };
-    match rows(copy.conn(), root) {
+    let read = rows(copy.conn(), root);
+    // Removed as soon as the rows are read.
+    copy.close();
+    match read {
         Ok((rows, profiles)) => Found::Profiles(rows.into_iter().take(super::MAX_INSTANCES).map(|r| source(r, &profiles)).collect()),
         Err(e) => Found::Unreadable(e),
     }

@@ -11,7 +11,8 @@ public enum Availability {
 	NEEDS_WORLD("Shows in a world", "NEEDS A WORLD"),
 	SERVERS_ONLY("Shows on multiplayer servers", "SERVERS ONLY"),
 	NETWORK_CORE_OFF("Flint Network Core is off", "NETWORK CORE OFF"),
-	WAITING_FOR_SERVER("Waiting for the server to report it", "WAITING FOR SERVER");
+	WAITING_FOR_SERVER("Waiting for the server to report it", "WAITING FOR SERVER"),
+	WINTER_EVENT("Plays during Flint's winter event (Dec 1 to Jan 15)", "WINTER EVENT ONLY");
 
 	private final @Nullable String reason;
 	private final @Nullable String status;

@@ -1,0 +1,29 @@
+# compat matrix tour: title, a new world, the Right Shift menu open and closed, F11 there and back, quit.
+wait-title 420
+sleep 3
+shot 01-title
+create-world compat
+wait-world 420 4
+sleep 4
+shot 02-world
+press key.keyboard.right.shift down
+sleep 0.1
+press key.keyboard.right.shift up
+sleep 3
+screen
+sleep 1
+shot 03-menu
+press key.keyboard.escape down
+sleep 0.1
+press key.keyboard.escape up
+sleep 2
+expect-null-screen 5
+call com.flintclient.qa.legacy.QaFullscreen189.f11
+sleep 4
+window-size
+shot 04-fullscreen
+call com.flintclient.qa.legacy.QaFullscreen189.f11
+sleep 4
+window-size
+shot 05-windowed
+quit

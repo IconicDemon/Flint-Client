@@ -2213,7 +2213,10 @@ final class WardrobePage extends Node {
 		float outside = f.x() - f.u(56);
 		float top = bodyY;
 		if (backShown) {
-			if (outside >= x) {
+			if (itemOpen) {
+				// The item page: in its title row, the name beside it (nothing floating outside the window).
+				backButton.setBounds(centreX, bodyY + (f.u(ITEM_TITLE) - bs) / 2 - f.u(6), bs, bs);
+			} else if (outside >= x) {
 				backButton.setBounds(outside, f.contentY(), bs, bs);
 			} else {
 				backButton.setBounds(centreX, top, bs, bs);
@@ -2460,7 +2463,7 @@ final class WardrobePage extends Node {
 		MenuStyle.block(c, f.x(), f.contentY(), f.w(), f.contentH(), rad, 0, 0);
 		float gridBottom = bodyY + bodyH;
 		boolean itemOpen = store && itemPage != null;
-		if (!itemOpen && gridBottom - gridTop > 1) {
+		if (!store && gridBottom - gridTop > 1) {
 			MenuStyle.block(c, gridX, gridTop, gridW, gridBottom - gridTop, rad, 0, 0);
 		}
 		if (bannerH > 0 && openCreator != null) {
@@ -2560,7 +2563,7 @@ final class WardrobePage extends Node {
 		}
 		// The page's name on the header row's left (never crowding the tabs below it on a small window).
 		float zoom = 1.5F;
-		float titleY = cy + rowH * 0.18F;
+		float titleY = cy;
 		c.pushZoom(zoom, c.px(f.x()), c.px(titleY));
 		try {
 			MenuStyle.fitted(c, storeTitle, f.x(), titleY, MenuStyle.WORDMARK, f.w() * 0.28F / zoom);
@@ -2674,10 +2677,11 @@ final class WardrobePage extends Node {
 			itemTitle.set(e.name.toUpperCase(Locale.ROOT));
 		}
 		float cy = bodyY + f.u(ITEM_TITLE) / 2 - f.u(6);
-		float zoom = 1.2F;
-		c.pushZoom(zoom, c.px(centreX), c.px(cy));
+		float zoom = 1.5F;
+		float tx = backButton.visible() ? backButton.x() + backButton.width() + f.u(16) : centreX;
+		c.pushZoom(zoom, c.px(tx), c.px(cy));
 		try {
-			MenuStyle.fitted(c, itemTitle, centreX, cy, MenuStyle.TEXT, centreW * 0.6F / zoom);
+			MenuStyle.fitted(c, itemTitle, tx, cy, MenuStyle.TEXT, (centreX + centreW * 0.6F - tx) / zoom);
 		} finally {
 			c.popOffset();
 		}
@@ -4244,7 +4248,7 @@ final class WardrobePage extends Node {
 		private final FriendPick[] picks = new FriendPick[6];
 		private final Label pickTitle = new Label(Type.CAPTION, "PICK A FRIEND");
 		private final Label priceLabel = new Label(Type.SECTION_TITLE, "");
-		private final Label lowBalance = new Label(Type.SECTION_TITLE, "LOW BALANCE");
+		private final Label lowBalance = new Label(Type.ROW_LABEL, "Not enough Merit");
 		private final Lines storeNote = new Lines(Type.ROW_NOTE, "");
 		private final Label storeKind = new Label(Type.CAPTION, "");
 		private @Nullable String storeNoteFor;
@@ -4529,7 +4533,7 @@ final class WardrobePage extends Node {
 			}
 		}
 
-		/** The item page's right column: what it is, its price (LOW BALANCE when short), the confirm step's words. */
+		/** The item page's right column: what it is, its price ("Not enough Merit" when short), the confirm step's words. */
 		private void paintItemSide(Canvas c) {
 			Entry e = itemPage;
 			Item item = e == null ? null : e.item;
@@ -4570,7 +4574,7 @@ final class WardrobePage extends Node {
 			if (buy == 5 && pickTop >= 0) {
 				MenuStyle.fitted(c, pickTitle, sideX, pickTop - pitch / 2 - f.u(4), Palette.withAlpha(MenuStyle.NEUTRAL, 0.95F), sideW);
 			}
-			// The price chip (feather-client's), LOW BALANCE beside it when the balance is short.
+			// The price chip, "Not enough Merit" beside it when the balance is short.
 			if (!owned && buy != 3 && buy != 5) {
 				String p = item.price() >= 0 ? fmt(item.price()) : e.locked != null ? e.locked : "";
 				if (!p.equals(priceLabel.text())) {
@@ -4589,7 +4593,7 @@ final class WardrobePage extends Node {
 				}
 				MenuStyle.text(c, priceLabel, tx, cy + ch / 2, MenuStyle.TEXT);
 				if (merit && merits >= 0 && merits < item.price()) {
-					MenuStyle.fitted(c, lowBalance, sideX + cw + f.u(18), cy + ch / 2, MenuStyle.RED, Math.max(d(10), sideW - cw - f.u(18)));
+					MenuStyle.fitted(c, lowBalance, sideX + cw + f.u(18), cy + ch / 2, MenuStyle.DANGER_TEXT, Math.max(d(10), sideW - cw - f.u(18)));
 				}
 			}
 		}

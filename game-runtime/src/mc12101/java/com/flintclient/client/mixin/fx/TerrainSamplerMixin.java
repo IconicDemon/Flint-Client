@@ -41,6 +41,9 @@ abstract class TerrainSamplerMixin {
 
 	@Inject(method = "renderLevel", at = @At("HEAD"), require = 0)
 	private void flint$terrainAnisotropy(CallbackInfo ci) {
+		if (!com.flintclient.client.ModConflicts.openGl()) {
+			return; // another mod draws instead of OpenGL (VulkanMod): no GL texture to tune
+		}
 		if (!flint$hooked) {
 			flint$hooked = true;
 			com.flintclient.client.FlintLog.LOGGER.info("Flint Visual Polish: terrain hook on");

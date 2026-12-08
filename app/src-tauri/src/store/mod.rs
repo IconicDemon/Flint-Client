@@ -1318,8 +1318,8 @@ pub async fn store_inventory(state: State<'_, AppState>, uuid: String, interacti
 #[tauri::command]
 pub async fn store_sign_in(app: AppHandle, state: State<'_, AppState>, uuid: String) -> CmdResult<StoreView> {
     let (uuid, account) = flint_account(&state, &uuid)?;
-    if account.qa {
-        return Err("The test identity has no Minecraft account, so it can't sign in to the Flint Store.".into());
+    if let Some(refusal) = crate::auth::offline_refusal(&account, "sign in to the Flint Store") {
+        return Err(refusal);
     }
     let access_token = crate::auth::minecraft_token_explicit(&app, &state, &account.uuid).await?;
     // A renewal may have brought a new name; Mojang's check is by the current one.

@@ -80,3 +80,14 @@ export function customJavaWarnings(major: number | null | undefined, versions: V
   if (old.length) out.push(t("settings.java.custom.madeFor", { versions: andList(old.map((w) => w.label)), madeFor: old[0].madeFor!, major }));
   return out;
 }
+
+/**
+ * The Java a new profile of `version` with `loader` runs on, from the launcher's plan (the same rules a launch uses):
+ * Flint's Java for a Fabric profile with the in-game menu on (Java 21 for 1.8.9), the version's own Java otherwise.
+ * `fallback` (the version list's Java) until the plan has come.
+ */
+export function newProfileJava(overview: Pick<JavaOverview, "versions" | "inGameMenu"> | null, version: string, loader: string, fallback: number): number {
+  const plan = overview?.versions.find((v) => v.version === version);
+  if (!plan) return fallback;
+  return (loader === "fabric" && overview!.inGameMenu ? plan.withMenu : plan.withoutMenu).major;
+}

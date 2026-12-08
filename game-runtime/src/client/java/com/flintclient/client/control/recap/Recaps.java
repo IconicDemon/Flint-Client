@@ -106,7 +106,8 @@ public final class Recaps {
 	public static @Nullable String recordingNote() {
 		ClipService e = engine();
 		if (e == null) {
-			return "Recording isn't on this Minecraft version yet";
+			String other = com.flintclient.client.ModConflicts.handledBy(com.flintclient.client.ModConflicts.RECAP);
+			return other != null ? other : "Recording isn't on this Minecraft version yet";
 		}
 		ClipStatus s = e.status();
 		return switch (s.state()) {

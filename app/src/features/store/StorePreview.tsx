@@ -2,6 +2,8 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { IdleAnimation, SkinViewer, type PlayerObject } from "skinview3d";
 import { Box3, Group, type Euler, type Object3D, type Vector3 } from "three";
 import { poseAt, type BedrockAnimation } from "../../lib/bedrockAnimation";
+import { EmotePose, emoteWeight, PARTS, previewSeconds, restPose, STRIDE, type EmoteClip } from "../../lib/emotePose";
+import { EmoteRig } from "../../lib/emoteRig";
 import { footprint, petSeat, type Box, type Seat } from "../../lib/petSeat";
 import { buildFree, buildModel, frameDurations, modelTexture, partFor, showFrame, type BuiltModel } from "../../lib/bedrockModel";
 import type { ShownCape } from "../../lib/capeSource";
@@ -140,7 +142,12 @@ type Props = {
   initialZoom?: number;
   /** Turns the character to face this way whenever it changes (the wardrobe: the back for capes and wings). */
   facing?: "back" | "front";
+  /** An emote played on the player, looped while it is shown (a one-shot replays after a short rest); null: none. */
+  emote?: EmoteClip | null;
 };
+
+/** The emote the stage plays: its clip and how far into its loop the preview's clock is (ms, counted only while playing). */
+type EmoteState = { clip: EmoteClip | null; clockMs: number; playing: boolean };
 
 /**
  * The player in 3D wearing `cape`, drawn by the launcher's cape driver (lib/capeTexture.ts): a static texture as is, an
@@ -149,7 +156,7 @@ type Props = {
  * pose rests when the window is behind another or nobody has used it for a minute. Its few controls (turn, front and
  * back, pause) show while the pointer or keyboard focus is on it.
  */
-export const StorePreview = memo(function StorePreview({ skin, model, cape, motion, label, tag, models = NO_MODELS, zoomable = false, initialView = "back", initialZoom = ZOOM.initial, facing }: Props) {
+export const StorePreview = memo(function StorePreview({ skin, model, cape, motion, label, tag, models = NO_MODELS, zoomable = false, initialView = "back", initialZoom = ZOOM.initial, facing, emote = null }: Props) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
@@ -158,6 +165,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   const floaters = useRef<Floater[]>([]);
   /** The player's offset from the stage's turning axis, so it and its pet turn around their middle (0 without one). */
   const pairShift = useRef(0);
+  const emoteState = useRef<EmoteState>({ clip: null, clockMs: 0, playing: true });
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<"back" | "front">(initialView);
   const [zoom, setZoom] = useState(zoomable ? 1 : initialZoom);
@@ -233,6 +241,12 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     let dragging = false;
     let inStep = false;
     let tween: { from: number; to: number; start: number } | null = null;
+    /** Whether the stage is on screen (scrolled out of view, an emote stops drawing). */
+    let inView = true;
+    // The emote's pose, worked out each frame in these (nothing allocated per frame).
+    const pose = new EmotePose();
+    const parts = new Float64Array(PARTS * STRIDE);
+    const rig = new EmoteRig(player);
     const wanted = (now: number) => motionWanted({ enabled: true, visible, focused, now, inputAt });
 
     const step = (now: number, dt: number): Next => {
@@ -242,7 +256,20 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         if (p >= 1) tween = null;
       }
       const want = wanted(now);
-      const idle = viewer.animation;
+      const em = emoteState.current;
+      // An emote drives the whole body (the idle sway rests under it); it plays on its own clock while shown and playing.
+      const idle = em.clip ? null : viewer.animation;
+      const emoting = !!em.clip && em.playing && visible && inView;
+      if (em.clip) {
+        if (emoting) em.clockMs += dt * 1000;
+        const s = previewSeconds(em.clip, em.clockMs);
+        restPose(parts);
+        if (s >= 0) {
+          pose.sample(em.clip, s);
+          pose.apply(parts, emoteWeight(em.clip, s));
+        }
+        rig.pose(parts);
+      } else if (rig.posing) rig.rest();
       if (idle) {
         amp = approach(amp, want ? 1 : 0, dt, SETTLE_S);
         if (amp > 0) idle.update(player, dt);
@@ -261,7 +288,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       // The cape on the wall clock's frame for this very render (no upload: its strips are textures already).
       driver.prepare();
       viewer.render();
-      if (tween || dragging) return 0;
+      if (tween || dragging || emoting) return 0;
       // Ambient motion at the display's own rate (every frame, time-based), resting after a minute without input.
       return idle && (want || amp > 0) ? 0 : null;
     };
@@ -308,6 +335,14 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       viewer.render();
     });
     resize.observe(el);
+    const seen =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            inView = entry.isIntersecting;
+            if (inView) loop.request();
+          });
+    seen?.observe(el);
     viewer.controls.addEventListener("change", onChange);
     viewer.controls.addEventListener("start", onDragStart);
     viewer.controls.addEventListener("end", onDragEnd);
@@ -353,6 +388,8 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
       resize.disconnect();
+      seen?.disconnect();
+      rig.rest();
       // Give the WebGL context back at once: WebKit allows only a few, and Home's character keeps one.
       viewer.renderer.forceContextLoss();
       viewer.dispose();
@@ -382,6 +419,17 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       stale = true;
     };
   }, [skin, model, failed]);
+
+  // The emote: from its beginning whenever another one is shown; held where it is by the stage's pause button.
+  useEffect(() => {
+    const em = emoteState.current;
+    if (em.clip !== emote) {
+      em.clip = emote;
+      em.clockMs = 0;
+    }
+    em.playing = playing;
+    stage.current.wake();
+  }, [emote, playing, failed]);
 
   // The driver leaves the texture alone while the cape is the same one.
   useEffect(() => stage.current.driver?.show(cape), [cape, failed]);
@@ -493,7 +541,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     stage.current.wake();
   }, [motion, failed]);
 
-  const animated = (cape.source === "flint" && !!cape.animation) || models.some((m) => m.frames > 1);
+  const animated = (cape.source === "flint" && !!cape.animation) || models.some((m) => m.frames > 1) || !!emote;
   if (failed)
     return (
       <div className="store-stage-fallback">

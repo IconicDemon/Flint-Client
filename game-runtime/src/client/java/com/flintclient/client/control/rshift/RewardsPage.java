@@ -7,7 +7,6 @@ import com.flintclient.client.control.rshift.MenuStyle.Label;
 import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.control.store.RewardsClient;
 import com.flintclient.client.platform.Clock;
-import com.flintclient.client.platform.MenuHost;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.MeritIcon;
 import com.flintclient.client.render.Palette;
@@ -26,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  * <li>the streak (a flame tile, "3-DAY STREAK", the best streak under it) and what today holds, on the right;</li>
  * <li>the week as seven Store-style tiles: "DAY N", the day's Merit and its "+N" in the Store's price pill. Claimed days carry
  * an accent tick, today's tile is lifted with the accent ring and a TODAY tab on its top edge, the days to come are quiet, and
- * day 7 (the weekly bonus) is wider, in gold, with a crown, a small pile of Merits and a BONUS tab;</li>
+ * day 7 (the weekly bonus) is wider, in gold, with a crown and a BONUS tab. Nothing on the page breathes, bobs or flickers;</li>
  * <li>a track under the tiles that fills to the last claimed day;</li>
  * <li>the Store button and one big accent Claim button ("CLAIM +25"), which once claimed is a quiet block counting down to
  * the next reward (filling as the day passes), or says why a claim was refused.</li>
@@ -34,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  * Without rewards to show, the tiles are ghosts (shimmering while loading) and the row says why.
  *
  * <p>The claim moment (none of it with reduced motion): Flint's chime, today's tile pops and its tick stamps in, "+N" rises
- * from the button, a few Merits fly into the balance and the balance counts up (600 ms). The tiles rise in one after another
+ * from the button and the balance counts up (600 ms). The tiles rise in one after another
  * on opening. Every colour comes from the menu's theme (Ice Cream included); sizes scale with the window as the Store's do,
  * so it is whole from 854 × 480 to 4K, in either font.
  */
@@ -62,9 +61,6 @@ final class RewardsPage extends Node {
 	private static final int GOLD_DEEP = 0xFFA87510;
 	private static final int WARN = 0xFFD9BD5C;
 	private static final long POP_MILLIS = 520;
-	private static final long FLIGHT_MILLIS = 560;
-	private static final long FLIGHT_STAGGER = 45;
-	private static final int SPARKS = 6;
 	private static final long RISE_MILLIS = 900;
 	private static final long ENTER_MILLIS = 380;
 	private static final long ENTER_STAGGER = 40;
@@ -357,8 +353,7 @@ final class RewardsPage extends Node {
 			MenuStyle.box(c, left, topCY - th / 2, th, th, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
 			MenuStyle.ring(c, left, topCY - th / 2, th, th, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.ACCENT, 0.45F));
 		}
-		float flick = lit && !Kit.reduced() ? 1 + 0.05F * (float) Math.sin((Clock.millis() - openedAt) / 260.0) : 1;
-		Glyph.FIRE.draw(c, left + th / 2, topCY, th * 0.5F * flick, lit ? MenuStyle.ACCENT : MenuStyle.NEUTRAL);
+		Glyph.FIRE.draw(c, left + th / 2, topCY, th * 0.5F, lit ? MenuStyle.ACCENT : MenuStyle.NEUTRAL);
 		float sx = left + th + u(18);
 		float half = (right - left) / 2;
 		float rowA = topCY - th * 0.22F;
@@ -375,15 +370,13 @@ final class RewardsPage extends Node {
 		Glyph.TROPHY.draw(c, sx + gs / 2, rowB, gs, gold());
 		MenuStyle.fitted(c, best, sx + gs + d(8), rowB, muted(), room - gs - d(8));
 
-		// Today's news, right-aligned: the reward waiting (a pulsing dot), or what tomorrow brings.
+		// Today's news, right-aligned: the reward waiting (an accent dot), or what tomorrow brings.
 		float maxW = half - u(20);
 		float sw = Math.min(maxW, status.width(c));
 		float nw = Math.min(maxW, statusNote.width(c));
 		float dot = d(7);
 		if (can) {
-			float pulse = Kit.reduced() ? 1 : 0.6F + 0.4F * (float) Math.sin((Clock.millis() - openedAt) / 400.0);
 			float dx = right - sw - d(14) - dot / 2;
-			MenuStyle.box(c, dx - dot * 1.2F, rowA - dot * 1.2F, dot * 2.4F, dot * 2.4F, dot * 1.2F, Palette.withAlpha(MenuStyle.ACCENT, 0.22F * pulse));
 			MenuStyle.box(c, dx - dot / 2, rowA - dot / 2, dot, dot, dot / 2, MenuStyle.ACCENT);
 		} else {
 			Glyph.CHECK.draw(c, right - sw - d(14) - dot / 2, rowA, line * 0.8F, MenuStyle.SUCCESS_TEXT);
@@ -507,8 +500,8 @@ final class RewardsPage extends Node {
 		float ready = current && open ? lit : 0;
 		long millis = Clock.millis();
 		float rad = MenuStyle.radius();
-		// Lifted while its reward waits; popping as it is claimed.
-		float lift = ready * u(6);
+		// Lifted a little while its reward waits; popping gently as it is claimed.
+		float lift = ready * u(4);
 		float pop = 0;
 		if (momentAt >= 0 && day.day() == momentDay && !Kit.reduced()) {
 			float t = Math.clamp((millis - momentAt) / (float) POP_MILLIS, 0, 1);
@@ -518,18 +511,10 @@ final class RewardsPage extends Node {
 		float cx = tx + tw / 2;
 		boolean zoomed = pop > 0.001F;
 		if (zoomed) {
-			c.pushZoom(1 + 0.07F * pop, c.px(cx), c.px(ty + tileH / 2));
+			c.pushZoom(1 + 0.04F * pop, c.px(cx), c.px(ty + tileH / 2));
 		}
 		try {
-			if (ready > 0.01F) {
-				// A soft accent light around today's tile.
-				for (int k = 1; k <= 4; k++) {
-					float g = u(3) * k;
-					MenuStyle.box(c, tx - g, ty - g, tw + 2 * g, tileH + 2 * g, rad + g, Palette.withAlpha(MenuStyle.ACCENT, 0.05F * ready));
-				}
-			} else {
-				WardrobePage.softShadow(c, tx, ty, tw, tileH, rad);
-			}
+			WardrobePage.softShadow(c, tx, ty, tw, tileH, rad);
 			MenuStyle.block(c, tx, ty, tw, tileH, rad, 0, 0);
 			if (bonusDay) {
 				int x0 = c.px(tx);
@@ -589,18 +574,14 @@ final class RewardsPage extends Node {
 			float crown = bonusDay ? Math.min(room * 0.24F, u(28)) : 0;
 			float star = Math.max(d(10), Math.min(Math.min(tileW - 2 * pad, room - crown), u(96)));
 			float sy = spaceTop + crown + (room - crown) / 2;
-			float bob = ready > 0.5F && !Kit.reduced() ? (float) Math.sin((millis - openedAt) / 600.0) * u(3) : 0;
-			int tint = claimedDay || ready > 0.5F ? 0xFFFFFFFF : current ? 0xCCFFFFFF : bonusDay ? 0xB3FFFFFF : 0x66FFFFFF;
+			// Claimed and today's Merits whole; the days to come quieter (as a locked item in the Store).
+			int tint = claimedDay || ready > 0.5F ? 0xFFFFFFFF : current ? 0xCCFFFFFF : bonusDay ? 0xA6FFFFFF : 0x73FFFFFF;
 			int size = MeritIcon.crispSize(Math.max(4, c.px(star)));
 			float drawn = size / (float) Math.max(1, c.scale());
 			if (bonusDay) {
-				int small = MeritIcon.crispSize(Math.max(4, c.px(star * 0.62F)));
-				int side = Palette.withAlpha(tint, ((tint >>> 24) / 255F) * 0.7F);
-				MeritIcon.draw(c, c.px(cx - drawn * 0.55F), c.px(sy + bob + drawn * 0.14F), small, side);
-				MeritIcon.draw(c, c.px(cx + drawn * 0.55F), c.px(sy + bob + drawn * 0.14F), small, side);
-				Glyph.CROWN.draw(c, cx, sy + bob - drawn / 2 - crown * 0.45F, crown, Palette.withAlpha(gold(), claimedDay || ready > 0.5F ? 1 : 0.85F));
+				Glyph.CROWN.draw(c, cx, sy - drawn / 2 - crown * 0.45F, crown, Palette.withAlpha(gold(), claimedDay || ready > 0.5F ? 1 : 0.85F));
 			}
-			MeritIcon.draw(c, c.px(cx), c.px(sy + bob), size, tint);
+			MeritIcon.draw(c, c.px(cx), c.px(sy), size, tint);
 
 			// The tab on the top edge: TODAY (the accent), else BONUS on day 7.
 			Label tab = ready > 0.5F ? today : bonusDay && !claimedDay ? bonus : null;
@@ -845,11 +826,7 @@ final class RewardsPage extends Node {
 		momentAt = Clock.millis();
 		momentDay = rewards.claimedDay();
 		plus.set("+" + rewards.claimedReward());
-		try {
-			MenuHost.playClaimSound();
-		} catch (RuntimeException | LinkageError ignored) {
-			// No sound on this game: the moment is still shown.
-		}
+		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
 	}
 
 	/** How lit the balance is while it counts up (0 to 1 and back). */
@@ -861,14 +838,14 @@ final class RewardsPage extends Node {
 		return t <= 0 || t >= 1 ? 0 : (float) Math.sin(Math.PI * t);
 	}
 
-	/** The Merits flying from today's tile into the balance, and "+N" rising from the button. */
+	/** "+N" rising from the button as the balance counts up. */
 	@Override
 	protected void paintOver(Canvas c) {
 		if (momentAt < 0) {
 			return;
 		}
 		long since = Clock.millis() - momentAt;
-		if (since > Math.max(RISE_MILLIS, FLIGHT_MILLIS + SPARKS * FLIGHT_STAGGER + DailyRewards.COUNT_MILLIS + 300)) {
+		if (since > Math.max(RISE_MILLIS, POP_MILLIS + DailyRewards.COUNT_MILLIS + 300)) {
 			momentAt = -1;
 			return;
 		}
@@ -884,41 +861,18 @@ final class RewardsPage extends Node {
 			float pxc = claim.x() + claim.width() / 2;
 			float before = c.opacity();
 			c.setOpacity(before * a);
-			c.pushZoom(1.25F, c.px(pxc), c.px(py));
 			try {
 				MenuStyle.centered(c, plus, pxc, py, accentText(), claim.width());
 			} finally {
-				c.popOffset();
 				c.setOpacity(before);
 			}
-		}
-		int idx = Math.clamp(momentDay - Math.max(1, shownFirstDay), 0, DAYS - 1);
-		float sx = tileX(idx) + tileWidth(idx) / 2;
-		float sy = tileY + tileH / 2;
-		float ex = chipIconX;
-		float ey = chipCY;
-		for (int i = 0; i < SPARKS; i++) {
-			float t = (since - i * FLIGHT_STAGGER) / (float) FLIGHT_MILLIS;
-			if (t <= 0 || t >= 1) {
-				continue;
-			}
-			float e = t < 0.5F ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2;
-			float spread = u(40 + 22 * (i % 3)) * (i % 2 == 0 ? 1 : -1);
-			float cx1 = (sx + ex) / 2 + spread;
-			float cy1 = Math.min(sy, ey) - u(30 + 10 * (i % 2));
-			float v = 1 - e;
-			float px = v * v * sx + 2 * v * e * cx1 + e * e * ex;
-			float py = v * v * sy + 2 * v * e * cy1 + e * e * ey;
-			float size = u(22) * (1 - 0.35F * e);
-			float alpha = Math.min(1, t * 6) * (t > 0.85F ? (1 - t) / 0.15F : 1);
-			MeritIcon.drawMoving(c, c.px(px), c.px(py), Math.max(2, c.px(size)), Palette.withAlpha(0xFFFFFFFF, alpha));
 		}
 	}
 
 	// ---------- the buttons ----------
 
 	/**
-	 * Claim, the page's big accent button (the Store's primary: the accent, dark ink, its halo breathing, lighter under the
+	 * Claim, the page's big accent button (the Store's primary: the accent, dark ink, a still halo, lighter under the
 	 * pointer, a pixel lower while held): "CLAIM" with the Merit and "+N". Once claimed it is a quiet block counting down to
 	 * the next reward, filling as the day passes, or saying why the claim was refused. The two cross-fade.
 	 */
@@ -979,8 +933,8 @@ final class RewardsPage extends Node {
 				float before = c.opacity();
 				if (lit > 0.01F) {
 					c.setOpacity(before * lit);
-					float breathe = busy || Kit.reduced() ? 0 : 0.5F + 0.5F * (float) Math.sin((Clock.millis() - openedAt) / 520.0);
-					MenuStyle.halo(c, x, y, w, h, rad, Math.max(hover, 0.35F + 0.4F * breathe), Palette.withAlpha(MenuStyle.ACCENT, 0.30F));
+					// A still halo, brighter under the pointer (no breathing: the page stays calm).
+					MenuStyle.halo(c, x, y, w, h, rad, busy ? 0.3F : 0.45F + 0.55F * hover, Palette.withAlpha(MenuStyle.ACCENT, 0.26F));
 					int fill = Palette.lerp(MenuStyle.ACCENT, MenuStyle.ACCENT_HOVER, busy ? 0 : hover);
 					fill = Palette.lerp(fill, MenuStyle.ACCENT_PRESS, press);
 					MenuStyle.box(c, x, y, w, h, rad, busy ? Palette.withAlpha(fill, 0.75F) : fill);

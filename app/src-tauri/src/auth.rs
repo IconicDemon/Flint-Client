@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -15,6 +14,9 @@ pub const MICROSOFT_CLIENT_ID: &str = "e880af11-5316-40ad-a428-c15069a390f5";
 const MICROSOFT_SCOPE: &str = "XboxLive.signin offline_access";
 const AUTHORIZE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
 const TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+/// Microsoft's device code sign-in ("Sign in with a code"): the player enters a short code at microsoft.com/link on any
+/// device. Flint's app registration allows it (checked against the live endpoint: a poll answers authorization_pending).
+const DEVICE_CODE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -30,6 +32,74 @@ pub struct StoredAccount {
     pub added_at: u64,
     #[serde(default)]
     pub qa: bool,
+    /// An offline account: a name the player chose, added from Settings → Accounts once a Microsoft account is signed in.
+    /// It plays singleplayer, LAN and servers that let offline players in, with the default skin and no token.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offline: bool,
+}
+
+impl StoredAccount {
+    /// No Microsoft sign-in behind it (an offline account, or the QA identity): it launches with no token, and Flint's
+    /// online features (Store, Friends, skins, Flint AI) are closed to it.
+    pub fn is_offline(&self) -> bool {
+        self.qa || self.offline
+    }
+}
+
+/// Why an account without a Microsoft sign-in can't do something (`what`, such as "use the Flint Store"); `None` for a
+/// Microsoft account.
+pub fn offline_refusal(account: &StoredAccount, what: &str) -> Option<String> {
+    if account.qa {
+        Some(format!("The test identity has no Minecraft account, so it can't {what}."))
+    } else if account.offline {
+        Some(format!("{} is an offline account. Switch to a Microsoft account to {what}.", account.username))
+    } else {
+        None
+    }
+}
+
+/// The UUID Minecraft itself gives an offline player of this name (a name-based UUID of "OfflinePlayer:<name>", as the
+/// game and offline-mode servers compute it), as 32 lowercase hex, so worlds and LAN games know the player again.
+pub fn offline_uuid(name: &str) -> String {
+    use md5::{Digest as _, Md5};
+    let mut bytes: [u8; 16] = Md5::digest(format!("OfflinePlayer:{name}").as_bytes()).into();
+    bytes[6] = (bytes[6] & 0x0f) | 0x30;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    hex::encode(bytes)
+}
+
+/// Minecraft's own rule for a player name: 3 to 16 letters, digits or underscores.
+#[cfg(test)]
+fn valid_offline_name(name: &str) -> bool {
+    offline_name_problem(name).is_none()
+}
+
+/// What's wrong with a name for an offline account, if anything: its length first, then its characters.
+pub fn offline_name_problem(name: &str) -> Option<&'static str> {
+    if !(3..=16).contains(&name.chars().count()) {
+        Some("A username must be 3 to 16 characters.")
+    } else if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        Some("A username may only contain letters, numbers and underscores.")
+    } else {
+        None
+    }
+}
+
+const OFFLINE_NEEDS_MICROSOFT: &str = "Offline accounts need a Microsoft account signed in to Flint. Add one in Settings → Accounts.";
+
+/// Whether Flint has a Microsoft account signed in (one that owns Minecraft), which offline accounts need, both to be
+/// made and to play. QA builds also count the test identity, so the flow can be tried without one.
+fn has_microsoft_account(state: &AppState, file: &AccountsFile) -> bool {
+    file.accounts.iter().any(|a| !a.offline && (!a.qa || state.qa))
+}
+
+/// Before an offline account plays (Play, Instant Swap, or a game switching to it): a Microsoft account must still be
+/// signed in to Flint. Microsoft accounts and the QA identity always pass.
+pub fn check_offline_play(state: &AppState, account: &StoredAccount) -> CmdResult<()> {
+    if account.offline && !has_microsoft_account(state, &load_accounts(state)) {
+        return Err(OFFLINE_NEEDS_MICROSOFT.into());
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -250,18 +320,30 @@ async fn handle_connection(mut stream: TcpStream, expected_state: &str) -> Optio
     Some(Callback::Code(code))
 }
 
+/// How waiting for the browser ended.
+enum Waited {
+    /// Microsoft's redirect brought the authorization code.
+    Code(String),
+    /// The player entered the code at microsoft.com/link: Microsoft's token.
+    Token(Value),
+}
+
 async fn wait_for_callback(
     v4: TcpListener,
     v6: Option<TcpListener>,
     expected_state: String,
     mut cancel: tokio::sync::oneshot::Receiver<()>,
-) -> CmdResult<String> {
-    let deadline = tokio::time::sleep(SIGN_IN_TIMEOUT);
+    timeout: Duration,
+    by_code: impl std::future::Future<Output = CmdResult<Value>>,
+) -> CmdResult<Waited> {
+    let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
+    tokio::pin!(by_code);
     loop {
         let accepted = tokio::select! {
             _ = &mut deadline => return Err("Sign-in timed out. Please try again.".into()),
             _ = &mut cancel => return Err("Sign-in was cancelled.".into()),
+            token = &mut by_code => return token.map(Waited::Token),
             result = v4.accept() => result,
             result = async {
                 match &v6 {
@@ -272,7 +354,7 @@ async fn wait_for_callback(
         };
         let Ok((stream, _)) = accepted else { continue };
         match handle_connection(stream, &expected_state).await {
-            Some(Callback::Code(code)) => return Ok(code),
+            Some(Callback::Code(code)) => return Ok(Waited::Code(code)),
             Some(Callback::Denied(message)) => return Err(message),
             None => continue,
         }
@@ -427,6 +509,7 @@ async fn minecraft_session(
                 .map(|v| if v.eq_ignore_ascii_case("slim") { "slim" } else { "classic" }.to_owned()),
             added_at: now_secs(),
             qa: false,
+            offline: false,
         },
         access_token,
         expires_in,
@@ -468,19 +551,43 @@ fn remember(state: &AppState, session: &MinecraftSession, activate: bool) -> Cmd
 
 #[tauri::command]
 pub async fn auth_sign_in(app: AppHandle, state: State<'_, AppState>) -> CmdResult<StoredAccount> {
-    sign_in(&app, &state, true).await
+    let result = sign_in(&app, &state, true).await;
+    if result.is_err() {
+        // The waiting card closes (success ends with "done").
+        emit_stage(&app, "failed");
+    }
+    result
 }
 
 /// Flint's Microsoft sign-in in the browser, from the app's Add account: Flint opens the page itself. `activate`: the new
 /// account becomes Flint's active one.
 pub async fn sign_in(app: &AppHandle, state: &AppState, activate: bool) -> CmdResult<StoredAccount> {
-    let pending = begin_sign_in(state).await?;
-    emit_stage(app, "browser");
-    if let Err(e) = app.opener().open_url(pending.url.as_str(), None::<&str>) {
-        drop(pending);
-        clear_ended_sign_in(state);
-        return Err(format!("Could not open your browser: {e}"));
+    let mut pending = begin_sign_in(state).await?;
+    let _ = app.emit("auth-status", json!({ "stage": "browser", "url": pending.url }));
+    // The code comes with the page: a player whose browser doesn't come up (or who'd rather use a phone) is never stuck.
+    // No code (Microsoft unreachable for it) leaves the browser sign-in alone.
+    let (opened, device) = tokio::join!(crate::browser::open_checked(app, &pending.url), request_device_code(state));
+    pending.device = match device {
+        Ok(device) => Some(device),
+        Err(e) => {
+            eprintln!("[flint] no sign-in code this time: {e}");
+            None
+        }
+    };
+    let status = |opened: Option<bool>| {
+        let device = pending.device.as_ref();
+        json!({
+            "stage": "browser",
+            "url": pending.url,
+            "opened": opened,
+            "code": device.map(|d| d.user_code.as_str()),
+            "codeUrl": device.map(|d| d.link.as_str()),
+        })
+    };
+    if let Err(e) = &opened {
+        eprintln!("[flint] sign-in page not opened: {e}");
     }
+    let _ = app.emit("auth-status", status(Some(opened.is_ok())));
     finish_sign_in(app, state, pending, activate).await
 }
 
@@ -497,6 +604,9 @@ pub struct PendingSignIn {
     verifier: String,
     expected_state: String,
     cancel: tokio::sync::oneshot::Receiver<()>,
+    /// Microsoft's device code for this attempt, when Flint shows "Sign in with a code" beside the browser (Flint's own
+    /// Add account); whichever finishes first signs in.
+    device: Option<DeviceCode>,
 }
 
 /// Starts a sign-in: the loopback listener, the PKCE pair and Microsoft's page for them. A sign-in already waiting is
@@ -524,11 +634,17 @@ pub async fn begin_sign_in(state: &AppState) -> CmdResult<PendingSignIn> {
         .append_pair("state", &expected_state)
         .append_pair("prompt", "select_account");
 
-    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    if let Some(previous) = state.sign_in_cancel.lock().unwrap().replace(cancel_tx) {
+    let cancel_rx = waiting_sign_in(state);
+    Ok(PendingSignIn { url: authorize.into(), v4, v6, redirect_uri, verifier, expected_state, cancel: cancel_rx, device: None })
+}
+
+/// Registers a waiting sign-in (one at a time: one already waiting is cancelled) and returns what it listens on.
+fn waiting_sign_in(state: &AppState) -> tokio::sync::oneshot::Receiver<()> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Some(previous) = state.sign_in_cancel.lock().unwrap().replace(tx) {
         let _ = previous.send(());
     }
-    Ok(PendingSignIn { url: authorize.into(), v4, v6, redirect_uri, verifier, expected_state, cancel: cancel_rx })
+    rx
 }
 
 /// Forgets the waiting sign-in's cancel handle once that sign-in has ended (its receiver is gone). A newer sign-in that
@@ -541,32 +657,48 @@ fn clear_ended_sign_in(state: &AppState) {
     }
 }
 
-/// Waits for Microsoft's redirect (up to five minutes), then exchanges the code and signs in to Minecraft.
+/// Waits for Microsoft's redirect (up to five minutes) or, when the attempt shows a code, for whichever of the two comes
+/// first (up to the code's lifetime), then signs in to Minecraft.
 pub async fn finish_sign_in(app: &AppHandle, state: &AppState, pending: PendingSignIn, activate: bool) -> CmdResult<StoredAccount> {
-    let PendingSignIn { v4, v6, redirect_uri, verifier, expected_state, cancel, .. } = pending;
-    let code = wait_for_callback(v4, v6, expected_state, cancel).await;
+    let PendingSignIn { v4, v6, redirect_uri, verifier, expected_state, cancel, device, .. } = pending;
+    let timeout = device.as_ref().map_or(SIGN_IN_TIMEOUT, |d| d.lifetime.max(SIGN_IN_TIMEOUT));
+    let by_code = async {
+        match &device {
+            Some(device) => poll_device_code(state, device).await,
+            None => std::future::pending().await,
+        }
+    };
+    let waited = wait_for_callback(v4, v6, expected_state, cancel, timeout, by_code).await;
     clear_ended_sign_in(state);
-    let code = code?;
-
+    let waited = waited?;
     emit_stage(app, "exchange");
-    let token = token_request(
-        state,
-        &[
-            ("client_id", MICROSOFT_CLIENT_ID),
-            ("grant_type", "authorization_code"),
-            ("code", &code),
-            ("redirect_uri", &redirect_uri),
-            ("code_verifier", &verifier),
-            ("scope", MICROSOFT_SCOPE),
-        ],
-    )
-    .await?;
+    let token = match waited {
+        Waited::Token(token) => token,
+        Waited::Code(code) => {
+            token_request(
+                state,
+                &[
+                    ("client_id", MICROSOFT_CLIENT_ID),
+                    ("grant_type", "authorization_code"),
+                    ("code", &code),
+                    ("redirect_uri", &redirect_uri),
+                    ("code_verifier", &verifier),
+                    ("scope", MICROSOFT_SCOPE),
+                ],
+            )
+            .await?
+        }
+    };
     let microsoft_access = token["access_token"]
         .as_str()
         .ok_or("Microsoft returned no access token")?;
     let session = minecraft_session(app, state, microsoft_access).await?;
     if let Some(refresh) = token["refresh_token"].as_str() {
-        store_refresh_token(state, &session.account.uuid, refresh)?;
+        // A keychain that refuses the write (macOS denies an unsigned or re-signed app, a locked Linux keyring) doesn't
+        // undo a finished sign-in: the token is already kept in memory for this run, and the next save (a refresh) retries.
+        if let Err(error) = store_refresh_token(state, &session.account.uuid, refresh) {
+            eprintln!("[flint] sign-in kept for this run only: {error}");
+        }
     }
     let account = remember(state, &session, activate)?;
     emit_stage(app, "done");
@@ -581,6 +713,110 @@ pub fn auth_cancel(state: State<'_, AppState>) {
 pub fn cancel_sign_in(state: &AppState) {
     if let Some(cancel) = state.sign_in_cancel.lock().unwrap().take() {
         let _ = cancel.send(());
+    }
+}
+
+/// "Open again" on the waiting card. Only Microsoft's sign-in pages: the authorize page this sign-in made, or the code
+/// page.
+#[tauri::command]
+pub async fn auth_open_again(app: AppHandle, url: String) -> CmdResult<()> {
+    if !is_sign_in_page(&url) {
+        return Err("That isn't Microsoft's sign-in page.".into());
+    }
+    crate::browser::open_checked(&app, &url)
+        .await
+        .map_err(|_| "Your browser didn't open. Copy the link and paste it into your browser.".to_string())
+}
+
+fn is_sign_in_page(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else { return false };
+    let page = (parsed.scheme(), parsed.host_str().unwrap_or(""), parsed.path());
+    page == ("https", "login.microsoftonline.com", "/consumers/oauth2/v2.0/authorize")
+        || matches!(page, ("https", "www.microsoft.com" | "microsoft.com", "/link"))
+}
+
+/// One poll of the device code sign-in, from Microsoft's answer.
+#[derive(Debug, PartialEq)]
+enum DevicePoll {
+    Done(Value),
+    Wait,
+    SlowDown,
+    Failed(String),
+}
+
+fn device_poll(success: bool, body: Value) -> DevicePoll {
+    if success && body["access_token"].is_string() {
+        return DevicePoll::Done(body);
+    }
+    match body["error"].as_str() {
+        Some("authorization_pending") => DevicePoll::Wait,
+        Some("slow_down") => DevicePoll::SlowDown,
+        Some("authorization_declined") => DevicePoll::Failed("Sign-in was cancelled.".into()),
+        Some("expired_token") | Some("code_expired") => DevicePoll::Failed("The code expired. Please try again.".into()),
+        _ => {
+            let detail = body["error_description"].as_str().unwrap_or("no details").lines().next().unwrap_or("");
+            DevicePoll::Failed(format!("Microsoft sign-in failed: {detail}"))
+        }
+    }
+}
+
+/// A device code sign-in in progress: what the card shows and what Flint polls with.
+pub struct DeviceCode {
+    device_code: String,
+    user_code: String,
+    link: String,
+    interval: Duration,
+    lifetime: Duration,
+}
+
+async fn request_device_code(state: &AppState) -> CmdResult<DeviceCode> {
+    let response = state
+        .http
+        .post(DEVICE_CODE_URL)
+        .form(&[("client_id", MICROSOFT_CLIENT_ID), ("scope", MICROSOFT_SCOPE)])
+        .send()
+        .await
+        .map_err(|e| format!("Microsoft sign-in failed: {}", friendly_network(&e)))?;
+    device_code_from(&response_json(response, "Microsoft sign-in failed").await?)
+}
+
+fn device_code_from(body: &Value) -> CmdResult<DeviceCode> {
+    let text = |key: &str| body[key].as_str().filter(|v| !v.is_empty()).map(str::to_owned);
+    Ok(DeviceCode {
+        device_code: text("device_code").ok_or("Microsoft returned no sign-in code")?,
+        user_code: text("user_code").ok_or("Microsoft returned no sign-in code")?,
+        link: text("verification_uri").unwrap_or_else(|| "https://www.microsoft.com/link".into()),
+        interval: Duration::from_secs(body["interval"].as_u64().unwrap_or(5).clamp(1, 30)),
+        lifetime: Duration::from_secs(body["expires_in"].as_u64().unwrap_or(900).min(1800)),
+    })
+}
+
+/// Polls Microsoft until the player has entered the code on microsoft.com/link (Microsoft's token) or it can't be used
+/// any more (an error). Cancel and the overall deadline belong to [`wait_for_callback`].
+async fn poll_device_code(state: &AppState, device: &DeviceCode) -> CmdResult<Value> {
+    let mut interval = device.interval;
+    loop {
+        tokio::time::sleep(interval).await;
+        let response = state
+            .http
+            .post(TOKEN_URL)
+            .form(&[
+                ("client_id", MICROSOFT_CLIENT_ID),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ("device_code", device.device_code.as_str()),
+            ])
+            .send()
+            .await;
+        // A dropped connection while the player types the code is retried at the next poll.
+        let Ok(response) = response else { continue };
+        let success = response.status().is_success();
+        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        match device_poll(success, body) {
+            DevicePoll::Done(token) => return Ok(token),
+            DevicePoll::Wait => {}
+            DevicePoll::SlowDown => interval += Duration::from_secs(5),
+            DevicePoll::Failed(message) => return Err(message),
+        }
     }
 }
 
@@ -689,7 +925,7 @@ const SILENT_CREDENTIAL_STORE: bool = cfg!(windows);
 /// The account `renew_ahead` signs in again: the active one, unless it is the offline QA identity or its saved sign-in
 /// can't be read without asking the player.
 fn renew_ahead_for(silent_store: bool, active: Option<StoredAccount>) -> Option<String> {
-    active.filter(|account| silent_store && !account.qa).map(|account| account.uuid)
+    active.filter(|account| silent_store && !account.is_offline()).map(|account| account.uuid)
 }
 
 /// Signs the active account in again in the background when Flint opens, so the first Play of the session finds a fresh
@@ -800,6 +1036,7 @@ pub fn set_active(state: &AppState, uuid: &str) -> CmdResult<()> {
 /// account doesn't change here; the game says when it has switched.
 pub async fn game_session(app: &AppHandle, state: &AppState, uuid: &str) -> CmdResult<crate::gamelink::GameSession> {
     let account = linked_account(state, uuid)?;
+    check_offline_play(state, &account)?;
     if let Some(offline) = offline_session(&account) {
         return Ok(offline);
     }
@@ -819,7 +1056,7 @@ fn linked_account(state: &AppState, uuid: &str) -> CmdResult<StoredAccount> {
 
 /// A test identity's session: offline, with no token (as the QA identity launches).
 fn offline_session(account: &StoredAccount) -> Option<crate::gamelink::GameSession> {
-    account.qa.then(|| crate::gamelink::GameSession {
+    account.is_offline().then(|| crate::gamelink::GameSession {
         uuid: account.uuid.clone(),
         username: account.username.clone(),
         access_token: "0".into(),
@@ -845,7 +1082,7 @@ fn sign_in_trouble(error: &str) -> &'static str {
 /// offline QA identity. No network request is made while a token from this run is still valid.
 #[tauri::command]
 pub async fn auth_status(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Value> {
-    let Some(account) = active_account(&state).filter(|a| !a.qa) else { return Ok(json!({ "state": "none" })) };
+    let Some(account) = active_account(&state).filter(|a| !a.is_offline()) else { return Ok(json!({ "state": "none" })) };
     let health = match minecraft_token_quiet(&app, &state, &account.uuid).await {
         Ok(_) => "ok",
         Err(error) => sign_in_trouble(&error),
@@ -866,7 +1103,7 @@ pub async fn accounts_refresh(
         .find(|a| a.uuid == uuid)
         .cloned()
         .ok_or("That account isn't signed in.")?;
-    if existing.qa {
+    if existing.is_offline() {
         return Ok(existing);
     }
     // An explicit refresh always renews, but still queues behind any refresh already in flight.
@@ -900,7 +1137,7 @@ pub fn remove_account(state: &AppState, uuid: &str) -> CmdResult<bool> {
     let Some(account) = file.accounts.iter().find(|a| a.uuid == uuid).cloned() else {
         return Ok(false);
     };
-    if !account.qa {
+    if !account.is_offline() {
         state
             .credentials
             .delete(&state.keyring_service, &credential_account(&uuid))
@@ -936,6 +1173,7 @@ pub fn auth_qa_account(state: State<'_, AppState>) -> CmdResult<StoredAccount> {
         skin_model: Some("classic".into()),
         added_at: now_secs(),
         qa: true,
+        offline: false,
     };
     let mut file = load_accounts(&state);
     file.accounts.retain(|a| a.uuid != account.uuid);
@@ -943,6 +1181,116 @@ pub fn auth_qa_account(state: State<'_, AppState>) -> CmdResult<StoredAccount> {
     file.active = Some(account.uuid.clone());
     save_accounts(&state, &file)?;
     Ok(account)
+}
+
+/// Settings → Accounts → Add offline account: an account with a name the player picks and no Microsoft sign-in, made
+/// Flint's active one. Only once a Microsoft account (one that owns Minecraft) is signed in to Flint; QA builds also
+/// accept the test identity, so the flow can be tried without one.
+#[tauri::command]
+pub fn accounts_add_offline(state: State<'_, AppState>, username: String) -> CmdResult<StoredAccount> {
+    add_offline(&state, &username)
+}
+
+pub fn add_offline(state: &AppState, username: &str) -> CmdResult<StoredAccount> {
+    let username = username.trim();
+    let mut file = load_accounts(state);
+    if !has_microsoft_account(state, &file) {
+        return Err("Add a Microsoft account before creating offline accounts.".into());
+    }
+    if let Some(problem) = offline_name_problem(username) {
+        return Err(problem.into());
+    }
+    // One account per name, whatever its kind: an offline twin of a Microsoft account would be told apart by nothing.
+    if file.accounts.iter().any(|a| a.username.eq_ignore_ascii_case(username)) {
+        return Err(format!("You already have an account called {username}."));
+    }
+    let account = StoredAccount {
+        uuid: offline_uuid(username),
+        username: username.to_owned(),
+        skin_url: None,
+        skin_model: Some("classic".into()),
+        added_at: now_secs(),
+        qa: false,
+        offline: true,
+    };
+    file.accounts.push(account.clone());
+    file.active = Some(account.uuid.clone());
+    save_accounts(state, &file)?;
+    Ok(account)
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+
+    #[test]
+    fn offline_uuids_match_the_game() {
+        // The UUIDs Minecraft and offline-mode servers give these names.
+        assert_eq!(offline_uuid("Notch"), "b50ad385829d3141a2167e7d7539ba7f");
+        assert_eq!(offline_uuid("jeb_"), offline_uuid("jeb_"));
+        assert_ne!(offline_uuid("jeb_"), offline_uuid("Jeb_"), "names are case-sensitive, as in the game");
+    }
+
+    #[test]
+    fn offline_names_follow_minecraft_rules() {
+        for good in ["Steve", "abc", "Player_123", "ABCDEFGHIJKLMNOP"] {
+            assert!(valid_offline_name(good), "{good}");
+        }
+        for bad in ["", "ab", "ABCDEFGHIJKLMNOPQ", "has space", "dash-name", "émile", "a.b"] {
+            assert!(!valid_offline_name(bad), "{bad}");
+        }
+        // Length is reported before characters, as two separate problems.
+        assert!(offline_name_problem("ab").unwrap().contains("3 to 16"));
+        assert!(offline_name_problem("a-b").unwrap().contains("letters"));
+        assert!(offline_name_problem("émile").unwrap().contains("letters"), "five characters, but not ASCII");
+    }
+
+    #[test]
+    fn offline_accounts_need_a_microsoft_account_first() {
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        let refused = add_offline(&state, "Steve").err().expect("refused without a Microsoft account");
+        assert!(refused.contains("Microsoft account"), "{refused}");
+
+        let mut file = load_accounts(&state);
+        file.accounts.push(StoredAccount { uuid: "aaaa".into(), username: "RealPlayer".into(), ..Default::default() });
+        file.active = Some("aaaa".into());
+        save_accounts(&state, &file).unwrap();
+
+        let added = add_offline(&state, "  Steve ").unwrap();
+        assert_eq!(added.username, "Steve");
+        assert!(added.offline && added.is_offline() && !added.qa);
+        assert_eq!(added.uuid, offline_uuid("Steve"));
+        assert_eq!(active_account(&state).unwrap().uuid, added.uuid, "the new offline account becomes the active one");
+        assert!(add_offline(&state, "steve").err().expect("a second Steve is refused").contains("already"));
+        assert!(add_offline(&state, "realplayer").err().expect("a Microsoft account's name is refused").contains("already"));
+        assert!(add_offline(&state, "no").is_err());
+        assert!(check_offline_play(&state, &added).is_ok(), "plays while a Microsoft account is signed in");
+        assert!(offline_refusal(&added, "use the Flint Store").unwrap().contains("offline account"));
+
+        // Without a Microsoft account left, the offline account stays listed but can't play.
+        let mut file = load_accounts(&state);
+        file.accounts.retain(|a| a.uuid != "aaaa");
+        save_accounts(&state, &file).unwrap();
+        assert!(check_offline_play(&state, &added).expect_err("no Microsoft account left").contains("Microsoft account"));
+        let real = StoredAccount { uuid: "bbbb".into(), username: "Other".into(), ..Default::default() };
+        assert!(check_offline_play(&state, &real).is_ok(), "only offline accounts are checked");
+        let mut file = load_accounts(&state);
+        file.accounts.push(real);
+        save_accounts(&state, &file).unwrap();
+
+        // Removing it touches no saved sign-in (it has none) and hands the active slot back.
+        assert!(remove_account(&state, &added.uuid).unwrap());
+        assert_eq!(active_account(&state).unwrap().uuid, "bbbb");
+    }
+
+    #[test]
+    fn the_offline_flag_is_only_written_when_set() {
+        let real = serde_json::to_value(StoredAccount { uuid: "u".into(), username: "P".into(), ..Default::default() }).unwrap();
+        assert!(real.get("offline").is_none(), "older Flint versions read the file unchanged");
+        let offline: StoredAccount = serde_json::from_value(json!({ "uuid": "u", "username": "P", "offline": true })).unwrap();
+        assert!(offline.is_offline());
+    }
 }
 
 #[cfg(test)]
@@ -1252,6 +1600,58 @@ mod tests {
         // A Microsoft account always goes through its real sign-in.
         assert!(offline_session(&linked_account(&qa, "m").unwrap()).is_none());
         assert!(linked_account(&qa, "nobody").is_err());
+    }
+
+    #[test]
+    fn device_code_polls_read_microsofts_answers() {
+        assert_eq!(device_poll(false, json!({ "error": "authorization_pending" })), DevicePoll::Wait);
+        assert_eq!(device_poll(false, json!({ "error": "slow_down" })), DevicePoll::SlowDown);
+        let token = json!({ "access_token": "a", "refresh_token": "r" });
+        assert_eq!(device_poll(true, token.clone()), DevicePoll::Done(token));
+        assert_eq!(device_poll(false, json!({ "error": "expired_token" })), DevicePoll::Failed("The code expired. Please try again.".into()));
+        assert_eq!(device_poll(false, json!({ "error": "authorization_declined" })), DevicePoll::Failed("Sign-in was cancelled.".into()));
+        let other = device_poll(false, json!({ "error": "invalid_client", "error_description": "AADSTS7000218: nope
+Trace ID: x" }));
+        assert_eq!(other, DevicePoll::Failed("Microsoft sign-in failed: AADSTS7000218: nope".into()));
+        // A 200 without a token is not a sign-in.
+        assert!(matches!(device_poll(true, json!({})), DevicePoll::Failed(_)));
+    }
+
+    #[test]
+    fn a_device_code_answer_becomes_what_the_card_shows() {
+        let device = device_code_from(&json!({
+            "device_code": "DC", "user_code": "ABCD1234", "verification_uri": "https://www.microsoft.com/link",
+            "expires_in": 900, "interval": 5,
+        }))
+        .unwrap();
+        assert_eq!((device.user_code.as_str(), device.link.as_str()), ("ABCD1234", "https://www.microsoft.com/link"));
+        assert_eq!((device.interval, device.lifetime), (Duration::from_secs(5), Duration::from_secs(900)));
+        assert!(device_code_from(&json!({ "user_code": "X" })).is_err());
+    }
+
+    #[test]
+    fn open_again_only_opens_microsofts_sign_in_pages() {
+        assert!(is_sign_in_page("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=x"));
+        assert!(is_sign_in_page("https://www.microsoft.com/link"));
+        assert!(!is_sign_in_page("http://www.microsoft.com/link"));
+        assert!(!is_sign_in_page("https://login.microsoftonline.com.evil.example/consumers/oauth2/v2.0/authorize"));
+        assert!(!is_sign_in_page("https://example.com/"));
+        assert!(!is_sign_in_page("file:///etc/passwd"));
+    }
+
+    #[tokio::test]
+    async fn a_code_entered_on_another_device_ends_the_wait() {
+        let v4 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (_tx, cancel) = tokio::sync::oneshot::channel();
+        let token = json!({ "access_token": "a" });
+        let waited = wait_for_callback(v4, None, "s".into(), cancel, Duration::from_secs(5), async { Ok(token.clone()) }).await;
+        assert!(matches!(waited, Ok(Waited::Token(t)) if t == token));
+        // Cancel still ends a wait whose code is pending.
+        let v4 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (tx, cancel) = tokio::sync::oneshot::channel();
+        tx.send(()).unwrap();
+        let waited = wait_for_callback(v4, None, "s".into(), cancel, Duration::from_secs(5), std::future::pending()).await;
+        assert_eq!(waited.err().as_deref(), Some("Sign-in was cancelled."));
     }
 
     #[tokio::test]

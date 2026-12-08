@@ -44,13 +44,14 @@ class ModuleRegistryTest {
 		assertEquals(ModuleId.ALL, ids);
 		// Recap only in a release built with it (FlintFeatures.RECAP; off in 1.0.5)
 		boolean recap = com.flintclient.client.FlintFeatures.RECAP;
-		assertEquals(recap ? 133 : 132, ModuleRegistry.size(), "the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves, Music Player, Streamer Mode, Visual Polish, 11 small HUD ones (Battery to Lyrics) and Recap");
+		assertEquals(recap ? 134 : 133, ModuleRegistry.size(), "the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves, Music Player, Streamer Mode, Visual Polish, 11 small HUD ones (Battery to Lyrics), Recap and Winter Music");
 		List<String> appended = new java.util.ArrayList<>(List.of("wavy_capes", "minimap", "world_map", "clumps", "no_chat_reports", "sound_physics",
 			"ambient_sounds", "health_indicators", "model_gap_fix", "falling_leaves", "music_player", "streamer_mode", "visual_polish", "battery",
 			"custom_text", "chunk_counter", "entity_counter", "weather_display", "block_above", "hud_shape", "analog_clock", "ender_chest", "player_head", "lyrics"));
 		if (recap) {
 			appended.add("flint_clips");
 		}
+		appended.add("winter_music");
 		assertEquals(appended, ids.subList(ids.size() - appended.size(), ids.size()), "new modules are only ever appended");
 		assertEquals(ModuleRegistry.core(), ModuleRegistry.all().subList(0, 8));
 		assertThrows(UnsupportedOperationException.class, () -> ModuleRegistry.all().add(ModuleRegistry.all().get(0)));

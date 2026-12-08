@@ -77,9 +77,20 @@ pub fn download_limit(settings: &Value) -> usize {
     setting_in(settings, "maxDownloads", DOWNLOADS_DEFAULT, DOWNLOADS_MAX) as usize
 }
 
-/// The same for Modrinth's files, which never go above [MODRINTH_MAX] at a time.
+/// The same for Modrinth's files, which never go above [MODRINTH_MAX] at a time: each mod an install adds may still ask
+/// api.modrinth.com (300 requests a minute per IP, its documented limit) besides downloading its file.
 pub fn modrinth_download_limit(settings: &Value) -> usize {
     download_limit(settings).min(MODRINTH_MAX)
+}
+
+/// Pack files (a modpack's or a Flint pack's mods and resource packs) are plain downloads from a file CDN
+/// (cdn.modrinth.com, CurseForge's) whose addresses and hashes the pack already lists, with no API request each: more at
+/// once than [MODRINTH_MAX], as a pack of a hundred small jars waits on round trips more than on the line.
+pub const PACK_FILES_MAX: usize = 16;
+
+/// Settings → Storage's limit for pack files, at most [PACK_FILES_MAX].
+pub fn pack_file_limit(settings: &Value) -> usize {
+    download_limit(settings).min(PACK_FILES_MAX)
 }
 
 /// Settings → Storage → "Installs at once" (1 to 4), read when Flint starts.

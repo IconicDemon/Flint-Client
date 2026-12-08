@@ -559,6 +559,23 @@ function ContentTab({ profile, navigate }: { profile: Profile; navigate: Navigat
     void load();
   }, [load, revision]);
 
+  // Back from the file manager (a mod deleted or dropped in the profile's folder by hand): the list reads the folders again.
+  // Focus and visibility often come together; one read covers both.
+  useEffect(() => {
+    let last = 0;
+    const again = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 1000) return;
+      last = Date.now();
+      void load();
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [load]);
+
   useEffect(() => {
     setPicked(new Set());
   }, [revision, filter]);
@@ -1142,10 +1159,7 @@ function ContentRow({
                 className="ct-update-btn"
                 aria-label={t("workspace.row.updateNameTo", { name: item.title, version: update.versionNumber })}
                 disabled={locked}
-                onClick={() => {
-                  sound.play("tap");
-                  onUpdate(update);
-                }}
+                onClick={() => onUpdate(update)}
               >
                 <Icon name="arrowUp" size={15} />
               </button>

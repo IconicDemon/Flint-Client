@@ -87,4 +87,15 @@ public final class QaFullscreen {
 			+ " gui/pt (true " + String.format(java.util.Locale.ROOT, "%.4f", w.getGuiScaledWidth() / (double) winW) + ") | sizes " + (sizesMatch ? "MATCH" : "MISMATCH")
 			+ ", mode " + (modeMatch ? "MATCH" : "MISMATCH");
 	}
+
+	/**
+	 * {@code call com.flintclient.qa.QaFullscreen.staleDesktop W H}: while the borderless window is up, as if the player changed
+	 * the desktop's resolution after it was made at W × H: the window is W × H. Within a second it must cover the display again.
+	 */
+	public static String staleDesktop(int width, int height) {
+		long h = Minecraft.getInstance().getWindow().handle();
+		SDLVideo.SDL_SetWindowSize(h, width, height);
+		SDLVideo.SDL_SyncWindow(h);
+		return "stale desktop " + width + "x" + height + ": " + state();
+	}
 }

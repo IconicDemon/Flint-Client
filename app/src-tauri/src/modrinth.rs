@@ -96,15 +96,30 @@ impl Modrinth {
     }
 
     async fn send(&self, build: impl Fn() -> RequestBuilder, context: &str) -> CmdResult<Value> {
-        let mut attempt = 0;
+        // A dropped connection and the server's own trouble (5xx, 408) are asked again a few times with a growing, jittered
+        // wait (resume::backoff), so one hiccup on a shaky line doesn't fail a whole plan of mods.
+        const AGAIN: u32 = 3;
+        let (mut attempt, mut failures) = (0, 0u32);
         loop {
             self.respect_window().await?;
-            let response = build()
+            // An answer that hasn't come in 20 s (a connection the line dropped without closing) is asked again rather than
+            // waited on for the client's whole 45 s.
+            let sent = build()
                 .header(reqwest::header::USER_AGENT, &self.user_agent)
                 .header(reqwest::header::ACCEPT, "application/json")
+                .timeout(Duration::from_secs(20))
                 .send()
-                .await
-                .map_err(|e| format!("{context}: {}", friendly_network(&e)))?;
+                .await;
+            let response = match sent {
+                Ok(response) => response,
+                Err(e) if failures < AGAIN && !e.is_builder() => {
+                    failures += 1;
+                    eprintln!("[flint] Modrinth request failed ({}), asking again", friendly_network(&e));
+                    tokio::time::sleep(crate::resume::backoff(failures, crate::resume::Retry::Soon).unwrap_or_default()).await;
+                    continue;
+                }
+                Err(e) => return Err(format!("{context}: {}", friendly_network(&e))),
+            };
             self.record(&response);
             let status = response.status().as_u16();
             if status == 429 && attempt < 2 {
@@ -116,15 +131,30 @@ impl Modrinth {
             if status == 429 {
                 return Err(format!("{context}: Modrinth is rate limiting requests. Try again in a minute."));
             }
-            if (500..600).contains(&status) && attempt < 1 {
-                attempt += 1;
-                tokio::time::sleep(Duration::from_millis(800)).await;
+            if status != 429 && crate::resume::retryable_status(status) && failures < AGAIN {
+                failures += 1;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let after = crate::resume::retry_after(response.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()), now);
+                let wait = crate::resume::backoff(failures, after.map_or(crate::resume::Retry::Soon, crate::resume::Retry::After)).unwrap_or_default();
+                tokio::time::sleep(wait.min(MAX_WAIT)).await;
                 continue;
             }
             if status == 404 {
                 return Err(format!("{context}: not found on Modrinth"));
             }
-            return response_json(response, context).await;
+            if !response.status().is_success() {
+                return response_json(response, context).await;
+            }
+            // The body read inside the same tries: a connection that drops or freezes mid-answer is asked again too.
+            match response.text().await {
+                Ok(body) => return serde_json::from_str(&body).map_err(|e| format!("{context}: {e}")),
+                Err(e) if failures < AGAIN => {
+                    failures += 1;
+                    eprintln!("[flint] Modrinth answer cut off ({}), asking again", friendly_network(&e));
+                    tokio::time::sleep(crate::resume::backoff(failures, crate::resume::Retry::Soon).unwrap_or_default()).await;
+                }
+                Err(e) => return Err(format!("{context}: {}", friendly_network(&e))),
+            }
         }
     }
 
@@ -162,6 +192,38 @@ impl Modrinth {
         }
     }
 
+    /// Fetches many projects (`/projects`) or versions (`/versions`) in one request and keeps each one under the path its
+    /// single lookup uses (`/project/{id}`, `/version/{id}`), so the lookups that follow are answered from memory instead
+    /// of one round trip each. Only a warm-up: on any failure nothing is kept and the single lookups fetch (and report)
+    /// as before.
+    pub async fn prefetch(&self, http: &Client, what: Bulk, ids: &[String]) {
+        if bench_serial() {
+            return;
+        }
+        let mut wanted: Vec<&String> = ids.iter().filter(|id| valid_id(id) && self.cached(&self.url(&what.single(id)), what.ttl()).is_none()).collect();
+        wanted.sort();
+        wanted.dedup();
+        for chunk in wanted.chunks(100) {
+            let url = self.url(&format!("{}?ids={}", what.bulk(), encode(&json!(chunk).to_string())));
+            let Ok(Value::Array(found)) = self.send(|| http.get(&url), "Modrinth bulk lookup").await else { return };
+            self.keep_bulk(what, &found);
+        }
+    }
+
+    /// Keeps each object of a bulk answer under every single lookup that would have fetched it.
+    fn keep_bulk(&self, what: Bulk, found: &[Value]) {
+        for value in found {
+            for key in what.keys(value) {
+                self.store(self.url(&what.single(&key)), value);
+            }
+        }
+    }
+
+    /// What a GET of `path` would answer from memory, without asking Modrinth.
+    pub fn cached_value(&self, path: &str, ttl: Duration) -> Option<Value> {
+        self.cached(&self.url(path), ttl)
+    }
+
     pub async fn get_fresh(&self, http: &Client, path: &str, ttl: Duration, context: &str) -> CmdResult<Value> {
         self.get(http, path, ttl, context).await.map(|(v, _)| v)
     }
@@ -169,6 +231,51 @@ impl Modrinth {
     pub async fn post(&self, http: &Client, path: &str, body: &Value, context: &str) -> CmdResult<Value> {
         let url = self.url(path);
         self.send(|| http.post(&url).json(body), context).await
+    }
+}
+
+/// Measurement only (debug builds): `FLINT_BENCH_SERIAL=1` turns the Modrinth warm-ups off, so one build times the
+/// lookups both ways.
+pub fn bench_serial() -> bool {
+    cfg!(debug_assertions) && std::env::var("FLINT_BENCH_SERIAL").is_ok_and(|v| v == "1")
+}
+
+/// What [Modrinth::prefetch] fetches in bulk.
+#[derive(Clone, Copy)]
+pub enum Bulk {
+    Projects,
+    Versions,
+}
+
+impl Bulk {
+    fn bulk(self) -> &'static str {
+        match self {
+            Bulk::Projects => "/projects",
+            Bulk::Versions => "/versions",
+        }
+    }
+
+    fn single(self, id: &str) -> String {
+        match self {
+            Bulk::Projects => format!("/project/{id}"),
+            Bulk::Versions => format!("/version/{id}"),
+        }
+    }
+
+    fn ttl(self) -> Duration {
+        match self {
+            Bulk::Projects => PROJECT_TTL,
+            Bulk::Versions => VERSIONS_TTL,
+        }
+    }
+
+    /// The ids an object may be looked up by: a project by its id or its slug, a version by its id.
+    fn keys(self, value: &Value) -> Vec<String> {
+        let field = |name: &str| value[name].as_str().map(str::to_owned);
+        match self {
+            Bulk::Projects => [field("id"), field("slug")].into_iter().flatten().collect(),
+            Bulk::Versions => field("id").into_iter().collect(),
+        }
     }
 }
 
@@ -511,6 +618,20 @@ pub fn library_status(state: State<'_, AppState>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bulk_answer_serves_the_single_lookups() {
+        let modrinth = Modrinth::new(false);
+        let sodium = json!({ "id": "AANobbMI", "slug": "sodium", "title": "Sodium" });
+        modrinth.keep_bulk(Bulk::Projects, std::slice::from_ref(&sodium));
+        assert_eq!(modrinth.cached_value("/project/AANobbMI", PROJECT_TTL), Some(sodium.clone()));
+        assert_eq!(modrinth.cached_value("/project/sodium", PROJECT_TTL), Some(sodium));
+        let build = json!({ "id": "abc123", "project_id": "AANobbMI" });
+        modrinth.keep_bulk(Bulk::Versions, std::slice::from_ref(&build));
+        assert_eq!(modrinth.cached_value("/version/abc123", VERSIONS_TTL), Some(build));
+        assert_eq!(modrinth.cached_value("/version/AANobbMI", VERSIONS_TTL), None);
+        assert_eq!(Bulk::Versions.bulk(), "/versions");
+    }
 
     fn search(kind: &str, game: Option<&str>, loader: Option<&str>) -> String {
         let params = LibrarySearch {

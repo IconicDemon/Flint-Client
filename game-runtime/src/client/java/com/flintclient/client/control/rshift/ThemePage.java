@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Theme tab: the Flint app's themes (each card a small picture of the menu in its colours) and the menu's sounds. The whole window is the preview: a choice blends in at once and is saved in
+ * The Theme tab: the Flint app's themes (each card a small picture of the menu in its colours), the menu's appearance (Glass) and its sounds. The whole window is the preview: a choice blends in at once and is saved in
  * {@code control-center.json}. Reset goes back to Flint's own look.
  */
 final class ThemePage extends Node {
@@ -31,9 +31,11 @@ final class ThemePage extends Node {
 	private final Label title = new Label(Type.PAGE_TITLE, "Theme");
 	private final Label about = new Label(Type.EMPTY_NOTE, "Choose how Flint looks and sounds. A choice shows at once, here and in the Flint app.");
 	private final Label themesTitle = new Label(Type.SECTION_TITLE, "Themes");
+	private final Label appearanceTitle = new Label(Type.SECTION_TITLE, "Appearance");
 	private final Label soundTitle = new Label(Type.SECTION_TITLE, "Sounds");
 	private final TextButton reset;
 	private final List<ThemeCard> themes = new ArrayList<>();
+	private final List<Node> appearanceRows = new ArrayList<>();
 	private final List<Node> soundRows = new ArrayList<>();
 
 	ThemePage(Host host) {
@@ -42,6 +44,8 @@ final class ThemePage extends Node {
 		for (MenuTheme.Look look : MenuTheme.Look.values()) {
 			themes.add(add(new ThemeCard(look)));
 		}
+		// The menu as frosted glass over the blurred game (off: as it always was).
+		appearanceRows.add(add(Rows.line(host, new Catalog.Row("Glass", "toggle", null, GameOptions.MENU_GLASS, true))));
 		// The menu's own sounds (they set nothing else): only where the game plays them.
 		if (MenuHost.menuSounds()) {
 			soundRows.add(add(Rows.line(host, new Catalog.Row("Interface Sounds", "toggle", null, ControlSettings.SOUNDS, true))));
@@ -80,15 +84,41 @@ final class ThemePage extends Node {
 			themes.get(i).setBounds(left + i * (tw + gap), at, tw, th);
 		}
 		at += th + r(TITLE);
+		at = layoutSection(appearanceRows, left, width, at);
+		layoutSection(soundRows, left, width, at);
+	}
+
+	/** A section's rows from {@code at} (two columns on a wide window); returns where the next section's rows go. */
+	private float layoutSection(List<Node> rows, float left, float width, float at) {
+		if (rows.isEmpty()) {
+			return at;
+		}
 		boolean two = width >= r(1500);
 		float colW = two ? (width - r(48)) / 2 : width;
-		for (int i = 0; i < soundRows.size(); i++) {
-			Node row = soundRows.get(i);
+		float bottom = at;
+		for (int i = 0; i < rows.size(); i++) {
+			Node row = rows.get(i);
 			float rh = row.prefHeight(colW);
 			int col = two ? i % 2 : 0;
 			int line = two ? i / 2 : i;
 			row.setBounds(left + col * (colW + r(48)), at + r(10) + line * rh, colW, rh);
+			bottom = Math.max(bottom, row.bottom());
 		}
+		return bottom + r(20) + r(TITLE);
+	}
+
+	/** A section's title and the block around its rows. */
+	private void paintSection(Canvas c, List<Node> rows, Label title, float left) {
+		if (rows.isEmpty()) {
+			return;
+		}
+		Node first = rows.get(0);
+		float bottom = 0;
+		for (Node row : rows) {
+			bottom = Math.max(bottom, row.bottom());
+		}
+		MenuStyle.text(c, title, left, first.y() - r(10) - r(TITLE) / 2, MenuStyle.ROW_TEXT);
+		MenuStyle.block(c, left, first.y() - r(10), x + w - r(PAD) - left, bottom - first.y() + r(20), MenuStyle.radius(), 0, 0);
 	}
 
 	@Override
@@ -102,15 +132,8 @@ final class ThemePage extends Node {
 		if (!themes.isEmpty()) {
 			MenuStyle.text(c, themesTitle, left, themes.get(0).y() - r(TITLE) / 2, MenuStyle.ROW_TEXT);
 		}
-		if (!soundRows.isEmpty()) {
-			Node first = soundRows.get(0);
-			float bottom = 0;
-			for (Node row : soundRows) {
-				bottom = Math.max(bottom, row.bottom());
-			}
-			MenuStyle.text(c, soundTitle, left, first.y() - r(10) - r(TITLE) / 2, MenuStyle.ROW_TEXT);
-			MenuStyle.block(c, left, first.y() - r(10), x + w - r(PAD) - left, bottom - first.y() + r(20), MenuStyle.radius(), 0, 0);
-		}
+		paintSection(c, appearanceRows, appearanceTitle, left);
+		paintSection(c, soundRows, soundTitle, left);
 	}
 
 	/** One of the app's themes: a small picture of the menu in its colours, its name and a few words; the one in use is ringed. */

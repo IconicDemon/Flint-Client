@@ -37,9 +37,24 @@ public abstract class GameRendererMixin {
 		}
 	}
 
+	/**
+	 * Sharp half-step GUI scales ({@code mods.SharpGui189}): at the GUI Scale module's 1.5, 2.5 and 3.5 the HUD and the screen are
+	 * drawn at the whole scale above into a larger target, shrunk onto the window once the screen is drawn (or at the frame's end).
+	 */
+	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GameGui;render(F)V"))
+	private void flint$sharpGuiHud(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.begin();
+	}
+
+	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screen/Screen;render(IIF)V"))
+	private void flint$sharpGuiScreen(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.begin();
+	}
+
 	/** Over the screen just drawn: what Flint says about the files put into the game's folders ({@code GameFolders}). */
 	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screen/Screen;render(IIF)V", shift = At.Shift.AFTER))
 	private void flint$folderNotice(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.end();
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc.screen != null) {
 			com.flintclient.legacy.Watermark189.draw(mc, mc.screen);
@@ -50,6 +65,7 @@ public abstract class GameRendererMixin {
 	/** The frame is drawn (the world, the HUD, any screen): Flint Friends' notices go over all of it ({@code FriendNotices189}). */
 	@Inject(method = "render(FJ)V", at = @At("TAIL"))
 	private void flint$friendNotices(float tickDelta, long startTime, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.end();
 		com.flintclient.legacy.FriendNotices189.draw(net.minecraft.client.Minecraft.getInstance());
 	}
 
@@ -57,6 +73,8 @@ public abstract class GameRendererMixin {
 	@Inject(method = "render(FJ)V", at = @At("HEAD"))
 	private void flint$frame(float tickDelta, long startTime, CallbackInfo ci) {
 		com.flintclient.client.ui.FlintFrame.advance();
+		// Sharp half-step GUI: a frame whose GUI threw left the larger target bound; the window is bound again first.
+		com.flintclient.legacy.mods.SharpGui189.end();
 		com.flintclient.legacy.HudTiming.frame++;
 		// The frame times the FPS module reads (shared FrameStats, recorded only while something reads them), and how far this frame
 		// is between two ticks.

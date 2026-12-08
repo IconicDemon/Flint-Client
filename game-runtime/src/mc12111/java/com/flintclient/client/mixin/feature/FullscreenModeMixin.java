@@ -75,6 +75,14 @@ abstract class FullscreenModeMixin {
 	private long flint$settleUntil;
 	@Unique
 	private long flint$handle;
+	/** Where the borderless window's monitor was when it was made (a monitor moved in Windows' display layout: made again). */
+	@Unique
+	private int flint$monitorX;
+	@Unique
+	private int flint$monitorY;
+	/** When the borderless window next checks its monitor's desktop mode (flint$followDesktop), System.nanoTime. */
+	@Unique
+	private long flint$nextDesktopCheck;
 
 	/** While Flint's borderless window is up it counts as fullscreen, so switching again doesn't take it for the windowed size. */
 	@Redirect(method = "setMode", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwGetWindowMonitor(J)J", remap = false))
@@ -100,6 +108,8 @@ abstract class FullscreenModeMixin {
 				GLFW.glfwSetWindowMonitor(handle, 0, left[0], top[0], flint$desktopW, flint$desktopH, GLFW.GLFW_DONT_CARE);
 			}
 			GLFW.glfwGetMonitorPos(monitor, left, top);
+			flint$monitorX = left[0];
+			flint$monitorY = top[0];
 			if (!flint$borderless) {
 				GLFW.glfwSetWindowAttrib(handle, GLFW.GLFW_DECORATED, GLFW.GLFW_FALSE);
 			}
@@ -134,6 +144,7 @@ abstract class FullscreenModeMixin {
 	@Inject(method = "updateDisplay", at = @At("TAIL"))
 	private void flint$frame(CallbackInfo ci) {
 		flint$followSwitch();
+		flint$followDesktop();
 		if (flint$settleUntil == 0L) {
 			return;
 		}
@@ -180,6 +191,58 @@ abstract class FullscreenModeMixin {
 			dirty = true;
 			window.changeFullscreenVideoMode();
 		}
+	}
+
+	/**
+	 * Once a second while the borderless window is up: the player changed the desktop's resolution in Windows (or Linux), moved
+	 * the monitor in the display layout, or unplugged it. The window was made at the old desktop size, so it would stay that size
+	 * (Flint's whole UI and the game in one corner, or past the screen's edge with clicks landing off what is drawn); it is made
+	 * again through Minecraft's own path (changeFullscreenVideoMode: setMode, then the resize), which reads the live desktop mode.
+	 * Minimised: checked once it is back.
+	 */
+	@Unique
+	private void flint$followDesktop() {
+		if (!flint$borderless || flint$desktopOf == 0L || flint$handle == 0L) {
+			return;
+		}
+		long now = System.nanoTime();
+		if (now - flint$nextDesktopCheck < 0L) {
+			return;
+		}
+		flint$nextDesktopCheck = now + 1_000_000_000L;
+		Window window = (Window) (Object) this;
+		if (!window.isFullscreen() || GLFW.glfwGetWindowAttrib(flint$handle, GLFW.GLFW_ICONIFIED) != 0) {
+			return;
+		}
+		boolean connected = false;
+		org.lwjgl.PointerBuffer monitors = GLFW.glfwGetMonitors();
+		if (monitors != null) {
+			for (int i = monitors.position(); i < monitors.limit(); i++) {
+				connected |= monitors.get(i) == flint$desktopOf;
+			}
+		}
+		String why;
+		if (!connected) {
+			why = "its monitor is gone";
+		} else {
+			GLFWVidMode live = GLFW.glfwGetVideoMode(flint$desktopOf);
+			int[] left = new int[1];
+			int[] top = new int[1];
+			GLFW.glfwGetMonitorPos(flint$desktopOf, left, top);
+			if (live == null || (live.width() == flint$desktopW && live.height() == flint$desktopH && left[0] == flint$monitorX
+				&& top[0] == flint$monitorY)) {
+				return;
+			}
+			why = "the desktop is now " + live.width() + "x" + live.height() + " at " + left[0] + "," + top[0] + " (was " + flint$desktopW
+				+ "x" + flint$desktopH + " at " + flint$monitorX + "," + flint$monitorY + ")";
+		}
+		FullscreenMode.log("borderless made again: " + why);
+		if (!connected) {
+			flint$desktopOf = 0L;
+		}
+		flint$settleUntil = 0L;
+		dirty = true;
+		window.changeFullscreenVideoMode();
 	}
 
 	/** The desktop's mode of {@code monitor} into the fields (FullscreenMode.desktopSource). False when there is none. */

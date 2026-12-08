@@ -16,7 +16,7 @@
  * signs out of the Store or leaves Flint.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { api, followStoreAnswers } from "./api";
+import { api, followStoreAnswers, isOffline } from "./api";
 import { isPlayable, playOrder } from "./capeAnimation";
 import { chooseCape, createCapeSource, NO_CAPE, sameCape, settleCape, type DisplayedCape, type FlintCapeState, type Settled } from "./capeSource";
 import { loadStrips, releaseStrips } from "./capeStrips";
@@ -72,7 +72,7 @@ export function useDisplayedCape(uuid: string | null | undefined, options: { min
     const account = id ? s.accounts.find((a) => canonicalUuid(a.uuid) === id) : undefined;
     const skin = account ? s.skins[account.uuid] : undefined;
     return {
-      qa: !!account?.qa,
+      qa: isOffline(account),
       // Until its skin has loaded, the Minecraft cape isn't known (undefined) rather than "none".
       minecraft: skin?.dataUrl ? (skin.capeUrl ?? null) : undefined,
       accounts: s.accounts.map((a) => a.uuid).join(","),

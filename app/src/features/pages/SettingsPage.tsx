@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, errorText, releaseLabel, subscribe, type Account, type DiscordStatus } from "../../lib/api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, errorText, isOffline, OFFLINE_NAME, releaseLabel, subscribe, type Account, type DiscordStatus } from "../../lib/api";
 import { dashedUuid } from "../../lib/format";
 import { DEFAULT_SETTINGS, EFFECTS, useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
@@ -16,9 +16,10 @@ import { Modal, useToast } from "../../ui/overlays";
 import { Avatar } from "../onboarding/steps";
 import { PERFORMANCE_SET } from "../onboarding/plan";
 import { checkForUpdates, useUpdates } from "../../lib/updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { DOWNLOAD_LIMITS } from "../../lib/storage";
 import { CleanupButton, StorageOverviewCard } from "./StorageSettings";
-import { BackupsList, CopyDetailsButton, EnvironmentCard, ErrorHistory, ExportDiagnosticsButton, FolderButtons, useHasBackups } from "./TroubleshootingSettings";
+import { BackupsList, CopyDetailsButton, EnvironmentCard, ErrorHistory, ExportDiagnosticsButton, FolderButtons, MachineStartupButton, useHasBackups, useMachineStartupEntry } from "./TroubleshootingSettings";
 
 export type SectionId = "general" | "appearance" | "language" | "accounts" | "minecraft" | "java" | "sync" | "audio" | "storage" | "troubleshooting" | "advanced";
 
@@ -38,6 +39,8 @@ const SECTIONS: { id: SectionId; label: MessageKey; icon: IconName }[] = [
 
 /** "Installs at once" as Flint started with it: a change applies from the next start. */
 let installsAtStart: number | null = null;
+/** The winter event as Flint started: switching it shows "Restart Flint" (the game and Home pick it up on a fresh start). */
+let seasonAtStart: boolean | null = null;
 
 /**
  * One setting. `keywords` is a message of extra search words; search matches them in the interface
@@ -71,12 +74,34 @@ export default function SettingsPage({ initialSection }: { initialSection?: stri
   const visible = q ? rows.filter((r) => searchText(r).includes(q)) : rows.filter((r) => r.section === section);
   const groups = SECTIONS.filter((s) => visible.some((r) => r.section === s.id));
 
+  // The menu's highlight slides to the section picked (it appears in place the first time). None while searching.
+  const navRef = useRef<HTMLElement>(null);
+  const [thumb, setThumb] = useState<{ y: number; h: number; ready: boolean } | null>(null);
+  const searching = q !== "";
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const place = () => {
+      const active = searching ? null : nav.querySelector<HTMLElement>(".settings-nav.is-active");
+      setThumb((prev) => {
+        if (!active) return null;
+        const next = { y: active.offsetTop, h: active.offsetHeight, ready: prev !== null };
+        return prev && prev.y === next.y && prev.h === next.h && prev.ready === next.ready ? prev : next;
+      });
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(nav);
+    return () => resized.disconnect();
+  }, [section, searching, t]);
+
   return (
     <div className="page-body settings">
       <aside className="settings-side">
         <h1>{t("settings.page.title")}</h1>
         <TextField icon="search" placeholder={t("settings.page.search")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("settings.page.search")} />
-        <nav aria-label={t("settings.page.sections")}>
+        <nav ref={navRef} className={thumb ? "has-thumb" : undefined} aria-label={t("settings.page.sections")}>
+          {thumb && <span className={`settings-nav-thumb ${thumb.ready ? "is-ready" : ""}`} style={{ height: thumb.h, transform: `translateY(${thumb.y}px)` }} aria-hidden />}
           {SECTIONS.map((s) => (
             <button
               key={s.id}
@@ -135,7 +160,9 @@ function useRows(): RowDef[] {
   const toast = useToast();
   const [loginItem, setLoginItem] = useState<boolean | null>(null);
   const hasBackups = useHasBackups();
+  const [machineStartup, setMachineStartup] = useMachineStartupEntry();
   installsAtStart ??= settings.maxInstalls;
+  seasonAtStart ??= settings.seasonalEffects !== false;
   const [discord, setDiscord] = useState<DiscordStatus>("idle");
   const syncRows = useSyncRows();
   const javaRows = useJavaRows();
@@ -155,6 +182,21 @@ function useRows(): RowDef[] {
   const discordNote = DISCORD_NOTE[settings.discordPresence ? discord : "off"];
   const rows = useMemo<RowDef[]>(
     () => [
+      {
+        section: "general",
+        title: t("settings.general.winter.title"),
+        desc: t("settings.general.winter.desc"),
+        keywords: "settings.appearance.seasonal.keywords",
+        render: () => <Switch label={t("settings.general.winter.title")} checked={settings.seasonalEffects !== false} onChange={(v) => update({ seasonalEffects: v })} />,
+        status: (settings.seasonalEffects !== false) !== seasonAtStart && (
+          <span className="faint settings-hint">
+            {t("settings.general.winter.restart")}{" "}
+            <Button size="sm" onClick={() => void relaunch()}>
+              {t("settings.general.winter.restartNow")}
+            </Button>
+          </span>
+        ),
+      },
       {
         section: "general",
         title: t("settings.general.openAtLogin.title"),
@@ -284,6 +326,23 @@ function useRows(): RowDef[] {
         keywords: "settings.minecraft.optimization.keywords",
         render: () => <Switch label={t("settings.minecraft.optimization.title")} checked={settings.automaticOptimization} onChange={(v) => update({ automaticOptimization: v })} />,
       },
+      ...(store.info.platform === "windows" || store.info.platform === "linux"
+        ? [
+            {
+              section: "minecraft" as const,
+              title: t("settings.minecraft.fastGpu.title"),
+              desc: t("settings.minecraft.fastGpu.desc"),
+              keywords: "settings.minecraft.fastGpu.keywords" as const,
+              render: () => (
+                <Switch
+                  label={t("settings.minecraft.fastGpu.title")}
+                  checked={settings.fastGpu ?? store.info.platform === "windows"}
+                  onChange={(v) => update({ fastGpu: v })}
+                />
+              ),
+            },
+          ]
+        : []),
       {
         section: "minecraft",
         title: t("settings.minecraft.inGameMenu.title"),
@@ -536,6 +595,18 @@ function useRows(): RowDef[] {
             },
           ]
         : []),
+      // Windows: an older Flint's "Open at login" entry for every user (only while there is one).
+      ...(machineStartup
+        ? [
+            {
+              section: "troubleshooting" as const,
+              title: t("settings.rows.troubleshooting.machineStartup.title"),
+              desc: t("settings.rows.troubleshooting.machineStartup.desc"),
+              keywords: "settings.rows.troubleshooting.machineStartup.keywords" as const,
+              render: () => <MachineStartupButton onRemoved={() => setMachineStartup(false)} />,
+            },
+          ]
+        : []),
       {
         section: "troubleshooting",
         title: t("settings.rows.troubleshooting.errorHistory.title"),
@@ -574,7 +645,7 @@ function useRows(): RowDef[] {
           ]
         : []),
     ],
-    [settings, update, store.info, loginItem, toast, hasBackups, discordNote, t],
+    [settings, update, store.info, loginItem, toast, hasBackups, machineStartup, setMachineStartup, discordNote, t],
   );
   const languageRows = useMemo<RowDef[]>(
     () => [{ section: "language", title: t("settings.language.title"), desc: t("settings.language.desc"), keywords: "settings.language.keywords", block: true, render: () => <LanguagePicker /> }],
@@ -589,6 +660,9 @@ function AccountsControl() {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  // Offline accounts open once a Microsoft account (one that owns Minecraft) is signed in to Flint.
+  const hasMicrosoft = store.accounts.some((a) => !isOffline(a));
 
   const add = async () => {
     setAdding(true);
@@ -621,8 +695,14 @@ function AccountsControl() {
           <span className="account-item-text">
             <strong>
               {a.username} {a.qa && <Badge tone="warning">QA</Badge>}
+              {a.offline && (
+                <span className="account-kind is-offline">
+                  <Icon name="wifiOff" size={11} />
+                  {t("settings.accounts.offline.badge")}
+                </span>
+              )}
             </strong>
-            <span className="faint mono">{dashedUuid(a.uuid)}</span>
+            {a.offline ? <span className="faint">{t("settings.accounts.offline.kind")}</span> : <span className="faint mono">{dashedUuid(a.uuid)}</span>}
           </span>
           {a.uuid === store.activeAccount?.uuid ? (
             <Badge tone="accent">{t("settings.accounts.active")}</Badge>
@@ -631,13 +711,30 @@ function AccountsControl() {
               {t("settings.accounts.use")}
             </Button>
           )}
-          <IconButton icon="refresh" label={t("settings.accounts.refresh", { name: a.username })} size="sm" onClick={() => void refresh(a)} />
-          <IconButton icon="logout" label={t("settings.accounts.signOut", { name: a.username })} size="sm" onClick={() => setRemoving(a)} />
+          {!a.offline && <IconButton icon="refresh" label={t("settings.accounts.refresh", { name: a.username })} size="sm" onClick={() => void refresh(a)} />}
+          <IconButton
+            icon={a.offline ? "trash" : "logout"}
+            label={a.offline ? t("settings.accounts.offline.remove", { name: a.username }) : t("settings.accounts.signOut", { name: a.username })}
+            size="sm"
+            onClick={() => setRemoving(a)}
+          />
         </div>
       ))}
-      <Button icon="microsoft" onClick={() => void add()} loading={adding}>
-        {adding ? t("settings.accounts.waiting") : t("settings.accounts.add")}
-      </Button>
+      <div className="accounts-add">
+        <Button icon="microsoft" onClick={() => void add()} loading={adding}>
+          {adding ? t("settings.accounts.waiting") : t("settings.accounts.add")}
+        </Button>
+        <Button icon="wifiOff" variant="ghost" disabled={!hasMicrosoft} onClick={() => setOfflineOpen(true)}>
+          {t("settings.accounts.offline.add")}
+        </Button>
+      </div>
+      {!hasMicrosoft && (
+        <p className="faint accounts-note">
+          <Icon name="lock" size={13} />
+          {t("settings.accounts.offline.locked")}
+        </p>
+      )}
+      <OfflineAccountDialog open={offlineOpen} onClose={() => setOfflineOpen(false)} />
       {adding && (
         <button type="button" className="ob-link" onClick={() => void api.cancelSignIn()}>
           {t("settings.accounts.cancelSignIn")}
@@ -646,7 +743,7 @@ function AccountsControl() {
       <Modal
         open={!!removing}
         onClose={() => setRemoving(null)}
-        title={t("settings.accounts.remove.title", { name: removing?.username ?? "" })}
+        title={removing?.offline ? t("settings.accounts.offline.removeTitle", { name: removing.username }) : t("settings.accounts.remove.title", { name: removing?.username ?? "" })}
         width={420}
         footer={
           <>
@@ -666,14 +763,111 @@ function AccountsControl() {
                 setRemoving(null);
               }}
             >
-              {t("settings.accounts.remove.confirm")}
+              {removing?.offline ? t("settings.accounts.offline.removeConfirm") : t("settings.accounts.remove.confirm")}
             </Button>
           </>
         }
       >
-        <p className="muted">{t("settings.accounts.remove.body")}</p>
+        <p className="muted">{removing?.offline ? t("settings.accounts.offline.removeBody") : t("settings.accounts.remove.body")}</p>
       </Modal>
     </div>
+  );
+}
+
+/** Settings → Accounts → Add offline account: a player name, checked as Minecraft checks one, made Flint's active account. */
+function OfflineAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT();
+  const store = useStore();
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setName("");
+    setTouched(false);
+    setFailure(null);
+  }, [open]);
+  const trimmed = name.trim();
+  // One account per name, whatever its kind (as the backend checks).
+  const taken = store.accounts.some((a) => a.username.toLowerCase() === trimmed.toLowerCase());
+  const invalid = !OFFLINE_NAME.test(trimmed);
+  // Length first, then characters: two separate messages.
+  const nameProblem = trimmed.length < 3 || trimmed.length > 16 ? t("settings.accounts.offline.length") : invalid ? t("settings.accounts.offline.invalid") : undefined;
+  const error = failure ?? (touched && trimmed && nameProblem ? nameProblem : taken ? t("settings.accounts.offline.exists", { name: trimmed }) : undefined);
+  const submit = async () => {
+    setTouched(true);
+    if (invalid || taken || busy) return;
+    setBusy(true);
+    try {
+      const account = await api.addOfflineAccount(trimmed);
+      await store.reloadAccounts();
+      toast({ tone: "success", title: t("settings.accounts.offline.added", { name: account.username }) });
+      onClose();
+    } catch (e) {
+      setFailure(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t("settings.accounts.offline.title")}
+      width={440}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="primary" loading={busy} disabled={!trimmed || invalid || taken} onClick={() => void submit()}>
+            {t("settings.accounts.offline.confirm")}
+          </Button>
+        </>
+      }
+    >
+      <div className="offline-dialog">
+        <div className="offline-preview">
+          <Avatar account={{ uuid: "", username: trimmed || "Steve", addedAt: 0, offline: true }} size={44} />
+          <span className="offline-preview-text">
+            <strong>{trimmed || t("settings.accounts.offline.placeholder")}</strong>
+            <span className="account-kind is-offline">
+              <Icon name="wifiOff" size={11} />
+              {t("settings.accounts.offline.badge")}
+            </span>
+          </span>
+        </div>
+        <TextField
+          label={t("settings.accounts.offline.label")}
+          placeholder={t("settings.accounts.offline.placeholder")}
+          value={name}
+          maxLength={16}
+          autoComplete="off"
+          spellCheck={false}
+          data-autofocus
+          hint={t("settings.accounts.offline.hint")}
+          error={error}
+          onChange={(e) => {
+            setName(e.target.value.replace(/\s/g, ""));
+            setFailure(null);
+          }}
+          onBlur={() => setTouched(true)}
+          onKeyDown={(e) => e.key === "Enter" && void submit()}
+        />
+        <ul className="offline-facts">
+          <li>
+            <Icon name="check" size={13} />
+            {t("settings.accounts.offline.works")}
+          </li>
+          <li>
+            <Icon name="lock" size={13} />
+            {t("settings.accounts.offline.limits")}
+          </li>
+        </ul>
+      </div>
+    </Modal>
   );
 }
 

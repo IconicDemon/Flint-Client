@@ -30,6 +30,44 @@ fn resolve_only(app: AppHandle, version: String, file: String) {
     });
 }
 
+/// `FLINT_SELFTEST=dlbench:<version>:<requests.json>` (fresh FLINT_DATA_DIR): times a new Fabric profile's install, then
+/// the resolve and the install of a list of mods, one JSON line each. `<version>` `-` skips the game install (26.3, mods
+/// only).
+fn download_bench(app: AppHandle, version: String, file: String) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let report = |name: &str, value: Value| println!("[selftest] {name}: {value}");
+        let game_version = if version == "-" { "26.3".to_owned() } else { version.clone() };
+        let profile = match data::profiles_create(app.state(), format!("Bench {game_version}"), game_version.clone(), "fabric".into(), true).await {
+            Ok(p) => p,
+            Err(e) => {
+                report("create", json!(e));
+                app.exit(1);
+                return;
+            }
+        };
+        if version != "-" {
+            let timed = Instant::now();
+            let install = game::profile_install(app.clone(), app.state(), profile.id.clone(), None).await;
+            report("game_install", json!({ "ok": install.is_ok(), "error": install.err(), "ms": timed.elapsed().as_millis() as u64 }));
+        }
+        let requests: Result<Vec<content::ResolveRequest>, String> = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()));
+        let timed = Instant::now();
+        let plan = match requests {
+            Ok(requests) => content::mods_resolve(app.state(), Some(profile.id.clone()), None, requests).await.unwrap_or_else(|e| json!({ "error": e })),
+            Err(e) => json!({ "error": e }),
+        };
+        let summary: Vec<Value> = plan["items"].as_array().into_iter().flatten().map(|i| json!([i["slug"], i["status"], i["versionNumber"], i["message"]])).collect();
+        report("resolve", json!({ "ms": timed.elapsed().as_millis() as u64, "items": summary, "unmatched": plan["unmatched"], "blockers": plan["blockers"] }));
+        let installs = installable(&plan);
+        let timed = Instant::now();
+        let result = content::mods_install(app.clone(), app.state(), profile.id.clone(), installs).await;
+        let files = std::fs::read_dir(state.paths.profile_dir(&profile.id).join("mods")).map(|d| d.count()).unwrap_or(0);
+        report("mods_install", json!({ "ms": timed.elapsed().as_millis() as u64, "ok": result.is_ok(), "error": result.err(), "files": files }));
+        app.exit(0);
+    });
+}
+
 /// Every `profile-state` and `job` event, with milliseconds since the test started, plus markers
 /// the test adds around each command (`{"ev":"mark"}`).
 #[derive(Clone)]
@@ -500,6 +538,11 @@ pub fn run(app: AppHandle, spec: String) {
         let flags: Vec<&str> = parts.collect();
         return discord_watch(app, secs, flags.contains(&"game"), flags.contains(&"keep"));
     }
+    if let Some(rest) = spec.strip_prefix("dlbench:") {
+        if let Some((version, file)) = rest.split_once(':') {
+            return download_bench(app, version.to_owned(), file.to_owned());
+        }
+    }
     if let Some(rest) = spec.strip_prefix("resolve:") {
         if let Some((version, file)) = rest.split_once(':') {
             return resolve_only(app, version.to_owned(), file.to_owned());
@@ -684,6 +727,13 @@ pub fn run(app: AppHandle, spec: String) {
                 report("mute", json!(std::fs::write(&options, lines.join("\n") + "\n").err().map(|e| e.to_string())));
             }
             report("qa_account", json!(auth::auth_qa_account(app.state()).map(|a| a.username)));
+            // `offline=<name>`: plays as a real offline account (Settings → Accounts → Add offline account) instead of the
+            // test identity; the test identity stands in for the Microsoft account offline accounts need.
+            if let Some(name) = parts.iter().find_map(|p| p.strip_prefix("offline=")) {
+                let added = auth::add_offline(&state, name);
+                let active = auth::active_account(&state).map(|a| a.uuid);
+                report("offline_account", json!(added.map(|a| json!({ "username": a.username, "uuid": a.uuid, "offline": a.offline, "isActive": active.as_deref() == Some(a.uuid.as_str()) }))));
+            }
             let timed = Instant::now();
             let launched = game::profile_launch(app.clone(), app.state(), profile.id.clone()).await;
             report("launch", json!({ "ok": launched.is_ok(), "error": launched.err(), "msToSpawn": timed.elapsed().as_millis() as u64 }));

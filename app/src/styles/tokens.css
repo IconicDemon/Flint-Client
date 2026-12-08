@@ -358,8 +358,14 @@
   --t-micro: 120ms;
   --t-exit: 110ms;
   --t-fast: 160ms;
-  --t-route: 160ms;
-  --t-panel: 220ms;
+  /* A page change rises and fades a little longer than a popover, so switching pages reads as one calm move. */
+  --t-route: 340ms;
+  --t-popover: 190ms;
+  --t-panel: 210ms;
+  --t-toast: 300ms;
+  --t-card: 420ms;
+  /* Card and row entrances: each of the first few items starts this much after the one before it. */
+  --stagger: 60ms;
   --t-page: 240ms;
   --t-slow: 260ms;
   --t-wallpaper: 420ms;
@@ -425,6 +431,8 @@
 [data-motion="reduced"] *,
 [data-motion="reduced"] *::before,
 [data-motion="reduced"] *::after {
+  /* No delays either: a staggered entrance would otherwise hide content for a moment. */
+  animation-delay: 0ms !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -446,6 +454,7 @@
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -519,4 +528,11 @@
 
 :root[data-theme="icecream"][data-accent="violet"] {
   --accent-text: #6a4b98;
+}
+
+/* A theme or accent change cross-fades over the whole window (lib/settings.tsx starts it). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 280ms;
+  animation-timing-function: var(--ease-out);
 }

@@ -83,6 +83,10 @@ public final class Backdrop {
 		// One unit past each edge, as on every line (a screen's size in units is the window's rounded down).
 		int w = c.px(widthGui + 1);
 		int h = c.px(heightGui + 1);
+		// While a season is on, its turning Village is the only background (the artwork and the wallpaper wait, untouched).
+		if (com.flintclient.client.season.SeasonScene.paintBackdrop(c, w, h, veil, colour)) {
+			return;
+		}
 		// This launch's wallpaper (MenuWallpaper) when there is one; the artwork otherwise.
 		if (MenuWallpaper.paint(c, w, h, wallpaperVeil, colour)) {
 			return;

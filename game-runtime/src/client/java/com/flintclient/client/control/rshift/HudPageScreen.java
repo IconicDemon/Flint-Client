@@ -56,9 +56,7 @@ public final class HudPageScreen extends KitScreen implements MenuParent {
 		}
 		fade.begin(com.flintclient.client.platform.Clock.millis());
 		motion.close();
-		if (ControlState.settings().soundsEnabled()) {
-			MenuHost.playCloseSound(ControlState.settings().soundVolume());
-		}
+		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLOSE);
 	}
 
 	/**
@@ -113,9 +111,7 @@ public final class HudPageScreen extends KitScreen implements MenuParent {
 			// The first time (not back from the window): fade and rise in, with the open sound.
 			opened = true;
 			motion.open();
-			if (ControlState.settings().soundsEnabled()) {
-				MenuHost.playOpenSound(ControlState.settings().soundVolume());
-			}
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.OPEN);
 		}
 	}
 

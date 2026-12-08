@@ -66,6 +66,8 @@ export type Settings = {
   animations: boolean;
   parallax: boolean;
   effects: EffectsLevel;
+  /** Settings → Appearance → Seasonal effects: the winter video and snow (and the game's snow) while a season runs. */
+  seasonalEffects: boolean;
   /** 0 keeps wallpapers at full brightness, 1 is the darkest allowed treatment. */
   wallpaperDim: number;
   launchAtLogin: boolean;
@@ -87,6 +89,12 @@ export type Settings = {
   performanceMods: boolean;
   /** Flint Performance Core picks Java settings per Minecraft version and runs the in-game runtime's optimization modules; off uses Flint 0.4.0's Java flags and turns those modules off. */
   automaticOptimization: boolean;
+  /**
+   * Settings → Minecraft → "Use the high-performance graphics card" (src-tauri/src/gpupref.rs). Unset means the platform's
+   * default: on for Windows (Flint sets Windows' per-app graphics preference for the game's Java), off for Linux (PRIME
+   * offload on PCs with two GPUs).
+   */
+  fastGpu?: boolean;
   /** Flint Assist: Flint's AI features (Flint AI in the Library and profiles, AI mod suggestions). */
   flintAssist: boolean;
   /** Install Flint's in-game main menu into supported profiles (Fabric on Minecraft 26.3). */
@@ -128,8 +136,9 @@ export const DEFAULT_SETTINGS: Settings = {
   sounds: true,
   volume: 0.5,
   animations: true,
-  parallax: true,
+  parallax: false,
   effects: "full",
+  seasonalEffects: true,
   wallpaperDim: 0.3,
   launchAtLogin: false,
   memoryMb: 4096,
@@ -173,11 +182,20 @@ const prefersReduced = () => window.matchMedia?.("(prefers-reduced-motion: reduc
 
 export function applyAppearance(s: Settings, systemReduced: boolean) {
   const root = document.documentElement;
-  root.dataset.theme = s.theme;
-  root.dataset.accent = s.accent;
-  root.dataset.font = s.font;
-  root.dataset.motion = !s.animations || s.effects === "minimal" || systemReduced ? "reduced" : "full";
-  root.dataset.effects = s.effects;
+  const motion = !s.animations || s.effects === "minimal" || systemReduced ? "reduced" : "full";
+  const apply = () => {
+    root.dataset.theme = s.theme;
+    root.dataset.accent = s.accent;
+    root.dataset.font = s.font;
+    root.dataset.motion = motion;
+    root.dataset.effects = s.effects;
+  };
+  // A new theme or accent cross-fades over the whole window instead of every colour snapping at once (where the web view
+  // can, and only with animations on). The first call at start-up has nothing to fade from.
+  const recolour = root.dataset.theme !== undefined && (root.dataset.theme !== s.theme || root.dataset.accent !== s.accent);
+  const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
+  if (recolour && motion === "full" && root.dataset.motion === "full" && typeof doc.startViewTransition === "function") doc.startViewTransition(apply);
+  else apply();
   root.style.setProperty("--wallpaper-dim", String(s.wallpaperDim));
   sound.configure(s.sounds, s.volume);
 }

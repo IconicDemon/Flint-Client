@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IdleAnimation, SkinViewer, WalkingAnimation, type PlayerObject } from "skinview3d";
-import { api, errorText, type SkinProfile } from "../../lib/api";
+import { api, errorText, isOffline, type SkinProfile } from "../../lib/api";
 import type { ShownCape } from "../../lib/capeSource";
 import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
 import { useDisplayedCape } from "../../lib/displayedCape";
@@ -143,13 +143,13 @@ function SkinsPageRevamped({ navigate }: { navigate: Navigate }) {
   /** undefined = not previewing; null = previewing "no cape". */
   const [capePreview, setCapePreview] = useState<string | null | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
-  const previewOnly = !!account?.qa;
+  const previewOnly = isOffline(account);
   const accountVariant: Variant = profile?.variant ?? current?.model ?? "classic";
   // Keyed on the account's identity, not the object: every reloadAccounts() (including the one after
   // each skin or cape change below) hands out new account objects, which used to clear the profile
   // and fetch it from Minecraft again.
   const accountUuid = account?.uuid ?? null;
-  const accountQa = !!account?.qa;
+  const accountQa = isOffline(account);
   const profileRequest = useRef(0);
   /** The account the page shows now, for answers that come back after a switch (they belong to the account they began on). */
   const shownAccount = useRef(accountUuid);
@@ -428,7 +428,7 @@ function SkinsPageRevamped({ navigate }: { navigate: Navigate }) {
                     {t("skins.change.apply")}
                   </Button>
                 </div>
-                {previewOnly && <p className="faint skins-note">{t("skins.change.testNote")}</p>}
+                {previewOnly && <p className="faint skins-note">{account?.offline ? t("skins.change.offlineNote") : t("skins.change.testNote")}</p>}
               </>
             ) : (
               <>

@@ -42,7 +42,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the newest (bottom) up, under a pose the HUD moved to the chat's bottom-left corner; what's under the mouse is found with
  * screenToChatX/Y, so a moved chat moves both.
  */
-@Mixin(ChatComponent.class)
+// priority 1100: after a mod that overwrites ChatComponent.render (VulkanMod 0.3 on 1.19.2): see HudFeatureMixin.
+@Mixin(value = ChatComponent.class, priority = 1100)
 abstract class ChatComponentMixin implements Mc263Chat.Lines {
 	@Shadow
 	@Final

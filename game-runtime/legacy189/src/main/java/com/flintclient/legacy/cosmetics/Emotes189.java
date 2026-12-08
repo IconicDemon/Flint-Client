@@ -313,8 +313,37 @@ public final class Emotes189 {
 
 	// ---------- other players' emotes (the emote room) ----------
 
-	private record Remote(Loaded<Texture> loaded, long startedAt) {
+	/**
+	 * Another player's emote: loading or playing since {@code startedAt} (System.nanoTime); once stopped ({@code stoppedAt} not
+	 * 0) it fades out over {@link EmotePose#BLEND_SECONDS} from where it was, as yours does, instead of snapping to standing.
+	 */
+	private static final class Remote {
+		final Loaded<Texture> loaded;
+		final long startedAt;
+		/** Its playable clip, found once it has loaded (null: not yet). */
+		CosmeticAnimation.@Nullable Clip clip;
+		long stoppedAt;
+		double stoppedSeconds;
+		float stoppedWeight;
+
+		Remote(Loaded<Texture> loaded, long startedAt) {
+			this.loaded = loaded;
+			this.startedAt = startedAt;
+		}
+
+		void stop(long now) {
+			CosmeticAnimation.Clip c = clip;
+			stoppedSeconds = (now - startedAt) / 1e9;
+			stoppedWeight = c == null ? 0 : EmotePose.weight(c, stoppedSeconds);
+			stoppedAt = now;
+		}
 	}
+
+	/**
+	 * A safety cap, not a rule of emotes: should the relay's "stopped" never arrive (a dropped message, a player who left), an
+	 * announced emote still ends (fading out) after this long. Yours loop until you move.
+	 */
+	private static final double REMOTE_MAX_SECONDS = 30;
 
 	private static final Map<UUID, Remote> REMOTE = new java.util.HashMap<>();
 
@@ -328,26 +357,60 @@ public final class Emotes189 {
 	}
 
 	public static void remoteStop(UUID player) {
-		REMOTE.remove(player);
+		Remote r = REMOTE.get(player);
+		if (r == null) {
+			return;
+		}
+		if (r.clip == null) {
+			// Never drawn yet: nothing to fade.
+			REMOTE.remove(player);
+		} else if (r.stoppedAt == 0) {
+			r.stop(System.nanoTime());
+		}
 	}
 
 	static CosmeticAnimation.@Nullable Clip remoteClip(UUID player, double[] seconds) {
-		Remote r = REMOTE.get(player);
-		if (r == null || !r.loaded().drawable() || r.loaded().animation == null) {
+		Remote r = REMOTE.isEmpty() ? null : REMOTE.get(player);
+		if (r == null || !r.loaded.drawable() || r.loaded.animation == null) {
 			return null;
 		}
-		double t = (System.nanoTime() - r.startedAt()) / 1e9;
-		for (CosmeticAnimation.Clip c : r.loaded().animation.clips().values()) {
-			if (EmotePose.playable(c)) {
-				if (c.done(t) || t > 30) {
-					REMOTE.remove(player);
-					return null;
+		CosmeticAnimation.Clip c = r.clip;
+		if (c == null) {
+			// Found once (every frame after reads it, nothing allocated).
+			for (CosmeticAnimation.Clip candidate : r.loaded.animation.clips().values()) {
+				if (EmotePose.playable(candidate)) {
+					c = candidate;
+					r.clip = c;
+					break;
 				}
-				seconds[0] = t;
-				return c;
+			}
+			if (c == null) {
+				return null;
 			}
 		}
-		return null;
+		long now = System.nanoTime();
+		if (r.stoppedAt == 0) {
+			double t = (now - r.startedAt) / 1e9;
+			if (c.done(t)) {
+				// A one-shot's own end: it has already blended out.
+				REMOTE.remove(player);
+				return null;
+			}
+			if (t <= REMOTE_MAX_SECONDS) {
+				seconds[0] = t;
+				seconds[1] = EmotePose.weight(c, t);
+				return c;
+			}
+			r.stop(now);
+		}
+		float f = 1 - (now - r.stoppedAt) / (float) FADE_NANOS;
+		if (f <= 0) {
+			REMOTE.remove(player);
+			return null;
+		}
+		seconds[0] = r.stoppedSeconds;
+		seconds[1] = Math.min(r.stoppedWeight, f * r.stoppedWeight);
+		return c;
 	}
 
 	/** Dev tours: plays wheel slot {@code slot} on the player named {@code name} as if the room had announced it. */

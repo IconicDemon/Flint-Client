@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText, type Profile, type ProfileFiles, type RunState } from "../../lib/api";
+import { api, errorText, type JavaOverview, type Profile, type ProfileFiles, type RunState } from "../../lib/api";
+import { newProfileJava } from "../../lib/javaPlan";
 import { neighbourAfterRemoval } from "../../lib/carousel";
 import { takePendingPack } from "../../lib/flintpack";
 import { bytes, playTime, relativeTime, shortDate } from "../../lib/format";
@@ -317,6 +318,21 @@ function CreateProfile({ open, onClose, onCreated }: { open: boolean; onClose: (
   const [busy, setBusy] = useState(false);
   const meta = versionMeta(version);
   const effectiveLoader = meta.fabric ? loader : "vanilla";
+  // The Java the hint names comes from the launcher's plan, the same rules a launch uses (1.8.9 on Fabric runs on Java 21).
+  const [javaPlan, setJavaPlan] = useState<JavaOverview | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    api.javaOverview().then(
+      (o) => {
+        if (live) setJavaPlan(o);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -410,7 +426,7 @@ function CreateProfile({ open, onClose, onCreated }: { open: boolean; onClose: (
         maxLength={40}
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && void create()}
-        hint={t("profiles.create.javaHint", { version: meta.java })}
+        hint={t("profiles.create.javaHint", { version: newProfileJava(javaPlan, version, effectiveLoader, meta.java) })}
       />
     </Modal>
   );

@@ -1,0 +1,71 @@
+{
+  "ui.open": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/open"
+    ]
+  },
+  "ui.close": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/close"
+    ]
+  },
+  "ui.click": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/click"
+    ]
+  },
+  "ui.tick": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/tick"
+    ]
+  },
+  "winter_music.1": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "flintclient:winter/winter_1",
+        "stream": true
+      }
+    ]
+  },
+  "winter_music.2": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "flintclient:winter/winter_2",
+        "stream": true
+      }
+    ]
+  },
+  "winter_music.3": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "flintclient:winter/winter_3",
+        "stream": true
+      }
+    ]
+  },
+  "winter_music.4": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "flintclient:winter/winter_4",
+        "stream": true
+      }
+    ]
+  },
+  "winter_music.5": {
+    "category": "music",
+    "sounds": [
+      {
+        "name": "flintclient:winter/winter_5",
+        "stream": true
+      }
+    ]
+  }
+}

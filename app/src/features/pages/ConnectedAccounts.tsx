@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText } from "../../lib/api";
+import { api, errorText, isOffline } from "../../lib/api";
 import {
   ATTEMPT_POLL_MS,
   attemptProblem,
@@ -34,7 +34,7 @@ import type { RowDef } from "./SettingsPage";
 export function useConnectedAccountsRows(): RowDef[] {
   const t = useT();
   const account = useStoreSelect((s) => s.activeAccount);
-  const uuid = account && !account.qa ? account.uuid : null;
+  const uuid = account && !isOffline(account) ? account.uuid : null;
   const [answer, setAnswer] = useState<ConnectionsView | null>(null);
   // Signed out of the Store: offered only when this Store has the feature on. Its public catalog is the only signal there
   // is without a session (lib/community.ts offerSignedOut).
@@ -92,7 +92,7 @@ export function useConnectedAccountsRows(): RowDef[] {
 export function useCreatorLinkRows(): RowDef[] {
   const t = useT();
   const account = useStoreSelect((s) => s.activeAccount);
-  const uuid = account && !account.qa ? account.uuid : null;
+  const uuid = account && !isOffline(account) ? account.uuid : null;
   const name = account?.username ?? "";
   return useMemo<RowDef[]>(
     () =>

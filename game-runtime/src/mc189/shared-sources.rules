@@ -15,6 +15,8 @@ include integrity/**
 include StartupTrace.java
 # Which features this release ships with (compile-time switches).
 include FlintFeatures.java
+# Other mods that take over a Flint feature (GameOptions asks it about Borderless fullscreen).
+include ModConflicts.java
 # Loads the Right Shift menu's classes ahead on a worker (ModMenuScreen.warmUp).
 include ClassWarmer.java
 # Packs and worlds dropped into the game's folders in a form it can't read (.rar, a pack a folder down), made readable.
@@ -28,6 +30,8 @@ include control/ThemeSync.java
 include control/model/**
 # The stores: control-center.json, layouts, share codes.
 include control/store/**
+# The menus' interface sounds: which plays when (MenuSounds), played through platform/MenuHost.
+include control/sound/**
 # HUD placement: anchors, placements, snapping, undo (not control/hud/render: it draws).
 include control/hud/*.java
 # The mods' shared logic (zoom, toggles, combat, waypoints...).
@@ -49,6 +53,8 @@ include ui/FlintFrame.java
 # The one way in to the in-game Store and Cosmetics (the pause screen, Right Shift, the main menu).
 include ui/FlintScreens.java
 include ui/MenuWallpaper.java
+# The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
+include season/**
 # The Right Shift menu, as on every line.
 include control/rshift/**
 # Screens and panels of mods 1.8.9 doesn't have (Advancements, Keybind Search, Pack Organizer, Tier Tagger).

@@ -207,16 +207,47 @@ final class MenuStyle {
 	 * second (eased), and a change of font remakes the type. Called each frame by the screens: cheap unless a blend is running.
 	 */
 	static void applyTheme(MenuTheme t) {
+		// Glass stays while the Right Shift menu asked for it in the last quarter second (a screen drawn over it keeps its look).
+		apply(t, glassWanted && Clock.millis() - glassAskedAt < 250, false);
+	}
+
+	/**
+	 * {@link #applyTheme(MenuTheme)} for the Right Shift menu, which says each frame whether its colours are glass
+	 * (Theme › Appearance › Glass): switched while the menu shows, it blends in as a change of theme does; as the menu opens
+	 * the colours are already the right ones.
+	 */
+	static void applyTheme(MenuTheme t, boolean glass) {
+		long now = Clock.millis();
+		boolean showing = now - menuFrameAt < 250;
+		menuFrameAt = now;
+		if (glass) {
+			glassAskedAt = now;
+		}
+		glassWanted = glass;
+		apply(t, glass, showing);
+	}
+
+	/** When the Right Shift menu last made its colours ({@link #applyTheme(MenuTheme, boolean)}). */
+	private static long menuFrameAt = Long.MIN_VALUE / 2;
+
+	private static void apply(MenuTheme t, boolean glass, boolean blendGlass) {
 		// The Flint app's theme, if it changed (and the palette's accent with it).
 		com.flintclient.client.control.ThemeSync.tick();
 		syncFont();
 		if (!applied) {
 			applied = true;
 			theme = t;
+			glassColors = glass;
 			computeColors(t.look());
-		} else if (t.look() != theme.look()) {
+		} else if (t.look() == theme.look() && glass != glassColors && !blendGlass) {
+			// Glass on as the menu opens, or off once it closed: at once (no blend under an opening or another screen).
+			glassColors = glass;
+			blendStart = -1;
+			computeColors(t.look());
+		} else if (t.look() != theme.look() || glass != glassColors) {
 			int[] start = snapshot();
 			theme = t;
+			glassColors = glass;
 			computeColors(t.look());
 			blendTo = snapshot();
 			blendFrom = start;
@@ -317,7 +348,8 @@ final class MenuStyle {
 		java.util.function.DoubleFunction<Integer> ink = k -> Palette.lerp(bg, text, (float) k);
 		NEUTRAL = l == MenuTheme.Look.FLINT ? 0xFF7E7E7E : ink.apply(l.light() ? 0.66 : 0.52);
 		// Over a see-through fill the grey text keeps its bar (lightened as needed).
-		NEUTRAL = readableGrey(NEUTRAL, TEXT, BG, seeThrough);
+		NEUTRAL = readableGrey(NEUTRAL, TEXT, BG, seeThrough, !glassColors ? BACKDROP : l.light() ? GLASS_BACKDROP_DARK : GLASS_BACKDROP,
+			glassColors && !l.light() ? GLASS_CARD_DARK : 0);
 		boolean light = l.light();
 		SUCCESS = 0xFF2A9328;
 		// On a light look the meanings are deepened so their words read on cream (WCAG AA).
@@ -439,6 +471,157 @@ final class MenuStyle {
 		BLOCK_FILL_TOP = BG2;
 		BLOCK_FILL_BOTTOM = bg;
 		BLOCK_HOVER_TOP = HOVER_LIGHT;
+		if (glassColors) {
+			glassColors(light, a);
+		}
+	}
+
+	// ---------- glass (Theme › Appearance › Glass) ----------
+
+	/** A layer on the glass (a card, a section, a tile): white over the sheet, lighter than it, never a second dark tint. */
+	static int GLASS_LAYER_TOP = 0x0DFFFFFF;
+	static int GLASS_LAYER_LOW = 0x08FFFFFF;
+	static int GLASS_LAYER_HOVER = 0x14FFFFFF;
+	/** The one hairline edge, and the 1 px light along a surface's top edge. */
+	static int GLASS_EDGE = 0x14FFFFFF;
+	static int GLASS_EDGE_HOVER = 0x29FFFFFF;
+	static int GLASS_HIGHLIGHT = 0x24FFFFFF;
+	/** The soft light a layer takes from its top edge, gone a third of the way down (the specular sheen). */
+	static int GLASS_SHEEN = 0x09FFFFFF;
+	/** The window's tint over the blurred game: dark looks, light looks (Menu transparency at its default). */
+	static final float GLASS_DARK = 0.48F;
+	static final float GLASS_LIGHT = 0.60F;
+	/** The blur Glass asks for at least (General › Menu blur strength above it wins; 0 there keeps the game sharp). */
+	static final int GLASS_MIN_BLUR = 7;
+	/** Grey text on glass is kept readable over a bright scene (snow, sky) behind the tint, not only a mid grey. */
+	static final int GLASS_BACKDROP = 0xFFC8C8C8;
+	/** A card's white layer on a dark look's glass ({@link #GLASS_LAYER_TOP} there): grey text is made readable on it, the harder case. */
+	static final int GLASS_CARD_DARK = 0x12FFFFFF;
+	/** The same for a light look, whose hard case is a dark scene (a cave, night). */
+	static final int GLASS_BACKDROP_DARK = 0xFF202020;
+
+	/** Whether the colours are made as glass ({@link #applyTheme(MenuTheme, boolean)}). */
+	private static boolean glassColors;
+	private static boolean glassWanted;
+	private static long glassAskedAt = Long.MIN_VALUE / 2;
+
+	/** Whether the colours are glass now. */
+	static boolean glassy() {
+		return glassColors;
+	}
+
+	/** Makes the colours as glass or not at once, without a blend (the theme's colours remade). For tests. */
+	static void glassColorsNow(boolean glass) {
+		glassColors = glass;
+		blendStart = -1;
+		computeColors(theme.look());
+	}
+
+	/** Whether this frame's surfaces are drawn as glass: glass colours over a see-through frame. */
+	static boolean glassNow() {
+		return glassColors && seeThroughOn && seeThrough < 0.999F;
+	}
+
+	/**
+	 * The window's tint on glass for Menu transparency {@code percent} (0 .. 50, 30 the default): {@link #GLASS_DARK} or
+	 * {@link #GLASS_LIGHT} at the default and above, 0.05 more a 10 % step below it, 0.13 more over a sharp game (as the see-through menu),
+	 * never thinner than the base nor denser than 0.92 (see {@link #glassAlpha} for the theme's readable floor). Pure.
+	 */
+	static float glassAlphaFor(int percent, boolean blurred, boolean light) {
+		float base = light ? GLASS_LIGHT : GLASS_DARK;
+		float a = base + (30 - Math.clamp(percent, 0, 50)) / 200.0F + (blurred ? 0 : 0.13F);
+		return Math.clamp(a, base, 0.92F);
+	}
+
+
+	/** Text on glass keeps this much contrast over the hard scene ({@link #GLASS_BACKDROP}), a touch over WCAG AA. */
+	static final double GLASS_TEXT_CONTRAST = 4.6;
+
+	/**
+	 * The window's tint on glass in {@code look}'s colours (made already): {@link #glassAlphaFor}, made just dense enough that the
+	 * text keeps {@link #GLASS_TEXT_CONTRAST} on the sheet and on a card over a hard scene (a bright one behind a dark look, a
+	 * dark one behind a light look), so each theme is as clear as it can be and still reads.
+	 */
+	static float glassAlpha(int percent, boolean blurred, MenuTheme.Look look) {
+		boolean light = look.light();
+		return readableGlassAlpha(glassAlphaFor(percent, blurred, light), BG, TEXT, light ? 0 : GLASS_CARD_DARK,
+			light ? GLASS_BACKDROP_DARK : GLASS_BACKDROP);
+	}
+
+	/** The least tint from {@code target} up (steps of 0.01, at most 0.92) whose sheet and card keep the text readable. Pure. */
+	static float readableGlassAlpha(float target, int bg, int text, int layer, int backdrop) {
+		for (float a = target; a < 0.92F; a += 0.01F) {
+			int sheet = Palette.over(Palette.withAlpha(bg, a), backdrop);
+			if (contrast(text, sheet) >= GLASS_TEXT_CONTRAST && contrast(text, Palette.over(layer, sheet)) >= GLASS_TEXT_CONTRAST) {
+				return a;
+			}
+		}
+		return 0.92F;
+	}
+	/** The blur Glass asks for at General › Menu blur strength {@code strength}: at least {@link #GLASS_MIN_BLUR}, 0 kept. Pure. */
+	static int glassBlurFor(int strength) {
+		return strength <= 0 ? 0 : Math.max(strength, GLASS_MIN_BLUR);
+	}
+
+	/**
+	 * The glass colours, after the solid ones: the controls' soft fills as the text at 6 % (10 % under the pointer) instead of
+	 * the same shade made opaque, layers white over the sheet, one faint hairline and the top light; the accent, green and red
+	 * marks as they are.
+	 */
+	private static void glassColors(boolean light, int a) {
+		int white = 0xFFFFFFFF;
+		GLASS_LAYER_TOP = Palette.withAlpha(white, light ? 0.30F : 0.03F);
+		GLASS_LAYER_LOW = Palette.withAlpha(white, light ? 0.22F : 0.02F);
+		GLASS_LAYER_HOVER = Palette.withAlpha(white, light ? 0.40F : 0.06F);
+		GLASS_EDGE = Palette.withAlpha(white, light ? 0.50F : 0.07F);
+		GLASS_EDGE_HOVER = Palette.withAlpha(white, light ? 0.75F : 0.14F);
+		GLASS_HIGHLIGHT = Palette.withAlpha(white, light ? 0.70F : 0.14F);
+		GLASS_SHEEN = Palette.withAlpha(white, light ? 0.20F : 0.035F);
+		int soft = Palette.withAlpha(TEXT, 0.06F);
+		int soft2 = Palette.withAlpha(TEXT, 0.10F);
+		int rule = Palette.withAlpha(TEXT, light ? 0.10F : 0.07F);
+		WINDOW_EDGE = GLASS_EDGE;
+		HEADER_RULE = rule;
+		TAB = soft;
+		TAB_HOVER = soft2;
+		CLOSE = Palette.withAlpha(a, 0.12F);
+		CLOSE_HOVER = Palette.withAlpha(a, 0.20F);
+		PILL = Palette.withAlpha(a, 0.12F);
+		PILL_HOVER = Palette.withAlpha(a, 0.18F);
+		CHIP = soft;
+		CHIP_HOVER = soft2;
+		VIEW = soft;
+		VIEW_HOVER = soft2;
+		SEARCH = soft;
+		SEARCH_EDGE = soft;
+		SEARCH_EDGE_HOVER = Palette.withAlpha(TEXT, 0.18F);
+		CARD = GLASS_LAYER_TOP;
+		CARD_HOVER = GLASS_LAYER_HOVER;
+		CARD_EDGE = GLASS_EDGE;
+		CARD_EDGE_HOVER = GLASS_EDGE_HOVER;
+		OPTIONS = soft;
+		OPTIONS_HOVER = soft2;
+		OPTIONS_PRESS = Palette.withAlpha(TEXT, 0.03F);
+		OPTIONS_RULE = rule;
+		ENABLED = Palette.withAlpha(SUCCESS, 0.40F);
+		ENABLED_HOVER = Palette.withAlpha(SUCCESS, 0.50F);
+		DISABLED = soft;
+		DISABLED_HOVER = soft2;
+		STATUS_OFF = soft;
+		STATUS_OFF_HOVER = soft2;
+		TILE = GLASS_LAYER_TOP;
+		TILE_HOVER = GLASS_LAYER_HOVER;
+		TILE_EDGE = GLASS_EDGE;
+		SCROLL_THUMB = Palette.withAlpha(TEXT, 0.26F);
+		ROW_RULE = rule;
+		SECTION_CARD = GLASS_LAYER_TOP;
+		SECTION_EDGE = GLASS_EDGE;
+		TRACK_OFF = Palette.withAlpha(TEXT, 0.18F);
+		SEGMENTS = soft;
+		SEGMENT_HOVER = soft2;
+		FIELD = soft;
+		FIELD_EDGE = Palette.withAlpha(TEXT, 0.18F);
+		HINT_KEY = soft2;
 	}
 
 	// ---------- type: the font setting's font, at Dawn's sizes (design pixels) ----------
@@ -615,10 +798,18 @@ final class MenuStyle {
 	 * already keeps {@link #GREY_TEXT_CONTRAST}, else lightened (darkened on a light look) toward {@code text} just enough. Pure.
 	 */
 	static int readableGrey(int grey, int text, int bg, float alpha) {
+		return readableGrey(grey, text, bg, alpha, BACKDROP, 0);
+	}
+
+	/**
+	 * {@link #readableGrey(int, int, int, float)} over {@code backdrop} (glass checks it over a hard scene), with {@code layer} on
+	 * the fill (a glass card's white; 0 none). Pure.
+	 */
+	static int readableGrey(int grey, int text, int bg, float alpha, int backdrop, int layer) {
 		if (alpha >= 0.999F) {
 			return grey;
 		}
-		int behind = Palette.over(Palette.withAlpha(bg, alpha), BACKDROP);
+		int behind = Palette.over(layer, Palette.over(Palette.withAlpha(bg, alpha), backdrop));
 		for (int i = 0; i <= 20; i++) {
 			int c = Palette.lerp(grey, text, i / 20.0F);
 			if (contrast(c, behind) >= GREY_TEXT_CONTRAST) {
@@ -839,6 +1030,10 @@ final class MenuStyle {
 			c.roundRect(x0, y0, pw, ph, rp, ACCENT);
 			return;
 		}
+		if (glassNow()) {
+			glassBlock(c, x0, y0, pw, ph, rp, hover, active);
+			return;
+		}
 		int b = Math.max(1, c.px(d(1.25F)));
 		int edgeTop = Palette.lerp(Palette.lerp(RING_LIGHT, HOVER_LIGHT, 0.35F), Palette.lerp(HOVER_LIGHT, ACCENT, 0.35F), hover);
 		int edgeLow = Palette.lerp(RING_DARK, Palette.lerp(RING_LIGHT, ACCENT, 0.25F), hover);
@@ -881,6 +1076,10 @@ final class MenuStyle {
 		int pw = c.px(x + w) - x0;
 		int ph = c.px(y + h) - y0;
 		int rp = c.px(radius);
+		if (glassColors) {
+			glassSheet(c, x0, y0, pw, ph, rp, alpha);
+			return;
+		}
 		int b = Math.max(1, c.px(d(1.25F)));
 		c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.withAlpha(BG2, alpha), Palette.withAlpha(BG, alpha));
 		int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
@@ -893,7 +1092,110 @@ final class MenuStyle {
 		if (press > 0.01F) {
 			int x0 = c.px(x);
 			int y0 = c.px(y);
-			c.roundRect(x0, y0, c.px(x + w) - x0, c.px(y + h) - y0, c.px(radius), Palette.withAlpha(0xFF000000, 0.22F * press));
+			// On glass a press lights the pane a touch (the text's colour at 10 %) and settles, crisp, without a dark flash.
+			int tint = glassNow() ? Palette.withAlpha(TEXT, 0.10F * press) : Palette.withAlpha(0xFF000000, 0.22F * press);
+			c.roundRect(x0, y0, c.px(x + w) - x0, c.px(y + h) - y0, c.px(radius), tint);
+		}
+	}
+
+	// ---------- glass surfaces ----------
+
+	/**
+	 * A block on glass: a layer lighter than the sheet (white over it, a little more under the pointer), one faint hairline that
+	 * warms under the pointer, and a 1 px light along its top edge between the corners. At rest from the cached picture.
+	 */
+	private static void glassBlock(Canvas c, int x0, int y0, int pw, int ph, int rp, float hover, float active) {
+		if (pw <= 0 || ph <= 0) {
+			return;
+		}
+		int b = Math.max(1, com.flintclient.client.ui.kit.Kit.hairline(c));
+		int edge = Palette.lerp(GLASS_EDGE, GLASS_EDGE_HOVER, hover);
+		int top = Palette.lerp(GLASS_LAYER_TOP, GLASS_LAYER_HOVER, hover);
+		int low = Palette.lerp(GLASS_LAYER_LOW, GLASS_LAYER_TOP, hover);
+		if (!onSheet(c, x0, y0, pw, ph)) {
+			// Off the window's sheet (the tabs, the date and profile blocks over the game): its own tint under the layer, so it
+			// reads over a bright sky as on the window.
+			top = layered(top, Palette.withAlpha(BG2, seeThrough));
+			low = layered(low, Palette.withAlpha(BG, seeThrough));
+		}
+		int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
+		boolean cached = active <= 0.001F && (hover <= 0.001F || hover >= 0.999F)
+			&& c.cachedBlock(x0, y0, pw, ph, rp, b, band, edge, edge, edge, top, low, GLASS_SHEEN);
+		if (!cached) {
+			c.ring(x0, y0, pw, ph, rp, b, edge);
+			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), top, low);
+			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, band, Math.max(0, rp - b), GLASS_SHEEN, GLASS_SHEEN & 0x00FFFFFF);
+		}
+		// The top light: inside the top edge, between the corners' curves.
+		if (pw > 2 * rp) {
+			c.fill(x0 + rp, y0 + b, x0 + pw - rp, y0 + 2 * b, Palette.lerp(GLASS_HIGHLIGHT, GLASS_EDGE_HOVER, 0.5F * hover));
+		}
+		if (active > 0.001F) {
+			c.roundRect(x0, y0, pw, ph, rp, Palette.withAlpha(ACCENT, active));
+		}
+	}
+
+	/** The window's sheet as last drawn (canvas pixels: x0, y0, x1, y1); empty until it is. */
+	private static final int[] SHEET = new int[4];
+
+	/** Where {@link #onSheet} cuts a block to the part that shows. */
+	private static final int[] SHOWN = new int[4];
+
+	/**
+	 * Whether the pixel box, as much of it as shows inside the open clip, lies on the window's sheet. A card half scrolled under
+	 * the tab row or past the window's bottom is still on the sheet: its hidden part is cut away, so it stays clear glass like
+	 * the cards around it instead of taking the off-sheet tint (a dark fill).
+	 */
+	private static boolean onSheet(Canvas c, int x0, int y0, int w, int h) {
+		SHOWN[0] = x0;
+		SHOWN[1] = y0;
+		SHOWN[2] = x0 + w;
+		SHOWN[3] = y0 + h;
+		return !c.visiblePart(SHOWN) || insideSheet(SHOWN[0], SHOWN[1], SHOWN[2], SHOWN[3]);
+	}
+
+	/** Whether the pixel box ({@code x0, y0, x1, y1}) lies on the window's sheet as last drawn. */
+	static boolean insideSheet(int x0, int y0, int x1, int y1) {
+		return x0 >= SHEET[0] && y0 >= SHEET[1] && x1 <= SHEET[2] && y1 <= SHEET[3];
+	}
+
+	/** {@code top} over {@code bottom}, both see-through: one colour that looks the same as the two drawn in turn. Pure. */
+	static int layered(int top, int bottom) {
+		float at = (top >>> 24) / 255.0F;
+		float ab = (bottom >>> 24) / 255.0F;
+		float a = at + ab * (1 - at);
+		if (a <= 0) {
+			return 0;
+		}
+		int out = Math.round(a * 255) << 24;
+		for (int shift = 0; shift <= 16; shift += 8) {
+			float ct = (top >> shift) & 255;
+			float cb = (bottom >> shift) & 255;
+			out |= Math.clamp(Math.round((ct * at + cb * ab * (1 - at)) / a), 0, 255) << shift;
+		}
+		return out;
+	}
+
+	/**
+	 * The window's sheet on glass: the theme's background at {@code alpha} over the blurred game (clear, no grain), one faint
+	 * hairline and the top light, fading toward the corners.
+	 */
+	private static void glassSheet(Canvas c, int x0, int y0, int pw, int ph, int rp, float alpha) {
+		if (pw <= 0 || ph <= 0) {
+			return;
+		}
+		SHEET[0] = x0;
+		SHEET[1] = y0;
+		SHEET[2] = x0 + pw;
+		SHEET[3] = y0 + ph;
+		int b = Math.max(1, com.flintclient.client.ui.kit.Kit.hairline(c));
+		c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.withAlpha(BG2, alpha), Palette.withAlpha(BG, alpha));
+		c.ring(x0, y0, pw, ph, rp, b, GLASS_EDGE);
+		int span = pw - 2 * rp;
+		if (span > 8) {
+			int clear = GLASS_HIGHLIGHT & 0x00FFFFFF;
+			c.roundLinear(x0 + rp, y0 + b, span, b, 0, 90, new int[] {clear, GLASS_HIGHLIGHT, GLASS_HIGHLIGHT, GLASS_HIGHLIGHT, clear},
+				Math.max(2, span / 32));
 		}
 	}
 

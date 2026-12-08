@@ -437,7 +437,7 @@ public final class McCompat {
 
 	/** Whether {@link #copyMip} works here: the GPU copies textures (OpenGL 4.3 or ARB_copy_image; not macOS's 4.1). */
 	public static boolean canCopyMips(AbstractTexture into) {
-		return org.lwjgl.opengl.GL.getCapabilities().glCopyImageSubData != 0L;
+		return com.flintclient.client.ModConflicts.openGl() && org.lwjgl.opengl.GL.getCapabilities().glCopyImageSubData != 0L;
 	}
 
 	/**
@@ -456,7 +456,7 @@ public final class McCompat {
 			setFilter(smooth, true);
 			wrap(this, 0x812F);
 			capeFiltering(this);
-			if (smooth) {
+			if (smooth && com.flintclient.client.ModConflicts.openGl()) {
 				// HD art: half a level sharper far away (GL_TEXTURE_LOD_BIAS), its fine lines kept; anisotropic filtering and
 				// blended levels keep it from shimmering.
 				bind();
@@ -499,6 +499,9 @@ public final class McCompat {
 	 * sparkling. A GPU without anisotropic filtering keeps the block atlas's filtering, as before.
 	 */
 	private static void capeFiltering(AbstractTexture texture) {
+		if (!com.flintclient.client.ModConflicts.openGl()) {
+			return; // another mod draws instead of OpenGL (ModConflicts)
+		}
 		if (maxAnisotropy == 0) {
 			var caps = org.lwjgl.opengl.GL.getCapabilities();
 			maxAnisotropy = caps.GL_EXT_texture_filter_anisotropic || caps.GL_ARB_texture_filter_anisotropic || caps.OpenGL46 ? Math.max(1, GL11.glGetFloat(0x84FF)) : 1;

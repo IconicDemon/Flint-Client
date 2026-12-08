@@ -408,8 +408,13 @@ pub fn is_safe_id(id: &str) -> bool {
 pub async fn response_json(response: Response, context: &str) -> CmdResult<Value> {
     let status = response.status();
     let body = response.text().await.map_err(|e| format!("{context}: {e}"))?;
+    json_answer(status, &body, context)
+}
+
+/// An answer's JSON, or its error (the service's own message when it gives one).
+pub fn json_answer(status: reqwest::StatusCode, body: &str, context: &str) -> CmdResult<Value> {
     if !status.is_success() {
-        let detail = serde_json::from_str::<Value>(&body)
+        let detail = serde_json::from_str::<Value>(body)
             .ok()
             .and_then(|value| {
                 value
@@ -423,18 +428,52 @@ pub async fn response_json(response: Response, context: &str) -> CmdResult<Value
             .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
         return Err(format!("{context}: {detail}"));
     }
-    serde_json::from_str(&body).map_err(|e| format!("{context}: {e}"))
+    serde_json::from_str(body).map_err(|e| format!("{context}: {e}"))
 }
 
 pub async fn get_json(http: &Client, url: &str, context: &str) -> CmdResult<Value> {
-    let response = http
-        .get(url)
-        .header(reqwest::header::USER_AGENT, USER_AGENT)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|e| format!("{context}: {}", friendly_network(&e)))?;
-    response_json(response, context).await
+    let (status, body) = get_body(http, url, Some("application/json")).await.map_err(|e| format!("{context}: {e}"))?;
+    json_answer(status, &body, context)
+}
+
+/// Tries a metadata GET gets (the version list, a version's JSON, an asset index, the loaders' lists, Modrinth's API).
+pub const GET_TRIES: u32 = 3;
+
+/// GETs `url` and reads its whole answer: asked again (up to [GET_TRIES], waiting `resume::backoff`) when the connection
+/// drops, or freezes for 20 s (a line that stopped delivering without closing), or the server is busy (429, 5xx, after
+/// its `Retry-After`). The status and body of the last answer.
+pub async fn get_body(http: &Client, url: &str, accept: Option<&str>) -> CmdResult<(reqwest::StatusCode, String)> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let mut request = http.get(url).header(reqwest::header::USER_AGENT, USER_AGENT).timeout(Duration::from_secs(20));
+        if let Some(accept) = accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        let answer = async {
+            let response = request.send().await?;
+            let status = response.status();
+            let after = response.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+            Ok::<_, reqwest::Error>((status, after, response.text().await?))
+        }
+        .await;
+        let retry = match &answer {
+            Ok((status, after, _)) if crate::resume::retryable_status(status.as_u16()) => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                crate::resume::retry_after(after.as_deref(), now).map_or(crate::resume::Retry::Soon, crate::resume::Retry::After)
+            }
+            Ok(_) => crate::resume::Retry::Never,
+            Err(e) if e.is_builder() => crate::resume::Retry::Never,
+            Err(_) => crate::resume::Retry::Soon,
+        };
+        match crate::resume::backoff(tries, retry).filter(|_| tries < GET_TRIES) {
+            Some(wait) => {
+                eprintln!("[flint] asking {} again ({})", url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default(), answer.as_ref().map_or_else(friendly_network, |(s, _, _)| s.to_string()));
+                tokio::time::sleep(wait.min(Duration::from_secs(20))).await;
+            }
+            None => return answer.map(|(status, _, body)| (status, body)).map_err(|e| friendly_network(&e)),
+        }
+    }
 }
 
 pub fn friendly_network(error: &reqwest::Error) -> String {
@@ -447,16 +486,42 @@ pub fn friendly_network(error: &reqwest::Error) -> String {
     }
 }
 
+/// Flint's own APIs, as origin + path prefix (the Store's `/api/`, the Friends Supabase project, the AI gateway), registered
+/// once at start (`guard_api_redirects`). Requests to them carry keys in custom headers (`apikey`, `x-flint-access`,
+/// Cloudflare Access's client id and secret) which reqwest, unlike `Authorization` and `Cookie`, keeps when a redirect
+/// leaves for another host, so a redirect from one of them may only stay on its own origin.
+static GUARDED_APIS: std::sync::RwLock<Vec<reqwest::Url>> = std::sync::RwLock::new(Vec::new());
+
+/// Registers `prefix` (e.g. `https://store.flintclient.com/api/`) as one of Flint's own APIs: a request under it is never
+/// redirected to another origin (it gets the redirect answer itself, which its caller reports as a failure).
+pub fn guard_api_redirects(prefix: reqwest::Url) {
+    let mut guarded = GUARDED_APIS.write().unwrap_or_else(|e| e.into_inner());
+    if !guarded.contains(&prefix) {
+        guarded.push(prefix);
+    }
+}
+
+/// Whether a redirect chain that began at `first` may go on to `next`: https only; for downloads (`hosts`) a trusted
+/// download host only; and when `first` is under one of `guarded` (Flint's own APIs), the same origin only.
+fn redirect_allowed(first: Option<&reqwest::Url>, next: &reqwest::Url, hosts: Option<&[&str]>, guarded: &[reqwest::Url]) -> bool {
+    let host_ok = hosts.is_none_or(|list| next.host_str().is_some_and(|h| list.contains(&h)));
+    let api = first.filter(|first| guarded.iter().any(|p| first.origin() == p.origin() && first.path().starts_with(p.path())));
+    next.scheme() == "https" && host_ok && api.is_none_or(|first| first.origin() == next.origin())
+}
+
 /// Redirects may never downgrade to plain HTTP. Downloads may additionally only be redirected to
 /// hosts that are trusted for downloads; file contents are still verified against their hashes.
+/// Requests to Flint's own APIs may only be redirected within their origin (`GUARDED_APIS`).
 fn redirect_policy(hosts: Option<&'static [&'static str]>) -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(move |attempt| {
-        let url = attempt.url();
         if attempt.previous().len() >= 5 {
             return attempt.error("too many redirects");
         }
-        let host_ok = hosts.is_none_or(|list| url.host_str().is_some_and(|h| list.contains(&h)));
-        if url.scheme() != "https" || !host_ok {
+        let allowed = {
+            let guarded = GUARDED_APIS.read().unwrap_or_else(|e| e.into_inner());
+            redirect_allowed(attempt.previous().first(), attempt.url(), hosts, &guarded)
+        };
+        if !allowed {
             return attempt.stop();
         }
         attempt.follow()
@@ -512,7 +577,7 @@ pub fn build_clients() -> (Client, Client) {
     let stream_http = Client::builder()
         .tls_backend_preconfigured(tls_config())
         .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(60))
+        .read_timeout(Duration::from_secs(30))
         .user_agent(USER_AGENT)
         .redirect(redirect_policy(Some(DOWNLOAD_REDIRECT_HOSTS)))
         .build()
@@ -847,5 +912,31 @@ mod tests {
         assert!(!path.with_extension("json.tmp").exists());
         let back: Value = read_json(&path);
         assert_eq!(back["a"], 1);
+    }
+
+    #[test]
+    fn api_requests_are_only_redirected_within_their_origin_and_others_as_before() {
+        let url = |s: &str| reqwest::Url::parse(s).unwrap();
+        let guarded = [url("https://store.flintclient.com/api/"), url("https://abc.supabase.co/"), url("https://gateway.example.dev/")];
+        let allowed = |first: &str, next: &str| redirect_allowed(Some(&url(first)), &url(next), None, &guarded);
+        // Flint's APIs: same origin only, so their keys never follow a redirect elsewhere.
+        assert!(allowed("https://store.flintclient.com/api/v1/me/cosmetics/", "https://store.flintclient.com/api/v1/me/cosmetics"));
+        assert!(!allowed("https://store.flintclient.com/api/v1/catalog/", "https://evil.example/api/v1/catalog/"));
+        assert!(!allowed("https://store.flintclient.com/api/v1/catalog/", "https://cdn.flintclient.com/x"), "another host of the same site too");
+        assert!(!allowed("https://store.flintclient.com/api/v1/catalog/", "https://store.flintclient.com:8443/api/"), "another port");
+        assert!(!allowed("https://abc.supabase.co/rest/v1/rpc/friends", "https://other.supabase.co/rest/v1/rpc/friends"));
+        assert!(!allowed("https://gateway.example.dev/v1/session", "https://attacker.example/v1/session"));
+        assert!(allowed("https://gateway.example.dev/v1/session", "https://gateway.example.dev/v2/session"));
+        // The rest of the Store's site (pictures, media) and every other service keep following https redirects anywhere.
+        assert!(allowed("https://store.flintclient.com/media/cape.png", "https://cdn.flintclient.com/cape.png"));
+        assert!(allowed("https://api.modrinth.com/v2/project/sodium", "https://cdn.modrinth.com/x"));
+        assert!(redirect_allowed(None, &url("https://anywhere.example/"), None, &guarded));
+        // Never plain http, from anywhere.
+        assert!(!allowed("https://api.modrinth.com/v2/x", "http://cdn.modrinth.com/x"));
+        assert!(!allowed("https://store.flintclient.com/api/v1/x", "http://store.flintclient.com/api/v1/x"));
+        // Downloads: their trusted hosts only, as before.
+        let hosts = Some(DOWNLOAD_REDIRECT_HOSTS);
+        assert!(redirect_allowed(Some(&url("https://github.com/a/b/releases/download/x")), &url("https://release-assets.githubusercontent.com/x"), hosts, &guarded));
+        assert!(!redirect_allowed(Some(&url("https://github.com/a/b/releases/download/x")), &url("https://evil.example/x"), hosts, &guarded));
     }
 }

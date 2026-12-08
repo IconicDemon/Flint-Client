@@ -114,9 +114,7 @@ abstract class WindowScreen extends KitScreen {
 		started = true;
 		try {
 			motion.open();
-			if (ControlState.settings().soundsEnabled()) {
-				MenuHost.playOpenSound(ControlState.settings().soundVolume());
-			}
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.openCue(MenuParent.menu(parent)));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
@@ -144,9 +142,7 @@ abstract class WindowScreen extends KitScreen {
 		closingSince = Clock.millis();
 		motion.close();
 		try {
-			if (ControlState.settings().soundsEnabled()) {
-				MenuHost.playCloseSound(ControlState.settings().soundVolume());
-			}
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.closeCue(MenuParent.menu(parent)));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}

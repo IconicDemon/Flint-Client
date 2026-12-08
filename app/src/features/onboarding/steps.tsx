@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, errorText, subscribe, type Account, type Catalog, type LibraryHit } from "../../lib/api";
+import { api, errorText, subscribe, type Account, type Catalog, type JavaOverview, type LibraryHit } from "../../lib/api";
+import { newProfileJava } from "../../lib/javaPlan";
 import { formatDuration, quotaLabel } from "../../lib/aiQuota";
 import { EXAMPLES, QuotaExhausted, suggestMods } from "../../lib/assist";
 import { goalLabel, groupPlan, type DisplayGroup } from "../../lib/assistPlan";
@@ -16,6 +17,7 @@ import { Icon } from "../../ui/Icon";
 import { FlintMark } from "../../ui/Logo";
 import { Modal } from "../../ui/overlays";
 import { PERFORMANCE_SET, compatibility, joinResolved, mergePlan, pickRequests, planSelection, rebasePlan, withoutPick, type PlanEntry } from "./plan";
+import { SignInHelp, type SignInStatus } from "../signin/SignInHelp";
 
 export type { PlanEntry };
 
@@ -77,8 +79,8 @@ export function useHead(account: Account | null) {
 export function Avatar({ account, size = 40 }: { account: Account | null; size?: number }) {
   const head = useHead(account);
   return (
-    <span className="avatar" style={{ width: size, height: size }}>
-      {head ? <img src={head} alt="" /> : <span>{account?.username.slice(0, 1).toUpperCase() ?? "?"}</span>}
+    <span className={`avatar${account?.offline ? " is-offline" : ""}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.46) }}>
+      {head ? <img src={head} alt="" /> : <span>{account?.username.slice(0, 1).toUpperCase() || "?"}</span>}
     </span>
   );
 }
@@ -167,16 +169,25 @@ export function AccountStep({ answers, set, setCanContinue }: StepProps) {
   const account = store.accounts.find((a) => a.uuid === answers.accountUuid) ?? null;
   const [phase, setPhase] = useState<"idle" | "working" | "error" | "cancelled">("idle");
   const [stage, setStage] = useState("browser");
+  const [waitStatus, setWaitStatus] = useState<SignInStatus | null>(null);
   const [error, setError] = useState("");
   const [fresh, setFresh] = useState(false);
   const stageIndex = Math.max(0, AUTH_STAGES.findIndex((s) => s.key === stage));
 
   useEffect(() => setCanContinue(!!account && phase !== "working"), [account, phase, setCanContinue]);
-  useEffect(() => subscribe<{ stage: string }>("auth-status", (e) => setStage(e.stage)), []);
+  useEffect(
+    () =>
+      subscribe<SignInStatus>("auth-status", (e) => {
+        setStage(e.stage);
+        setWaitStatus(e.stage === "browser" ? e : null);
+      }),
+    [],
+  );
 
   const connect = async () => {
     setPhase("working");
     setStage("browser");
+    setWaitStatus(null);
     setError("");
     try {
       const result = await api.signIn();
@@ -222,13 +233,14 @@ export function AccountStep({ answers, set, setCanContinue }: StepProps) {
               ))}
             </ol>
             <div className="ob-signin-foot">
-              <p className="muted">{stage === "browser" ? t("onboarding.account.browserOpened") : t("onboarding.account.almostThere")}</p>
+              <p className="muted">{stage !== "browser" ? t("onboarding.account.almostThere") : waitStatus?.opened === false ? "" : t("onboarding.account.browserOpened")}</p>
               {stage === "browser" && (
                 <Button variant="secondary" size="sm" onClick={() => void api.cancelSignIn()}>
                   {t("common.cancel")}
                 </Button>
               )}
             </div>
+            {stage === "browser" && waitStatus && <SignInHelp status={waitStatus} />}
           </div>
         ) : account ? (
           <>
@@ -300,8 +312,11 @@ export function AccountStep({ answers, set, setCanContinue }: StepProps) {
 export function VersionStep({ answers, set, setCanContinue }: StepProps) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState(false);
+  const [javaPlan, setJavaPlan] = useState<JavaOverview | null>(null);
   useEffect(() => {
     api.catalog().then(setCatalog, () => setCatalogError(true));
+    // The Java each tile names, from the launcher's plan (the same rules a launch uses: 1.8.9 on Fabric runs on Java 21).
+    api.javaOverview().then(setJavaPlan, () => {});
   }, []);
   const store = useStore();
   const t = useT();
@@ -347,7 +362,7 @@ export function VersionStep({ answers, set, setCanContinue }: StepProps) {
                   ) : (
                     <>
                       {fabric ? <Badge tone="accent">Fabric</Badge> : <Badge>{t("onboarding.version.vanillaOnly")}</Badge>}
-                      <Badge>Java {v.java}</Badge>
+                      <Badge>Java {newProfileJava(javaPlan, v.id, fabric ? "fabric" : "vanilla", v.java)}</Badge>
                     </>
                   )}
                 </span>

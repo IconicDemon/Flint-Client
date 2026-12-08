@@ -21,6 +21,12 @@ import java.util.Arrays;
  * icons and text) for fade animations; at 1 colours pass through untouched. {@link #pushOffset} moves
  * drawing by whole pixels (slide animations) without breaking {@link #pushClip}.
  *
+ * <p>An edge fade ({@link #pushEdgeFade}) fades what is drawn near the top and bottom of a scroll view to nothing at the edge,
+ * by where each thing is drawn: fills and gradients split into exact vertical gradients across a band, pictures and masks
+ * (rounded boxes, icons, cached blocks) cut into thin slices each at its own strength, a line of text at the strength at its
+ * middle. Everything is drawn once, as before (no second pass, no offscreen target), and it shows the same over a see-through
+ * glass window as over a solid one.
+ *
  * <p>Everything the engine does (transforms, fills, textured quads, text runs, scissor rectangles) goes through the
  * {@link Frame} it was begun on, so this class is the same on every Minecraft line.
  */
@@ -52,6 +58,17 @@ public final class Canvas {
 	/** The unit scale of each enclosing {@link #begin}, restored by {@link #end}. */
 	private float[] outerScales = new float[8];
 	private float opacity = 1.0F;
+	/**
+	 * The open {@link #pushEdgeFade}s, 6 floats each in screen pixels: the top band's edge (clear) and inner side (full) and its
+	 * strength, the bottom band's inner side and edge and its strength. Only the innermost applies.
+	 */
+	private float[] fades = new float[24];
+	private int fadeDepth;
+	/** Row boundaries of the piece being drawn across a fade ({@link #splitRows}). */
+	private int[] rows = new int[64];
+	/** The shortest picture {@link #fadedBlit} cuts into slices across a fade. */
+	private static final int SLICED_MIN_PX = 24;
+	private int rowCount;
 	private int clips;
 	private final int[] clipBox = new int[4];
 	/** Each open clip's rectangle where it lands on screen (x0, y0, x1, y1, nested ones intersected): {@link #culled}. */
@@ -114,6 +131,7 @@ public final class Canvas {
 		if (depth == 0) {
 			guiOverride = 0;
 			opacity = 1.0F;
+			fadeDepth = 0;
 			clips = 0;
 			offsetDepth = 0;
 			scaledText = 0;
@@ -199,6 +217,7 @@ public final class Canvas {
 			frame.endPixels();
 			frame = null;
 			opacity = 1.0F;
+			fadeDepth = 0;
 		}
 	}
 
@@ -292,6 +311,154 @@ public final class Canvas {
 	/** {@code argb} with the current opacity applied (unchanged at full opacity). */
 	public int tint(int argb) {
 		return opacity == 1.0F ? argb : Palette.withAlpha(argb, opacity);
+	}
+
+	// ---------- edge fades ----------
+
+	/**
+	 * Fades what is drawn from now on (until {@link #popEdgeFade}) out towards two edges, by where it is drawn: clear at pixel
+	 * row {@code topEdge}, full from {@code topInner} down, full down to {@code bottomInner}, clear at {@code bottomEdge}. A
+	 * strength scales each band's fade (0: none at that edge, 1: clear at the edge). Rows are this canvas's pixels; the bands
+	 * are kept where they land on screen, through open offsets and zooms. Nested fades: the innermost applies.
+	 */
+	public void pushEdgeFade(int topEdge, int topInner, float topStrength, int bottomInner, int bottomEdge, float bottomStrength) {
+		if (6 * fadeDepth + 6 > fades.length) {
+			fades = Arrays.copyOf(fades, fades.length * 2);
+		}
+		int i = 6 * fadeDepth;
+		fades[i] = zoom * topEdge + moveY;
+		fades[i + 1] = zoom * topInner + moveY;
+		fades[i + 2] = Math.clamp(topStrength, 0.0F, 1.0F);
+		fades[i + 3] = zoom * bottomInner + moveY;
+		fades[i + 4] = zoom * bottomEdge + moveY;
+		fades[i + 5] = Math.clamp(bottomStrength, 0.0F, 1.0F);
+		fadeDepth++;
+	}
+
+	/** Ends the innermost {@link #pushEdgeFade}. */
+	public void popEdgeFade() {
+		if (fadeDepth > 0) {
+			fadeDepth--;
+		}
+	}
+
+	/** The opacity across a band at {@code t} (0: the edge, 1: its inner side) for a fade of {@code strength}: eased both ends. */
+	public static float edgeAlpha(float t, float strength) {
+		float u = Math.clamp(t, 0.0F, 1.0F);
+		return 1.0F - Math.clamp(strength, 0.0F, 1.0F) * (1.0F - u * u * (3.0F - 2.0F * u));
+	}
+
+	/** The open edge fade's strength at this canvas's pixel row {@code y} (1 with none open). */
+	float fadeAt(float y) {
+		if (fadeDepth == 0) {
+			return 1.0F;
+		}
+		int i = 6 * (fadeDepth - 1);
+		float sy = zoom * y + moveY;
+		float a = 1.0F;
+		if (fades[i + 2] > 0 && sy < fades[i + 1]) {
+			a *= edgeAlpha((sy - fades[i]) / Math.max(1.0F, fades[i + 1] - fades[i]), fades[i + 2]);
+		}
+		if (fades[i + 5] > 0 && sy > fades[i + 3]) {
+			a *= edgeAlpha((fades[i + 4] - sy) / Math.max(1.0F, fades[i + 4] - fades[i + 3]), fades[i + 5]);
+		}
+		return a;
+	}
+
+	/** Whether rows {@code y0..y1} of this canvas reach into a band of the open edge fade. */
+	private boolean inFade(int y0, int y1) {
+		if (fadeDepth == 0) {
+			return false;
+		}
+		int i = 6 * (fadeDepth - 1);
+		float sy0 = zoom * y0 + moveY;
+		float sy1 = zoom * y1 + moveY;
+		return fades[i + 2] > 0 && sy0 < fades[i + 1] || fades[i + 5] > 0 && sy1 > fades[i + 3];
+	}
+
+	/** {@code argb} at the open edge fade's strength over rows {@code y0..y1} (their middle). */
+	private int fadeTint(int argb, float y0, float y1) {
+		return fadeDepth == 0 ? argb : Palette.withAlpha(argb, fadeAt((y0 + y1) / 2.0F));
+	}
+
+	/**
+	 * Splits rows {@code y0..y1} into pieces for drawing across the open fade: one piece outside the bands, pieces about 2 px
+	 * tall (at most 16 a band) inside them. The boundaries go into {@link #rows} ({@link #rowCount} of them, {@code y0} first).
+	 */
+	private void splitRows(int y0, int y1) {
+		rowCount = 0;
+		rows[rowCount++] = y0;
+		int i = 6 * (fadeDepth - 1);
+		if (fades[i + 2] > 0) {
+			splitBand(y0, y1, (fades[i] - moveY) / zoom, (fades[i + 1] - moveY) / zoom);
+		}
+		if (fades[i + 5] > 0) {
+			splitBand(y0, y1, (fades[i + 3] - moveY) / zoom, (fades[i + 4] - moveY) / zoom);
+		}
+		if (rows[rowCount - 1] < y1) {
+			rows[rowCount++] = y1;
+		}
+	}
+
+	private void splitBand(int y0, int y1, float from, float to) {
+		int lo = Math.max(y0, (int) Math.floor(from));
+		int hi = Math.min(y1, (int) Math.ceil(to));
+		if (hi <= lo) {
+			return;
+		}
+		int k = Math.clamp((hi - lo + 1) / 2, 1, 16);
+		for (int j = 0; j <= k; j++) {
+			int r = lo + (hi - lo) * j / k;
+			if (r > rows[rowCount - 1] && r <= y1 && rowCount < rows.length) {
+				rows[rowCount++] = r;
+			}
+		}
+	}
+
+	/** A vertical gradient (already tinted) drawn through the open edge fade: exact gradients across each band. */
+	private void fadedGradient(int x0, int y0, int x1, int y1, int top, int bottom) {
+		splitRows(y0, y1);
+		float span = Math.max(1, y1 - y0);
+		for (int k = 0; k + 1 < rowCount; k++) {
+			int a = rows[k];
+			int b = rows[k + 1];
+			int ca = Palette.withAlpha(top == bottom ? top : Palette.lerp(top, bottom, (a - y0) / span), fadeAt(a));
+			int cb = Palette.withAlpha(top == bottom ? bottom : Palette.lerp(top, bottom, (b - y0) / span), fadeAt(b));
+			if (((ca | cb) >>> 24) != 0) {
+				frame.gradient(x0, a, x1, b, ca, cb);
+			}
+		}
+	}
+
+	/**
+	 * {@link Frame#blit} through the open edge fade. A large picture drawn texel for pixel (a card, a panel) reaching into a band
+	 * is drawn in slices, each at its strength, which meet exactly; anything smaller or scaled (an icon, a corner, a button) fades
+	 * as one at the strength at its middle, since slices of a scaled picture can show seams where they meet.
+	 */
+	private void fadedBlit(Texture texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int texW, int texH, int argb) {
+		if (!inFade(y, y + h)) {
+			frame.blit(texture, x, y, u, v, w, h, sw, sh, texW, texH, argb);
+			return;
+		}
+		if (h < SLICED_MIN_PX || Math.abs(sh) != h) {
+			int c = fadeTint(argb, y, y + h);
+			if ((c >>> 24) != 0) {
+				frame.blit(texture, x, y, u, v, w, h, sw, sh, texW, texH, c);
+			}
+			return;
+		}
+		splitRows(y, y + h);
+		for (int k = 0; k + 1 < rowCount; k++) {
+			int a = rows[k];
+			int b = rows[k + 1];
+			int c = Palette.withAlpha(argb, fadeAt((a + b) / 2.0F));
+			if ((c >>> 24) == 0) {
+				continue;
+			}
+			float va = v + sh * (float) (a - y) / h;
+			float vb = v + sh * (float) (b - y) / h;
+			frame.blit(texture, x, a, u, va, w, b - a, sw, Math.round(vb - va), texW, texH, c);
+		}
 	}
 
 	// ---------- offsets ----------
@@ -409,6 +576,27 @@ public final class Canvas {
 	}
 
 	/**
+	 * Cuts the pixel box {@code box} (x0, y0, x1, y1, in this canvas's space) down to the part inside the innermost open clip,
+	 * in place; false when nothing of it shows. Not cut when no clip is open. A card half scrolled out of a list is judged by
+	 * the part that shows, not by where its hidden part would be.
+	 */
+	public boolean visiblePart(int[] box) {
+		return clips == 0 ? box[2] > box[0] && box[3] > box[1] : cutToClip(box, cull, 4 * (clips - 1), zoom, moveX, moveY);
+	}
+
+	/**
+	 * {@link #visiblePart} for a clip at {@code clip[i .. i + 3]} (screen pixels) under a zoom and move: the box (canvas pixels)
+	 * cut to the clip, rounded inwards. Pure.
+	 */
+	static boolean cutToClip(int[] box, int[] clip, int i, float zoom, float moveX, float moveY) {
+		box[0] = Math.max(box[0], (int) Math.ceil((clip[i] - moveX) / zoom));
+		box[1] = Math.max(box[1], (int) Math.ceil((clip[i + 1] - moveY) / zoom));
+		box[2] = Math.min(box[2], (int) Math.floor((clip[i + 2] - moveX) / zoom));
+		box[3] = Math.min(box[3], (int) Math.floor((clip[i + 3] - moveY) / zoom));
+		return box[2] > box[0] && box[3] > box[1];
+	}
+
+	/**
 	 * The largest whole-GUI-unit rectangle inside a pixel rectangle, into {@code out} (x0, y0, x1, y1; never inverted). The GUI
 	 * scale may be a fraction (a half-step window scale); at a whole scale this is an exact integer division, as before.
 	 */
@@ -434,12 +622,20 @@ public final class Canvas {
 
 	private void fillRaw(int x0, int y0, int x1, int y1, int argb) {
 		if (x1 > x0 && y1 > y0 && (argb >>> 24) != 0) {
-			frame.fill(x0, y0, x1, y1, argb);
+			if (inFade(y0, y1)) {
+				fadedGradient(x0, y0, x1, y1, argb, argb);
+			} else {
+				frame.fill(x0, y0, x1, y1, argb);
+			}
 		}
 	}
 
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
-		frame.gradient(x0, y0, x1, y1, tint(top), tint(bottom));
+		if (x1 > x0 && y1 > y0 && inFade(y0, y1)) {
+			fadedGradient(x0, y0, x1, y1, tint(top), tint(bottom));
+		} else {
+			frame.gradient(x0, y0, x1, y1, tint(top), tint(bottom));
+		}
 	}
 
 	/**
@@ -610,7 +806,7 @@ public final class Canvas {
 		}
 		r = Math.min(r, Math.min(w, h) / 2);
 		if (r <= 0) {
-			frame.fill(x, y, x + w, y + h, argb);
+			fillRaw(x, y, x + w, y + h, argb);
 			return;
 		}
 		if (w * h <= SINGLE_QUAD_MAX_AREA) {
@@ -633,7 +829,7 @@ public final class Canvas {
 		}
 		r = Math.min(r, Math.min(w, h) / 2);
 		if (r <= 0) {
-			frame.fill(x, y, x + w, y + h, argb);
+			fillRaw(x, y, x + w, y + h, argb);
 			return;
 		}
 		cornersAndFills(x, y, w, h, r, argb);
@@ -650,7 +846,7 @@ public final class Canvas {
 		}
 		r = Math.min(r, Math.min(w, h) / 2);
 		if (r <= 0 || corners == 0) {
-			frame.fill(x, y, x + w, y + h, argb);
+			fillRaw(x, y, x + w, y + h, argb);
 			return;
 		}
 		corner(x, y, r, false, false, argb, (corners & TOP_LEFT) != 0);
@@ -772,7 +968,7 @@ public final class Canvas {
 		if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
 			return;
 		}
-		frame.blit(texture, x, y, 0, 0, w, h, texW, texH, texW, texH, argb);
+		fadedBlit(texture, x, y, 0, 0, w, h, texW, texH, texW, texH, argb);
 	}
 
 	/**
@@ -784,7 +980,7 @@ public final class Canvas {
 		if ((argb >>> 24) == 0 || w <= 0 || h <= 0) {
 			return;
 		}
-		frame.blit(texture, x, y, u, v, w, h, sw, sh, texW, texH, argb);
+		fadedBlit(texture, x, y, u, v, w, h, sw, sh, texW, texH, argb);
 	}
 
 	/** Rounds the corners of a square image by covering them in {@code surroundArgb}. */
@@ -844,6 +1040,10 @@ public final class Canvas {
 	public void mark(int x, int y, int heightPx, float alpha) {
 		MaskAtlas.Entry e = MaskAtlas.get().mark(heightPx);
 		blit(e, x, y, e.width(), e.height(), false, false, tint(Palette.withAlpha(0xFFFFFFFF, alpha)));
+		if (com.flintclient.client.season.SeasonScene.capped()) {
+			// A season is on: the mark wears a snow cap.
+			com.flintclient.client.season.SeasonScene.snowCap(this, x, y, e.width(), e.height(), alpha);
+		}
 	}
 
 	/**
@@ -868,7 +1068,7 @@ public final class Canvas {
 		float v = flipY ? e.v() + e.height() : e.v();
 		int sw = flipX ? -e.width() : e.width();
 		int sh = flipY ? -e.height() : e.height();
-		frame.blit(e.texture(), x, y, u, v, w, h, sw, sh, e.textureWidth(), e.textureHeight(), argb);
+		fadedBlit(e.texture(), x, y, u, v, w, h, sw, sh, e.textureWidth(), e.textureHeight(), argb);
 	}
 
 	// ---------- text ----------
@@ -891,6 +1091,13 @@ public final class Canvas {
 			return;
 		}
 		line.prepare(scale, text);
+		if (fadeDepth > 0) {
+			// A line of text fades as one, at the strength where its capitals' middle is.
+			argb = fadeTint(argb, baselinePx - line.preparedCapPx(), baselinePx);
+			if ((argb >>> 24) == 0) {
+				return;
+			}
+		}
 		if (scaledText == 0 && crispZoomedText && Math.abs(zoom - 1.0F) > 0.0005F) {
 			TextLine sharp = line.zoomed(scale, zoom, frames, text);
 			if (sharp != null) {

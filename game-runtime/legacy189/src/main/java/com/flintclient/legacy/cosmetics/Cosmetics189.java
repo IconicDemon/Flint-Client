@@ -7,7 +7,6 @@ import com.flintclient.client.control.platform.HookGuard;
 import com.flintclient.client.cosmetics.CosmeticKind;
 import com.flintclient.client.cosmetics.CosmeticPreview;
 import com.flintclient.client.cosmetics.DevCosmetics;
-import com.flintclient.client.cosmetics.EmotePose;
 import com.flintclient.client.cosmetics.ModelCosmetics;
 import com.flintclient.client.cosmetics.ModelCosmetics.Loaded;
 import com.flintclient.client.cosmetics.ModelItem;
@@ -56,7 +55,7 @@ public final class Cosmetics189 {
 	private static boolean devRead;
 	private static ModelItem @Nullable [] preview;
 	private static int ticks;
-	private static final double[] REMOTE_SECONDS = new double[1];
+	private static final double[] REMOTE_SECONDS = new double[2];
 	private static int posedThisFrame;
 	private static int verticesThisFrame;
 	static long frames;
@@ -315,7 +314,7 @@ public final class Cosmetics189 {
 			w.hidesCape = hidesCape;
 			w.emote = !emoting ? null : self ? Emotes189.playing() : remote;
 			w.emoteSeconds = !emoting ? 0 : self ? Emotes189.seconds() : REMOTE_SECONDS[0];
-			w.emoteWeight = !emoting ? 0 : self ? Emotes189.weight() : EmotePose.weight(remote, REMOTE_SECONDS[0]);
+			w.emoteWeight = !emoting ? 0 : self ? Emotes189.weight() : (float) REMOTE_SECONDS[1];
 			return w;
 		} catch (RuntimeException | LinkageError e) {
 			failed(e);

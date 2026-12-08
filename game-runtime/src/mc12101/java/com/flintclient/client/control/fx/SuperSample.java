@@ -40,7 +40,10 @@ public final class SuperSample {
 		VisualPolish.autoFrame(now, lastBegin == 0 ? 0 : now - lastBegin, targetFps(), GpuTimer.lastNanos(),
 			looker == null ? Float.NaN : looker.getYRot(), looker == null ? Float.NaN : looker.getXRot());
 		lastBegin = now;
-		GpuTimer.begin();
+		// The card's timing is only for Auto: no GL timer query every frame while Render quality is off.
+		if (VisualPolish.renderScaleWanted()) {
+			GpuTimer.begin();
+		}
 		if (VisualPolish.renderScaleWanted()) {
 			SuperSampleGl.prepare(); // the resolve compiled before Auto's first step needs it, not during it
 		}

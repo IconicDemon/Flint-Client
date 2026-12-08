@@ -47,8 +47,8 @@ import org.jspecify.annotations.Nullable;
  * picture, name, author, downloads and short description, and Install, or Installed with Uninstall. A resource pack or
   * shader pack is installed without being turned on (its button opens Minecraft's or Iris' screen to turn it on); a mod added
   * or taken out works after a restart: the first time in a game session a pop-up says so, with Close and Restart now
-  * ({@code InstantSwap#restart}); after that the card says "Applies after restart" and the header keeps a Restart now button
-  * while changes wait. Where Flint has the same thing built in, the result also offers it, on at
+  * ({@code InstantSwap#restart}); after that the card says "Applies after restart" and a strip over the results says how many
+  * changes wait, with Restart now. Where Flint has the same thing built in, the result also offers it, on at
  * once. Pictures come small through the app and are kept a little while ({@link MenuArt}); only the cards on screen draw.
  * Sizes in design pixels ({@link MenuStyle#d}).
  */
@@ -62,6 +62,24 @@ final class LibraryPage extends Node {
 	private static final long TYPE_DELAY = 280;
 	private static final long NOTE_MILLIS = 5000;
 	private static final int MAX_SHOWN = 96;
+	/** The restart strip's height. */
+	private static final float WAITING_H = 60;
+	/** A card's text block: the least room above and below it, the gap under the name and the gap above the summary. */
+	private static final float CARD_PAD = 16;
+	private static final float NAME_GAP = 4;
+	private static final float SUMMARY_GAP = 6;
+
+	/** A card's name line: its text size, at least 24. */
+	private static float nameH(Canvas c) {
+		return Math.max(Lines.pitch(c) * 1.15F, d(24));
+	}
+
+	/** A card's height: 124, or more where the text (the name, a line, two lines of summary) needs it. */
+	private float cardH() {
+		Canvas c = measure();
+		float pitch = Lines.pitch(c);
+		return Math.max(d(CARD_H), nameH(c) + d(NAME_GAP) + pitch + d(SUMMARY_GAP) + 2 * pitch + 2 * d(CARD_PAD));
+	}
 
 	private enum Tab {
 		MODS("Mods", "mod"),
@@ -135,10 +153,17 @@ final class LibraryPage extends Node {
 	 * session, as the class lives as long as the game does.
 	 */
 	private static boolean restartOffered;
-	/** Restart now in the header, while mod changes wait for a restart. */
+	/** Restart now in the restart strip, while mod changes wait for a restart. */
 	private final Button restartButton;
 	/** The "Restarting Minecraft…" card while a restart goes on. */
 	private @Nullable LibraryConfirm restartingCard;
+	/** The strip under the tabs while mod changes wait for a restart: how many, when they apply, and Restart now. */
+	private final Label waitingTitle = new Label(Type.ROW_LABEL, "");
+	private final Label waitingNote = new Label(Type.CAPTION, "");
+	/** The strip's top and height (height 0: no strip), and the change count it was laid out for. */
+	private float waitingY;
+	private float waitingH;
+	private int waitingShown = -1;
 
 	LibraryPage(Object screen, Consumer<Object> openScreen) {
 		this.screen = screen;
@@ -331,7 +356,7 @@ final class LibraryPage extends Node {
 			runSearch(true);
 		}
 		boolean waits = restartWaits() && restartingCard == null;
-		if (restartButton.visible() != waits) {
+		if (restartButton.visible() != waits || waitingShown != counts.restartChanges()) {
 			restartButton.setVisible(waits);
 			invalidate();
 		}
@@ -430,7 +455,7 @@ final class LibraryPage extends Node {
 
 	/**
 	 * A mod change that works after a restart: the first one in this game session shows the pop-up (Close or Restart now);
-	 * after that the note and the card say so ("Applies after restart"), and the header keeps Restart now.
+	 * after that the note and the card say so ("Applies after restart"), and the restart strip keeps Restart now.
 	 */
 	private void afterRestart(String title, String body, String what) {
 		say(what + " · applies after restart", false);
@@ -562,10 +587,6 @@ final class LibraryPage extends Node {
 		float headY = y + d(PAD);
 		float sw = Math.max(d(150), source.prefWidth());
 		source.setBounds(x + w - d(PAD) - sw, headY + d(HEAD) / 2 - d(18), sw, d(36));
-		// Restart now goes left of the source (or at the right edge on Your mods, which has no source).
-		float rw = Math.max(d(150), restartButton.prefWidth());
-		float rightOf = source.visible() ? source.x() - d(10) : x + w - d(PAD);
-		restartButton.setBounds(rightOf - rw, headY + d(HEAD) / 2 - d(18), rw, d(36));
 		if (sourceMenu != null) {
 			sourceMenu.setBounds(x, y, w, h);
 		}
@@ -589,6 +610,23 @@ final class LibraryPage extends Node {
 			// Not enough room beside the tabs (a narrow window): the search gets its own row.
 			search.setBounds(left, barY + d(BAR) + d(10), inner, d(BAR) - d(4));
 			top = barY + 2 * d(BAR) + d(24);
+		}
+		// Mod changes waiting for a restart: a strip above the results says how many and when they apply, with Restart now.
+		int changes = counts.restartChanges();
+		waitingShown = changes;
+		if (changes > 0) {
+			waitingY = top - d(4);
+			// Two lines of text (any font, any text size) plus room around them; never less than the design height.
+			waitingH = Math.max(d(WAITING_H), 2 * Lines.pitch(measure()) + d(24));
+			boolean canRestart = com.flintclient.client.module.social.InstantSwap.available();
+			waitingTitle.set(changes == 1 ? "1 mod change waits for a restart" : changes + " mod changes wait for a restart");
+			waitingNote.set(canRestart ? "Installed and removed mods apply when Minecraft restarts."
+				: "Changes apply the next time you play from Flint.");
+			float rw = Math.max(d(150), restartButton.prefWidth());
+			restartButton.setBounds(x + w - d(PAD) - d(12) - rw, waitingY + (waitingH - d(36)) / 2, rw, d(36));
+			top = waitingY + waitingH + d(14);
+		} else {
+			waitingH = 0;
 		}
 		float bottom = y + h - d(PAD) - d(26);
 		scroll.setBounds(left - d(6), top, inner + d(12), Math.max(d(60), bottom - top));
@@ -638,9 +676,6 @@ final class LibraryPage extends Node {
 		if (!countsLabel.text().isEmpty()) {
 			float tx = left + d(40) + title.width(c) + d(16);
 			float right = source.visible() ? source.x() : x + w - d(PAD);
-			if (restartButton.visible()) {
-				right = Math.min(right, restartButton.x());
-			}
 			float maxW = right - d(16) - tx;
 			float cw = Math.min(countsLabel.width(c) + d(24), maxW);
 			if (cw > d(60)) {
@@ -648,11 +683,30 @@ final class LibraryPage extends Node {
 				MenuStyle.fitted(c, countsLabel, tx + d(12), headY + d(0.75F), MenuStyle.BADGE_TEXT, cw - d(24));
 			}
 		}
+		if (waitingH > 0) {
+			paintWaiting(c, left, w - 2 * d(PAD));
+		}
 		long since = Clock.millis() - noteAt;
 		if (since < NOTE_MILLIS) {
 			float k = Math.min(1, (NOTE_MILLIS - since) / 400.0F);
 			note.paint(c, left, y + h - d(PAD) - d(12), w - 2 * d(PAD), Palette.withAlpha(noteBad ? MenuStyle.DANGER_TEXT : MenuStyle.TEXT, k));
 		}
+	}
+
+	/** The restart strip: the accent's tint and edge, the restart mark, how many changes wait and when they apply. */
+	private void paintWaiting(Canvas c, float sx, float sw) {
+		float rad = MenuStyle.radius();
+		MenuStyle.framed(c, sx, waitingY, sw, waitingH, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.10F), Palette.withAlpha(MenuStyle.ACCENT, 0.38F));
+		float cy = waitingY + waitingH / 2;
+		float mark = d(36);
+		MenuStyle.box(c, sx + d(12), cy - mark / 2, mark, mark, Math.min(rad, mark / 2), Palette.withAlpha(MenuStyle.ACCENT, 0.16F));
+		Glyph.RESET.draw(c, sx + d(12) + mark / 2, cy, d(16), MenuStyle.ACCENT);
+		float tx = sx + d(12) + mark + d(14);
+		float tw = (restartButton.visible() ? restartButton.x() - d(16) : sx + sw - d(16)) - tx;
+		// The two lines sit half a line plus a gap either side of the middle, so a tall font never overlaps them.
+		float half = Lines.pitch(c) / 2 + d(3);
+		MenuStyle.fitted(c, waitingTitle, tx, cy - Math.max(d(9), half), MenuStyle.TEXT, tw);
+		MenuStyle.fitted(c, waitingNote, tx, cy + Math.max(d(11), half), MenuStyle.SENTENCE_TEXT, tw);
 	}
 
 	@Override
@@ -703,18 +757,18 @@ final class LibraryPage extends Node {
 		/** The last card is on screen (or close): time to fetch more. */
 		boolean nearEnd() {
 			Node view = parent();
-			return !list.isEmpty() && view != null && list.get(list.size() - 1).y() < view.bottom() + d(CARD_H) * 2;
+			return !list.isEmpty() && view != null && list.get(list.size() - 1).y() < view.bottom() + cardH() * 2;
 		}
 
 		@Override
 		public float prefHeight(float width) {
-			return list.isEmpty() ? 0 : list.size() * (d(CARD_H) + d(GAP)) - d(GAP) + 2 * d(6) + (loadingMore ? d(40) : 0);
+			return list.isEmpty() ? 0 : list.size() * (cardH() + d(GAP)) - d(GAP) + 2 * d(6) + (loadingMore ? d(40) : 0);
 		}
 
 		@Override
 		protected void layout() {
 			for (int i = 0; i < list.size(); i++) {
-				list.get(i).setBounds(x + d(6), y + d(6) + i * (d(CARD_H) + d(GAP)), w - 2 * d(6), d(CARD_H));
+				list.get(i).setBounds(x + d(6), y + d(6) + i * (cardH() + d(GAP)), w - 2 * d(6), cardH());
 			}
 		}
 
@@ -897,7 +951,9 @@ final class LibraryPage extends Node {
 			}
 			float rad = MenuStyle.radius();
 			int fill = Palette.lerp(MenuStyle.TILE, MenuStyle.TILE_HOVER, hover);
-			MenuStyle.framed(c, x, y, w, h, rad, fill, Palette.lerp(MenuStyle.TILE_EDGE, MenuStyle.CARD_EDGE_HOVER, hover));
+			int edge = Palette.lerp(MenuStyle.TILE_EDGE, MenuStyle.CARD_EDGE_HOVER, hover);
+			// A change waiting for a restart: the card is edged in the accent, as the restart strip is.
+			MenuStyle.framed(c, x, y, w, h, rad, fill, pending().isEmpty() ? edge : Palette.lerp(edge, MenuStyle.ACCENT, 0.45F));
 			float pad = d(18);
 			float iy = y + (h - d(ICON)) / 2;
 			paintIcon(c, x + pad, iy, d(ICON), fill);
@@ -910,7 +966,16 @@ final class LibraryPage extends Node {
 			}
 			float tw = Math.max(d(80), buttonsLeft - d(20) - tx);
 			float nameW = Math.min(name.width(c), tw);
-			MenuStyle.fitted(c, name, tx, y + d(24), MenuStyle.TEXT, tw);
+			List<TextLine> lines = summary.lines(c, tw);
+			float pitch = Lines.pitch(c);
+			// The name, the line under it and up to two lines of summary, as one block centred in the card (it grows with the text
+			// size: cardH), so nothing crowds at any menu size or font.
+			float nameH = nameH(c);
+			int shownLines = Math.min(2, lines.size());
+			float block = nameH + d(NAME_GAP) + pitch + (shownLines > 0 ? d(SUMMARY_GAP) + shownLines * pitch : 0);
+			float top = y + Math.max(d(CARD_PAD), (h - block) / 2);
+			float nameY = top + nameH / 2;
+			MenuStyle.fitted(c, name, tx, nameY, MenuStyle.TEXT, tw);
 			boolean waits = !pending().isEmpty();
 			float bw = badge.width(c) + d(16);
 			boolean badgeFits = !badge.text().isEmpty() && nameW + d(12) + bw <= tw;
@@ -919,14 +984,12 @@ final class LibraryPage extends Node {
 				// A change waiting for a restart is marked in the accent; Installed stays quiet.
 				int fillB = waits ? Palette.withAlpha(MenuStyle.ACCENT, 0.14F) : Palette.withAlpha(MenuStyle.TEXT, 0.06F);
 				int edgeB = waits ? Palette.withAlpha(MenuStyle.ACCENT, 0.45F) : Palette.withAlpha(MenuStyle.TEXT, 0.22F);
-				MenuStyle.framed(c, bxx, y + d(13), bw, d(22), d(11), fillB, edgeB);
-				MenuStyle.text(c, badge, bxx + d(8), y + d(24.5F), waits ? MenuStyle.TEXT : MenuStyle.ROW_TEXT);
+				MenuStyle.framed(c, bxx, nameY - d(11), bw, d(22), d(11), fillB, edgeB);
+				MenuStyle.text(c, badge, bxx + d(8), nameY + d(0.5F), waits ? MenuStyle.TEXT : MenuStyle.ROW_TEXT);
 			}
 			// Too narrow for the badge: the restart note leads the line under the name instead.
-			MenuStyle.fitted(c, waits && !badgeFits ? metaNoted : meta, tx, y + d(46), MenuStyle.NEUTRAL, tw);
-			List<TextLine> lines = summary.lines(c, tw);
-			float pitch = Lines.pitch(c);
-			float sy = y + d(60);
+			MenuStyle.fitted(c, waits && !badgeFits ? metaNoted : meta, tx, top + nameH + d(NAME_GAP) + pitch / 2, MenuStyle.NEUTRAL, tw);
+			float sy = top + nameH + d(NAME_GAP) + pitch + d(SUMMARY_GAP);
 			for (int i = 0; i < Math.min(2, lines.size()); i++) {
 				TextLine line = lines.get(i);
 				if (i == 1 && lines.size() > 2) {
@@ -1001,6 +1064,11 @@ final class LibraryPage extends Node {
 			MenuStyle.box(c, x, y, w, h, rad, Palette.lerp(Palette.lerp(MenuStyle.CHIP, MenuStyle.ACCENT, on), MenuStyle.ACCENT_PRESS, press * on));
 			int ink = Palette.lerp(Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover * 0.6F), MenuStyle.ON_ACCENT, on);
 			MenuStyle.centered(c, label, x + w / 2, y + h / 2 + d(0.75F), ink, w);
+			if (of == Tab.YOURS && counts.restartChanges() > 0) {
+				// Changes wait for a restart: a dot on Your mods, where they are listed.
+				float dot = d(7);
+				MenuStyle.box(c, x + w - d(8) - dot, y + d(7), dot, dot, dot / 2, Palette.lerp(MenuStyle.ACCENT, MenuStyle.ON_ACCENT, on));
+			}
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}
 	}

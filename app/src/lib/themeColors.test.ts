@@ -51,6 +51,14 @@ const ALLOWED: Record<string, { values: string[]; why: string }[]> = {
     { values: ["#f00", "#ff0", "#0f0", "#0ff", "#00f", "#f0f"], why: "the colour picker's hue strip" },
   ],
   "styles/shell.css": [{ values: ["#c42b1c"], why: "Windows' own close-button red" }],
+  "styles/season.css": [
+    {
+      values: ["#e8b44a", "#c4392f", "rgba(232, 180, 74, 0.32)", "rgba(232, 180, 74, 0.1)", "rgba(232, 180, 74, 0.45)", "rgba(196, 57, 47, 0.38)"],
+      why: "Christmas gold and ribbon red (Dec 24-26 only), the same on every theme",
+    },
+    { values: ["#e0483c", "#f2bd52", "#4fae6a", "#fff3dc", "#f0913a"], why: "the Christmas string lights' bulbs" },
+  ],
+  "features/season/Season.tsx": [{ values: ["#f0a24a", "#cd8b3e", "#ffd27a", "#ffe9c4"], why: "the New Year fireworks' orange and gold sparks" }],
   "ui/Icon.tsx": [{ values: ["#f25022", "#7fba00", "#00a4ef", "#ffb900"], why: "Microsoft's logo" }],
 };
 

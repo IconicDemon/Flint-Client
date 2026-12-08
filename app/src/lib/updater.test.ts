@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canInstallNow, checkForUpdates, friendlyError, installAndRestart, progressLabel, releaseName, updateState } from "./updater.ts";
+import { canInstallNow, checkForUpdates, classifyFailure, friendlyError, installAndRestart, progressLabel, releaseName, retryStep, updateState } from "./updater.ts";
 
 const appRoot = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, appRoot), "utf8");
@@ -96,4 +96,38 @@ test("the update panel names a release by its title only: the first line of its 
   const long = releaseName("A very long release title that keeps going and going well past what fits in the small update panel");
   assert.ok(long !== null && long.length <= 73 && long.endsWith("…"), String(long));
   assert.ok(!long.includes("  "));
+});
+
+test("Retry reads what failed: network, disk, file in use, signature", () => {
+  assert.equal(classifyFailure("The signature verification failed"), "signature");
+  assert.equal(classifyFailure("The update was signed for version 1.0.4 but the update endpoint announced version 1.0.5"), "signature");
+  assert.equal(classifyFailure("Flint_Client_1.0.5_x64-setup.exe failed its integrity check"), "signature");
+  assert.equal(classifyFailure("The installer isn't signed by Flint Client"), "signature");
+  assert.equal(classifyFailure("There is not enough space on the disk. (os error 112)"), "disk");
+  assert.equal(classifyFailure("No space left on device (os error 28)"), "disk");
+  assert.equal(classifyFailure("The process cannot access the file because it is being used by another process. (os error 32)"), "inUse");
+  assert.equal(classifyFailure("Access is denied. (os error 5)"), "inUse");
+  assert.equal(classifyFailure("operation timed out"), "timeout");
+  assert.equal(classifyFailure("error sending request for url (https://example.invalid)"), "network");
+  assert.equal(classifyFailure("`Download request failed with status: 503 Service Unavailable`"), "network");
+  assert.equal(classifyFailure("the platform `linux-x86_64` was not found"), "noBuild");
+  assert.equal(classifyFailure(undefined), "other");
+  assert.match(friendlyError("There is not enough space on the disk. (os error 112)", "download"), /disk space/);
+  assert.match(friendlyError("being used by another process. (os error 32)", "install"), /in use/);
+});
+
+test("Retry never repeats a failure that can't fix itself: the full installer, then the website", () => {
+  // The 1.0.5 case: the bundle's signature fails every time, so the first Retry already takes the full installer.
+  assert.equal(retryStep(["signature"], false, true), "installer");
+  // A dropped connection is tried again once; the same failure twice takes the full installer.
+  assert.equal(retryStep(["network"], false, true), "again");
+  assert.equal(retryStep(["network", "network"], false, true), "installer");
+  assert.equal(retryStep(["timeout", "network"], false, true), "again");
+  assert.equal(retryStep(["disk"], false, true), "again");
+  assert.equal(retryStep(["inUse", "inUse"], false, true), "installer");
+  // The full installer failed too, or there is none for this computer, or no build at all: the website, never a loop.
+  assert.equal(retryStep(["signature", "network"], true, true), "website");
+  assert.equal(retryStep(["signature"], false, false), "website");
+  assert.equal(retryStep(["noBuild"], false, true), "website");
+  assert.equal(retryStep([], false, true), "again");
 });

@@ -1,77 +1,25 @@
+import { renderCue, type CueName } from "./uiSynth.ts";
+
 export type Cue = "tap" | "toggle" | "open" | "success" | "error" | "launch" | "message" | "request" | "online" | "sent";
 
-/**
- * One soft tone. `attack`: seconds to fade in (never instant, so no click); the tone then decays smoothly and fades to
- * true silence just after `dur`, before the oscillator stops (no pop at the end either). `to`: a gentle glide.
- */
-export type Note = { freq: number; to?: number; at: number; dur: number; gain: number; attack?: number; type?: OscillatorType };
-
-/** Shortest fade-in any note may have: below ~4 ms a tone starts with an audible click. */
-export const MIN_ATTACK = 0.004;
-/** No single note is louder than this (before the Volume setting), and no cue's notes add up past CUE_GAIN_CAP. */
-export const NOTE_GAIN_CAP = 0.09;
-export const CUE_GAIN_CAP = 0.2;
-/** Fade from the end of a note's decay to zero, then a little silence before the oscillator stops. */
-const RELEASE = 0.02;
-const STOP_PAD = 0.03;
-
 /*
- * Synthesised, so there are no audio files to load. Calm and warm: sine tones on consonant intervals (one key, D major
- * pentatonic: D, E, F#, A, B), soft fade-ins, smooth decays, and everything through a gentle lowpass with a short, quiet
- * room tail, so nothing is bright or sharp. Sound is kept for moments that matter (a primary action, a switch, a
- * dialog, an outcome, a launch, a friend); browsing, navigation and icon buttons stay silent. Interaction cues are
- * barely there; outcome cues are clear but never loud. Gains are at full volume; the Volume setting scales all of them.
+ * Every cue is a few soft felt-mallet taps on a small wooden body, rendered by uiSynth (the same renderer makes the
+ * in-game menu sounds, so the launcher and the game are one family). No noise or "air", no ringing sine: each tap dies
+ * away in tens of milliseconds, with a rounded attack and a fade to true zero. Sound is kept for moments that matter (a
+ * choice, a dialog, an outcome, a launch, a friend); ordinary buttons, switches, browsing and hovering stay silent.
+ * Peaks are -18 dBFS at full volume (ticks and your own send -23); the Volume setting scales all of them.
  */
-export const CUES: Record<Cue, Note[]> = {
-  // A primary button: one round, muted "tock", felt more than heard.
-  tap: [{ freq: 740, to: 698, at: 0, dur: 0.075, gain: 0.028, attack: 0.005 }],
-  // A switch or a choice: two quick soft notes a fifth apart, like a well-damped latch.
-  toggle: [
-    { freq: 587.33, at: 0, dur: 0.06, gain: 0.026, attack: 0.005 },
-    { freq: 880, at: 0.032, dur: 0.085, gain: 0.022, attack: 0.005 },
-  ],
-  // A dialog opening: a slow, airy swell that rises a little.
-  open: [
-    { freq: 440, to: 493.88, at: 0, dur: 0.2, gain: 0.024, attack: 0.03 },
-    { freq: 880, to: 987.77, at: 0.01, dur: 0.16, gain: 0.008, attack: 0.03 },
-  ],
-  // Done: a warm bell-like perfect fifth (D5 then A5), each with a faint octave above for shimmer.
-  success: [
-    { freq: 587.33, at: 0, dur: 0.24, gain: 0.075, attack: 0.008 },
-    { freq: 1174.66, at: 0, dur: 0.12, gain: 0.012, attack: 0.008 },
-    { freq: 880, at: 0.1, dur: 0.38, gain: 0.07, attack: 0.01 },
-    { freq: 1760, at: 0.1, dur: 0.16, gain: 0.01, attack: 0.01 },
-  ],
-  // Something went wrong: a low, soft falling minor third. Noticeable, never alarming.
-  error: [
-    { freq: 392, to: 384, at: 0, dur: 0.2, gain: 0.075, attack: 0.01 },
-    { freq: 329.63, to: 322, at: 0.13, dur: 0.3, gain: 0.068, attack: 0.012 },
-  ],
-  // Play: a gentle rising D major arpeggio with long, overlapping tails, the one "moment" sound.
-  launch: [
-    { freq: 293.66, at: 0, dur: 0.7, gain: 0.058, attack: 0.02 },
-    { freq: 440, at: 0.08, dur: 0.66, gain: 0.052, attack: 0.02 },
-    { freq: 587.33, at: 0.16, dur: 0.62, gain: 0.046, attack: 0.02 },
-    { freq: 739.99, at: 0.24, dur: 0.6, gain: 0.038, attack: 0.02 },
-  ],
-  /*
-   * Friends: soft, short and below success, so a busy chat never nags. A message is two close notes, a friend request a
-   * gentle three-note rise, a friend coming online one soft swell, and your own send the quietest airy blip.
-   */
-  message: [
-    { freq: 880, at: 0, dur: 0.12, gain: 0.04, attack: 0.006 },
-    { freq: 1174.66, at: 0.08, dur: 0.18, gain: 0.034, attack: 0.006 },
-  ],
-  request: [
-    { freq: 587.33, at: 0, dur: 0.16, gain: 0.045, attack: 0.008 },
-    { freq: 739.99, at: 0.1, dur: 0.17, gain: 0.04, attack: 0.008 },
-    { freq: 880, at: 0.2, dur: 0.24, gain: 0.036, attack: 0.008 },
-  ],
-  online: [
-    { freq: 587.33, to: 659.26, at: 0, dur: 0.26, gain: 0.03, attack: 0.04 },
-    { freq: 880, to: 987.77, at: 0.02, dur: 0.24, gain: 0.014, attack: 0.04 },
-  ],
-  sent: [{ freq: 987.77, to: 1174.66, at: 0, dur: 0.07, gain: 0.02, attack: 0.005 }],
+export const CUE_SOUND: Record<Cue, CueName> = {
+  tap: "click",
+  toggle: "toggle",
+  open: "open",
+  success: "success",
+  error: "error",
+  launch: "launch",
+  message: "message",
+  request: "request",
+  online: "online",
+  sent: "sent",
 };
 
 /** Cues of everyday interaction: one interaction makes at most one of these (a primary button opening a dialog). */
@@ -84,20 +32,19 @@ const WARM_AFTER_MS = 2500;
 const QUIET_GAP_MS = 70;
 /** The same outcome twice this close is one event reported twice (a toast and its caller): it sounds once. */
 const SAME_OUTCOME_MS = 120;
+/** Rendering rate when the context does not say its own. */
+const DEFAULT_RATE = 44100;
 
-/** Master tone: a gentle lowpass takes the edge off every cue, and a short, quiet echo gives it a little room. */
-const LOWPASS_HZ = 4200;
-const ROOM_DELAY_S = 0.055;
-const ROOM_FEEDBACK = 0.22;
-const ROOM_LEVEL = 0.14;
-const ROOM_LOWPASS_HZ = 2200;
-
-type AudioLike = Pick<AudioContext, "state" | "currentTime" | "destination" | "resume" | "suspend" | "createOscillator" | "createGain"> &
-  Partial<Pick<AudioContext, "createBiquadFilter" | "createDelay">>;
+type AudioLike = Pick<
+  AudioContext,
+  "state" | "currentTime" | "destination" | "resume" | "suspend" | "createGain" | "createBuffer" | "createBufferSource"
+> &
+  Partial<Pick<AudioContext, "sampleRate">>;
 
 export class UiSound {
   private ctx: AudioLike | null = null;
   private master: GainNode | null = null;
+  private buffers = new Map<Cue, AudioBuffer>();
   private enabled = true;
   private volume = 0.5;
   private focused = true;
@@ -145,6 +92,16 @@ export class UiSound {
     if (!this.enabled || this.ctx) return;
     const ctx = this.context();
     if (ctx?.state === "running") void ctx.suspend().catch(() => {});
+    // Render every cue now, while the page is idle, so the first Play click doesn't pay for rendering the launch sound.
+    if (ctx) {
+      for (const cue of Object.keys(CUE_SOUND) as Cue[]) {
+        try {
+          this.buffer(ctx, cue);
+        } catch {
+          // rendered on first play instead
+        }
+      }
+    }
   }
 
   configure(enabled: boolean, volume: number) {
@@ -160,47 +117,12 @@ export class UiSound {
         this.ctx = ctx;
         this.master = ctx.createGain();
         this.master.gain.value = this.volume;
-        this.master.connect(this.toneChain(ctx));
+        this.master.connect(ctx.destination);
       } catch {
         return null;
       }
     }
     return this.ctx;
-  }
-
-  /**
-   * master -> lowpass -> speakers, plus lowpass -> short echo (fed back, darker each time) -> quietly to the speakers.
-   * Where the context lacks filters or delays, the master goes straight out.
-   */
-  private toneChain(ctx: AudioLike): AudioNode {
-    if (!ctx.createBiquadFilter) return ctx.destination;
-    try {
-      const soften = ctx.createBiquadFilter();
-      soften.type = "lowpass";
-      soften.frequency.value = LOWPASS_HZ;
-      soften.Q.value = -3; // in dB for a lowpass: Butterworth, flat with no resonant bump
-      soften.connect(ctx.destination);
-      if (ctx.createDelay) {
-        const delay = ctx.createDelay(0.5);
-        delay.delayTime.value = ROOM_DELAY_S;
-        const darken = ctx.createBiquadFilter();
-        darken.type = "lowpass";
-        darken.frequency.value = ROOM_LOWPASS_HZ;
-        const feedback = ctx.createGain();
-        feedback.gain.value = ROOM_FEEDBACK;
-        const level = ctx.createGain();
-        level.gain.value = ROOM_LEVEL;
-        soften.connect(delay);
-        delay.connect(darken);
-        darken.connect(feedback);
-        feedback.connect(delay);
-        darken.connect(level);
-        level.connect(ctx.destination);
-      }
-      return soften;
-    } catch {
-      return ctx.destination;
-    }
   }
 
   unlock() {
@@ -212,7 +134,7 @@ export class UiSound {
   /** Plays a cue. `force` plays even when sounds are off (the Settings preview), and skips the repeat guards. */
   play(cue: Cue, force = false): boolean {
     // `force` is the Settings preview, pressed by hand, so the window is in front whatever the focus flag says.
-    if ((!this.enabled && !force) || (!this.focused && !force) || this.volume <= 0 || CUES[cue].length === 0) return false;
+    if ((!this.enabled && !force) || (!this.focused && !force) || this.volume <= 0 || !CUE_SOUND[cue]) return false;
     const t = this.now();
     if (!force) {
       if (QUIET_CUES.has(cue) && t - this.lastQuiet < QUIET_GAP_MS) return false;
@@ -222,35 +144,32 @@ export class UiSound {
     this.lastPlayed.set(cue, t);
     const ctx = this.context();
     if (!ctx) return false;
-    const schedule = () => this.schedule(ctx, CUES[cue]);
-    // Notes are scheduled against the context clock, which stands still while suspended.
-    if (ctx.state === "suspended") void ctx.resume().then(schedule, () => {});
-    else schedule();
+    const start = () => this.start(ctx, cue);
+    // Sources are started against the context clock, which stands still while suspended.
+    if (ctx.state === "suspended") void ctx.resume().then(start, () => {});
+    else start();
     return true;
   }
 
-  private schedule(ctx: AudioLike, notes: Note[]) {
+  /** The cue's samples, rendered once at the context's rate and kept (a few kilobytes each). */
+  private buffer(ctx: AudioLike, cue: Cue): AudioBuffer {
+    let buffer = this.buffers.get(cue);
+    if (!buffer) {
+      const rate = ctx.sampleRate ?? DEFAULT_RATE;
+      const samples = renderCue(CUE_SOUND[cue], rate);
+      buffer = ctx.createBuffer(1, samples.length, rate);
+      buffer.getChannelData(0).set(samples);
+      this.buffers.set(cue, buffer);
+    }
+    return buffer;
+  }
+
+  private start(ctx: AudioLike, cue: Cue) {
     try {
-      const start = ctx.currentTime + 0.005;
-      for (const note of notes) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const t0 = start + note.at;
-        const peakAt = t0 + Math.max(MIN_ATTACK, note.attack ?? 0.006);
-        const end = t0 + note.dur;
-        osc.type = note.type ?? "sine";
-        osc.frequency.setValueAtTime(note.freq, t0);
-        if (note.to) osc.frequency.exponentialRampToValueAtTime(note.to, end);
-        // From silence, a linear fade in (no click), a smooth exponential decay, then a short fade to true zero before
-        // the oscillator stops (no pop).
-        gain.gain.setValueAtTime(0, t0);
-        gain.gain.linearRampToValueAtTime(Math.min(note.gain, NOTE_GAIN_CAP), peakAt);
-        gain.gain.exponentialRampToValueAtTime(0.0001, end);
-        gain.gain.linearRampToValueAtTime(0, end + RELEASE);
-        osc.connect(gain).connect(this.master!);
-        osc.start(t0);
-        osc.stop(end + RELEASE + STOP_PAD);
-      }
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffer(ctx, cue);
+      src.connect(this.master!);
+      src.start(ctx.currentTime + 0.005);
     } catch {
       // audio unavailable; stay silent
     }

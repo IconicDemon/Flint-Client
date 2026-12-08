@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText } from "../../lib/api";
 import { parseAnimation } from "../../lib/bedrockAnimation";
 import { parseGeometry } from "../../lib/bedrockGeometry";
+import { parseEmote, type EmoteClip } from "../../lib/emotePose";
 import { ANCHORS, kindOf, type Anchor } from "../../lib/cosmeticTypes";
 import type { StoreItem } from "../../lib/storeSync";
 import type { PreviewModel } from "../store/StorePreview";
@@ -117,4 +118,34 @@ export function useLoadoutModels(uuid: string, items: readonly (StoreItem | null
   }, [uuid, keys]);
   // Until the new set is ready the preview keeps the last one, so nothing blinks off and on between picks.
   return useMemo(() => ready.models, [ready]);
+}
+
+const emotes = new Map<string, Promise<EmoteClip | null>>();
+
+/** An emote's clip (its `animation` file, read as the game reads it); null for other kinds, or one that can't be read. */
+function emoteClip(uuid: string, item: StoreItem): Promise<EmoteClip | null> {
+  const key = fileKey(uuid, item, "animation");
+  let known = emotes.get(key);
+  if (!known) {
+    known = file(uuid, item, "animation").then(parseEmote, () => null);
+    emotes.set(key, known);
+    if (emotes.size > 40) emotes.delete(emotes.keys().next().value!);
+  }
+  return known;
+}
+
+/** The emote `item` plays on the preview, once its animation has loaded (null: not an emote, still loading, or unreadable). */
+export function useEmoteClip(uuid: string, item: StoreItem | null): EmoteClip | null {
+  const key = item && kindOf(item.kind) === "emote" && item.asset?.model?.animation ? fileKey(uuid, item, "animation") : null;
+  const [state, setState] = useState<{ key: string | null; clip: EmoteClip | null }>({ key: null, clip: null });
+  useEffect(() => {
+    if (!key || !item) return;
+    let cancelled = false;
+    void emoteClip(uuid, item).then((clip) => !cancelled && setState({ key, clip }));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uuid, key]);
+  return state.key === key ? state.clip : null;
 }

@@ -202,7 +202,7 @@ pub async fn run(app: &AppHandle, state: &AppState, job: &str, mod_id: u64, vers
             j.items_done = 0;
             j.items_total = total;
         });
-        let parallel = crate::storage::modrinth_download_limit(&crate::data::load_settings(state));
+        let parallel = crate::storage::pack_file_limit(&crate::data::load_settings(state));
         let finished = std::sync::atomic::AtomicUsize::new(0);
         futures_util::stream::iter(planned.iter().map(Ok::<&Planned, String>))
             .try_for_each_concurrent(parallel, |p| {

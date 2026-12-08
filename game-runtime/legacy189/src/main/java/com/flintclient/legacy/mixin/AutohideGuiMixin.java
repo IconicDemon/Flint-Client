@@ -138,6 +138,7 @@ public abstract class AutohideGuiMixin {
 			flint$half(window, food, half, minecraft.width - half);
 		} finally {
 			GL11.glDisable(GL11.GL_SCISSOR_TEST);
+			com.flintclient.legacy.mods.SharpGui189.scissorOff();
 			flint$splitting = false;
 		}
 	}
@@ -147,7 +148,7 @@ public abstract class AutohideGuiMixin {
 		if (shift == AutohideHud.GONE) {
 			return;
 		}
-		GL11.glScissor(x, 0, width, minecraft.height);
+		com.flintclient.legacy.mods.SharpGui189.scissor(x, 0, width, minecraft.height); // the sharp GUI's target, when bound
 		GlStateManager.pushMatrix();
 		GlStateManager.translatef(0, shift, 0);
 		renderStatusBars(window);

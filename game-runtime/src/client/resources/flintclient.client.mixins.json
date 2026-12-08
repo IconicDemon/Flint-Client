@@ -19,7 +19,6 @@
     "control.MinecraftMixin",
     "control.MouseHandlerMixin",
     "control.OptionsMixin",
-    "control.SoundBufferLibraryMixin",
     "fx.MotionBlurMixin",
     "fx.MotionBlurLevelMixin",
     "fx.ColorGradeMixin",
@@ -161,6 +160,8 @@
     "feature.SoundEngineTagMixin",
     "feature.SoundEngineAccessor",
     "feature.SoundManagerAccessor",
+    "feature.WinterMenuMusicMixin",
+    "feature.WinterSoundEngineAccessor",
     "feature.SoundLibraryMixin",
     "feature.SoundEventRangeMixin",
     "feature.EntitySoundMixin",
@@ -211,7 +212,11 @@
     "feature.GuiGraphicsStateAccessor",
     "feature.WaypointCommandMixin",
     "feature.WindowGuiScaleMixin",
-    "feature.GuiRendererScaleMixin"
+    "feature.GuiRendererScaleMixin",
+    "feature.GuiRendererSharpMixin",
+    "feature.GuiDrawSharpAccessor",
+    "feature.ScissorStackSharpMixin",
+    "feature.GlEncoderSharpMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -9,7 +9,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -99,13 +102,10 @@ public final class Mc263ControlPlatform implements ControlPlatform {
 	}
 
 	@Override
-	public void playOpenSound(float volume) {
-		UiSounds.playOpen(volume);
-	}
-
-	@Override
-	public void playCloseSound(float volume) {
-		UiSounds.playClose(volume);
+	public void playUiSound(String event, float volume) {
+		// As vanilla's button click: heard at the listener, no distance falloff, in the interface category.
+		SoundEvent sound = SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath(com.flintclient.client.FlintClient.MOD_ID, event));
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0F, Math.min(volume, 1.0F)));
 	}
 
 	@Override

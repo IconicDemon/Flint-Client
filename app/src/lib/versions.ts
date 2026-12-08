@@ -78,13 +78,11 @@ export const versionMeta = (id: string): VersionMeta =>
 export const loaderLabel = (loader: string) => (loader === "fabric" ? "Fabric" : "Vanilla");
 
 /**
- * Java 8 versions use Mojang's Intel-only runtime and LWJGL 2 natives, so they can't run natively on
- * Apple silicon. The backend refuses them too; this is only for explaining it up front.
+ * A version this computer can't run at all, explained up front (null: it runs). None today: on Apple silicon, versions
+ * whose natives are Intel-only (1.8.9's LWJGL 2) run under Rosetta 2 like in the official launcher (game.rs
+ * `needs_rosetta`), and Play offers to install Rosetta where it's missing.
  */
-export function platformBlock(id: string, info: { platform: string; arch: string }): string | null {
-  if (info.platform === "macos" && info.arch === "aarch64" && versionMeta(id).java === 8) {
-    return t("versions.appleSilicon", { version: id });
-  }
+export function platformBlock(_id: string, _info: { platform: string; arch: string }): string | null {
   return null;
 }
 

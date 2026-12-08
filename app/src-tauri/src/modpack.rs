@@ -162,8 +162,8 @@ async fn run(app: &AppHandle, state: &AppState, job: &str, project_id: &str, ver
         let files: Vec<Value> = index["files"].as_array().cloned().unwrap_or_default();
         let wanted: Vec<&Value> = files.iter().filter(|f| f["env"]["client"].as_str() != Some("unsupported")).collect();
         // Every file is checked first (path, host, hash), then they download a few at a time (Settings → Storage, at most
-        // `storage::MODRINTH_MAX`), each verified.
-        let parallel = crate::storage::modrinth_download_limit(&crate::data::load_settings(state));
+        // `storage::PACK_FILES_MAX`), each verified.
+        let parallel = crate::storage::pack_file_limit(&crate::data::load_settings(state));
         let mut planned: Vec<PlannedFile> = Vec::new();
         let mut installed_mods = Vec::new();
         for f in &wanted {

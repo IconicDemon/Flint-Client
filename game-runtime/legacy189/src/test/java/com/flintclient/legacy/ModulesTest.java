@@ -95,8 +95,10 @@ class ModulesTest {
 		// The small HUD modules of 1.0.5.
 		expected.addAll(Arrays.asList("battery", "custom_text", "chunk_counter", "entity_counter", "weather_display", "block_above", "hud_shape",
 			"analog_clock", "ender_chest", "player_head", "inventory", "lyrics"));
+		// Winter Music (the winter event's title music).
+		expected.add("winter_music");
 		assertEquals(expected, ids);
-		assertEquals((com.flintclient.client.FlintFeatures.RECAP ? 81 : 80) + R13_RENDER.size(), modules.all().size());
+		assertEquals((com.flintclient.client.FlintFeatures.RECAP ? 82 : 81) + R13_RENDER.size(), modules.all().size());
 		assertEquals(modules.byId("fps"), modules.byId("fps"));
 		assertEquals("animations", modules.byId("hitcolor").id, "an old 1.8.9 id still finds its mod");
 	}

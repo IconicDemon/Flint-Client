@@ -349,7 +349,8 @@ pub struct Env {
     pub config: Option<PathBuf>,
     /// The user's Documents folder (CurseForge keeps instances there on macOS; Windows may redirect it to OneDrive).
     pub documents: Option<PathBuf>,
-    /// Where copies of other launchers' databases are read (each in a fresh folder, removed after).
+    /// Where copies of other launchers' databases are read (each in a fresh folder, removed as soon as it is read):
+    /// Flint's own `<data>/cache/import-tmp`, never the system's shared temporary folder.
     pub temp: PathBuf,
     /// Flint's own data folder: never read as another launcher's.
     pub flint_root: Option<PathBuf>,
@@ -362,6 +363,26 @@ pub struct Env {
 /// Environment variables that move a launcher's data folder (each adapter cites its source).
 const ENV_VARS: [&str; 4] = ["THESEUS_CONFIG_DIR", "PRISMLAUNCHER_DATA_DIR", "DAWN_LAUNCHER_HOME", "GDL_RUNTIME_PATH"];
 
+/// Where an import reads its copies of other launchers' databases: inside Flint's own data folder, not the system's
+/// shared temporary folder, so no other program sees them and they go when Flint's data does.
+fn import_temp(flint_root: &Path) -> PathBuf {
+    flint_root.join("cache").join("import-tmp")
+}
+
+/// At start-up: removes any database copy an import left behind (a crash skips its own clean-up), in Flint's folder and
+/// in the system's temporary folder, where Flint 1.0.5 and earlier made them.
+pub fn sweep_leftovers(flint_root: &Path) {
+    adapters::sweep_copies(&import_temp(flint_root));
+    adapters::sweep_copies(&std::env::temp_dir());
+}
+
+/// The system's folders for an import command, after sweeping away a database copy an earlier import left behind.
+fn system_env(flint_root: &Path) -> Env {
+    let env = Env::system(flint_root);
+    adapters::sweep_copies(&env.temp);
+    env
+}
+
 impl Env {
     pub fn system(flint_root: &Path) -> Self {
         Self {
@@ -370,7 +391,7 @@ impl Env {
             local: dirs::data_local_dir(),
             config: dirs::config_dir(),
             documents: dirs::document_dir(),
-            temp: std::env::temp_dir(),
+            temp: import_temp(flint_root),
             flint_root: Some(flint_root.to_path_buf()),
             vars: ENV_VARS.iter().filter_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()).map(|v| (k.to_string(), PathBuf::from(v)))).collect(),
             fixed_places: true,
@@ -1318,7 +1339,7 @@ fn checked_folder(env: &Env, folder: Option<&str>) -> CmdResult<PathBuf> {
 }
 
 fn system_listing(state: &AppState, launcher: LauncherId, folder: Option<&str>) -> CmdResult<(Env, Listed)> {
-    let env = Env::system(&state.paths.root);
+    let env = system_env(&state.paths.root);
     let folder = if launcher == LauncherId::Folder { Some(checked_folder(&env, folder)?) } else { None };
     let existing = load_profiles(state);
     let listed = list(&adapters::all(), launcher, folder.as_deref(), &env, &existing)?;
@@ -1329,7 +1350,7 @@ fn system_listing(state: &AppState, launcher: LauncherId, folder: Option<&str>) 
 #[tauri::command]
 pub async fn import_launchers(app: AppHandle) -> CmdResult<Vec<ImportLauncher>> {
     crate::data::blocking(&app, |state| {
-        let env = Env::system(&state.paths.root);
+        let env = system_env(&state.paths.root);
         discover_all(&adapters::all(), &env, &load_profiles(state))
     })
     .await

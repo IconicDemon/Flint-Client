@@ -68,8 +68,13 @@ final class Rows {
 		if (!row.inFlint()) {
 			return new Missing(row.label(), row.unavailable());
 		}
+		if (Catalog.CREDIT.equals(row.action())) {
+			return new Credit(row.label());
+		}
 		if (Catalog.THEME.equals(row.action())) {
-			return new Line(row.label(), new Button("Flint's colours, here and in the Flint app: a pick shows at once in both"), new ThemeSwatches());
+			// The theme is picked on the Theme tab only; General keeps a way there.
+			return new Line(row.label(), new Button("Flint's colours are picked on the Theme tab"), new PageControls.TextButton("Open Theme",
+				Glyph.PALETTE, PageControls.Look.PLAIN, host::openTheme));
 		}
 		if (row.action() != null && !row.action().equals(Catalog.LINK)) {
 			return new Line(row.label(), new Button(actionNote(row.action())), new PageControls.TextButton(actionText(row.action()), Glyph.FOLDER,
@@ -265,7 +270,8 @@ final class Rows {
 
 		@Override
 		@Nullable String inactive() {
-			return ModuleSettings.inactiveReason(state(), setting);
+			String other = com.flintclient.client.ModConflicts.moduleHandledBy(module.id());
+			return other != null ? other : ModuleSettings.inactiveReason(state(), setting);
 		}
 
 		@Override
@@ -418,7 +424,10 @@ final class Rows {
 
 		@Override
 		@Nullable String inactive() {
-			return module.status().usable() ? null : module.statusNote();
+			if (!module.status().usable()) {
+				return module.statusNote();
+			}
+			return com.flintclient.client.ModConflicts.moduleHandledBy(module.id()); // another mod took it over (VulkanMod), or null
 		}
 
 		@Override
@@ -1330,6 +1339,37 @@ final class Rows {
 				MenuStyle.fitted(c, label, x, cy - r(12), Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F), room);
 				MenuStyle.fitted(c, why, x, cy + r(16), MenuStyle.CHIP_COUNT, room);
 			}
+		}
+	}
+
+	/** A line of credits: small, dimmed text, wrapped to its column (never cut short), nothing to press. */
+	static final class Credit extends Node {
+		private final String text;
+		private com.flintclient.client.ui.kit.@Nullable Wrap wrap;
+
+		Credit(String text) {
+			this.text = text;
+			name(text);
+		}
+
+		private com.flintclient.client.ui.kit.Wrap wrap() {
+			com.flintclient.client.render.FontFace face = Type.ROW_NOTE.face();
+			if (wrap == null || wrap.face() != face) {
+				wrap = new com.flintclient.client.ui.kit.Wrap(face, text);
+			}
+			return wrap;
+		}
+
+		@Override
+		public float prefHeight(float width) {
+			return Math.max(r(36), wrap().height(measure(), width) + r(12));
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			com.flintclient.client.ui.kit.Wrap shown = wrap();
+			float th = shown.height(c, w);
+			shown.paint(c, x, y + (h - th) / 2, w, Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F));
 		}
 	}
 }

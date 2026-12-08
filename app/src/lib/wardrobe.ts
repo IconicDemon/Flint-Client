@@ -123,6 +123,26 @@ export function wheelWith(wheel: readonly (string | null)[], place: number, id: 
   return next;
 }
 
+/**
+ * The wheel with emote `id` added: in `place` when given (replacing what is there), else in the first empty place.
+ * Already on the wheel: unchanged (or moved to `place`). Null when the wheel is full and no place was picked.
+ */
+export function wheelAdd(wheel: readonly (string | null)[], id: string, place?: number): (string | null)[] | null {
+  const next = wheelOf({ emotes: [...wheel] } as StoreInventory);
+  const at = next.indexOf(id);
+  if (place === undefined) {
+    if (at >= 0) return next;
+    const free = next.indexOf(null);
+    if (free < 0) return null;
+    next[free] = id;
+    return next;
+  }
+  if (place < 0 || place >= EMOTE_SLOTS) return null;
+  if (at >= 0) next[at] = null;
+  next[place] = id;
+  return next;
+}
+
 export type WheelEdit = (wheel: (string | null)[]) => (string | null)[];
 
 /**

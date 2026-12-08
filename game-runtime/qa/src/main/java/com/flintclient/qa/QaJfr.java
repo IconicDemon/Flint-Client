@@ -28,6 +28,21 @@ public final class QaJfr {
 		return "recording";
 	}
 
+	/**
+	 * {@code call com.flintclient.qa.QaJfr.fast}: as {@link #start}, sampling Java stacks every millisecond (the profile's 10 ms
+	 * leaves too few render-thread samples to rank a mod's per-entity work).
+	 */
+	public static String fast() throws Exception {
+		if (recording != null) {
+			return "already recording";
+		}
+		java.util.Map<String, String> settings = new java.util.HashMap<>(Configuration.getConfiguration("profile").getSettings());
+		settings.put("jdk.ExecutionSample#period", "1 ms");
+		recording = new Recording(settings);
+		recording.start();
+		return "recording (1 ms samples)";
+	}
+
 	public static String stop(String name) throws Exception {
 		if (recording == null) {
 			return "not recording";

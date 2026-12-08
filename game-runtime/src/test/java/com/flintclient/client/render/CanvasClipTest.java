@@ -97,4 +97,22 @@ class CanvasClipTest {
 		assertEquals(1, canvas.scale());
 		assertTrue(canvas.exit());
 	}
+
+	@Test
+	void aCardHalfScrolledOutOfAListIsJudgedByThePartThatShows() {
+		// A scroll view clipped to 0..600 x 100..500 px; a card 0..300 x 40..250 is half under its top edge.
+		int[] clip = {0, 100, 600, 500};
+		int[] card = {0, 40, 300, 250};
+		assertTrue(Canvas.cutToClip(card, clip, 0, 1.0F, 0, 0));
+		assertArrayEquals(new int[] {0, 100, 300, 250}, card, "the hidden part is cut away");
+		int[] below = {0, 420, 300, 630};
+		assertTrue(Canvas.cutToClip(below, clip, 0, 1.0F, 0, 0));
+		assertArrayEquals(new int[] {0, 420, 300, 500}, below, "past the bottom edge too");
+		int[] gone = {0, 520, 300, 730};
+		assertFalse(Canvas.cutToClip(gone, clip, 0, 1.0F, 0, 0), "nothing of it shows");
+		// Under a zoom of 2 about the origin moved 10 px down: the clip's 100..500 is canvas rows 45..245.
+		int[] zoomed = {0, 0, 100, 100};
+		assertTrue(Canvas.cutToClip(zoomed, clip, 0, 2.0F, 0, 10));
+		assertArrayEquals(new int[] {0, 45, 100, 100}, zoomed);
+	}
 }

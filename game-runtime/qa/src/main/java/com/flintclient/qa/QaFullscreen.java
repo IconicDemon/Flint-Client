@@ -73,4 +73,23 @@ public final class QaFullscreen {
 			+ " gui/px (true " + String.format(java.util.Locale.ROOT, "%.4f", w.getGuiScaledWidth() / (double) winW) + ") | sizes " + (sizesMatch ? "MATCH" : "MISMATCH")
 			+ ", mode " + (modeMatch ? "MATCH" : "MISMATCH");
 	}
+
+	/**
+	 * {@code call com.flintclient.qa.QaFullscreen.staleDesktop W H}: while Flint's borderless window is up, as if it had been made
+	 * while the desktop was W × H and the player then changed the desktop's resolution: the window is W × H and Flint's record of
+	 * the desktop says so. Within a second the window must cover the monitor again (state: sizes MATCH at the monitor's size).
+	 */
+	public static String staleDesktop(int width, int height) throws ReflectiveOperationException {
+		Window w = Minecraft.getInstance().getWindow();
+		int set = 0;
+		for (java.lang.reflect.Field f : Window.class.getDeclaredFields()) {
+			if (f.getType() == int.class && (f.getName().contains("flint$desktopW") || f.getName().contains("flint$desktopH"))) {
+				f.setAccessible(true);
+				f.setInt(w, f.getName().contains("flint$desktopW") ? width : height);
+				set++;
+			}
+		}
+		GLFW.glfwSetWindowSize(handle(w), width, height);
+		return "stale desktop " + width + "x" + height + " (" + set + " fields): " + state();
+	}
 }

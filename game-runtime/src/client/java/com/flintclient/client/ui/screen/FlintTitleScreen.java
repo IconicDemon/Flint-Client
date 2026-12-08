@@ -379,7 +379,7 @@ public final class FlintTitleScreen extends TitleScreen {
 		layout.apply(width, height);
 		laidOutX = account.getX();
 		laidOutY = account.getY();
-		toastTop = (int) Math.ceil((layout.topBarBottom + 4) * MenuScale.pixels() / (double) Math.max(1, minecraft.getWindow().getGuiScale()));
+		toastTop = (int) Math.ceil((layout.topBarBottom + 4) * MenuScale.pixels() / (double) com.flintclient.client.platform.Frame.windowGuiRatio());
 		placeAccountCard();
 		showAccountRows(accountOpen);
 		if (openedAt == 0) {
@@ -1103,6 +1103,9 @@ public final class FlintTitleScreen extends TitleScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent guiEvent, boolean doubleClick) {
 		MouseButtonEvent event = MenuScale.toMenu(guiEvent);
+		if (!storeOpen) {
+			com.flintclient.client.season.SeasonScene.titleClicked(event.x() - width / 2.0, event.y() - layout.logoY, layout.markHeight);
+		}
 		if (storeOpen) {
 			// Only its buttons work while the dialog is up; a click outside the card closes it too.
 			boolean onCard = event.x() >= cardX && event.x() < cardX + cardW && event.y() >= cardY && event.y() < cardY + cardH;
@@ -1417,6 +1420,8 @@ public final class FlintTitleScreen extends TitleScreen {
 			int gap = c.px(4.6F);
 			int wordW = c.width(wordmark);
 			int left = (screenW - (markW + gap + wordW)) / 2;
+			// The season's line (Merry Christmas, the New Year countdown) over the logo.
+			com.flintclient.client.season.SeasonScene.paintGreeting(c, screenW / 2, top - c.px(7.0F));
 			c.mark(left, top, markH, 1.0F);
 			// The wordmark's capitals are centred on the mark.
 			c.text(wordmark, left + markW + gap, c.baselineFor(wordmark, top + markH / 2), com.flintclient.client.ui.Backdrop.inkOnArt(Palette.TEXT, false));

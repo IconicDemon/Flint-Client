@@ -26,4 +26,8 @@ interface Host {
 
 	/** The page of the mod that holds Flint module {@code moduleId}. */
 	void openModule(String moduleId);
+
+	/** The Theme tab, the one place Flint's colours are picked (General's Theme row leads there). */
+	default void openTheme() {
+	}
 }

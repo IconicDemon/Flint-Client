@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { api } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { Markdown } from "../../lib/markdown";
 import { useStoreSelect } from "../../lib/store";
-import { canInstallNow, downloadUpdate, installAndRestart, megabytes, progressLabel, releaseName, retryUpdate, useUpdates } from "../../lib/updater";
+import { canInstallNow, downloadUpdate, installAndRestart, megabytes, progressLabel, releaseName, retryUpdate, useUpdates, WEBSITE } from "../../lib/updater";
 import { Button, Progress, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { FlintMark } from "../../ui/Logo";
@@ -143,9 +144,17 @@ export function UpdateButton() {
             {update.phase === "error" && (
               <>
                 <p className="update-note is-danger">{update.message}</p>
-                <Button variant="secondary" icon="refresh" className="update-go" onClick={() => retryUpdate()}>
-                  {t("common.retry")}
-                </Button>
+                {/* Retry takes the step the failure called for (updater.ts retryStep); when nothing in Flint can fix it,
+                    the last step is the website, never the same failing download again. */}
+                {update.next === "website" ? (
+                  <Button variant="secondary" icon="download" className="update-go" onClick={() => void api.openExternal(WEBSITE)}>
+                    {t("shell.update.website")}
+                  </Button>
+                ) : (
+                  <Button variant="secondary" icon="refresh" className="update-go" onClick={() => retryUpdate()}>
+                    {t("common.retry")}
+                  </Button>
+                )}
               </>
             )}
           </>

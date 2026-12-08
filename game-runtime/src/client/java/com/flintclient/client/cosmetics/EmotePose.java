@@ -9,7 +9,8 @@ import java.util.Locale;
  * {@code right_arm}, {@code left_arm}, {@code right_leg}, {@code left_leg} (Blockbench's {@code rightArm} spellings too), sampled
  * at a time ({@link #sample}) and laid over the pose Minecraft gave the model ({@link #apply}). A part the emote animates
  * takes the emote's rotation (and its position offset, on top of where Minecraft put it); the others keep Minecraft's. As in
- * Bedrock's player geometry, the head and arms hang from the body: turning the body turns them with it (the legs don't).
+ * Bedrock's player geometry (and Blockbench), the head and arms are the body's children: they take the body's whole transform,
+ * its turn about its pivot and its position offset (the legs don't).
  * Model space as {@link CosmeticModel}'s: rotations keep Bedrock's numbers, positions are {@code (x, -y, z)} pixels.
  * Allocation-free after construction (render thread). Pure Java.
  */
@@ -35,6 +36,11 @@ public final class EmotePose {
 		return (float) Math.max(0, Math.min(1, w));
 	}
 	private static final int[] FOLLOW_BODY = {HEAD, RIGHT_ARM, LEFT_ARM};
+
+	/** {@code radians} wrapped into -pi..pi (the same turn, the short way round). */
+	public static float wrap(float radians) {
+		return (float) Math.IEEEremainder(radians, Math.PI * 2);
+	}
 
 	/** Each part's rotation (radians, x y z) while it {@link #moves}. */
 	public final float[] rotation = new float[PARTS * 3];
@@ -134,35 +140,37 @@ public final class EmotePose {
 		if (moved == 0 || w == 0) {
 			return;
 		}
+		// The body's pivot as Minecraft put it, before the emote's offset: the head and arms turn about it.
+		int b = BODY * STRIDE;
+		float px = parts[b];
+		float py = parts[b + 1];
+		float pz = parts[b + 2];
 		for (int p = 0; p < PARTS; p++) {
 			if (moves(p)) {
 				int o = p * STRIDE;
 				parts[o] += offset[p * 3] * w;
 				parts[o + 1] += offset[p * 3 + 1] * w;
 				parts[o + 2] += offset[p * 3 + 2] * w;
-				parts[o + 3] += (rotation[p * 3] - parts[o + 3]) * w;
-				parts[o + 4] += (rotation[p * 3 + 1] - parts[o + 4]) * w;
-				parts[o + 5] += (rotation[p * 3 + 2] - parts[o + 5]) * w;
+				// The shortest way round: a spin stopped mid-turn blends back to Minecraft's pose, not back through its turns.
+				parts[o + 3] += wrap(rotation[p * 3] - parts[o + 3]) * w;
+				parts[o + 4] += wrap(rotation[p * 3 + 1] - parts[o + 4]) * w;
+				parts[o + 5] += wrap(rotation[p * 3 + 2] - parts[o + 5]) * w;
 			}
 		}
 		if (!moves(BODY)) {
 			return;
 		}
-		// The body's transform about its pivot; the head and arms go with it.
-		int b = BODY * STRIDE;
+		// The body's transform: turned about its pivot, then moved by its offset. The head and arms take all of it (Bedrock).
 		Mat.rotationZYX(parts[b + 5], parts[b + 4], parts[b + 3], body, 0);
-		float bx = parts[b];
-		float by = parts[b + 1];
-		float bz = parts[b + 2];
-		body[9] = bx;
-		body[10] = by;
-		body[11] = bz;
+		body[9] = parts[b];
+		body[10] = parts[b + 1];
+		body[11] = parts[b + 2];
 		for (int p : FOLLOW_BODY) {
 			int o = p * STRIDE;
 			Mat.rotationZYX(parts[o + 5], parts[o + 4], parts[o + 3], child, 0);
-			child[9] = parts[o] - bx;
-			child[10] = parts[o + 1] - by;
-			child[11] = parts[o + 2] - bz;
+			child[9] = parts[o] - px;
+			child[10] = parts[o + 1] - py;
+			child[11] = parts[o + 2] - pz;
 			Mat.mul(body, 0, child, 0, out, 0);
 			parts[o] = out[9];
 			parts[o + 1] = out[10];

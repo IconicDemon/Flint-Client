@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText } from "../../lib/api";
+import { api, errorText, isOffline } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
@@ -90,7 +90,7 @@ export default function FriendsPage({ navigate, target }: { navigate: Navigate; 
   };
 
   // What the page can show: an account is needed (not the offline test identity), and the backend's first answer.
-  const state = !snapshot.configured ? "notConfigured" : !account || account.qa ? "signedOut" : !loaded || snapshot.phase === "signed_out" ? "connecting" : snapshot.phase;
+  const state = !snapshot.configured ? "notConfigured" : !account || isOffline(account) ? "signedOut" : !loaded || snapshot.phase === "signed_out" ? "connecting" : snapshot.phase;
 
   if (state === "notConfigured" || state === "signedOut" || state === "unavailable" || state === "error") {
     const notice = {
@@ -98,8 +98,12 @@ export default function FriendsPage({ navigate, target }: { navigate: Navigate; 
       signedOut: {
         icon: "users" as const,
         title: t("friends.signedOut.title"),
-        body: account?.qa ? t("friends.signedOut.testIdentity") : t("friends.signedOut.body"),
-        action: (
+        body: account?.offline ? t("friends.signedOut.offline", { name: account.username }) : account?.qa ? t("friends.signedOut.testIdentity") : t("friends.signedOut.body"),
+        action: account?.offline ? (
+          <Button variant="primary" icon="users" onClick={() => navigate("settings", "accounts")}>
+            {t("friends.signedOut.switchAccount")}
+          </Button>
+        ) : (
           <Button variant="primary" icon="microsoft" loading={signingIn} onClick={() => void signIn()}>
             {t("friends.signedOut.button")}
           </Button>

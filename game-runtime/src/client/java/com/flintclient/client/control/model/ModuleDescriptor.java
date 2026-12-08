@@ -19,7 +19,9 @@ public final class ModuleDescriptor {
 		/** Reads the player, so only in a world. */
 		WORLD,
 		/** Shows the server-reported latency: multiplayer with Flint Network Core running. */
-		SERVER_LATENCY
+		SERVER_LATENCY,
+		/** Only while a Flint season (winter, Christmas, New Year) is on: Winter Music. */
+		SEASON
 	}
 
 	/** Whether the module is a widget on the HUD (placed, moved in the HUD editor) or changes the game some other way. */
@@ -278,6 +280,8 @@ public final class ModuleDescriptor {
 		return switch (requirement) {
 			case NONE -> Availability.AVAILABLE;
 			case WORLD -> inWorld ? Availability.AVAILABLE : Availability.NEEDS_WORLD;
+			case SEASON -> com.flintclient.client.season.Season.on() && com.flintclient.client.season.Season.state().effects() ? Availability.AVAILABLE
+				: Availability.WINTER_EVENT;
 			case SERVER_LATENCY -> {
 				// Off a server nothing would help, so don't suggest turning Network Core on.
 				if (!multiplayer) {

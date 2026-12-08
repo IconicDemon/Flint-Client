@@ -15,7 +15,6 @@
 //! - **Accounts never mix:** every command names the account; link attempts and "Check again" times are kept per account and
 //!   forgotten with its Store session. The community catalog is public (the same for everyone) and cached once.
 use super::*;
-use tauri_plugin_opener::OpenerExt;
 
 /// A link attempt lasts 10 minutes at the Store; Flint stops polling and reopening it then.
 pub const ATTEMPT_LIFETIME_MS: u64 = 10 * 60 * 1000;
@@ -758,7 +757,7 @@ pub async fn reward_strip(state: &AppState, cosmetic_id: &str, index: usize, pre
 // ---------- commands ----------
 
 fn open_in_browser(app: &AppHandle, url: &Url) -> bool {
-    app.opener().open_url(url.as_str(), None::<&str>).is_ok()
+    crate::browser::open(app, url.as_str()).is_ok()
 }
 
 #[tauri::command]
@@ -771,8 +770,8 @@ pub async fn store_connections(state: State<'_, AppState>, uuid: String) -> CmdR
 #[tauri::command]
 pub async fn store_discord_link_start(app: AppHandle, state: State<'_, AppState>, uuid: String) -> CmdResult<LinkStart> {
     let (uuid, account) = flint_account(&state, &uuid)?;
-    if account.qa {
-        return Err("The test identity has no Minecraft account, so it can't connect Discord.".into());
+    if let Some(refusal) = crate::auth::offline_refusal(&account, "connect Discord") {
+        return Err(refusal);
     }
     match start_link(&state, &uuid).await? {
         (LinkStart::Started { attempt_id, expires_at, .. }, Some(url)) => Ok(LinkStart::Started { attempt_id, expires_at, opened: open_in_browser(&app, &url) }),

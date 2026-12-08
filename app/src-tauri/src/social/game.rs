@@ -337,7 +337,7 @@ impl Social {
 
 fn app_gate(state: &AppState, playing: &str) -> Gate {
     let active = crate::auth::active_account(state);
-    gate(active.as_ref().map(|a| (a.uuid.as_str(), a.qa)), playing)
+    gate(active.as_ref().map(|a| (a.uuid.as_str(), a.is_offline())), playing)
 }
 
 /// The `friends` answer for a game playing as `playing` (32 lowercase hex), with its open chat. With `wait` (the revision

@@ -776,14 +776,14 @@ async fn run_import(app: &AppHandle, state: &AppState, job: &str, path: PathBuf,
         .await?;
 
         // The referenced files are independent fetches into distinct targets, so they download a few at a time (Settings →
-        // Storage, at most `storage::MODRINTH_MAX`) instead of one after another — the win for a pack of many small mods.
+        // Storage, at most `storage::PACK_FILES_MAX`) instead of one after another — the win for a pack of many small mods.
         // Each file is still verified against its SHA-512 and host, the import is still all-or-nothing (a single failure
         // stops it and the staging folder is removed), and the job now counts finished files rather than one file's bytes.
         use futures_util::TryStreamExt;
         let planned = plan_imports(&manifest.files, &staging);
         let hosts = download_hosts(manifest.format_version);
         let total = planned.len();
-        let parallel = crate::storage::modrinth_download_limit(&crate::data::load_settings(state));
+        let parallel = crate::storage::pack_file_limit(&crate::data::load_settings(state));
         state.jobs.update(app, job, false, |j| {
             j.stage = format!("Downloading mods and packs (0 of {total})");
             j.file = None;

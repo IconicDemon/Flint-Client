@@ -8,7 +8,7 @@ import { shortDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { shownName } from "../../lib/storePage";
 import { type StoreInventory, type StoreItem, type StoreWallet } from "../../lib/storeSync";
-import { isEquipped, loadOutfits, outfitItems, saveOutfits, wheelOf, wornOutfit, type Outfit, type WheelEdit } from "../../lib/wardrobe";
+import { isEquipped, loadOutfits, outfitItems, saveOutfits, wheelAdd, wornOutfit, type Outfit, type WheelEdit } from "../../lib/wardrobe";
 import { Button, EmptyState, IconButton, Segmented, Spinner } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Dropdown, Tooltip } from "../../ui/overlays";
@@ -18,13 +18,13 @@ import type { Wearing } from "../store/wearing";
 import { BadgesView } from "./Badges";
 import { CreatorStorefront, CreatorsList } from "./Creators";
 import { useStoreData, type Shop } from "./useStoreData";
-import { EmoteWheel } from "./EmoteWheel";
+import { EmoteWheel, WheelButton } from "./EmoteWheel";
 import { ItemArt } from "./ItemArt";
 import { OutfitsView } from "./Outfits";
 import { BuyDialog, Byline, CosmeticTile, FactChips, GiftDialog, KindChip, MeritIcon, PriceTag, StoreTile } from "./ShopParts";
 import { DailyCheckIn } from "./DailyCheckIn";
 import { SkinChanger, SkinFront, useSkinLibrary } from "./SkinChanger";
-import { useLoadoutModels } from "./useModels";
+import { useEmoteClip, useLoadoutModels } from "./useModels";
 import { VirtualGrid } from "./WardrobeCard";
 
 /**
@@ -243,6 +243,8 @@ export function Wardrobe(props: Props) {
   const cape: ShownCape<ImageBitmap> = shown.cape ? (itemCape ?? wornCape) : wornCapeItem || (mode === "store" && !onMe) ? NO_CAPE : wornCape;
   const modelItems = useMemo(() => STORE_SLOTS.filter((s) => s !== "cape").map((s) => shown[s]), [shown]);
   const models = useLoadoutModels(uuid, modelItems);
+  // An emote looked at plays on the player, looped while it is shown (the game's pose, lib/emotePose.ts).
+  const emote = useEmoteClip(uuid, stageItem);
   const previewSkin = mode === "cosmetics" && selection?.kind === "skin" ? (library.pngs[selection.skin.id] ?? null) : skin.dataUrl;
   const previewModel = mode === "cosmetics" && selection?.kind === "skin" ? variant : skin.model;
   const outfit = wornOutfit(outfits, inventory);
@@ -257,6 +259,7 @@ export function Wardrobe(props: Props) {
         cape={cape}
         motion={motion}
         models={models}
+        emote={emote}
         zoomable
         facing={back ? "back" : "front"}
         label={stageLabel}
@@ -273,9 +276,8 @@ export function Wardrobe(props: Props) {
       const remove = isEquipped(inventory, item);
       void onSetEmotes((asked) => {
         if (remove) return asked.map((id) => (id === item.cosmeticId ? null : id));
-        if (asked.includes(item.cosmeticId)) return asked;
-        const free = asked.indexOf(null);
-        return asked.map((id, i) => (i === (free >= 0 ? free : 0) ? item.cosmeticId : id));
+        // A full wheel is left as it is: the panel's button asks which place to replace.
+        return wheelAdd(asked, item.cosmeticId) ?? asked;
       }).catch(() => {});
       return;
     }
@@ -592,6 +594,7 @@ export function Wardrobe(props: Props) {
                   {equipped ? t("wardrobe.unequip") : t("wardrobe.equip")}
                 </Button>
               )}
+              {!slot && kindOf(item.kind) === "emote" && <WheelButton uuid={uuid} inventory={inventory} item={item} readOnly={readOnly} motion={motion} size="lg" onSet={onSetEmotes} />}
             </div>
           ) : card && !item.shop ? (
             <RewardPanel card={card} community={community} />
@@ -794,7 +797,6 @@ function LoadoutPanel({
   shown: Record<StoreSlot, StoreItem | null>;
 }) {
   const t = useT();
-  const [busy, setBusy] = useState(false);
 
   if (selection?.kind === "skin")
     return (
@@ -849,8 +851,6 @@ function LoadoutPanel({
     const slot = slotOf(item);
     const kind = kindOf(item.kind);
     const equipped = isEquipped(inventory, item);
-    const wheel = wheelOf(inventory);
-    const onWheel = kind === "emote" && wheel.includes(item.cosmeticId);
     const card = cards.find((c) => c.reward.cosmeticId === item.cosmeticId) ?? null;
     const isPending = !!pending && pending.slot === slot;
 
@@ -871,25 +871,7 @@ function LoadoutPanel({
         ) : item.listed ? (
           <p className="faint wd-note">{t("wardrobe.locked.note")}</p>
         ) : kind === "emote" ? (
-          <Button
-            variant={onWheel ? "secondary" : "primary"}
-            icon={onWheel ? "x" : "plus"}
-            disabled={readOnly || busy || (!onWheel && inventory.emotes == null)}
-            loading={busy}
-            onClick={() => {
-              setBusy(true);
-              // On the wheel as last asked for, so it adds to edits still being saved.
-              const remove = onWheel;
-              void onSetEmotes((asked) => {
-                if (remove) return asked.map((id) => (id === item.cosmeticId ? null : id));
-                if (asked.includes(item.cosmeticId)) return asked;
-                const free = asked.indexOf(null);
-                return asked.map((id, i) => (i === (free >= 0 ? free : 0) ? item.cosmeticId : id));
-              }).finally(() => setBusy(false));
-            }}
-          >
-            {onWheel ? t("wardrobe.emotes.remove") : t("wardrobe.emotes.add")}
-          </Button>
+          <WheelButton uuid={uuid} inventory={inventory} item={item} readOnly={readOnly} motion={motion} onSet={onSetEmotes} />
         ) : slot ? (
           <Button
             variant={equipped ? "secondary" : "primary"}

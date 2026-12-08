@@ -18,7 +18,7 @@ public final class ModelPose {
 	public static final int WALK = 1;
 	public static final int FLY = 2;
 	public static final int SWIM = 3;
-	static final String[] CLIP_NAMES = {"idle", "walk", "fly", "swim"};
+	static final String[] CLIP_NAMES = CosmeticAnimation.WORN_CLIPS;
 	static final double BLEND_SECONDS = 0.25;
 
 	public final CosmeticModel model;

@@ -1160,10 +1160,11 @@ dependencies = [
 
 [[package]]
 name = "flint-app"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "base64 0.22.1",
  "brotli",
+ "dbus",
  "dirs 6.0.0",
  "flate2",
  "futures-util",
@@ -1171,6 +1172,7 @@ dependencies = [
  "image-webp",
  "keyring",
  "libc",
+ "md-5",
  "png 0.18.1",
  "rand 0.8.8",
  "reqwest",
@@ -1195,6 +1197,7 @@ dependencies = [
  "url",
  "webpki-roots",
  "windows",
+ "windows-registry",
  "windows-sys 0.61.2",
  "zip",
 ]
@@ -2342,6 +2345,16 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest",
 ]
 
 [[package]]

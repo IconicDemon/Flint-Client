@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "resources/season/village-loop.mp4": "season/village-loop.mp4",
+      "resources/season/village-loop-720.mp4": "season/village-loop-720.mp4"
+    }
+  }
+}

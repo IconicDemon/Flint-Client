@@ -189,6 +189,8 @@ public final class Flint {
 				LOG.debug("Flint: couldn't show a notice", e);
 			}
 		}
+		// Winter Music on the title screen and menus while the winter event is on (nothing in a world once faded out).
+		WinterMusic189.tick(mc);
 		// Packs and worlds put into the game's folders in a form it can't read (a .rar, a pack a folder down), made readable.
 		try {
 			GameFolders.tick(mc);

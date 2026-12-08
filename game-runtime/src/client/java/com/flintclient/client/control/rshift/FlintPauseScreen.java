@@ -126,6 +126,17 @@ public final class FlintPauseScreen extends KitScreen {
 		}
 	}
 
+	/**
+	 * The top of a row {@code rowH} tall from {@code rowLeft} to {@code rowRight}, wanted at {@code top}: there when it is clear of
+	 * the boss bars ({@code barLeft} to {@code barRight}, down to {@code barBottom}), else {@code gap} under them. Pure.
+	 */
+	static float clearOf(float top, float rowH, float rowLeft, float rowRight, float barLeft, float barRight, float barBottom,
+		float gap) {
+		boolean across = rowLeft < barRight && rowRight > barLeft;
+		boolean down = top < barBottom;
+		return across && down ? barBottom + gap : top;
+	}
+
 	@Override
 	protected int computeUiScale(int windowW, int windowH) {
 		return MenuStyle.apply(windowW, windowH);
@@ -202,6 +213,8 @@ public final class FlintPauseScreen extends KitScreen {
 			// A soft fall from the top, and the theme's accent rising faintly from the bottom edge: the middle stays the calm centre.
 			c.gradient(0, 0, pw, ph / 3, Palette.withAlpha(0xFF000000, 0.25F), 0x00000000);
 			c.gradient(0, ph * 2 / 3, pw, ph, 0x00000000, Palette.withAlpha(MenuStyle.ACCENT, 0.07F));
+			// A season: frost along the top and a light snowfall behind the menu.
+			com.flintclient.client.season.SeasonScene.paintPauseSeason(c, pw, ph, FlintPauseScreen.this);
 			c.setOpacity(previous);
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
@@ -325,6 +338,25 @@ public final class FlintPauseScreen extends KitScreen {
 			return g(MARK) + g(40) + buttons.size() * g(BUTTON_H) + (buttons.size() - 1) * g(GAP);
 		}
 
+		/**
+		 * The top bar's top: {@code top}, or just under the boss bars Minecraft draws behind the menu when the bar (from
+		 * {@code rowLeft} to {@code rowRight}) would cover them.
+		 */
+		private float belowBossBars(float top, float rowLeft, float rowRight) {
+			int bars;
+			try {
+				bars = com.flintclient.client.platform.HudData.bossBars();
+			} catch (RuntimeException | LinkageError e) {
+				return top;
+			}
+			if (bars <= 0) {
+				return top;
+			}
+			com.flintclient.client.control.hud.HudRect area =
+				com.flintclient.client.control.hud.VanillaAreas.bossBars(hostScaledWidth(), bars);
+			return clearOf(top, d(SQUARE), rowLeft, rowRight, toUiX(area.x()), toUiX(area.right()), toUiY(area.bottom()), d(6));
+		}
+
 		/** The buttons' width: the design's, or more when a label needs it (Minecraft's font keeps whole pixels on a small window). */
 		private float buttonW = -1;
 
@@ -333,7 +365,7 @@ public final class FlintPauseScreen extends KitScreen {
 			float cx = x + w / 2;
 			// The top bar: the icons from the right edge, then the player (left out when the window is too narrow for it).
 			float right = x + w - d(EDGE);
-			float iy = y + d(EDGE);
+			float iy = belowBossBars(y + d(EDGE), right - icons.size() * (d(SQUARE) + d(10)) - d(PlayerChip.W), right);
 			for (int i = icons.size() - 1; i >= 0; i--) {
 				icons.get(i).setBounds(right - d(SQUARE), iy, d(SQUARE), d(SQUARE));
 				right -= d(SQUARE) + d(10);
@@ -425,8 +457,9 @@ public final class FlintPauseScreen extends KitScreen {
 				}
 				PauseHost.anchorLayer(vanilla, (int) Math.round(centerPx / layerScale), (int) Math.round(topPx / layerScale - 4),
 					(int) Math.ceil(hostWindowWidth() / layerScale), (int) Math.ceil(hostWindowHeight() / layerScale));
-				int real = Math.max(1, hostGuiScale());
-				FlintPauseScreen.this.hostLayerAnchor(Math.round(centerPx / real), Math.round(topPx / real));
+				// Window pixels to GUI units at the GUI size the window really has (a fraction at a half-step scale).
+				float toGui = (float) hostScaledWidth() / Math.max(1, hostWindowWidth());
+				FlintPauseScreen.this.hostLayerAnchor(Math.round(centerPx * toGui), Math.round(topPx * toGui));
 				FlintPauseScreen.this.hostSetLayer(layer, layerScale);
 			}
 			if (guests.isEmpty()) {

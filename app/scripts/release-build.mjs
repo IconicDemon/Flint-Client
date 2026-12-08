@@ -116,6 +116,7 @@ function reportSigning() {
   console.log(`Designated requirement: ${requirement || "unknown"}`);
   if (/cdhash/.test(requirement)) {
     console.log("Note: this build's identity is its code hash, so macOS asks once for Keychain access after installing it.");
-    console.log("Set APPLE_SIGNING_IDENTITY to an Apple-issued certificate for an identity that stays the same across builds.");
+    console.log("For an identity that stays the same across builds, set APPLE_SIGNING_IDENTITY to an Apple-issued certificate, or to a");
+    console.log("self-signed code-signing certificate kept on the build Mac (Gatekeeper still warns, but Keychain access survives updates).");
   }
 }

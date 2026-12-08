@@ -42,6 +42,7 @@ public final class Gfx {
 
 	/** Starts drawing in window pixels. */
 	public static void begin() {
+		com.flintclient.legacy.mods.SharpGui189.windowBegin();
 		Minecraft mc = mc();
 		GlStateManager.matrixMode(GL11.GL_PROJECTION);
 		GlStateManager.pushMatrix();
@@ -81,6 +82,7 @@ public final class Gfx {
 		GlStateManager.popMatrix();
 		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
 		GlStateManager.popMatrix();
+		com.flintclient.legacy.mods.SharpGui189.windowEnd();
 	}
 
 	public static boolean active() {
@@ -165,11 +167,12 @@ public final class Gfx {
 	private static void apply() {
 		if (scissorDepth == 0) {
 			GL11.glDisable(GL11.GL_SCISSOR_TEST);
+			com.flintclient.legacy.mods.SharpGui189.scissorOff();
 			return;
 		}
 		int p = (scissorDepth - 1) * 4;
 		GL11.glEnable(GL11.GL_SCISSOR_TEST);
-		GL11.glScissor(SCISSOR[p], height() - SCISSOR[p + 1] - SCISSOR[p + 3], SCISSOR[p + 2], SCISSOR[p + 3]);
+		com.flintclient.legacy.mods.SharpGui189.scissor(SCISSOR[p], height() - SCISSOR[p + 1] - SCISSOR[p + 3], SCISSOR[p + 2], SCISSOR[p + 3]);
 	}
 
 	// ---------- colour ----------

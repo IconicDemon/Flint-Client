@@ -31,6 +31,17 @@ abstract class CrosshairLayerMixin {
 		if (!Mc263Crosshair.replacesVanilla() || minecraft.options.hideGui) {
 			return;
 		}
+		// Sharp half-step GUI scaling: the crosshair may invert what is behind it, so it draws onto the window.
+		com.flintclient.client.control.fx.SharpGuiTarget.toWindow();
+		try {
+			flint$drawCrosshair(graphics);
+		} finally {
+			com.flintclient.client.control.fx.SharpGuiTarget.toTarget();
+		}
+	}
+
+	@org.spongepowered.asm.mixin.Unique
+	private void flint$drawCrosshair(GuiGraphics graphics) {
 		Mc263Crosshair.afterGui(graphics);
 		if (Mc263Crosshair.debugStyleThisFrame()) {
 			Camera camera = minecraft.gameRenderer.getMainCamera();

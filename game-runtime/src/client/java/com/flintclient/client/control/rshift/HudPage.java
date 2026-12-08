@@ -339,6 +339,10 @@ final class HudPage extends Node {
 			float shade = 1 - 0.8F * faded;
 			c.gradient(c.px(x), c.px(y), c.px(x + w), c.px(y + h * 0.42F), Palette.withAlpha(0xFF000000, 0.62F * shade), 0x00000000);
 			c.gradient(c.px(x), c.px(y + h * 0.58F), c.px(x + w), c.px(y + h), 0x00000000, Palette.withAlpha(0xFF000000, 0.55F * shade));
+			if (faded < 0.05F) {
+				// A season: a light snowfall over the page (it steps away while a mod is dragged).
+				com.flintclient.client.season.SeasonScene.paintMenuSnow(c, c.px(x + w), c.px(y + h));
+			}
 			float cx = x + w / 2;
 			int markH = Math.max(1, c.px(r(190)));
 			float top = mods.y() - r(70) - r(190);

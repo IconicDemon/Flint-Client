@@ -198,6 +198,8 @@ processResources {
 	from(new File(shared, "assets/flintclient/textures/gui")) {
 		include "menu_background.png"
 		include "menu_background.png.mcmeta"
+		// The season's Village panorama (winter and Christmas), as on every line.
+		include "season/**"
 		into "assets/flintclient/textures/gui"
 	}
 	from(new File(shared, "assets/flintclient/lang")) {
@@ -212,6 +214,16 @@ processResources {
 	from(new File(shared, "assets/flintclient/icons")) {
 		include "cards.txt"
 		into "assets/flintclient/icons"
+	}
+	// The menus' interface sounds, the same files as every line (their sound events: this jar's own sounds.json, in 1.8.9's
+	// master category, as 1.8.9 has no interface one).
+	from(new File(shared, "assets/flintclient/sounds/ui")) {
+		include "*.ogg"
+		into "assets/flintclient/sounds/ui"
+	}
+	// Winter Music's tracks (streamed) and their lengths, the same files as every line.
+	from(new File(shared, "assets/flintclient/sounds/winter")) {
+		into "assets/flintclient/sounds/winter"
 	}
 	// Armor's warning sign (uku's Armor HUD, as on every line).
 	from(new File(shared, "assets/flintclient/textures/gui")) {

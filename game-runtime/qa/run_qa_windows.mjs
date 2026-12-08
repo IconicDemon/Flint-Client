@@ -236,7 +236,8 @@ async function acquireLock(run) {
 			return;
 		}
 		console.log(`[qa] another game holds ${LOCK} (${Math.round(age / 1000)} s old): waiting`);
-		await sleep(20000);
+		// FLINTQA_LOCK_POLL_MS: how often to look again (a matrix of short runs: often, so it gets its turn between others' runs).
+		await sleep(Number(process.env.FLINTQA_LOCK_POLL_MS) || 20000);
 	}
 }
 

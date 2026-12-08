@@ -79,9 +79,9 @@ public final class MinecraftOptions {
 			return switchOf(e);
 		}
 		if (value instanceof Enum<?> e) {
-			// Graphics: Custom (Minecraft's own Video Settings changed one of its options) is none of the menu's three.
+			// Graphics: Custom (Minecraft's own Video Settings changed one of its options) shows as the menu's Custom.
 			int at = e.ordinal();
-			return option == VideoOptions.GRAPHICS && at > 2 ? -1 : at;
+			return option == VideoOptions.GRAPHICS && at > 3 ? -1 : at;
 		}
 		return value;
 	}
@@ -124,6 +124,10 @@ public final class MinecraftOptions {
 			if (index < 0 || index >= constants.length) {
 				return false;
 			}
+			if (option == VideoOptions.GRAPHICS && index > 2) {
+				// Custom is what changing one quality option makes it, not a preset to pick.
+				return false;
+			}
 			if (option == VideoOptions.GRAPHICS && index == 2 && Minecraft.getInstance().getGpuWarnlistManager().hasWarnings()) {
 				return false;
 			}
@@ -154,8 +158,23 @@ public final class MinecraftOptions {
 		return option.max();
 	}
 
-	/** How many of {@code option}'s choices this Minecraft has, from the first (every one here). */
+	/**
+	 * How many of {@code option}'s choices this Minecraft has, from the first: every one, but Graphics' Custom only where
+	 * Minecraft has it (1.21.11 and later).
+	 */
 	public static int choices(OptionSetting option) {
+		if (option == VideoOptions.GRAPHICS) {
+			try {
+				Options o = options();
+				OptionInstance<?> instance = o == null ? null : instance(o, option);
+				if (instance != null && instance.get() instanceof Enum<?> e) {
+					return Math.min(option.labels().size(), e.getDeclaringClass().getEnumConstants().length);
+				}
+			} catch (RuntimeException | LinkageError ignored) {
+				// The three presets.
+			}
+			return Math.min(3, option.labels().size());
+		}
 		return option.labels().size();
 	}
 

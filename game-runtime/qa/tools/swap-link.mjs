@@ -32,6 +32,13 @@ const curseforge = option("--curseforge", "http://127.0.0.1:4810");
 // As the launcher (swap.rs): a standby game starts early only when free memory holds its heap (the QA runner's -Xmx3G) and
 // 1.5 GB more; otherwise the first game hands over at once and the new one starts after it ends. --prewarm: always early.
 const forcePrewarm = args.includes("--prewarm");
+// --demo-pending: Your mods also lists two made-up mods whose change waits for a restart (one added, one removed), as the
+// launcher reports them after a Library change, so the restart strip and the pending cards can be filmed without a swap.
+const demoPending = args.includes("--demo-pending");
+const DEMO_PENDING = [
+	{ kind: "mod", fileName: "demo-added.jar", title: "Sodium", version: "0.6.13", enabled: true, icon: null, projectId: null, slug: "", pending: "added" },
+	{ kind: "mod", fileName: "demo-removed.jar", title: "Lithium", version: "0.15.1", enabled: true, icon: null, projectId: null, slug: "", pending: "removed" },
+];
 const HEAP_MB = 3072;
 // FLINT_FFMPEG: an ffmpeg.exe for the frozen-frame video (optional).
 const FFMPEG = [process.env.FLINT_FFMPEG].find((p) => p && fs.existsSync(p)) ?? null;
@@ -86,8 +93,9 @@ function state() {
 	const mods = listed("mod");
 	const packs = listed("resourcepack");
 	const shaders = listed("shader");
+	const demo = demoPending ? DEMO_PENDING : [];
 	return { gameVersion: MC, fabric: true, mods: mods.length, resourcepacks: packs.length, shaders: shaders.length, pendingRemoval: pending.size,
-		iris: mods.some((m) => key(m.title).startsWith("iris")), items: [...mods, ...packs, ...shaders] };
+		iris: mods.some((m) => key(m.title).startsWith("iris")), items: [...demo, ...mods, ...packs, ...shaders], restartChanges: demo.length };
 }
 
 function haveOf(kind, id, slug, title) {

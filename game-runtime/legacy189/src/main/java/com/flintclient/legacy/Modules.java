@@ -191,6 +191,8 @@ public final class Modules {
 	public final ExtraHud playerHead = new ExtraHud("player_head", "player_head");
 	public final ExtraHud lyrics = new ExtraHud("lyrics", "lyrics");
 	public final com.flintclient.legacy.mods.InventoryHud inventoryHud = new com.flintclient.legacy.mods.InventoryHud();
+	/** Winter Music (the winter event's title music, WinterMusic189). */
+	public final com.flintclient.legacy.mods.WinterMusicMod winterMusic = new com.flintclient.legacy.mods.WinterMusicMod();
 	/** Flint's own settings (not a mod: no card). */
 	public final General general = new General();
 
@@ -205,7 +207,7 @@ public final class Modules {
 			autoText, backups, cullLogs, deathInfo, itemDespawn, reconnect, betterSounds, menuBlur, dropPrevention, discord, scrollableTooltips,
 			viewAngles, memoryUsage, heightLimit, serverAddress, mousestrokes, momentum, stopwatch, tps, playtime, potionCounter, horseStats, blockIndicator, jumpReset, damageIndicator, itemInfo, packDisplay, playerModel,
 			fovChanger, overlay, weatherChanger, damageTint, fogCustomizer, camera, particleChanger, snaplook, autoPerspective, autohideHud, chunkBorders, hitbox, titles, bossBar, items2d, skins3d, wavyCapes, glint, chat, tablist,
-			colorSaturation, timeChanger, hypixel, battery, customText, chunkCounter, entityCounter, weatherDisplay, blockAbove, hudShape, analogClock, enderChest, playerHead, inventoryHud, lyrics);
+			colorSaturation, timeChanger, hypixel, battery, customText, chunkCounter, entityCounter, weatherDisplay, blockAbove, hudShape, analogClock, enderChest, playerHead, inventoryHud, lyrics, winterMusic);
 		if (recap != null) {
 			list.add(recap);
 		}

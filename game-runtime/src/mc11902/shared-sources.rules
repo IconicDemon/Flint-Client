@@ -378,11 +378,6 @@ s (\w) \|\| block instanceof PitcherCropBlock\b => $1
 s \bMapColor\b => MaterialColor
 s \bBlocks\.SHORT_GRASS\b => Blocks.GRASS
 
-file control/platform/UiSounds.java
-# 1.19.2's Sound is made from its name as text and names its own file, sounds/<path>.ogg (1.19.3 added SOUND_LISTER).
-s Sound\.SOUND_LISTER\.idToFile\((\w+)\) => new ResourceLocation($1.getNamespace(), "sounds/" + $1.getPath() + ".ogg")
-s new Sound\(id, => new Sound(id.toString(),
-
 file control/platform/Mc263SoundActivity.java
 # 1.19.2 hands its listeners no range (1.20.2): the one its engine measured earshot with, the sound's attenuation distance
 # (more for a sound louder than 1); and its engine puts the listener at the camera (SoundEngine.updateSource), not saying where.
@@ -640,3 +635,11 @@ skip mixin/pov/PovParticleMixin.java
 skip mixin/pov/PovDestroyMixin.java
 skip mixin/pov/PovAttackAccessor.java
 skip mixin/pov/PovToastHideMixin.java
+# Sharp half-step GUI scaling: 1.21.1's pass (its GameRenderer, GuiGraphics and blur) is not 1.19's; 1.19.x keeps drawing at the fraction here.
+skip control/fx/SharpGuiTarget.java
+skip mixin/feature/SharpGuiMixin.java
+skip mixin/feature/SharpGuiScreenMixin.java
+skip mixin/feature/SharpGuiCrosshairMixin.java
+skip mixin/feature/SharpGuiScissorMixin.java
+skip mixin/feature/SharpGuiStateNoteMixin.java
+skip mixin/feature/SharpGuiDrawNoteMixin.java

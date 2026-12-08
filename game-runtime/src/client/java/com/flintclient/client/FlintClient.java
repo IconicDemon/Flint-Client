@@ -39,7 +39,8 @@ public final class FlintClient implements ClientModInitializer {
 		} catch (RuntimeException | LinkageError e) {
 			LOGGER.warn("Flint: couldn't start looking after the game's folders", e);
 		}
-		if (FlintFeatures.RECAP) {
+		// Another mod draws the frames (VulkanMod): Recap's hooks aren't merged (ModConflicts) and its card says why.
+		if (FlintFeatures.RECAP && ModConflicts.handledBy(ModConflicts.RECAP) == null) {
 			try {
 				// Recap (instant replay): the engine is created here; it loads FFmpeg on its own worker when a world opens.
 				com.flintclient.client.clips.RecapHooks.install();

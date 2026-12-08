@@ -409,7 +409,11 @@ public final class Chat extends Module {
 			// New lines come up from under the chat's bottom edge, not over the hotbar.
 			Minecraft mc = Minecraft.getInstance();
 			GL11.glEnable(GL11.GL_SCISSOR_TEST);
-			GL11.glScissor(0, (28 + y) * guiScale, mc.width, mc.height);
+			// In window pixels at the scale the GUI is laid out at (a half step's own, not the whole one), into the sharp GUI's
+			// target when it is bound.
+			double scale = com.flintclient.legacy.GuiScale189.fractional();
+			int bottom = scale > 0 ? com.flintclient.legacy.GuiScale189.pixels(28 + y, scale) : (28 + y) * guiScale;
+			com.flintclient.legacy.mods.SharpGui189.scissor(0, bottom, mc.width, mc.height);
 			clipped = true;
 		}
 	}
@@ -419,6 +423,7 @@ public final class Chat extends Module {
 		drawing = null;
 		if (clipped) {
 			GL11.glDisable(GL11.GL_SCISSOR_TEST);
+			com.flintclient.legacy.mods.SharpGui189.scissorOff();
 			clipped = false;
 		}
 	}

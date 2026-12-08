@@ -1,6 +1,6 @@
 [package]
 name = "flint-app"
-version = "1.0.5"
+version = "1.0.6"
 description = "The Flint Client desktop application"
 authors = ["Flint Client"]
 license = "GPL-3.0-only"
@@ -36,7 +36,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-tauri-plugin-autostart = "2"
 sha1 = "0.10"
 sha2 = "0.10"
 hex = "0.4"
@@ -60,9 +59,10 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 dirs = "6"
 # Unpacks the game runtime jar a launch needs (runtime.rs). Already in the app: Tauri decompresses its own assets with it.
 brotli = { version = "9", default-features = false, features = ["std"] }
-# The Modrinth App keeps its profile list in SQLite: Flint copies the database to a temporary folder and reads the copy,
-# read-only (import/adapters/modrinth.rs). Bundled, so no system SQLite is needed.
-rusqlite = { version = "0.41", default-features = false, features = ["bundled"] }
+# The Modrinth App keeps its profile list in SQLite: Flint copies the database into its own data folder and reads the
+# copy, read-only (import/adapters/modrinth.rs). Bundled, so no system SQLite is needed. `hooks` for SQLite's authorizer,
+# which lets the copy read only the adapter's profile tables, never a sign-in table (import/adapters/mod.rs `DbCopy`).
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "hooks"] }
 # Friends live (social/live.rs): the Flint Store's push socket. Only the websocket handshake and framing come from
 # tungstenite; Flint opens the TCP and TLS connection itself with the TLS stack reqwest already uses (rustls with ring and
 # the webpki roots), so no second TLS stack or root store comes in.
@@ -74,6 +74,7 @@ webpki-roots = "1"
 # pure-Rust decoder, and the PNG encoder the tray icon already links.
 image-webp = "0.2"
 png = "0.18"
+md-5 = "0.10"
 
 [profile.release]
 codegen-units = 1
@@ -120,12 +121,26 @@ opt-level = "s"
 [target."cfg(unix)".dependencies]
 libc = "0.2"
 
+# Opening the sign-in page through the desktop portal (browser.rs). Already in the Linux build (the keychain's Secret
+# Service client), so this only adds the binding.
+[target."cfg(target_os = \"linux\")".dependencies]
+dbus = "0.9"
+
+# "Open at login" on macOS and Linux (data.rs). Windows has Flint's own per-user Run entry instead (loginitem.rs): the
+# plugin's tries the all-users key first and writes the path unquoted.
+[target."cfg(not(windows))".dependencies]
+tauri-plugin-autostart = "2"
+
 # Physical memory (GlobalMemoryStatusEx) and the game window (found by process, opened maximized); whether a Flint is
 # already running (its single-instance mutex) or a game runs from the old data folder (datadir.rs).
 # The game's Music Player (media.rs): Windows' media sessions (what its own media controls show) and its image decoder for
 # album art. The `windows` crate is already in the build (WebView2's), so this only adds those bindings.
+# "Open at login" (loginitem.rs): the per-user Run entry through windows-registry (already in the build, the HTTP
+# client's proxy settings read it), and ShellExecuteExW to remove an old all-users entry with Windows' own reg.exe
+# after the player's administrator prompt (`Win32_System_Registry` only because its parameter block names a key type).
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Wdk_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_System_Registry", "Wdk_System_Threading", "Wdk_System_SystemServices"] }
+windows-registry = "0.6"
 windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Control", "Storage_Streams", "Graphics_Imaging"] }
 
 # Tests only (never in the app): a silent, muted media session made in the test itself, read back through media.rs by an

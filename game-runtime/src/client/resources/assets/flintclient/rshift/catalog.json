@@ -10489,6 +10489,7 @@
 		"analog_clock": "CLOCK",
 		"ender_chest": "BAG",
 		"player_head": "PLAYER",
-		"lyrics": "MUSIC"
+		"lyrics": "MUSIC",
+		"winter_music": "MUSIC"
 	}
 }

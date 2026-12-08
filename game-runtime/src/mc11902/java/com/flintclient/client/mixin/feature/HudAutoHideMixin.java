@@ -30,7 +30,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * move is on the model-view pose, which 1.19.2's GUI draws everything through, its items too (the hotbar's items are drawn
  * there, not with the GUI pose); the experience level is drawn inside renderExperienceBar, so it moves with the bar.
  */
-@Mixin(Gui.class)
+// priority 1100: applied after a mod that overwrites Gui.render (VulkanMod 0.3 on 1.19.2), so these hooks land in its copy
+// instead of failing Mixin's merged-method check (an injector may target a merged method only above its priority).
+@Mixin(value = Gui.class, priority = 1100)
 abstract class HudAutoHideMixin {
 	/**
 	 * Starts drawing {@code part} (Autohide HUD's part, or -1 for none) as the Hotbar mod's {@code piece}

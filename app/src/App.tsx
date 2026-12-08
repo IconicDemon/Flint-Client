@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { ExternalLinkConfirm } from "./features/shell/ExternalLinkConfirm";
+import { GameLinkConfirm } from "./features/shell/GameLinkConfirm";
 import { Shell } from "./features/shell/Shell";
+import { SeasonProvider } from "./features/season/Season";
 import { nextPaint, PERF, perfMark } from "./lib/perf";
 import { useStoreSelect } from "./lib/store";
 
@@ -23,8 +25,15 @@ export default function App({ onboarding }: { onboarding: Record<string, unknown
 
   return (
     <>
-      {showOnboarding ? <Onboarding initial={onboarding} onDone={finish} /> : <Shell />}
+      {showOnboarding ? (
+        <Onboarding initial={onboarding} onDone={finish} />
+      ) : (
+        <SeasonProvider>
+          <Shell />
+        </SeasonProvider>
+      )}
       <ExternalLinkConfirm />
+      <GameLinkConfirm />
     </>
   );
 }

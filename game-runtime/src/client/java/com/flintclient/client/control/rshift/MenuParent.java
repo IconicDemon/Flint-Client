@@ -10,4 +10,14 @@ import org.jspecify.annotations.Nullable;
 public interface MenuParent {
 	/** The engine's screen the page was opened over (null: the game). */
 	@Nullable Object returnTo();
+
+	/**
+	 * Whether {@code screen} (an engine screen, or null for the game) is one of Flint's menu screens: the HUD page, the window,
+	 * Daily Rewards or one of Flint's windows (Social, Cosmetics, the Library...). Moving between two of them is moving within
+	 * the menu, so it clicks instead of playing the open or close sound (control.sound.MenuSounds).
+	 */
+	static boolean menu(@Nullable Object screen) {
+		return screen instanceof HudPageScreen || screen instanceof ModMenuScreen || screen instanceof WindowScreen
+			|| screen instanceof DailyRewardsScreen;
+	}
 }

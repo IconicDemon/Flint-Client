@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.BufferUtils;
@@ -58,7 +59,15 @@ public final class SuperSampleGl189 {
 
 	/** Shrinks {@code srcTex} ({@code sw} x {@code sh}) into {@code dstTex} ({@code dw} x {@code dh}); false if it couldn't. */
 	public static boolean resolve(int srcTex, int sw, int sh, int dstTex, int dw, int dh) {
-		if (failed || srcTex == 0 || dstTex == 0 || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) {
+		return resolve(srcTex, sw, sh, dstTex, dw, dh, false);
+	}
+
+	/**
+	 * As {@link #resolve(int, int, int, int, int, int)}; with {@code over}, the source holds premultiplied colour and goes over
+	 * what {@code dstTex} holds ({@code ONE, ONE_MINUS_SRC_ALPHA}) instead of replacing it (sharp half-step GUI, {@code SharpGui189}).
+	 */
+	public static boolean resolve(int srcTex, int sw, int sh, int dstTex, int dw, int dh, boolean over) {
+		if (failed() || srcTex == 0 || dstTex == 0 || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) {
 			return false;
 		}
 		try {
@@ -71,6 +80,10 @@ public final class SuperSampleGl189 {
 			GL13.glActiveTexture(GL13.GL_TEXTURE0);
 			int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 			boolean blend = GL11.glIsEnabled(GL11.GL_BLEND);
+			int srcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+			int dstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+			int srcA = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+			int dstA = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 			boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
 			boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
 			boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
@@ -89,7 +102,12 @@ public final class SuperSampleGl189 {
 					return false;
 				}
 				GL11.glViewport(0, 0, dw, dh);
-				GL11.glDisable(GL11.GL_BLEND);
+				if (over) {
+					GL11.glEnable(GL11.GL_BLEND);
+					GL14.glBlendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+				} else {
+					GL11.glDisable(GL11.GL_BLEND);
+				}
 				GL11.glDisable(GL11.GL_DEPTH_TEST);
 				GL11.glDisable(GL11.GL_CULL_FACE);
 				GL11.glDisable(GL11.GL_SCISSOR_TEST);
@@ -111,6 +129,9 @@ public final class SuperSampleGl189 {
 				GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDraw);
 				GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
 				toggle(GL11.GL_BLEND, blend);
+				if (over) {
+					GL14.glBlendFuncSeparate(srcRgb, dstRgb, srcA, dstA);
+				}
 				toggle(GL11.GL_DEPTH_TEST, depth);
 				toggle(GL11.GL_CULL_FACE, cull);
 				toggle(GL11.GL_SCISSOR_TEST, scissor);
@@ -127,7 +148,7 @@ public final class SuperSampleGl189 {
 
 	/** Whether the resolve failed and was turned off for the session. */
 	public static boolean failed() {
-		return failed;
+		return failed || !ShaderSupport189.usable();
 	}
 
 	private static void toggle(int cap, boolean on) {

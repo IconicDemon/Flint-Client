@@ -33,7 +33,7 @@ public final class PanelBlur {
 	/** In place of {@code processBlurEffect(partialTick)}: Minecraft's blur, kept to the rectangles asked for (the whole screen without). */
 	public static void blur(Minecraft mc, float partialTick) {
 		int n = Frame.takeBlurClip(RECTS);
-		if (n < 0 || !GUARD.on()) {
+		if (n < 0 || !GUARD.on() || !com.flintclient.client.ModConflicts.openGl()) {
 			if (n < 0 && sharp != null) {
 				release();
 			}

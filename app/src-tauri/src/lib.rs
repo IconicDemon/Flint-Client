@@ -1,5 +1,6 @@
 mod ai;
 mod auth;
+mod browser;
 mod capemods;
 mod channel;
 mod content;
@@ -15,6 +16,7 @@ mod flintpack;
 mod game;
 mod gamelink;
 mod gamewindow;
+mod gpupref;
 mod gamesettings;
 mod import;
 mod integrity;
@@ -22,6 +24,7 @@ mod jobs;
 mod javaplan;
 mod jvmcache;
 mod loader;
+mod loginitem;
 mod logshare;
 mod mcproof;
 mod media;
@@ -41,11 +44,14 @@ mod profileicon;
 mod redact;
 mod repair;
 mod resume;
+mod rosetta;
 mod runtime;
 mod runtime_pack;
 mod screenshots;
+mod season;
 #[cfg(debug_assertions)]
 mod selftest;
+mod selfupdate;
 mod showcase;
 mod skin_library;
 mod skins;
@@ -58,12 +64,16 @@ mod swapstill;
 mod timing;
 mod wallpaper;
 mod troubleshoot;
+mod vault;
 mod windowfit;
+#[cfg(windows)]
+mod winver;
 
 use crate::core::{build_clients, AppState, Paths};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
+#[cfg(not(windows))]
 use tauri_plugin_autostart::MacosLauncher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -103,12 +113,14 @@ pub fn run() {
             }
         }))
     };
+    // "Open at login" on macOS and Linux. Windows has Flint's own per-user entry with its path quoted (loginitem.rs).
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None));
     builder
         .plugin(tauri_plugin_opener::init())
         // Signed self-updates from Flint's release channel (verified against the public key in tauri.conf.json).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .register_uri_scheme_protocol(startup::SCHEME, |ctx, request| {
             let dev_url = ctx.app_handle().config().build.dev_url.as_ref().map(|u| u.to_string()).unwrap_or_default();
             match startup::diagnostic_page(request.uri().path(), &dev_url) {
@@ -123,6 +135,12 @@ pub fn run() {
         .register_uri_scheme_protocol(swapstill::SCHEME, |ctx, request| match swapstill::serve(ctx.app_handle(), request.uri().path()) {
             Some((body, kind)) => tauri::http::Response::builder().header("Content-Type", kind).header("Cache-Control", "no-store").body(body).expect("static response is valid"),
             None => tauri::http::Response::builder().status(404).body(Vec::new()).expect("static response is valid"),
+        })
+        // Home's winter video, from the files installed beside Flint, with byte ranges (season.rs), off the main thread.
+        .register_asynchronous_uri_scheme_protocol(season::MEDIA_SCHEME, |_ctx, request, responder| {
+            let path = request.uri().path().to_owned();
+            let range = request.headers().get("range").and_then(|r| r.to_str().ok()).map(str::to_owned);
+            std::thread::spawn(move || responder.respond(season::serve_media(&path, range.as_deref())));
         })
         // A mod's own logo, read from its jar (modicons.rs), off the main thread.
         .register_asynchronous_uri_scheme_protocol(modicons::SCHEME, |ctx, request, responder| {
@@ -153,11 +171,20 @@ pub fn run() {
         .setup(move |app| {
             // The in-game menu's wallpapers are installed beside the app (wallpaper.rs).
             if let Ok(resources) = tauri::Manager::path(app).resource_dir() {
+                season::set_resource_dir(resources.clone());
                 wallpaper::set_resource_dir(resources);
             }
             let root = data::app_data_root(app.handle());
             std::fs::create_dir_all(&root)?;
             jobs::clean_partials(&root);
+            // A database copy an import left behind when Flint stopped mid-read (import/adapters/mod.rs `DbCopy`).
+            import::sweep_leftovers(&root);
+            // "Open at login" set by an earlier Flint: its path put in quotes, keeping the player's choice (loginitem.rs).
+            // Not from isolated QA runs, which leave the computer's settings alone.
+            #[cfg(windows)]
+            if !isolated {
+                loginitem::migrate_at_start(&app.package_info().name);
+            }
             gamesettings::clean_interrupted_writes(&root);
             // Started by opening a .flintpack: the window picks it up once it is ready.
             app.manage(flintpack::Opened::default());
@@ -196,8 +223,16 @@ pub fn run() {
             let store_endpoints = store::Endpoints::from_env(env_overrides);
             // Friends (social.rs): Flint's Supabase project as the build names it; development builds may name another. Its
             // live socket and writes go through the same Store (social/live.rs).
-            let social = social::Social::new(http.clone(), social::Endpoints::from_build(env_overrides))
-                .with_store(store_endpoints.clone());
+            let social_endpoints = social::Endpoints::from_build(env_overrides);
+            // Flint's own APIs send keys in custom headers: their requests are never redirected to another origin (core.rs).
+            core::guard_api_redirects(store_endpoints.api("/api/"));
+            if let Some(endpoints) = &social_endpoints {
+                core::guard_api_redirects(endpoints.project.clone());
+            }
+            if let Some(gateway) = data::gateway_url().and_then(|g| reqwest::Url::parse(&g).ok()) {
+                core::guard_api_redirects(gateway);
+            }
+            let social = social::Social::new(http.clone(), social_endpoints).with_store(store_endpoints.clone());
             // Settings → Storage → "Installs at once", read now (it applies from the next start).
             let install_slots = storage::install_slots(&core::read_json_opt(&root.join("settings.json")).unwrap_or_default());
             app.manage(AppState {
@@ -219,7 +254,13 @@ pub fn run() {
                 sign_in_cancel: Mutex::new(None),
                 minecraft_tokens: Mutex::new(HashMap::new()),
                 token_refresh: Default::default(),
-                credentials: Box::new(auth::SystemKeychain),
+                // macOS asks per Keychain item (and again after every update of an ad-hoc signed app): one vault item
+                // keeps that to one question per run. Windows and Linux keep one item per secret.
+                credentials: if cfg!(target_os = "macos") {
+                    Box::new(vault::Vault::new(auth::SystemKeychain)) as Box<dyn auth::CredentialStore>
+                } else {
+                    Box::new(auth::SystemKeychain)
+                },
                 refresh_tokens: Mutex::new(HashMap::new()),
                 keychain_blocked: Mutex::new(Default::default()),
                 gateway_session: Mutex::new(None),
@@ -270,12 +311,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             auth::auth_sign_in,
             auth::auth_cancel,
+            auth::auth_open_again,
             auth::auth_qa_account,
             auth::accounts_list,
             auth::accounts_set_active,
             auth::accounts_refresh,
             auth::auth_status,
             auth::accounts_remove,
+            auth::accounts_add_offline,
             discord::discord_status,
             data::settings_get,
             data::settings_set,
@@ -288,6 +331,8 @@ pub fn run() {
             data::reveal_folder,
             data::launch_at_login_get,
             data::launch_at_login_set,
+            loginitem::login_item_machine_entry,
+            loginitem::login_item_machine_entry_remove,
             storage::storage_overview,
             storage::storage_plan,
             storage::storage_clean,
@@ -318,6 +363,11 @@ pub fn run() {
             data::version_catalog,
             data::skin_texture,
             data::news_feed,
+            season::season_get,
+            season::season_refresh,
+            season::season_media_base,
+            selfupdate::update_fallback_download,
+            selfupdate::update_fallback_install,
             data::session_summary,
             game::profile_check,
             game::profile_install,
@@ -445,6 +495,7 @@ pub fn run() {
             store::badges::badge_list,
             store::badges::badge_set,
             store::store_approve_link,
+            gamelink::game_link_answer,
             store::community::store_connections,
             store::community::store_discord_link_start,
             store::community::store_discord_link_reopen,
@@ -481,6 +532,18 @@ pub fn run() {
                     presence.hand_off();
                 }
             }
+            // macOS: the red close button (and Cmd+W) hides the window and Flint stays in the Dock, like other Mac apps;
+            // a click on the Dock icon brings it back. Cmd+Q quits as before (it never asks the window to close).
+            #[cfg(target_os = "macos")]
+            match &event {
+                tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
+                    if app.get_webview_window("main").is_some_and(|window| window.hide().is_ok()) {
+                        api.prevent_close();
+                    }
+                }
+                tauri::RunEvent::Reopen { .. } => gamewindow::bring_back(app),
+                _ => {}
+            }
             // macOS hands a double-clicked .flintpack to the running app instead of starting it again.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
@@ -513,7 +576,7 @@ mod tests {
     }
 
     /// The window's content security policy: scripts only from the app itself (no inline or eval'd code),
-    /// network access only to the app's own IPC, and no plugins, `<base>` or form posts at all. Markdown from
+    /// network access only to the app's own IPC and its own season media scheme, and no plugins, `<base>` or form posts at all. Markdown from
     /// Modrinth is sanitized before it's shown; this is the layer behind that.
     #[test]
     fn the_content_security_policy_stays_strict() {
@@ -526,7 +589,11 @@ mod tests {
             assert!(get("script-src").is_none_or(|v| v == ["'self'"]), "{key}: scripts come from the app only");
             assert!(!csp.contains("unsafe-eval") && !csp.contains("wasm-unsafe-eval"), "{key}");
             let connect = get("connect-src").unwrap();
-            assert!(connect.iter().all(|s| s == "'self'" || s == "ipc:" || s == "http://ipc.localhost" || s == "ws://localhost:1421"), "{key}: {connect:?}");
+            // flint-media is Flint's own read-only scheme for the season loop (Linux fetches it into a blob: URL).
+            assert!(
+                connect.iter().all(|s| s == "'self'" || s == "ipc:" || s == "http://ipc.localhost" || s == "ws://localhost:1421" || s == "flint-media:" || s == "http://flint-media.localhost"),
+                "{key}: {connect:?}"
+            );
             for (name, value) in [("object-src", "'none'"), ("base-uri", "'none'"), ("form-action", "'none'")] {
                 assert_eq!(get(name), Some(vec![value.to_owned()]), "{key}: {name}");
             }

@@ -91,6 +91,12 @@ public final class GameOptions {
 	/** How much the game behind the menu's panels is blurred (Minecraft's menu blur, kept to the panels): 0 off. */
 	public static final IntSetting MENU_BLUR = new IntSetting("menuBlurStrength", "Menu blur strength",
 		"How much the game behind the menu's panels is blurred (0: off)", 5, 0, 10, 1, "");
+	/**
+	 * The Right Shift menu as frosted glass (Theme › Appearance): its window and panels translucent, tinted by the theme, over the
+	 * blurred game or title screen, with a soft light along their top edges. Off by default: the menu exactly as before.
+	 */
+	public static final BoolSetting MENU_GLASS = new BoolSetting("menuGlass", "Glass",
+		"The menu as frosted glass over the blurred game", false);
 	public static final FloatSetting HUD_SCALE_STEP = new FloatSetting("hudScalingStep", "Scaling step",
 		"How much one wheel notch resizes a HUD mod", 0.25F, 0.05F, 1, 0.05F, "×");
 
@@ -169,7 +175,7 @@ public final class GameOptions {
 	public static final List<SettingDescriptor<?>> ALL = List.of(NO_HOTBAR_LOOPING, MINIMAL_BOBBING, CLOCK_24H, LEAVE_KEY, LEAVE_CONFIRM, MOD_KEYS,
 		INACTIVE_FPS, LIMIT_UNFOCUSED, LIMIT_IDLE, IDLE_MINUTES, IDLE_SECONDS, SMOOTH_SHARING, BORDERLESS_FULLSCREEN, HUD_SCALE_STEP, MENU_SCALE, MENU_SIZE, MENU_TRANSPARENCY, MENU_BLUR, MENU_SOUND,
 		FLINT_BADGE, SHARE_PRESENCE, STORE_CAPES, VANILLA_MAIN_MENU, VANILLA_PAUSE, WATERMARK, FRIEND_NOTICES, FRIEND_MESSAGE_NOTICES, CAPE_ELYTRA, MENU_SIZE_LOGO, MENU_SIZE_BUTTONS, MENU_SIZE_VERSION,
-		MENU_SIZE_REWARDS, MENU_SIZE_NEWS, MENU_SIZE_SWITCH, MENU_SIZE_TOP_RIGHT, MENU_SIZE_DISCORD, MENU_SIZE_SHOWCASE, QUICK_LOADING_SCREEN);
+		MENU_SIZE_REWARDS, MENU_SIZE_NEWS, MENU_SIZE_SWITCH, MENU_SIZE_TOP_RIGHT, MENU_SIZE_DISCORD, MENU_SIZE_SHOWCASE, QUICK_LOADING_SCREEN, MENU_GLASS);
 
 	/** A main-menu part's size: 50 % to 200 % in steps of 10, 100 % (its design size) by default. */
 	private static IntSetting menuSize(String id, String label) {
@@ -186,6 +192,10 @@ public final class GameOptions {
 		}
 		if (setting == INACTIVE_FPS) {
 			return bool.test(LIMIT_UNFOCUSED) || bool.test(LIMIT_IDLE) ? null : "Turn on a limit first";
+		}
+		if (setting == BORDERLESS_FULLSCREEN) {
+			// Another mod owns the window (VulkanMod): Flint's borderless hook isn't merged, so the switch would do nothing.
+			return com.flintclient.client.ModConflicts.handledBy(com.flintclient.client.ModConflicts.BORDERLESS);
 		}
 		return null;
 	}

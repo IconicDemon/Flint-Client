@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText, subscribe, type RepairFix, type RepairResult, type RepairStep } from "../../lib/api";
 import { setAiDraft } from "../../lib/assist";
+import { relaunchAfter } from "../../lib/repairRelaunch";
 import { useT, type MessageKey, type Translate } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
@@ -26,25 +27,36 @@ export function useRepair() {
   const reloadProfiles = useStoreSelect((s) => s.reloadProfiles);
   const { update } = useSettings();
   useEffect(() => subscribe<RepairStep>("repair-step", (s) => setRun((r) => (r && r.profileId === s.profileId && !r.result ? { ...r, step: s.step } : r))), []);
-  const start = async (profileId: string) => {
+  /** `relaunch`: Fix-it after a failed start (Play in its error state) starts the game again once the fix is in. */
+  const start = async (profileId: string, relaunch = false) => {
     setRun({ profileId, step: "read", result: null, error: null });
+    let again = false;
     try {
       const result = await api.repairProfile(profileId);
       // Repair cleared the custom Java in settings.json; the window's settings must follow, or its next save (any toggle)
       // writes the old path back and the next launch fails the same way.
       if (result.fixed.some((f) => f.kind === "java")) update({ javaPath: "" });
       setRun({ profileId, step: "done", result, error: null });
-      if (result.fixed.length && !result.remaining.length) sound.play("success");
+      again = relaunch && relaunchAfter(result);
+      if (result.fixed.length && !result.remaining.length && !again) sound.play("success");
     } catch (e) {
       setRun({ profileId, step: "done", result: null, error: errorText(e) });
     } finally {
-      void reloadProfiles();
+      await reloadProfiles();
+    }
+    if (!again) return;
+    sound.play("launch");
+    try {
+      await api.launch(profileId);
+    } catch (e) {
+      // The launch failed again: said on the card; the next Fix-it reads the new failure.
+      setRun((r) => (r && r.profileId === profileId ? { ...r, error: errorText(e) } : r));
     }
   };
   return { run, start, close: () => setRun(null) };
 }
 
-const ICON: Record<RepairFix["kind"], IconName> = { loader: "layers", installed: "download", updated: "refresh", disabled: "power", java: "cup", memory: "gauge", files: "check" };
+const ICON: Record<RepairFix["kind"], IconName> = { loader: "layers", installed: "download", updated: "refresh", disabled: "power", java: "cup", memory: "gauge", files: "check", reset: "undo", rosetta: "download" };
 
 function fixLine(t: Translate, f: RepairFix): string {
   switch (f.kind) {
@@ -60,6 +72,10 @@ function fixLine(t: Translate, f: RepairFix): string {
       return t("home.repair.java");
     case "memory":
       return t("home.repair.memory", { from: f.from ?? "", to: f.to ?? "" });
+    case "reset":
+      return t("home.repair.reset", { name: f.name });
+    case "rosetta":
+      return t("home.repair.rosetta");
     default:
       return t("home.repair.files");
   }

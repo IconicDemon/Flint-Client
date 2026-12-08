@@ -207,6 +207,36 @@ class CosmeticParserTest {
 	}
 
 	@Test
+	void clipNamesWithDottedAndPlainIds() throws Refused {
+		// Plain ids, as before.
+		assertEquals(List.of("idle", "walk", "swim.null", "flint_test_wave", "idle", "custom"),
+				CosmeticAnimation.shortNames(List.of("animation.x.idle", "animation.x.walk", "animation.x.swim.null",
+						"animation.flint_test_wave", "animation.idle", "custom")));
+		// Dotted ids: the worn clip is the last part, and its id start trims the file's other keys.
+		assertEquals(List.of("idle", "walk", "fly", "swim", "swim.null", "wave"),
+				CosmeticAnimation.shortNames(List.of("animation.flint.wings.idle", "animation.flint.wings.walk",
+						"animation.flint.wings.fly", "animation.flint.cape.v2.swim", "animation.flint.cape.v2.swim.null",
+						"animation.flint.wings.wave")));
+		assertEquals(List.of("idle"), CosmeticAnimation.shortNames(List.of("Animation.Flint.Cape.V2.Idle")));
+		// One key alone, no id known from a sibling: a worn clip's name still wins.
+		assertEquals("idle", CosmeticAnimation.shortName("animation.flint.cape.v2.idle"));
+		assertEquals("swim.null", CosmeticAnimation.shortName("animation.x.swim.null"));
+		assertEquals("wings.wave", CosmeticAnimation.shortName("animation.flint.wings.wave"));
+
+		CosmeticAnimation a = CosmeticAnimation.parse(bytes("""
+			{"animations":{"animation.flint.cape.v2.idle":{"loop":true,"bones":{"b":{"rotation":[0,5,0]}}},
+			"animation.flint.cape.v2.walk":{"loop":true,"bones":{"b":{"rotation":[0,10,0]}}},
+			"animation.flint.cape.v2.fly":{"loop":true,"bones":{"b":{"rotation":[0,15,0]}}},
+			"animation.flint.cape.v2.swim":{"loop":true,"bones":{"b":{"rotation":[0,20,0]}}}}}"""), 10);
+		for (String name : CosmeticAnimation.WORN_CLIPS) {
+			assertNotNull(a.clip(name), name);
+		}
+		float[] out = new float[3];
+		a.clip("walk").tracks().get(0).rotation().sample(0, 0, out, 0);
+		assertEquals(10, out[1], 1e-6);
+	}
+
+	@Test
 	void unsupportedExpressionsRestSafely() throws Refused {
 		CosmeticAnimation a = CosmeticAnimation.parse(bytes("""
 			{"animations":{"animation.x.idle":{"loop":true,"bones":{"b":{"rotation":["variable.x", "query.ground_speed", 5],

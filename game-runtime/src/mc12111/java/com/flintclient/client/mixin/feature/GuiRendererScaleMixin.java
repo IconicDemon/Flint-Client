@@ -47,7 +47,9 @@ abstract class GuiRendererScaleMixin {
 		ScreenRectangle rect = flint$scissor;
 		if (GuiScaleState.fractional() > 0 && rect != null) {
 			Window window = Minecraft.getInstance().getWindow();
-			int[] box = FractionalScissor.box(rect.left(), rect.top(), rect.right(), rect.bottom(), window.getWidth(), window.getHeight(),
+			// Into sharp GUI scaling's larger target (GuiRendererSharpMixin), clips land on its pixels.
+			int[] box = FractionalScissor.box(rect.left(), rect.top(), rect.right(), rect.bottom(),
+				com.flintclient.client.platform.GuiSharp.clipWidth(window.getWidth()), com.flintclient.client.platform.GuiSharp.clipHeight(window.getHeight()),
 				window.getGuiScaledWidth(), window.getGuiScaledHeight());
 			args.set(0, box[0]);
 			args.set(1, box[1]);

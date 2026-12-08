@@ -117,7 +117,7 @@ pub fn version_plans(game_root: &Path) -> Vec<VersionJava> {
                 None => without_menu.clone(),
             };
             let legacy_on_arm = cfg!(all(target_os = "macos", target_arch = "aarch64")) && without_menu.component == "jre-legacy";
-            let note = legacy_on_arm.then(|| format!("Minecraft {version} without Flint's in-game menu isn't supported on Apple silicon Macs yet."));
+            let note = legacy_on_arm.then(|| format!("Minecraft {version} runs through Rosetta 2 on Apple silicon Macs (Mojang's Intel Java), as in the official launcher."));
             VersionJava { version: (*version).to_owned(), with_menu, without_menu, note }
         })
         .collect()

@@ -245,4 +245,38 @@ public final class MusicMods {
 			return null;
 		}
 	}
+
+	/**
+	 * Winter Music: Flint's own calm music on the title screen and the other menus while the winter event is on, in place of
+	 * Minecraft's menu music (season.music.WinterMusic plays it). Never in a world; off the event it does nothing and Minecraft's
+	 * music is as it always is. Its volume is multiplied with Minecraft's Master and Music sliders.
+	 */
+	public static final class WinterMusic {
+		public static final String ID = "winter_music";
+		/** The tracks' names, in order (the Track slider shows them). */
+		public static final String[] TRACK_NAMES = {"Silent Night", "What Child Is This", "Gymnopédie No. 1", "O Christmas Tree",
+			"The First Nowell"};
+		/** The music's credits (the piano samples are CC BY 3.0), shown under the settings (the Track row's tooltip). */
+		public static final String CREDIT_PIANO = "Piano: Salamander Grand Piano by Alexander Holm (CC BY 3.0)";
+		public static final String CREDIT_GYMNOPEDIE = "Gymnopédie No. 1: Robin Alciatore / Musopen (public domain)";
+		public static final String CREDITS = "Music credits:\n" + CREDIT_PIANO + "\n" + CREDIT_GYMNOPEDIE;
+		public static final IntSetting VOLUME = new IntSetting("volume", "Volume", "Times Minecraft's Master and Music volume\n\n" + CREDITS, 33, 0,
+			100, 1, "%");
+		public static final IntSetting TRACK = named(new IntSetting("track", "Track", "Your favourite, or all five in turn\n\n" + CREDITS, 0, 0,
+			TRACK_NAMES.length, 1, ""));
+		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Winter Music",
+				"Calm winter music on the title screen")
+			.keywords("winter", "music", "christmas", "title screen", "menu music", "snow", "season").icon(IconId.GAUGE)
+			.category(Category.UTILITY).needs(ModuleDescriptor.Requirement.SEASON).onByDefault().section("General", VOLUME, TRACK)
+			.note("Plays during Flint's winter event on the title screen and menus, in place of Minecraft's menu music, and fades out "
+				+ "when you join a world. Minecraft's Music volume at 0 keeps it silent. " + CREDIT_PIANO + ". " + CREDIT_GYMNOPEDIE + ".").build();
+
+		private static IntSetting named(IntSetting setting) {
+			setting.named(0, "All (shuffle)");
+			for (int i = 0; i < TRACK_NAMES.length; i++) {
+				setting.named(i + 1, TRACK_NAMES[i]);
+			}
+			return setting;
+		}
+	}
 }

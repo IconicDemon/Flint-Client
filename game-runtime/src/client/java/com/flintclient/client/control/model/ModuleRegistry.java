@@ -186,6 +186,8 @@ public final class ModuleRegistry {
 		if (com.flintclient.client.FlintFeatures.RECAP) {
 			all.add(com.flintclient.client.control.model.mods.ClipMods.Recap.DESCRIPTOR);
 		}
+		// Winter Music (Flint 1.0.7 winter event): on from the start, it plays only while the event is on.
+		all.add(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.DESCRIPTOR);
 		for (int i = 0; i < all.size(); i++) {
 			for (int j = 0; j < i; j++) {
 				if (all.get(i).id().equals(all.get(j).id())) {

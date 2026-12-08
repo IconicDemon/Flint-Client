@@ -1,5 +1,4 @@
 use crate::core::*;
-use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 use sha1::Sha1;
@@ -214,23 +213,69 @@ pub fn host_allowed(url: &str, hosts: &[&str]) -> CmdResult<url::Url> {
 /// A mismatched file is always removed, so an interrupted download never looks installed; a dropped connection keeps a
 /// large partial file to be continued (resume.rs). Two jobs downloading the same target take turns (`resume::claim`), so
 /// neither writes into the other's partial file.
+///
+/// A dropped or stalled connection, a busy server (429, 5xx, after its `Retry-After`) and a corrupted transfer are tried
+/// again (`resume::ATTEMPTS`, waiting `resume::backoff`), each try continuing what the last one kept; a refusal (404) is
+/// not. The job's progress for the file never goes back between tries.
 pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fetch: Fetch<'_>, target: &Path) -> CmdResult<u64> {
     let parsed = host_allowed(fetch.url, fetch.allowed_hosts)?;
     let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned();
-    let part = part_path(target);
     let _claim = crate::resume::claim(target).await;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(err("Could not create the folder"))?;
     }
+    if !fetch.quiet {
+        state.jobs.update(app, job, false, |j| {
+            j.state = "running".into();
+            j.stage = "Downloading".into();
+            j.file = Some(file_name.clone());
+            j.bytes_done = 0;
+            j.bytes_total = (fetch.max_bytes < UNLISTED_MAX).then_some(fetch.max_bytes);
+        });
+    }
+    let mut last = crate::resume::Failure::from("no attempt was made");
+    let mut checksum_failures = 0;
+    for attempt in 0..crate::resume::ATTEMPTS {
+        if attempt > 0 {
+            let Some(wait) = crate::resume::backoff(attempt, last.retry) else { break };
+            let until = Instant::now() + wait;
+            while Instant::now() < until {
+                if state.jobs.is_cancelled(job) {
+                    return Err("Cancelled".into());
+                }
+                tokio::time::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(250))).await;
+            }
+        }
+        match download_attempt(app, state, job, &fetch, &parsed, target).await {
+            Ok(size) => return Ok(size),
+            Err(e) if e.message == "Cancelled" => return Err(e.message),
+            Err(mut e) => {
+                if e.message.contains("failed its integrity check") {
+                    checksum_failures += 1;
+                    if checksum_failures >= crate::resume::CHECKSUM_ATTEMPTS {
+                        e.retry = crate::resume::Retry::Never;
+                    }
+                }
+                eprintln!("[flint] download attempt {} failed: {file_name}: {}", attempt + 1, e.message);
+                last = e;
+            }
+        }
+    }
+    Err(last.message)
+}
+
+/// One try of [download_verified].
+async fn download_attempt(app: &AppHandle, state: &AppState, job: &str, fetch: &Fetch<'_>, parsed: &url::Url, target: &Path) -> Result<u64, crate::resume::Failure> {
+    use crate::resume::Failure;
+    let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_owned();
+    let part = part_path(target);
     let quiet = fetch.quiet;
     let listed = (fetch.max_bytes < UNLISTED_MAX).then_some(fetch.max_bytes);
+    // Progress only grows within a file: a retry that starts lower doesn't take the bar back.
     let show = |done: u64, total: Option<u64>| {
         if !quiet {
             state.jobs.update(app, job, false, |j| {
-                j.state = "running".into();
-                j.stage = "Downloading".into();
-                j.file = Some(file_name.clone());
-                j.bytes_done = done;
+                j.bytes_done = j.bytes_done.max(done);
                 j.bytes_total = total;
             });
         }
@@ -242,7 +287,7 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
         let progress = |n: u64| {
             let now = done.fetch_add(n, Ordering::Relaxed) + n;
             if !quiet {
-                state.jobs.update(app, job, true, |j| j.bytes_done = now);
+                state.jobs.update(app, job, true, |j| j.bytes_done = j.bytes_done.max(now));
             }
         };
         let stop = || state.jobs.is_cancelled(job).then(|| "Cancelled".to_owned());
@@ -263,7 +308,8 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
                 };
                 if !ok {
                     let _ = std::fs::remove_file(&part);
-                    return Err(format!("{file_name} failed its integrity check, so it wasn't installed"));
+                    crate::resume::discard_ranges(&part);
+                    return Err(format!("{file_name} failed its integrity check, so it wasn't installed").into());
                 }
                 std::fs::rename(&part, target).map_err(err("Could not finish installing"))?;
                 return Ok(size);
@@ -273,10 +319,10 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
                 // Wrong bytes or a cancelled job keep nothing; a dropped connection keeps the ranges to be continued.
-                if e == "Cancelled" || e == "size mismatch" {
+                if e.message == "Cancelled" || e.message == "size mismatch" {
                     crate::resume::discard_ranges(&part);
                 }
-                return Err(if e == "Cancelled" { e } else { format!("Download failed: {e}") });
+                return Err(if e.message == "Cancelled" { e } else { Failure { message: format!("Download failed: {}", e.message), retry: e.retry } });
             }
         }
     }
@@ -298,30 +344,35 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
     } else {
         (sha512, sha1, sha256) = (Sha512::new(), Sha1::new(), Sha256::new());
     }
-    let mut request = state.stream_http.get(parsed);
+    let mut request = state.stream_http.get(parsed.clone());
     if from > 0 {
         request = request.header(reqwest::header::RANGE, crate::resume::range_from(from));
     }
-    let response = request.send().await.map_err(|e| friendly_network(&e))?;
+    // A request slot shared with every other download (resume::INFLIGHT_MAX), held until this stream ends.
+    let _slot = crate::resume::slot().await;
+    let failed = |e: Failure| Failure { message: format!("Download failed: {}", e.message), retry: e.retry };
+    let response = request.send().await.map_err(|e| failed(Failure::from(friendly_network(&e))))?;
     if from > 0 {
         let content_range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
         if !crate::resume::continues(response.status().as_u16(), content_range, from, listed) {
-            // Not continued (the whole file came instead, or something else): from zero.
+            // A busy server keeps the partial file for the next try; the whole file coming instead (or something else)
+            // starts from zero.
+            crate::resume::check_status(&response).or_else(|e| if e.retry == crate::resume::Retry::Never { Ok(()) } else { Err(failed(e)) })?;
             let _ = std::fs::remove_file(&part);
             (sha512, sha1, sha256, from) = (Sha512::new(), Sha1::new(), Sha256::new(), 0);
             if response.status() != reqwest::StatusCode::OK {
-                return Err(format!("Download failed: the server didn't continue it ({})", response.status()));
+                return Err(format!("Download failed: the server didn't continue it ({})", response.status()).into());
             }
         }
     }
-    let response = response.error_for_status().map_err(|e| format!("Download failed: {e}"))?;
+    crate::resume::check_status(&response).map_err(failed)?;
     let total = response.content_length().map(|rest| rest + from);
     if total.is_some_and(|t| t > fetch.max_bytes) {
-        return Err(format!("{file_name} is larger than its source said it would be, so it wasn't installed"));
+        return Err(Failure::never(format!("{file_name} is larger than its source said it would be, so it wasn't installed")));
     }
     show(from, total);
     let mut network_failure = false;
-    let result: CmdResult<u64> = async {
+    let result: Result<u64, Failure> = async {
         let mut out = if from > 0 {
             std::fs::OpenOptions::new().append(true).open(&part).map_err(err("Could not write the download"))?
         } else {
@@ -329,24 +380,30 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
         };
         let mut done: u64 = from;
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        // A stream that stalls is cut (resume::Watch); the next try continues the partial file.
+        let mut watch = crate::resume::Watch::new();
+        loop {
+            let chunk = match watch.next(&mut stream).await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(e) => {
+                    network_failure = true;
+                    return Err(failed(e));
+                }
+            };
             if state.jobs.is_cancelled(job) {
-                return Err("Cancelled".into());
+                return Err(Failure::never("Cancelled"));
             }
-            let chunk = chunk.map_err(|e| {
-                network_failure = true;
-                friendly_network(&e)
-            })?;
             done += chunk.len() as u64;
             if done > fetch.max_bytes {
-                return Err(format!("{file_name} is larger than its source said it would be, so it wasn't installed"));
+                return Err(Failure::never(format!("{file_name} is larger than its source said it would be, so it wasn't installed")));
             }
             sha512.update(&chunk);
             sha1.update(&chunk);
             sha256.update(&chunk);
             out.write_all(&chunk).map_err(err("Could not write the download"))?;
             if !quiet {
-                state.jobs.update(app, job, true, |j| j.bytes_done = done);
+                state.jobs.update(app, job, true, |j| j.bytes_done = j.bytes_done.max(done));
             }
         }
         out.flush().map_err(err("Could not write the download"))?;
@@ -354,7 +411,7 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
         if !quiet {
             state.jobs.update(app, job, false, |j| {
                 j.stage = "Verifying".into();
-                j.bytes_done = done;
+                j.bytes_done = j.bytes_done.max(done);
             });
         }
         let ok = match fetch.expected {
@@ -363,13 +420,13 @@ pub async fn download_verified(app: &AppHandle, state: &AppState, job: &str, fet
             Expected::Sha256(h) => hex::encode(sha256.finalize()).eq_ignore_ascii_case(h),
         };
         if !ok {
-            return Err(format!("{file_name} failed its integrity check, so it wasn't installed"));
+            return Err(format!("{file_name} failed its integrity check, so it wasn't installed").into());
         }
         std::fs::rename(&part, target).map_err(err("Could not finish installing"))?;
         Ok(done)
     }
     .await;
-    // A dropped connection keeps what arrived, to be continued (resume.rs); any other failure keeps nothing.
+    // A dropped or stalled connection keeps what arrived, to be continued (resume.rs); any other failure keeps nothing.
     let keep = network_failure && std::fs::metadata(&part).is_ok_and(|m| crate::resume::resumable(m.len(), listed));
     if result.is_err() && !keep {
         let _ = std::fs::remove_file(&part);

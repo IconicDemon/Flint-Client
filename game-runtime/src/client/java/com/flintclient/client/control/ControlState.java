@@ -84,6 +84,8 @@ public final class ControlState {
 		ThemeSync.init(configDir);
 		// This launch's menu wallpaper, decoded on a worker while Minecraft loads.
 		com.flintclient.client.ui.MenuWallpaper.start(configDir);
+		// The season (winter, Christmas, New Year): its panorama decoded on a worker too, so the first menu is already it.
+		com.flintclient.client.season.SeasonScene.start();
 		StartupTrace.end("features", began);
 	}
 

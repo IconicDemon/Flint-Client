@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -176,9 +177,7 @@ pub fn open_external(app: AppHandle, state: State<'_, AppState>, url: String) ->
     if parsed.scheme() != "https" {
         return Err("Only secure links can be opened".into());
     }
-    app.opener()
-        .open_url(parsed.as_str(), None::<&str>)
-        .map_err(err("Could not open the link"))
+    crate::browser::open(&app, parsed.as_str()).map_err(err("Could not open the link"))
 }
 
 #[tauri::command]
@@ -218,17 +217,33 @@ pub fn reveal_folder(app: AppHandle, state: State<'_, AppState>, which: String, 
         .map_err(err("Could not open the folder"))
 }
 
+/// "Open at login". Windows: Flint's own per-user Run entry, its path quoted (loginitem.rs), named after the product as
+/// the plugin named it. macOS and Linux: tauri-plugin-autostart.
 #[tauri::command]
 pub fn launch_at_login_get(app: AppHandle) -> bool {
-    app.autolaunch().is_enabled().unwrap_or(false)
+    #[cfg(windows)]
+    {
+        crate::loginitem::get(&app.package_info().name).unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        app.autolaunch().is_enabled().unwrap_or(false)
+    }
 }
 
 #[tauri::command]
 pub fn launch_at_login_set(app: AppHandle, enabled: bool) -> CmdResult<bool> {
-    let manager = app.autolaunch();
-    let result = if enabled { manager.enable() } else { manager.disable() };
-    result.map_err(err("Could not change the login item"))?;
-    Ok(manager.is_enabled().unwrap_or(enabled))
+    #[cfg(windows)]
+    {
+        crate::loginitem::set(&app.package_info().name, enabled).map_err(err("Could not change the login item"))
+    }
+    #[cfg(not(windows))]
+    {
+        let manager = app.autolaunch();
+        let result = if enabled { manager.enable() } else { manager.disable() };
+        result.map_err(err("Could not change the login item"))?;
+        Ok(manager.is_enabled().unwrap_or(enabled))
+    }
 }
 
 /// Runs blocking file-system work on a background thread, so a large walk can't freeze the window.
@@ -985,7 +1000,7 @@ pub async fn skin_texture(app: AppHandle, state: State<'_, AppState>, uuid: Stri
 
     let accounts = crate::auth::load_accounts(&state);
     let stored = accounts.accounts.iter().find(|a| a.uuid == uuid).cloned();
-    if stored.as_ref().is_some_and(|a| a.qa) {
+    if stored.as_ref().is_some_and(|a| a.is_offline()) {
         return Ok(json!({ "dataUrl": null, "model": "classic" }));
     }
 
@@ -1060,7 +1075,7 @@ pub fn forget_skin(state: &AppState, uuid: &str) {
 /// release time, promote-update.yml copies it to the fixed `site-data` release, and flintclient.com builds its changelog
 /// from the same file. Home's news reads it so a new Flint release shows before this copy of Flint has updated; the notes
 /// bundled with this build stay the fallback. Minecraft's own patch notes are not shown (owner, 1.0.1).
-const RELEASE_FEED: &str = "https://github.com/IconicDemon/Flint-Client/releases/download/site-data/release-notes.json";
+pub(crate) const RELEASE_FEED: &str = "https://github.com/IconicDemon/Flint-Client/releases/download/site-data/release-notes.json";
 
 /// How many feed releases Home is given; it shows the newest three of these and its bundled notes together.
 const FEED_RELEASES: usize = 6;

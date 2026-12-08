@@ -1194,3 +1194,24 @@ button.wd-card:active {
 .wd-cell > .wd-card {
   flex: 1;
 }
+
+/* "Add to emote wheel" with all eight places full: the places in a row, the one picked takes the emote. */
+.wd-wheel-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+
+.wd-wheel-pick-places {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 72px));
+  gap: var(--space-2);
+}
+
+.wd-wheel-pick-places .wd-wheel-slot {
+  aspect-ratio: 1;
+  height: auto;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}

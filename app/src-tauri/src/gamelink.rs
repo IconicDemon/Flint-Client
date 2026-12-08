@@ -10,9 +10,10 @@
 //! - The protocol: one connection per request, one JSON line each way (`{"v":1,"secret":…,"op":…}` → `{"ok":…}`),
 //!   requests at most 16 KiB, read within 5 seconds. Nothing in it speaks HTTP, so a web page can't drive it either.
 //! - Operations: `accounts` (the list: names and ids, no tokens), `session` (a fresh Minecraft session for one account,
-//!   renewed as needed: the only answer with a token), `activate` (Flint's active account), `addAccount` / `cancelAdd`
+//!   renewed as needed: the only answer with a token; any account but the one the game plays as or was launched as needs the
+//!   player's Allow in the launcher first, remembered for that game), `activate` (Flint's active account), `addAccount` / `cancelAdd`
 //!   (Flint's own Microsoft sign-in, as the app's Add account does), `removeAccount` (signs an account out of Flint, as the
-//!   app's account menu does; never the one the game plays as).
+//!   app's account menu does; never the one the game plays as, and only after the player clicks Remove in the launcher).
 //! - Music Player (`media.rs`): `media` (what's playing on this computer as Windows' media controls show it: title, artist,
 //!   app, position, length, which buttons work, the album art's version; `musicOnly` leaves browsers out), `mediaArt` (that
 //!   art at the `size` the game draws it, 8 to 256 px square, as base64 RGBA), `mediaControl` (`action`: `toggle`, `next`,
@@ -178,6 +179,47 @@ pub struct GameSession {
     pub offline: bool,
 }
 
+/// A question for the player in the launcher, about a game Flint started: may it play as another of Flint's accounts, or
+/// sign one out. Anything in the game (a mod too) can use the game's link, but only the player can click in the launcher.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirm {
+    pub kind: ConfirmKind,
+    pub uuid: String,
+    pub username: String,
+    /// The profile the game was launched for (its id; the app shows its name).
+    pub profile: String,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfirmKind {
+    /// A session for the account (its Minecraft token), after which the game plays as it.
+    Play,
+    /// Signing the account out of Flint.
+    Remove,
+}
+
+/// How long a question waits in the launcher before it counts as Deny, in seconds. Then the session itself still has the
+/// rest of [`WORK_TIMEOUT`] (at least 30 s), and all of it stays inside the 95 s a game waits for a session
+/// (game-runtime `LauncherLink.SESSION_MILLIS`), so the game always hears the answer.
+const CONFIRM_SECS: u64 = 60;
+const _: () = assert!(CONFIRM_SECS + 30 <= WORK_TIMEOUT.as_secs() && WORK_TIMEOUT.as_secs() < 95);
+#[cfg(not(test))]
+const CONFIRM_TIMEOUT: Duration = Duration::from_secs(CONFIRM_SECS);
+#[cfg(test)]
+const CONFIRM_TIMEOUT: Duration = Duration::from_millis(300);
+
+/// What the game shows (its switcher's own error line) when the player denied a switch, or didn't answer in time.
+pub const PLAY_REFUSED: &str = "Not switched: playing as another account needs a click on Allow in the Flint app.";
+/// Another question about this game is still open in the launcher.
+pub const STILL_ASKING: &str = "The Flint app is already asking you about this game. Answer there first.";
+/// A switch to an account Flint doesn't have.
+pub const NOT_LISTED: &str = "That account isn't signed in to Flint.";
+/// The game's immediate answer to `removeAccount` for another account: it waits only a few seconds (game-runtime
+/// `LauncherLink.QUICK_MILLIS`, 6 s), too little for a click, so the launcher asks the player and removes it only on Remove.
+pub const REMOVE_IN_APP: &str = "Confirm in the Flint app: it asks you whether to remove this account. Nothing is removed until you click Remove there.";
+
 /// The answer to `addAccount`: `started` false when a sign-in from a game was already waiting (its page is given again).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct AddReply {
@@ -197,6 +239,9 @@ pub trait Backend: Send + Sync + 'static {
     fn cancel_add(&self);
     /// Signs `uuid` out of Flint; refused for `playing`, the account the asking game plays as.
     fn remove_account(&self, uuid: &str, playing: Option<&str>) -> CmdResult<()>;
+    /// Asks the player in the launcher ([`Confirm`]); true only for a click on Allow (or Remove). Dropping the future (the
+    /// time ran out, the game hung up) takes the question back.
+    fn confirm(&self, ask: Confirm) -> impl std::future::Future<Output = bool> + Send;
     /// What's playing on this computer (`media.rs`); Err when Windows didn't answer this time.
     fn media(&self, music_only: bool) -> impl std::future::Future<Output = CmdResult<MediaReply>> + Send;
     /// The album art of what's playing, `size` px square.
@@ -682,7 +727,8 @@ struct Request {
 
 /// The secrets of the games running now, as SHA-256 digests with the profile each belongs to and the account the game is
 /// signed in as: the one it was launched with, then any account its own switcher took a session for. Friends and Store
-/// cosmetics answer a game only for that account, whichever account it names.
+/// cosmetics answer a game only for that account, whichever account it names. A session for any other of Flint's accounts
+/// needs the player's click in the launcher first ([`approve_play`]).
 #[derive(Default)]
 pub struct Registry {
     games: Mutex<Vec<Game>>,
@@ -693,6 +739,14 @@ struct Game {
     profile: String,
     /// 32 lowercase hex (Flint's form), or empty when the launch account had no usable id.
     account: String,
+    /// The account the game was launched as, in the same form: Flint already gave the game its session (on its command
+    /// line), so switching back to it asks nothing.
+    launched: String,
+    /// Accounts the player allowed this game to play as, with a click in the launcher ([`account_key`] form). Forgotten
+    /// with the game's secret.
+    allowed: Vec<String>,
+    /// A question about this game is open in the launcher: one at a time, so a game can't stack them up.
+    asking: bool,
 }
 
 fn digest(secret: &str) -> [u8; 32] {
@@ -709,7 +763,8 @@ impl Registry {
     pub fn register(&self, profile: &str, account: &str) -> String {
         let secret = crate::core::random_hex(32);
         let account = account_id(account).unwrap_or_default();
-        self.games.lock().unwrap().push(Game { digest: digest(&secret), profile: profile.to_owned(), account });
+        let game = Game { digest: digest(&secret), profile: profile.to_owned(), launched: account.clone(), account, allowed: Vec::new(), asking: false };
+        self.games.lock().unwrap().push(game);
         secret
     }
 
@@ -734,6 +789,11 @@ impl Registry {
         found.map(|i| f(&mut games[i]))
     }
 
+    /// Whether any game Flint started is running.
+    fn running(&self) -> bool {
+        !self.games.lock().unwrap().is_empty()
+    }
+
     /// The profile a live secret belongs to.
     pub fn check(&self, secret: &str) -> Option<String> {
         self.with_game(secret, |game| game.profile.clone())
@@ -750,6 +810,52 @@ impl Registry {
             self.with_game(secret, |game| game.account = account);
         }
     }
+
+    /// Whether the game may have a session for `uuid` without asking the player: the account it plays as, the one it was
+    /// launched as, or one the player allowed for this game in the launcher.
+    fn may_play_as(&self, secret: &str, uuid: &str) -> bool {
+        let key = account_key(uuid);
+        !key.is_empty() && self.with_game(secret, |game| game.account == key || game.launched == key || game.allowed.contains(&key)).unwrap_or(false)
+    }
+
+    /// Whether `uuid` is the account the game plays as now.
+    fn plays_as(&self, secret: &str, uuid: &str) -> bool {
+        let key = account_key(uuid);
+        !key.is_empty() && self.with_game(secret, |game| game.account == key).unwrap_or(false)
+    }
+
+    /// The player clicked Allow for this game playing as `uuid`: it isn't asked again while the game runs.
+    fn allow(&self, secret: &str, uuid: &str) {
+        let key = account_key(uuid);
+        self.with_game(secret, |game| {
+            if !game.allowed.contains(&key) {
+                game.allowed.push(key);
+            }
+        });
+    }
+
+    /// The game's one open question, or None while another one about it is open.
+    fn ask(self: &Arc<Self>, secret: &str) -> Option<Asking> {
+        let free = self.with_game(secret, |game| !std::mem::replace(&mut game.asking, true))?;
+        free.then(|| Asking { registry: self.clone(), secret: secret.to_owned() })
+    }
+}
+
+/// An account as the gate compares it: Flint's form for a UUID, else as named (a test identity's id).
+fn account_key(uuid: &str) -> String {
+    account_id(uuid).unwrap_or_else(|| uuid.to_owned())
+}
+
+/// A game's open question in the launcher; the game may ask again once it is dropped.
+struct Asking {
+    registry: Arc<Registry>,
+    secret: String,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.registry.with_game(&self.secret, |game| game.asking = false);
+    }
 }
 
 /// Flint's side of the link: the registry and, once the first game starts, the listener's address.
@@ -760,6 +866,63 @@ pub struct GameLink {
     pub sign_in: Arc<Mutex<SignIn>>,
     /// Instant Swap's standby games (swap.rs).
     pub swaps: Arc<crate::swap::Swaps>,
+    /// The questions open in the launcher's window ([`Confirm`]).
+    pub prompts: Arc<Prompts>,
+}
+
+/// The launcher's open questions about games, each waiting for the player's answer (`game_link_answer`).
+#[derive(Default)]
+pub struct Prompts {
+    next: std::sync::atomic::AtomicU64,
+    open: Mutex<OpenPrompts>,
+}
+
+#[derive(Default)]
+struct OpenPrompts {
+    waiting: std::collections::HashMap<u64, tokio::sync::oneshot::Sender<bool>>,
+    /// How Flint's window was before the first open question brought it forward: put back after the last one.
+    before: Option<crate::gamewindow::BeforePrompt>,
+}
+
+impl Prompts {
+    /// A new question: its id, its answer, and whether it is the only one open (the window comes forward for it).
+    fn open(&self) -> (u64, tokio::sync::oneshot::Receiver<bool>, bool) {
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let (send, answer) = tokio::sync::oneshot::channel();
+        let mut open = self.open.lock().unwrap();
+        let first = open.waiting.is_empty();
+        open.waiting.insert(id, send);
+        (id, answer, first)
+    }
+
+    /// The window's state from before the first question, kept unless one is kept already.
+    fn keep_before(&self, before: crate::gamewindow::BeforePrompt) {
+        self.open.lock().unwrap().before.get_or_insert(before);
+    }
+
+    /// The player's answer to question `id`; false when it isn't open any more (it timed out, or its game hung up).
+    pub fn answer(&self, id: u64, allow: bool) -> bool {
+        let waiting = self.open.lock().unwrap().waiting.remove(&id);
+        waiting.is_some_and(|send| send.send(allow).is_ok())
+    }
+
+    /// Question `id` is over: the window state to put back when it was the last one open.
+    fn close(&self, id: u64) -> Option<crate::gamewindow::BeforePrompt> {
+        let mut open = self.open.lock().unwrap();
+        open.waiting.remove(&id);
+        if open.waiting.is_empty() {
+            open.before.take()
+        } else {
+            None
+        }
+    }
+}
+
+/// The player's answer to a game's question (`game-link-confirm`): Allow or Deny. Async, so it runs off the main thread,
+/// which the window calls (show, minimize) of a question being opened or closed wait for.
+#[tauri::command]
+pub async fn game_link_answer(state: tauri::State<'_, crate::core::AppState>, id: u64, allow: bool) -> CmdResult<bool> {
+    Ok(state.game_link.prompts.answer(id, allow))
 }
 
 impl GameLink {
@@ -789,12 +952,12 @@ pub async fn serve<B: Backend>(listener: TcpListener, registry: Arc<Registry>, b
         }
         let (registry, backend) = (registry.clone(), backend.clone());
         tokio::spawn(async move {
-            let _ = handle(stream, &registry, &*backend).await;
+            let _ = handle(stream, &registry, &backend).await;
         });
     }
 }
 
-async fn handle<B: Backend>(stream: TcpStream, registry: &Registry, backend: &B) -> std::io::Result<()> {
+async fn handle<B: Backend>(stream: TcpStream, registry: &Arc<Registry>, backend: &Arc<B>) -> std::io::Result<()> {
     let (read, mut write) = stream.into_split();
     let mut line = String::new();
     let mut reader = BufReader::new(read.take(MAX_REQUEST));
@@ -821,9 +984,63 @@ fn failure(message: &str) -> Value {
     json!({ "ok": false, "error": message })
 }
 
+/// The name of the Flint account a game names, or None when Flint has no such account.
+fn listed<B: Backend>(backend: &B, uuid: &str) -> Option<String> {
+    let key = account_key(uuid);
+    backend.accounts().accounts.into_iter().find(|a| account_key(&a.uuid) == key).map(|a| a.username)
+}
+
+/// Lets a session for `uuid` through when the game may play as it already ([`Registry::may_play_as`]); otherwise asks the
+/// player in the launcher for at most [`CONFIRM_TIMEOUT`]. Deny, no answer, a dismissed question or a game that hung up
+/// refuse, before any token is made; Allow is remembered for this game. Any mod in the game can read the link's secret,
+/// so the game's word alone never gets it another account's token.
+async fn approve_play<B: Backend>(registry: &Arc<Registry>, backend: &B, secret: &str, uuid: &str, gone: impl std::future::Future<Output = ()>) -> CmdResult<()> {
+    if registry.may_play_as(secret, uuid) {
+        return Ok(());
+    }
+    let username = listed(backend, uuid).ok_or(NOT_LISTED)?;
+    let _asking = registry.ask(secret).ok_or(STILL_ASKING)?;
+    let ask = Confirm { kind: ConfirmKind::Play, uuid: uuid.to_owned(), username, profile: registry.check(secret).unwrap_or_default() };
+    let allowed = tokio::select! {
+        allowed = tokio::time::timeout(CONFIRM_TIMEOUT, backend.confirm(ask)) => allowed.unwrap_or(false),
+        _ = gone => false,
+    };
+    if !allowed {
+        return Err(PLAY_REFUSED.into());
+    }
+    registry.allow(secret, uuid);
+    Ok(())
+}
+
+/// `removeAccount` from a game. The account it plays as is refused as before, and one Flint doesn't have goes to the
+/// backend as before (there is nothing to remove). Any other is a question in the launcher: the game waits only 6 s
+/// (game-runtime `LauncherLink.QUICK_MILLIS`), too little for a click, so it is told at once to confirm there
+/// ([`REMOVE_IN_APP`]), and the account is signed out only if the player clicks Remove within [`CONFIRM_TIMEOUT`].
+fn ask_remove<B: Backend>(registry: &Arc<Registry>, backend: &Arc<B>, secret: &str, uuid: String, playing: Option<String>) -> CmdResult<Value> {
+    if registry.plays_as(secret, &uuid) {
+        return Err(REMOVE_PLAYING.into());
+    }
+    let username = match listed(&**backend, &uuid) {
+        Some(username) if playing.as_deref() != Some(uuid.as_str()) => username,
+        _ => return backend.remove_account(&uuid, playing.as_deref()).map(|_| json!({})),
+    };
+    let asking = registry.ask(secret).ok_or(STILL_ASKING)?;
+    let ask = Confirm { kind: ConfirmKind::Remove, uuid: uuid.clone(), username, profile: registry.check(secret).unwrap_or_default() };
+    let (registry, backend, secret) = (registry.clone(), backend.clone(), secret.to_owned());
+    tokio::spawn(async move {
+        let _asking = asking;
+        let removing = tokio::time::timeout(CONFIRM_TIMEOUT, backend.confirm(ask)).await.unwrap_or(false);
+        // Never the account the game plays as by then.
+        if removing && !registry.plays_as(&secret, &uuid) {
+            let _ = backend.remove_account(&uuid, playing.as_deref());
+        }
+    });
+    Err(REMOVE_IN_APP.into())
+}
+
 /// One request's answer: an unknown secret gets "unauthorized" (and a short pause) before anything else is looked at. `gone`
 /// ends when the game hangs up (a `friends` wait stops there).
-async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: impl std::future::Future<Output = ()>) -> Value {
+async fn answer<B: Backend>(line: &str, registry: &Arc<Registry>, backend: &Arc<B>, gone: impl std::future::Future<Output = ()>) -> Value {
     let Ok(request) = serde_json::from_str::<Request>(line) else {
         return failure("bad request");
     };
@@ -840,21 +1057,29 @@ async fn answer<B: Backend>(line: &str, registry: &Registry, backend: &B, gone: 
     let own = |playing: &str| -> Option<String> { account_id(playing).filter(|p| signed_in.as_deref() == Some(p.as_str())) };
     let result: CmdResult<Value> = match request.op {
         Op::Accounts => Ok(serde_json::to_value(backend.accounts()).unwrap_or_default()),
-        Op::Session { uuid } => match tokio::time::timeout(WORK_TIMEOUT, backend.session(uuid.clone())).await {
-            Ok(Ok(session)) => {
-                registry.signed_in_as(&request.secret, &uuid);
-                Ok(serde_json::to_value(session).unwrap_or_default())
+        // Another account's session is its Minecraft token: only after the player allowed it in the launcher. The question
+        // and the session share WORK_TIMEOUT, so the game (which waits 95 s) always hears how it ended.
+        Op::Session { uuid } => {
+            let deadline = tokio::time::Instant::now() + WORK_TIMEOUT;
+            match approve_play(registry, &**backend, &request.secret, &uuid, gone).await {
+                Err(refused) => Err(refused),
+                Ok(()) => match tokio::time::timeout_at(deadline, backend.session(uuid.clone())).await {
+                    Ok(Ok(session)) => {
+                        registry.signed_in_as(&request.secret, &uuid);
+                        Ok(serde_json::to_value(session).unwrap_or_default())
+                    }
+                    Ok(Err(error)) => Err(error),
+                    Err(_) => Err("Flint took too long to renew the sign-in. Try again.".into()),
+                },
             }
-            Ok(Err(error)) => Err(error),
-            Err(_) => Err("Flint took too long to renew the sign-in. Try again.".into()),
-        },
+        }
         Op::Activate { uuid } => backend.activate(&uuid).map(|_| json!({})),
         Op::AddAccount { opens } => backend.add_account(opens).await.map(|reply| serde_json::to_value(reply).unwrap_or_default()),
         Op::CancelAdd => {
             backend.cancel_add();
             Ok(json!({}))
         }
-        Op::RemoveAccount { uuid, playing } => backend.remove_account(&uuid, playing.as_deref()).map(|_| json!({})),
+        Op::RemoveAccount { uuid, playing } => ask_remove(registry, backend, &request.secret, uuid, playing),
         Op::Media { music_only } => match tokio::time::timeout(MEDIA_TIMEOUT, backend.media(music_only)).await {
             Ok(reply) => reply.map(|r| serde_json::to_value(r).unwrap_or_default()),
             Err(_) => Err("busy".into()),
@@ -1144,6 +1369,26 @@ pub fn accounts_changed(app: &tauri::AppHandle, added: Option<&str>, removed: Op
     let _ = tauri::Emitter::emit(app, "accounts-changed", json!({ "added": added, "removed": removed }));
 }
 
+/// A question open in the window; when dropped, the window's dialog closes and, after the last one, Flint's window goes
+/// back to how it was.
+struct OpenQuestion {
+    app: tauri::AppHandle,
+    prompts: Arc<Prompts>,
+    id: u64,
+}
+
+impl Drop for OpenQuestion {
+    fn drop(&mut self) {
+        let before = self.prompts.close(self.id);
+        let _ = tauri::Emitter::emit(&self.app, "game-link-confirm-closed", json!({ "id": self.id }));
+        if let Some(before) = before {
+            // A game that ended meanwhile already brought Flint back (or will): then Flint stays in front.
+            let running = tauri::Manager::state::<crate::core::AppState>(&self.app).game_link.registry.running();
+            crate::gamewindow::back_after_prompt(&self.app, before, running);
+        }
+    }
+}
+
 /// The message for removing the account a game plays as.
 pub const REMOVE_PLAYING: &str = "You're playing as this account. Switch to another one first, then remove it.";
 
@@ -1157,7 +1402,7 @@ impl Backend for AppBackend {
             accounts: file
                 .accounts
                 .into_iter()
-                .map(|a| LinkAccount { uuid: a.uuid, username: a.username, offline: a.qa })
+                .map(|a| LinkAccount { offline: a.is_offline(), uuid: a.uuid, username: a.username })
                 .collect(),
             sign_in,
         }
@@ -1199,8 +1444,7 @@ impl Backend for AppBackend {
             let url = pending.url.clone();
             *status.lock().unwrap() = SignIn::Running { url: Some(url.clone()) };
             if !opens {
-                use tauri_plugin_opener::OpenerExt;
-                if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+                if let Err(e) = crate::browser::open_checked(&app, url.as_str()).await {
                     crate::auth::cancel_sign_in(&state);
                     let message = format!("Could not open your browser: {e}");
                     *status.lock().unwrap() = SignIn::Failed { message: message.clone() };
@@ -1238,6 +1482,33 @@ impl Backend for AppBackend {
             accounts_changed(&self.app, None, name.as_deref());
         }
         Ok(())
+    }
+
+    /// The window's dialog (features/shell/GameLinkConfirm.tsx) shows the question; Flint's window comes forward for it (it
+    /// is minimized or in the tray while a game runs) and goes back once the last question is over, answered or not.
+    #[allow(clippy::manual_async_fn)]
+    fn confirm(&self, ask: Confirm) -> impl std::future::Future<Output = bool> + Send {
+        let app = self.app.clone();
+        async move {
+            let (prompts, profile) = {
+                let state = tauri::Manager::state::<crate::core::AppState>(&app);
+                let profile = crate::data::load_profiles(&state).profiles.into_iter().find(|p| p.id == ask.profile).map(|p| p.name);
+                (state.game_link.prompts.clone(), profile)
+            };
+            let (id, answer, first) = prompts.open();
+            // Takes the question back however this ends: the time ran out, the game hung up, or it was answered.
+            let _open = OpenQuestion { app: app.clone(), prompts: prompts.clone(), id };
+            let _ = tauri::Emitter::emit(
+                &app,
+                "game-link-confirm",
+                json!({ "id": id, "kind": ask.kind, "uuid": ask.uuid, "username": ask.username, "profile": profile }),
+            );
+            let before = crate::gamewindow::forward_for_prompt(&app);
+            if first {
+                prompts.keep_before(before);
+            }
+            answer.await.unwrap_or(false)
+        }
     }
 
     // Not `async fn`: these futures must not borrow `self`, so they stay `Send` whatever the link holds.
@@ -1513,10 +1784,7 @@ impl Backend for AppBackend {
         async move {
             let state = tauri::Manager::state::<crate::core::AppState>(&app);
             let url = crate::store::storefront::gift_link(&state, &id, to.as_deref()).await?;
-            let opened = open && {
-                use tauri_plugin_opener::OpenerExt;
-                app.opener().open_url(url.as_str(), None::<&str>).is_ok()
-            };
+            let opened = open && crate::browser::open(&app, url.as_str()).is_ok();
             Ok(json!({ "url": url, "opened": opened }))
         }
     }
@@ -1706,6 +1974,18 @@ mod tests {
         theme: Mutex<Option<String>>,
         /// The app's font (none: not picked).
         font: Mutex<Option<String>>,
+        /// The questions the player was asked in the launcher, and their answer (none: never answered). Allow by default,
+        /// so the tests about other things switch accounts as a player who clicks Allow does.
+        confirms: Mutex<Vec<Confirm>>,
+        verdict: Mutex<Verdict>,
+    }
+
+    #[derive(Clone, Copy, Default)]
+    enum Verdict {
+        #[default]
+        Allow,
+        Deny,
+        Never,
     }
 
     const PARTNER: &str = "7a1e0001-5c2d-4b8e-9f10-000000000001";
@@ -1726,6 +2006,8 @@ mod tests {
                 accounts: vec![
                     LinkAccount { uuid: "a".into(), username: "Alpha".into(), offline: false },
                     LinkAccount { uuid: "b".into(), username: "Beta".into(), offline: true },
+                    LinkAccount { uuid: FRIEND.into(), username: "Alex".into(), offline: false },
+                    LinkAccount { uuid: PLAYING_DASHED.into(), username: "Steve".into(), offline: false },
                 ],
                 sign_in: SignIn::Idle,
             }
@@ -1736,6 +2018,7 @@ mod tests {
                 match uuid.as_str() {
                     "a" => Ok(GameSession { uuid, username: "Alpha".into(), access_token: "token-a".into(), offline: false }),
                     FRIEND => Ok(GameSession { uuid, username: "Alex".into(), access_token: "token-alex".into(), offline: false }),
+                    PLAYING | PLAYING_DASHED => Ok(GameSession { uuid, username: "Steve".into(), access_token: "token-steve".into(), offline: false }),
                     _ => Err("This account's sign-in expired. Please sign in again.".into()),
                 }
             }
@@ -1755,6 +2038,17 @@ mod tests {
             async move { Ok(AddReply { started, url: Some("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?x".into()) }) }
         }
         fn cancel_add(&self) {}
+        fn confirm(&self, ask: Confirm) -> impl std::future::Future<Output = bool> + Send {
+            self.confirms.lock().unwrap().push(ask);
+            let verdict = *self.verdict.lock().unwrap();
+            async move {
+                match verdict {
+                    Verdict::Allow => true,
+                    Verdict::Deny => false,
+                    Verdict::Never => std::future::pending().await,
+                }
+            }
+        }
         fn remove_account(&self, uuid: &str, playing: Option<&str>) -> CmdResult<()> {
             if playing == Some(uuid) {
                 return Err(REMOVE_PLAYING.into());
@@ -2079,15 +2373,140 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_game_removes_accounts_but_never_the_one_it_plays_as() {
+    async fn a_game_removes_accounts_only_after_a_click_in_the_launcher_and_never_the_one_it_plays_as() {
         let (address, registry, fake) = link().await;
         let secret = registry.register("p", PLAYING);
-        assert_eq!(ask(address, &secret, json!({ "op": "removeAccount", "uuid": "b", "playing": "a" })).await, json!({ "ok": true }));
-        let refused = ask(address, &secret, json!({ "op": "removeAccount", "uuid": "a", "playing": "a" })).await;
-        assert_eq!(refused["ok"], false);
-        assert_eq!(refused["error"], REMOVE_PLAYING);
+        // Another account: the game hears at once to confirm in the app (it waits only 6 s); nothing is removed yet.
+        assert_eq!(ask(address, &secret, json!({ "op": "removeAccount", "uuid": "b", "playing": PLAYING })).await, json!({ "ok": false, "error": REMOVE_IN_APP }));
+        // The player clicks Remove in the launcher: then it goes.
+        tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(*fake.removed.lock().unwrap(), vec!["b".to_owned()]);
+        assert_eq!(
+            *fake.confirms.lock().unwrap(),
+            vec![Confirm { kind: ConfirmKind::Remove, uuid: "b".into(), username: "Beta".into(), profile: "p".into() }]
+        );
+        // Denied, or not answered in time: nothing is removed.
+        for verdict in [Verdict::Deny, Verdict::Never] {
+            *fake.verdict.lock().unwrap() = verdict;
+            assert_eq!(ask(address, &secret, json!({ "op": "removeAccount", "uuid": "a", "playing": PLAYING })).await["error"], REMOVE_IN_APP);
+            tokio::time::sleep(CONFIRM_TIMEOUT + Duration::from_millis(100)).await;
+        }
+        assert_eq!(*fake.removed.lock().unwrap(), vec!["b".to_owned()]);
+        assert_eq!(fake.confirms.lock().unwrap().len(), 3);
+        // The account the game plays as: refused as before, whatever the game says it plays as, and nobody is asked.
+        for playing in [json!(PLAYING), json!(null), json!("a")] {
+            let refused = ask(address, &secret, json!({ "op": "removeAccount", "uuid": PLAYING_DASHED, "playing": playing })).await;
+            assert_eq!(refused, json!({ "ok": false, "error": REMOVE_PLAYING }));
+        }
+        let refused = ask(address, &secret, json!({ "op": "removeAccount", "uuid": "a", "playing": "a" })).await;
+        assert_eq!(refused["error"], REMOVE_PLAYING);
+        // An account Flint doesn't have goes to the backend as before (nothing to remove there).
+        assert_eq!(ask(address, &secret, json!({ "op": "removeAccount", "uuid": "zz", "playing": PLAYING })).await, json!({ "ok": true }));
+        assert_eq!(fake.confirms.lock().unwrap().len(), 3, "no question for those");
         assert_eq!(ask(address, &secret, json!({ "op": "removeAccount" })).await["error"], "bad request", "an account is named");
+    }
+
+    #[tokio::test]
+    async fn the_account_the_game_plays_as_or_was_launched_as_needs_no_question() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("p", PLAYING);
+        let session = ask(address, &secret, json!({ "op": "session", "uuid": PLAYING_DASHED })).await;
+        assert_eq!((session["ok"].clone(), session["accessToken"].clone()), (json!(true), json!("token-steve")));
+        assert!(fake.confirms.lock().unwrap().is_empty(), "the game's own account: no question");
+        // Another account: one question; allowed, the game plays as it.
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await["accessToken"], "token-alex");
+        assert_eq!(
+            *fake.confirms.lock().unwrap(),
+            vec![Confirm { kind: ConfirmKind::Play, uuid: FRIEND.into(), username: "Alex".into(), profile: "p".into() }]
+        );
+        // Back to the launch account, and to the allowed one again: Flint gave the game those already.
+        *fake.verdict.lock().unwrap() = Verdict::Deny;
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": PLAYING })).await["ok"], true);
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await["ok"], true);
+        assert_eq!(fake.confirms.lock().unwrap().len(), 1, "an Allow is remembered for the game");
+    }
+
+    #[tokio::test]
+    async fn another_account_s_token_needs_allow_and_deny_or_no_answer_refuses() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("p", PLAYING);
+        *fake.verdict.lock().unwrap() = Verdict::Deny;
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await, json!({ "ok": false, "error": PLAY_REFUSED }));
+        // Not answered in time (or the dialog dismissed, which answers Deny): refused too.
+        *fake.verdict.lock().unwrap() = Verdict::Never;
+        let started = std::time::Instant::now();
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": "a" })).await["error"], PLAY_REFUSED);
+        assert!(started.elapsed() >= CONFIRM_TIMEOUT, "it waited for the player");
+        assert_eq!(fake.sessions.load(Ordering::SeqCst), 0, "no token was made for a refused switch");
+        // Nothing changed: the game still plays as its own account, and a refusal isn't remembered as an Allow.
+        assert_eq!(ask(address, &secret, json!({ "op": "cosmetics", "playing": PLAYING })).await["ok"], true);
+        assert_eq!(ask(address, &secret, json!({ "op": "cosmetics", "playing": FRIEND })).await["error"], "account");
+        *fake.verdict.lock().unwrap() = Verdict::Allow;
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await["ok"], true);
+        assert_eq!(fake.confirms.lock().unwrap().len(), 3);
+        // An account Flint doesn't have: refused without a question.
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": "ec561538f3fd461daff5086b22150000" })).await["error"], NOT_LISTED);
+        assert_eq!(fake.confirms.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn an_allow_is_for_that_game_only() {
+        let (address, registry, fake) = link().await;
+        let one = registry.register("p", PLAYING);
+        let two = registry.register("q", PLAYING);
+        assert_eq!(ask(address, &one, json!({ "op": "session", "uuid": FRIEND })).await["ok"], true);
+        *fake.verdict.lock().unwrap() = Verdict::Deny;
+        assert_eq!(ask(address, &two, json!({ "op": "session", "uuid": FRIEND })).await["error"], PLAY_REFUSED, "the other game is asked about again");
+        assert_eq!(ask(address, &one, json!({ "op": "session", "uuid": FRIEND })).await["ok"], true);
+        let asked: Vec<String> = fake.confirms.lock().unwrap().iter().map(|c| c.profile.clone()).collect();
+        assert_eq!(asked, ["p", "q"]);
+        // A game launched again has a new secret: its Allows went with the old one.
+        registry.unregister(&one);
+        let again = registry.register("p", PLAYING);
+        assert_eq!(ask(address, &again, json!({ "op": "session", "uuid": FRIEND })).await["error"], PLAY_REFUSED);
+    }
+
+    #[tokio::test]
+    async fn a_game_has_one_question_open_at_a_time_and_hanging_up_takes_it_back() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("p", PLAYING);
+        *fake.verdict.lock().unwrap() = Verdict::Never;
+        let waiting = tokio::spawn({
+            let secret = secret.clone();
+            async move { ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": "a" })).await["error"], STILL_ASKING);
+        assert_eq!(ask(address, &secret, json!({ "op": "removeAccount", "uuid": "a", "playing": PLAYING })).await["error"], STILL_ASKING);
+        assert_eq!(waiting.await.unwrap()["error"], PLAY_REFUSED);
+        // A game that hangs up while asked: the question ends there, and the next one is asked.
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let line = json!({ "v": PROTOCOL, "secret": secret, "op": "session", "uuid": FRIEND });
+        stream.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(stream);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        *fake.verdict.lock().unwrap() = Verdict::Allow;
+        assert_eq!(ask(address, &secret, json!({ "op": "session", "uuid": FRIEND })).await["ok"], true);
+        assert_eq!(fake.confirms.lock().unwrap().len(), 3);
+        assert_eq!(fake.sessions.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_question_is_answered_once_and_only_while_open() {
+        let prompts = Prompts::default();
+        let (one, mut first_answer, first) = prompts.open();
+        let (two, _second, second) = prompts.open();
+        assert!(first && !second, "the window comes forward for the first");
+        assert_ne!(one, two);
+        assert!(prompts.answer(one, true));
+        assert_eq!(first_answer.try_recv(), Ok(true));
+        assert!(!prompts.answer(one, false), "answered already");
+        assert!(!prompts.answer(99, true), "never asked");
+        prompts.keep_before(crate::gamewindow::BeforePrompt::default());
+        assert!(prompts.close(one).is_none(), "another question is still open");
+        assert!(prompts.close(two).is_some(), "the last one puts the window back");
+        assert!(!prompts.answer(two, true), "a closed question can't be answered");
     }
 
     #[tokio::test]

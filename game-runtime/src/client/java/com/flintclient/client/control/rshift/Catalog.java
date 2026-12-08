@@ -114,9 +114,14 @@ public final class Catalog {
 
 	/** A row that is a shortcut to a mod ({@code link/<module id>}): its switch and a way to its page. */
 	public static final String LINK = "link";
+	/** A line of credits (Winter Music's): text only, no control. */
+	public static final String CREDIT = "credit";
 	/** What a button row ({@code action/<id>}) can do. */
 	public static final List<String> ACTIONS = List.of("screenshots", "resourcepacks", "theme");
-	/** The Theme row ({@code action/theme}): the theme picker, first in General › Menu (added here, so a regenerated catalog keeps it). */
+	/**
+	 * The Theme row ({@code action/theme}), first in General › Menu (added here, so a regenerated catalog keeps it): a way to the
+	 * Theme tab, the one place the theme is picked.
+	 */
 	public static final String THEME = "theme";
 
 	public record Section(String title, List<Row> rows) {
@@ -284,8 +289,9 @@ public final class Catalog {
 		return null;
 	}
 
-	/** Client settings the Theme page shows (its Sounds), so General doesn't list them again. */
-	static final List<SettingDescriptor<?>> ON_THEME_PAGE = List.of(ControlSettings.SOUNDS, ControlSettings.VOLUME, GameOptions.MENU_SOUND);
+	/** Client settings the Theme page shows (its Appearance and Sounds), so General doesn't list them again. */
+	static final List<SettingDescriptor<?>> ON_THEME_PAGE = List.of(ControlSettings.SOUNDS, ControlSettings.VOLUME, GameOptions.MENU_SOUND,
+		GameOptions.MENU_GLASS);
 
 	/**
 	 * Flint's client settings a catalog row can name as {@code global/<id>}. Not listed (their values are kept, nothing shows
@@ -301,7 +307,7 @@ public final class Catalog {
 		GameOptions.MENU_BLUR,
 		GameOptions.MENU_SOUND, GameOptions.FLINT_BADGE, GameOptions.SHARE_PRESENCE, GameOptions.STORE_CAPES, GameOptions.CAPE_ELYTRA,
 		GameOptions.VANILLA_MAIN_MENU, GameOptions.VANILLA_PAUSE, GameOptions.WATERMARK, GameOptions.FRIEND_MESSAGE_NOTICES, GameOptions.FRIEND_NOTICES,
-		GameOptions.QUICK_LOADING_SCREEN);
+		GameOptions.QUICK_LOADING_SCREEN, GameOptions.MENU_GLASS);
 
 	/** Parses and resolves a catalog; an unknown module, setting or icon is an error (the test reads the shipped file). */
 	static Catalog read(Reader reader) {
@@ -484,6 +490,11 @@ public final class Catalog {
 			if (module.category() == com.flintclient.client.control.model.Category.COMBAT) {
 				categories.add(Category.PVP);
 			}
+			// Winter Music shows only while a season is on with its effects (the app's "Seasonal effects" off: no card, no music).
+			if (module.requirement() == com.flintclient.client.control.model.ModuleDescriptor.Requirement.SEASON
+				&& !(com.flintclient.client.season.Season.on() && com.flintclient.client.season.Season.state().effects())) {
+				continue;
+			}
 			// A module Flint keeps switched off (it needs another company's permission) gets no card.
 			if (!module.status().usable()) {
 				continue;
@@ -491,6 +502,13 @@ public final class Catalog {
 			// Its own card: the Mod section (toggle key) first, as on every other page.
 			List<Section> own = joined(List.of(), rest);
 			own.sort(java.util.Comparator.comparing(s -> !s.title().equals("Mod")));
+			if (module.id().equals(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.ID)) {
+				// The music's credits, last on its page (the piano samples are CC BY 3.0).
+				own.add(new Section("Music credits", List.of(
+					new Row(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.CREDIT_PIANO, "other", module, null, false, false, null, CREDIT),
+					new Row(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.CREDIT_GYMNOPEDIE, "other", module, null, false, false, null,
+						CREDIT))));
+			}
 			done.add(new Mod(module.id(), module.name(), module.description(), icons.getOrDefault(module.id(), Icon.GAUGE), categories, module, own, true));
 		}
 		List<Page> pagesDone = new ArrayList<>(pages);

@@ -37,7 +37,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * icons from sheets it binds once (icons.png, the inventory texture), so they are bound again after Flint draws among them
  * (compat.gui.HudParts).
  */
-@Mixin(Gui.class)
+// priority 1100: applied after a mod that overwrites Gui.render (VulkanMod 0.3 on 1.19.2), so these hooks land in its copy
+// instead of failing Mixin's merged-method check (an injector may target a merged method only above its priority).
+@Mixin(value = Gui.class, priority = 1100)
 abstract class HudFeatureMixin implements com.flintclient.client.control.platform.Mc263OriginalHud.ActionBar {
 	@Shadow
 	@Final

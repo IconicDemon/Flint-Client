@@ -21,8 +21,8 @@ public final class VanillaPauseExtras {
 	public static MenuScaled build(Screen screen) {
 		Minecraft minecraft = Minecraft.getInstance();
 		float px = MenuScale.pixels();
-		int width = Math.max(1, (int) (minecraft.getWindow().getWidth() / px));
-		int height = Math.max(1, (int) (minecraft.getWindow().getHeight() / px));
+		int width = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawWidth() / px));
+		int height = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawHeight() / px));
 		MenuToggle toggle = new MenuToggle(Component.literal("Pause screen: Vanilla"), Component.literal("Flint"), Component.literal("Vanilla"), true,
 			vanilla -> {
 				if (!vanilla) {

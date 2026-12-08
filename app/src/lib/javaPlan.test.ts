@@ -1,7 +1,7 @@
 // Run with `npm test` (Node's built-in test runner; no extra dependencies).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { andList, customJavaWarnings, groupVersions, rowDetail, rowJava, runtimeLabel } from "./javaPlan.ts";
+import { andList, customJavaWarnings, groupVersions, newProfileJava, rowDetail, rowJava, runtimeLabel } from "./javaPlan.ts";
 import type { JavaOverview } from "./api";
 
 // What the launcher reports (src-tauri/src/javaplan.rs, version_plans): Java 25 for 26.x; Java 25 with Flint's
@@ -53,4 +53,14 @@ test("runtimes read as the Java they are", () => {
   assert.equal(runtimeLabel({ component: "java-runtime-epsilon", major: 25, size: 1 }), "Java 25");
   assert.equal(runtimeLabel({ component: "jre-legacy", size: 1 }), "Java 8");
   assert.equal(runtimeLabel({ component: "something-new", size: 1 }), "something-new");
+});
+
+test("the New profile dialog names the Java a launch really uses", () => {
+  assert.equal(newProfileJava({ versions: VERSIONS, inGameMenu: true }, "1.8.9", "fabric", 8), 25);
+  assert.equal(newProfileJava({ versions: VERSIONS, inGameMenu: true }, "1.8.9", "vanilla", 8), 8);
+  assert.equal(newProfileJava({ versions: VERSIONS, inGameMenu: false }, "1.8.9", "fabric", 8), 8, "menu off: the version's own Java");
+  assert.equal(newProfileJava({ versions: VERSIONS, inGameMenu: true }, "1.19.2", "fabric", 17), 17);
+  assert.equal(newProfileJava(null, "1.8.9", "fabric", 8), 8, "until the plan comes");
+  const real189 = { version: "1.8.9", withMenu: { component: "java-runtime-delta", major: 21, minimum: 21, fallback: 21 }, withoutMenu: { component: "jre-legacy", major: 8, minimum: 8 } };
+  assert.equal(newProfileJava({ versions: [real189], inGameMenu: true }, "1.8.9", "fabric", 8), 21, "Flint's 1.8.9 runs on Java 21 (runtime.rs JAVA_FOR_LINE)");
 });

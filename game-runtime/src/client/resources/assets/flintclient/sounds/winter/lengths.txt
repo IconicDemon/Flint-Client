@@ -1,0 +1,6 @@
+# track seconds (made with the tracks: ffprobe)
+1 147.296463
+2 147.036259
+3 179.426236
+4 141.609592
+5 153.872812

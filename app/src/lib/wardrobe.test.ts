@@ -18,6 +18,7 @@ import {
   skinQuery,
   sortedSkins,
   wardrobeList,
+  wheelAdd,
   wheelOf,
   wheelWith,
   wornOutfit,
@@ -208,4 +209,30 @@ test("Bedrock geometry: parsed defensively, built on the anchors, frames within 
   assert.deepEqual(frameDurations(3, [20]), [50, 50, 50], "at least 50 ms a frame");
   assert.deepEqual(frameDurations(2, []), [100, 100]);
   assert.deepEqual(frameDurations(3, [80, 120]), [80, 120, 120]);
+});
+
+test("Add to emote wheel: the first empty place; a full wheel waits for a pick and replaces only that place", () => {
+  const wheel = ["a", null, "b", null, null, null, null, null];
+  assert.deepEqual(wheelAdd(wheel, "x"), ["a", "x", "b", null, null, null, null, null]);
+  assert.deepEqual(wheelAdd(wheel, "a"), wheel, "already on it: unchanged");
+  const full = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.equal(wheelAdd(full, "x"), null, "full: nothing is replaced unasked");
+  assert.deepEqual(wheelAdd(full, "x", 5), ["a", "b", "c", "d", "e", "x", "g", "h"]);
+  assert.deepEqual(wheelAdd(full, "b", 5), ["a", null, "c", "d", "e", "b", "g", "h"], "moved, never twice on the wheel");
+  assert.equal(wheelAdd(full, "x", 8), null);
+  assert.deepEqual(full, ["a", "b", "c", "d", "e", "f", "g", "h"], "the wheel given is not changed");
+});
+
+test("Add to emote wheel goes through the wheel saver: quick adds fill successive places", async () => {
+  let stored: (string | null)[] = Array(8).fill(null);
+  const sent: (string | null)[][] = [];
+  const save = createWheelSaver(
+    () => stored,
+    async (w) => {
+      sent.push(w);
+      stored = w;
+    },
+  );
+  await Promise.all([save((w) => wheelAdd(w, "x") ?? w), save((w) => wheelAdd(w, "y") ?? w)]);
+  assert.deepEqual(stored.slice(0, 3), ["x", "y", null]);
 });

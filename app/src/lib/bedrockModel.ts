@@ -9,7 +9,7 @@
  * (Blockbench's own import, turned to face the camera). Each root bone hangs on the body part its name (or the item's
  * `attach.anchor`) says, so it moves with that part.
  */
-import { Box3, BoxGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NearestFilter, SRGBColorSpace, Texture, type Object3D } from "three";
+import { Box3, BoxGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, NearestFilter, NoColorSpace, Texture, type Object3D } from "three";
 import type { PlayerObject } from "skinview3d";
 import { ANCHORS, type Anchor } from "./cosmeticTypes.ts";
 
@@ -209,7 +209,9 @@ export function modelTexture(image: HTMLImageElement, frames: number): Texture {
   texture.magFilter = NearestFilter;
   texture.minFilter = NearestFilter;
   texture.generateMipmaps = false;
-  texture.colorSpace = SRGBColorSpace;
+  // The texels go to the screen as painted, like the skin's and cape's (lib/trueColor.ts: no output encoding). Tagged sRGB,
+  // the GPU would decode them to linear first, and models showed darker and more saturated (grey 128 drew as 55).
+  texture.colorSpace = NoColorSpace;
   if (frames > 1) texture.repeat.set(1, 1 / frames);
   showFrame(texture, 0, frames);
   texture.needsUpdate = true;

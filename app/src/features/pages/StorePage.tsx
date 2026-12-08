@@ -72,6 +72,15 @@ export default function StorePage({ navigate }: { navigate: Navigate }) {
             </Button>
           </StoreHero>
         </>
+      ) : account.offline ? (
+        <>
+          <StoreHeader test={test} />
+          <StoreHero icon="wifiOff" title={t("store.offlineAccount.title")} body={t("store.offlineAccount.body", { name: account.username })}>
+            <Button variant="primary" onClick={() => navigate("settings", "accounts")}>
+              {t("store.offlineAccount.switch")}
+            </Button>
+          </StoreHero>
+        </>
       ) : account.qa ? (
         <>
           <StoreHeader test={test} />

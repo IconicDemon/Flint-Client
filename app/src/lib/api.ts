@@ -21,7 +21,17 @@ export type Account = {
   skinModel?: "classic" | "slim" | null;
   addedAt: number;
   qa?: boolean;
+  /** An offline account: a name the player chose, no Microsoft sign-in (Settings → Accounts → Add offline account). */
+  offline?: boolean;
 };
+
+/** No Microsoft sign-in behind the account (an offline account or the QA identity): Store, Friends, skins and Flint AI are closed to it. */
+export function isOffline(account: { qa?: boolean; offline?: boolean } | null | undefined): boolean {
+  return !!account && (!!account.qa || !!account.offline);
+}
+
+/** Minecraft's own rule for a player name, as Settings checks an offline account's name before adding it. */
+export const OFFLINE_NAME = /^[A-Za-z0-9_]{3,16}$/;
 
 export type Profile = {
   id: string;
@@ -183,7 +193,7 @@ export type LoaderSwitch = { previous: string | null; version: string; nextLaunc
 /** One thing Repair changed (repair.rs `Fix`), with what puts it back. */
 export type RepairUndo = { kind: "loader"; version: string } | { kind: "enable"; file: string } | { kind: "memory"; memoryMb: number | null } | { kind: "javaPath"; path: string };
 export type RepairFix = {
-  kind: "loader" | "installed" | "updated" | "disabled" | "java" | "memory" | "files";
+  kind: "loader" | "installed" | "updated" | "disabled" | "java" | "memory" | "files" | "reset" | "rosetta";
   /** The mod's name, or "Fabric Loader". */
   name: string;
   from?: string | null;
@@ -216,6 +226,8 @@ export type ProfileState = {
   filesTotal?: number;
   missingBytes?: number;
   message?: string;
+  /** The one-press fix for this failure (game.rs `fail`): "rosetta" when the version needs Rosetta 2 and this Mac lacks it. */
+  fix?: "rosetta";
   /** Redacted technical details for a failed launch. */
   detail?: string;
   exitCode?: number | null;
@@ -871,6 +883,9 @@ export function releaseLabel(info: Pick<AppInfo, "version" | "build" | "commit">
   return commit ? t("app.release.buildCommit", { version, build, commit }) : t("app.release.build", { version, build });
 }
 
+/** season_get / season_refresh: the config (checked again in lib/season.ts), where it came from, the QA preview. */
+export type SeasonAnswer = { config: unknown; source: "remote" | "cache" | "builtin"; preview: string | null };
+
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 type MockModule = typeof import("./devMock");
 let mock: MockModule | null = null;
@@ -970,6 +985,11 @@ export const api = {
   perfWrite: (name: string, json: string) => call<void>("perf_write", { name, json }),
   perfEmitLoad: (profileId: string, seconds: number) => call<void>("perf_emit_load", { profileId, seconds }),
   settingsGet: () => call<Record<string, unknown>>("settings_get"),
+  /** The seasonal look (src-tauri/src/season.rs): the last good dates at once, then Flint's public copy (3 s at most). */
+  seasonGet: () => call<SeasonAnswer>("season_get"),
+  /** Linux only: the private 127.0.0.1 base the Village loop streams from; null elsewhere or when it can't start. */
+  seasonMediaBase: () => call<string | null>("season_media_base"),
+  seasonRefresh: () => call<SeasonAnswer>("season_refresh"),
   settingsSet: (settings: Record<string, unknown>) => call<void>("settings_set", { settings }),
   /** Turns Auto Sync on (starting from `source`, or the most recently played profile; every existing profile is
    * taken as it is) or off (nothing is removed). */
@@ -987,6 +1007,8 @@ export const api = {
 
   signIn: () => call<Account>("auth_sign_in"),
   cancelSignIn: () => call<void>("auth_cancel"),
+  /** "Open again" while a sign-in waits: Microsoft's sign-in page or microsoft.com/link only. */
+  openSignInPage: (url: string) => call<void>("auth_open_again", { url }),
   qaAccount: () => call<Account>("auth_qa_account"),
   accounts: () => call<{ active: string | null; accounts: Account[] }>("accounts_list"),
   setActiveAccount: (uuid: string) => call<void>("accounts_set_active", { uuid }),
@@ -994,6 +1016,7 @@ export const api = {
   /** Whether the active account can still play (lib/connectionStatus.ts). */
   authStatus: () => call<SignInHealth>("auth_status"),
   removeAccount: (uuid: string) => call<void>("accounts_remove", { uuid }),
+  addOfflineAccount: (username: string) => call<Account>("accounts_add_offline", { username }),
   skin: (uuid: string) => call<{ dataUrl: string | null; capeUrl?: string | null; model: "classic" | "slim" }>("skin_texture", { uuid }),
   /** `interactive: false` never causes a keychain prompt (see skins.rs). */
   skinProfile: (uuid: string, interactive: boolean) => call<SkinProfileResult>("skin_profile", { uuid, interactive }),
@@ -1187,6 +1210,10 @@ export const api = {
   revealFolder: (which: FolderKind, profileId?: string) => call<void>("reveal_folder", { which, profileId }),
   launchAtLoginGet: () => call<boolean>("launch_at_login_get"),
   launchAtLoginSet: (enabled: boolean) => call<boolean>("launch_at_login_set", { enabled }),
+  /** Windows: whether an older Flint left an "Open at login" entry for all users (Settings → Troubleshooting). */
+  loginItemMachineEntry: () => call<{ present: boolean }>("login_item_machine_entry"),
+  /** Removes that entry: Windows asks the player for an administrator's permission first. */
+  loginItemMachineEntryRemove: () => call<{ present: boolean }>("login_item_machine_entry_remove"),
   /** What Flint's folder holds (measured off the window's thread; reused for a few seconds unless `refresh`). */
   storageOverview: (refresh = false) => call<StorageOverview>("storage_overview", { refresh }),
   /** Exactly what a cleanup would remove, for its confirmation. */
@@ -1248,6 +1275,8 @@ export const api = {
   badgeSet: (uuid: string, tag: string) => call<Badges>("badge_set", { uuid, tag }),
   /** Signs the browser showing `code` in to the Store as this account. Only after the player confirmed the code. */
   storeApproveLink: (uuid: string, code: string) => call<void>("store_approve_link", { uuid, code }),
+  /** The player's answer to a running game's question (`game-link-confirm`); false when it was over already. */
+  gameLinkAnswer: (id: number, allow: boolean) => call<boolean>("game_link_answer", { id, allow }),
 
   /**
    * Discord connected accounts and community rewards (src-tauri/src/store/community.rs). A Store without them answers

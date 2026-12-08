@@ -35,6 +35,9 @@ const LAUNCHER_LOGO: Partial<Record<ImportLauncherId, string>> = {
   atlauncher: atlauncherLogo,
 };
 
+/** Logos that are a bare mark rather than an app icon: they sit on a tile, so every card's icon has the same shape. */
+const GLYPH_LOGO = new Set<ImportLauncherId>(["curseforge", "modrinth", "prism", "dawn", "gdlauncher", "atlauncher"]);
+
 /** A launcher's icon; its monogram on a faint tint of its own hue if the picture can't load; a folder for "folder". */
 export function LauncherMark({ id, size = 40 }: { id: ImportLauncherId; size?: number }) {
   const { mark, hue } = LAUNCHER_MARK[id];
@@ -42,7 +45,7 @@ export function LauncherMark({ id, size = 40 }: { id: ImportLauncherId; size?: n
   const logo = broken ? undefined : LAUNCHER_LOGO[id];
   if (logo) {
     return (
-      <span className="imp-mark has-logo" style={{ "--size": `${size}px` } as CSSProperties} aria-hidden>
+      <span className={`imp-mark has-logo ${GLYPH_LOGO.has(id) ? "is-glyph" : ""}`} style={{ "--size": `${size}px` } as CSSProperties} aria-hidden>
         <img src={logo} alt="" draggable={false} onError={() => setBroken(true)} />
       </span>
     );

@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ChatGuiAccessor",
+    "WinterMusicTicker189Mixin",
+    "BuiltInPackNamespaces189Mixin",
     "ConnectScreenReconnectMixin",
     "DeathScreenInfoMixin",
     "DropPreventionMixin",
@@ -65,6 +67,8 @@
     "TypeInstanceMultiMapMixin",
     "UnopenedPackAccessor",
     "WindowScaleMixin",
+    "SharpGuiGlState189Mixin",
+    "SharpGuiGlx189Mixin",
     "WorldRendererMixin",
     "ZoomWorldRendererAccess",
     "WorldRendererPerfMixin",

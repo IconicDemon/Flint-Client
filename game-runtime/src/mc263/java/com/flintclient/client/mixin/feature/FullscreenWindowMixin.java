@@ -146,14 +146,35 @@ abstract class FullscreenWindowMixin {
 		cir.setReturnValue(0);
 	}
 
-	/** Each frame for a few seconds after leaving exclusive fullscreen: the borderless window back to the screen's exact size if Windows changed it. */
+	/** When the borderless window next checks the display's bounds outside the settling seconds (flint$settle), System.nanoTime. */
+	@Unique
+	private long flint$nextDisplayCheck;
+
+	/**
+	 * Each frame for a few seconds after leaving exclusive fullscreen, and once a second after that while the borderless window is
+	 * up: the window back to the screen's exact bounds if they changed. Windows resizes it as the desktop's mode comes back, and the
+	 * player may change the desktop's resolution (or move or unplug the monitor) while the game is open: the window would keep the
+	 * old size, with the game and Flint's UI in one corner or past the screen's edge.
+	 */
 	@Inject(method = "updateFullscreenIfChanged", at = @At("TAIL"))
 	private void flint$settle(CallbackInfo ci) {
-		if (flint$settleUntil == 0L) {
+		if (!borderlessFullscreen) {
+			flint$settleUntil = 0L;
 			return;
 		}
-		if (!borderlessFullscreen || System.nanoTime() > flint$settleUntil) {
+		long now = System.nanoTime();
+		if (flint$settleUntil != 0L && now - flint$settleUntil > 0L) {
 			flint$settleUntil = 0L;
+		}
+		if (flint$settleUntil == 0L) {
+			if (now - flint$nextDisplayCheck < 0L) {
+				return;
+			}
+			flint$nextDisplayCheck = now + 1_000_000_000L;
+			if ((SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_MINIMIZED) != 0) {
+				return;
+			}
+			flint$fitToDisplay();
 			return;
 		}
 		Monitor monitor = monitorManager.findBestMonitor((Window) (Object) this);

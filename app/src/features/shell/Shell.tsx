@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { api, errorText, releaseLabel, subscribe, type ImportResult, type Job, type Profile, type UpdateResult } from "../../lib/api";
+import { api, errorText, isOffline, releaseLabel, subscribe, type ImportResult, type Job, type Profile, type UpdateResult } from "../../lib/api";
 import { isShownInPlace, resultSummary } from "../../lib/contentUpdates";
 import { liveOutcome } from "../../lib/livePacks";
 import { sessionSource } from "../../lib/contentSource";
@@ -20,6 +20,7 @@ import { Home } from "../home/Home";
 import { ProfileIcon } from "../profiles/ProfileIcon";
 import { usePinToggle } from "../profiles/usePinToggle";
 import { WindowChrome } from "./WindowChrome";
+import { SeasonChip, SeasonExtras, StringLights } from "../season/Season";
 import { UpdateButton } from "./UpdateButton";
 import { StatusChip } from "./StatusChip";
 import { startUpdateChecks } from "../../lib/updater";
@@ -28,6 +29,7 @@ import { usePackOpenRequests } from "../../lib/flintpack";
 import { outcome } from "../import/model";
 import { importOnScreen } from "../import/useImportFlow";
 import { FriendsBadge, FriendsProvider } from "../friends/FriendsProvider";
+import { SignInWaitDialog } from "../signin/SignInHelp";
 
 /**
  * A page loaded on demand. `preload` fetches it ahead of time; once loaded the page renders directly
@@ -129,7 +131,7 @@ export function Shell() {
 
   // The Store page's data and first pictures, once start-up has settled (lib/storePrefetch.ts): the page then opens
   // with its capes already there. Once per account per run; never for the QA identity (it has no Store).
-  const storeAccount = useStoreSelect((s) => (s.activeAccount && !s.activeAccount.qa ? s.activeAccount.uuid : null));
+  const storeAccount = useStoreSelect((s) => (s.activeAccount && !isOffline(s.activeAccount) ? s.activeAccount.uuid : null));
   const prefetched = useRef(new Set<string>());
   useEffect(() => {
     if (!storeAccount || prefetched.current.has(storeAccount)) return;
@@ -144,7 +146,7 @@ export function Shell() {
   // The profile Play would start: the Library opens on it, so its first page is fetched ahead for it.
   const selected = useRef<{ gameVersion: string; loader: string } | null>(null);
   selected.current = useStoreSelect((s) => s.selected);
-  const account = useRef<{ uuid: string; qa?: boolean } | null>(null);
+  const account = useRef<{ uuid: string; qa?: boolean; offline?: boolean } | null>(null);
   account.current = useStoreSelect((s) => s.activeAccount);
 
   useEffect(() => {
@@ -153,7 +155,7 @@ export function Shell() {
       // The Library's first page as it opens, fetched now: the first visit then shows results at once, not placeholders.
       void prefetchLibrary(sessionSource(), selected.current, api.librarySearch);
       // And the Skins page's capes (the account's Minecraft profile), without asking for the saved sign-in.
-      void prefetchSkinProfile(account.current?.uuid ?? null, !!account.current?.qa, api.skinProfile);
+      void prefetchSkinProfile(account.current?.uuid ?? null, isOffline(account.current), api.skinProfile);
       for (const chunk of PRELOAD) {
         if (cancelled) return;
         // A failed fetch is retried by lazy() when the page is opened.
@@ -210,6 +212,9 @@ export function Shell() {
 
         <PerfArea id="topbar">
           <header className="topbar" data-tauri-drag-region>
+            <StringLights />
+            <SeasonChip />
+            <SeasonExtras />
             <div className="topbar-fill" data-tauri-drag-region />
             <JobsTray navigate={navigate} />
             <StatusChip onManageAccounts={() => navigate("settings", "accounts")} />
@@ -219,6 +224,7 @@ export function Shell() {
           </header>
         </PerfArea>
 
+        <SignInWaitDialog />
         <main className="stage">
           {/* Home stays mounted so its wallpaper and 3D character survive tab switches; it pauses while hidden. */}
           <div className={`page page-home ${page === "play" ? "" : "is-parked"}`} aria-hidden={page !== "play"} inert={page !== "play"}>
@@ -552,6 +558,11 @@ function AccountMenu({ onManage }: { onManage: () => void }) {
       <button ref={anchor} type="button" className="account-chip" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {adding ? <Spinner size={16} /> : <Avatar account={account} size={26} />}
         <span className="account-name">{account?.username ?? t("shell.account.notSignedIn")}</span>
+        {account?.offline && (
+          <span className="account-chip-offline" title={t("shell.account.offlineAccount")} aria-label={t("shell.account.offlineAccount")}>
+            <Icon name="wifiOff" size={12} />
+          </span>
+        )}
         <Icon name="chevronDown" size={14} />
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("shell.account.menuLabel")} className="account-pop">
@@ -565,6 +576,7 @@ function AccountMenu({ onManage }: { onManage: () => void }) {
                   <Avatar account={a} size={22} />
                   {a.username}
                   {a.qa && <span className="faint"> · QA</span>}
+                  {a.offline && <span className="account-kind is-offline">{t("shell.account.offline")}</span>}
                 </span>
               ),
               active: a.uuid === account?.uuid,

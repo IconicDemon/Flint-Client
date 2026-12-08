@@ -35,8 +35,18 @@ pub const STAGING_STORE: &str = match option_env!("FLINT_STORE_URL") {
     _ => "",
 };
 
-/// The data folder's name (datadir.rs): the staging build keeps its own.
-pub const DATA_FOLDER: &str = if STAGING { "Flint Client Staging" } else { "Flint Client" };
+/// The data folder's name (datadir.rs): the staging build keeps its own. Always the build's product name
+/// (tauri.conf.json, tauri.staging.conf.json `productName`): the uninstaller removes the data folder by that name
+/// (installer/hooks.nsh), so each channel's uninstaller removes only its own.
+pub const DATA_FOLDER: &str = data_folder(STAGING);
+
+const fn data_folder(staging: bool) -> &'static str {
+    if staging {
+        "Flint Client Staging"
+    } else {
+        "Flint Client"
+    }
+}
 
 /// The system keychain's service for saved sign-ins: the staging build keeps its own.
 pub const KEYRING_SERVICE: &str = if STAGING { "com.flintclient.desktop.staging" } else { "com.flintclient.desktop" };
@@ -86,5 +96,30 @@ mod tests {
         assert!(isolated_allowed(false, true, true) && !isolated_allowed(false, true, false));
         // This test binary is a development build.
         assert_eq!(dev_overrides_allowed(), cfg!(debug_assertions) || cfg!(feature = "perf"));
+    }
+
+    /// Uninstalling with "Delete the application data" removes `$APPDATA\${PRODUCTNAME}` (Tauri's template defines
+    /// PRODUCTNAME from `productName`), so each channel's product name must be its data folder's, and the hook must
+    /// name no folder of its own: uninstalling Staging once removed the real Flint's data.
+    #[test]
+    fn the_uninstaller_removes_only_its_own_data_folder() {
+        let product = |conf: &str| serde_json::from_str::<serde_json::Value>(conf).unwrap()["productName"].as_str().unwrap().to_string();
+        assert_eq!(product(include_str!("../tauri.conf.json")), data_folder(false));
+        assert_eq!(product(include_str!("../tauri.staging.conf.json")), data_folder(true));
+        let hooks = include_str!("../installer/hooks.nsh");
+        let code: Vec<&str> = hooks.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with(';')).collect();
+        assert!(code.contains(&r#"RmDir /r "$APPDATA\${PRODUCTNAME}""#), "the data folder is removed by the product's name");
+        for line in &code {
+            assert!(!line.contains("Flint Client"), "hooks.nsh names a folder or value itself: {line}");
+            // The one exception: a graphics preference Flint wrote, named by the product's own record (gpupref.rs).
+            let gpu_preference = *line == r#"DeleteRegValue HKCU "Software\Microsoft\DirectX\UserGpuPreferences" $R2"#;
+            if (line.starts_with("RmDir") || line.starts_with("Delete")) && !gpu_preference {
+                assert!(line.contains("${PRODUCTNAME}"), "removes something not named after the product: {line}");
+            }
+        }
+        assert!(code.contains(&r#"EnumRegValue $R2 HKCU "Software\${PRODUCTNAME}\GpuPreferences" $R1"#), "only the preferences Flint recorded");
+        assert!(code.contains(&r#"StrCmp $R3 "GpuPreference=2;" 0 +2"#), "and only while they still say what Flint wrote");
+        assert_eq!(crate::gpupref::owned_key(), format!(r"Software\{}\GpuPreferences", data_folder(STAGING)));
+        assert_eq!(crate::gpupref::HIGH_PERFORMANCE, "GpuPreference=2;");
     }
 }

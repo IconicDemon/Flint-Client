@@ -23,7 +23,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * program reads its radius) is made instead when the level renderer sets the outline up, and set up again once the
  * thickness changes. If Flint's can't load, Minecraft's is. 1.19.2 makes the chain from the resource manager itself.
  */
-@Mixin(LevelRenderer.class)
+// priority 1100: after a mod that overwrites the LevelRenderer method it wraps (VulkanMod 0.3 on 1.19.2): see HudFeatureMixin.
+@Mixin(value = LevelRenderer.class, priority = 1100)
 abstract class OutlineChainMixin {
 	@Unique
 	private static final ResourceLocation FLINT$VANILLA = new ResourceLocation("entity_outline");

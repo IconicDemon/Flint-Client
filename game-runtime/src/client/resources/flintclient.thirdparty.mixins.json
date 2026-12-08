@@ -8,7 +8,9 @@
     "WalksyUpdateNoticeMixin",
     "WalksyToastPlacementMixin",
     "DynamicFpsTargetMixin",
-    "DynamicFpsVsyncMixin"
+    "DynamicFpsVsyncMixin",
+    "BetterGuiScaleStateMixin",
+    "BetterGuiScaleFrameMixin"
   ],
   "injectors": {
     "defaultRequire": 0

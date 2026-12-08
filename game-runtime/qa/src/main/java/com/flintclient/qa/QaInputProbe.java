@@ -33,7 +33,8 @@ public final class QaInputProbe {
 
 	public static String start(int count) throws Exception {
 		long window = Minecraft.getInstance().getWindow().handle();
-		long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(window);
+		// Through reflection: LWJGL is not on the QA mod's compile class path on every line.
+		long hwnd = (long) Class.forName("org.lwjgl.glfw.GLFWNativeWin32").getMethod("glfwGetWin32Window", long.class).invoke(null, window);
 		User32 user32 = com.sun.jna.Native.load("user32", User32.class);
 		com.sun.jna.Pointer target = new com.sun.jna.Pointer(hwnd);
 		delays = new long[count];

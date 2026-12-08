@@ -33,7 +33,7 @@ abstract class MouseHandlerMixin {
 
 	/** A cursor event reached the game (QaInputProbe: how soon a mouse movement arrives). */
 	@Inject(method = "onMove", at = @At("HEAD"), require = 0)
-	private void flintqa$moved(long window, double x, double y, CallbackInfo ci) {
+	private void flintqa$moved(CallbackInfo ci) {
 		com.flintclient.qa.QaInputProbe.moved();
 	}
 }

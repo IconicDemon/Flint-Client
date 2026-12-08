@@ -14,6 +14,9 @@ fn check_account(state: &AppState, uuid: &str) -> CmdResult<()> {
     if account.qa {
         return Err("The local QA identity has no Minecraft profile to change.".into());
     }
+    if account.offline {
+        return Err(format!("{} is an offline account, so it plays with the default skin. Switch to a Microsoft account to change skins and capes.", account.username));
+    }
     Ok(())
 }
 

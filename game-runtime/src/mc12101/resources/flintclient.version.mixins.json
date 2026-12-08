@@ -5,6 +5,12 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "feature.SharpGuiMixin",
+    "feature.SharpGuiScreenMixin",
+    "feature.SharpGuiCrosshairMixin",
+    "feature.SharpGuiScissorMixin",
+    "feature.SharpGuiStateNoteMixin",
+    "feature.SharpGuiDrawNoteMixin",
     "fx.FramePacingMixin",
     "fx.ColorGradePassMixin",
     "fx.ColorGradeChainAccessor",

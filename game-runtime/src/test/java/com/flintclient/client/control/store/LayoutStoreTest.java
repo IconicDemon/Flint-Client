@@ -72,7 +72,7 @@ class LayoutStoreTest {
 		Layout active = store.active();
 		assertEquals("default", active.id());
 		assertEquals("Default", active.name());
-		assertEquals(0, active.enabledCount());
+		assertEquals(1, active.enabledCount(), "only Winter Music, on from the start");
 		assertFalse(store.anyLayoutFileExists());
 		assertFalse(store.dirty());
 		assertTrue(store.save());
@@ -137,7 +137,7 @@ class LayoutStoreTest {
 		Layout fresh = store.get(made.id());
 		assertNotNull(fresh);
 		assertEquals("Fresh", fresh.name());
-		assertEquals(0, fresh.enabledCount(), "every mod off");
+		assertEquals(1, fresh.enabledCount(), "every mod off but Winter Music (on from the start, it plays only during the winter event)");
 		assertEquals(new Layout("x", "x").appearance(), fresh.appearance(), "the default look, not the one in use");
 		assertEquals("default", store.activeId(), "creating doesn't switch");
 		assertEquals("Another layout is already called \"Fresh\"", store.createBlank("fresh").error());
@@ -147,7 +147,7 @@ class LayoutStoreTest {
 	void everyModIsOffInANewLayout() {
 		Layout layout = new Layout("new", "New");
 		for (com.flintclient.client.control.model.ModuleState module : layout.modules()) {
-			assertFalse(module.enabled(), module.id() + " starts off");
+			assertEquals(module.id().equals("winter_music"), module.enabled(), module.id() + " starts off (Winter Music on)");
 		}
 	}
 

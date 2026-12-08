@@ -33,6 +33,37 @@
         opacity: 0;
         animation: boot-show 0.4s ease 12s forwards;
       }
+      /* public/boot-guard.js: shown instead of the hint when start-up doesn't finish. */
+      .boot-recovery {
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+        max-width: 380px;
+        text-align: center;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      .boot-recovery-title { font-size: 15px; font-weight: 600; }
+      .boot-recovery-body { color: rgba(254, 243, 226, 0.56); }
+      .boot-recovery-error {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        font: 12px/1.4 ui-monospace, Consolas, monospace;
+        color: rgba(254, 243, 226, 0.56);
+      }
+      .boot-recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+      .boot-recovery-button {
+        padding: 7px 14px;
+        border: 1px solid rgba(254, 243, 226, 0.18);
+        border-radius: 8px;
+        background: rgba(254, 243, 226, 0.06);
+        color: #fef3e2;
+        font: inherit;
+        cursor: pointer;
+      }
+      .boot-recovery-button:hover { background: rgba(254, 243, 226, 0.12); }
+      .boot-recovery-primary { border-color: #d97706; background: #b45309; }
+      .boot-recovery-primary:hover { background: #d97706; }
       @keyframes boot-pulse { 50% { opacity: 0.55; } }
       @keyframes boot-show { to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
@@ -40,6 +71,8 @@
         .boot-slow { animation-duration: 0s; }
       }
     </style>
+    <!-- Start-up safety net: a plain script file, since the window's security policy blocks inline scripts. -->
+    <script src="/boot-guard.js"></script>
   </head>
 
   <body>

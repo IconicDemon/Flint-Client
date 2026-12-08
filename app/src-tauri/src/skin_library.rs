@@ -229,13 +229,18 @@ pub fn keep_in(dir: &Path, bytes: &[u8], mut skin: SavedSkin) -> CmdResult<Saved
 }
 
 async fn download_png(http: &reqwest::Client, url: reqwest::Url) -> CmdResult<Vec<u8>> {
-    let mut response = http
+    let response = http
         .get(url)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
         .timeout(LOOKUP_TIMEOUT)
         .send()
         .await
         .map_err(|e| format!("Couldn't download that skin: {}", friendly_network(&e)))?;
+    read_png(response).await
+}
+
+/// A skin download's body, at most `MAX_SKIN_BYTES`; anything but a success is the address's failure.
+async fn read_png(mut response: reqwest::Response) -> CmdResult<Vec<u8>> {
     if !response.status().is_success() {
         return Err(format!("Couldn't download that skin: the address answered HTTP {}.", response.status().as_u16()));
     }
@@ -249,11 +254,80 @@ async fn download_png(http: &reqwest::Client, url: reqwest::Url) -> CmdResult<Ve
     Ok(bytes)
 }
 
+/// Redirects a pasted skin address may take; every address on the way is checked like the first.
+const MAX_SKIN_REDIRECTS: usize = 5;
+const LOCAL_NETWORK: &str = "That address points at a local network. Use a public https:// address.";
+
+/// Downloads the picture at an address the player pasted (one `skin_url` accepted). The shared client would follow a
+/// redirect anywhere and look the name up itself, so a public-looking name could still reach this computer or the local
+/// network (a name that resolves to 192.168.x.x, a redirect to http://10.0.0.1, or a name that answers a public address
+/// to the check and a private one to the download). Instead every hop gets a client of its own that follows no redirects
+/// and connects only to the addresses `public_addresses` vetted; a redirect is followed here, its target checked by
+/// `skin_url` and resolved again.
+async fn download_pasted(url: &reqwest::Url, allow_loopback: bool) -> CmdResult<Vec<u8>> {
+    let mut current = url.clone();
+    for _ in 0..=MAX_SKIN_REDIRECTS {
+        let response = pinned_client(&current, allow_loopback)
+            .await?
+            .get(current.clone())
+            .timeout(LOOKUP_TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| format!("Couldn't download that skin: {}", friendly_network(&e)))?;
+        let location = response.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok());
+        match location {
+            Some(location) if response.status().is_redirection() => {
+                let next = current.join(location).map_err(|_| "Couldn't download that skin: the address redirected somewhere Flint can't read.".to_string())?;
+                current = skin_url(next.as_str(), allow_loopback)?;
+            }
+            _ => return read_png(response).await,
+        }
+    }
+    Err("Couldn't download that skin: the address redirected too many times.".into())
+}
+
+/// A client for one request to `url`: no redirects, the same TLS as Flint's other clients, and for a host name only the
+/// public addresses it resolved to (so a second lookup can't answer differently). An IP address was already checked by
+/// `skin_url`, and loopback is only ever let through for tests and isolated runs.
+async fn pinned_client(url: &reqwest::Url, allow_loopback: bool) -> CmdResult<reqwest::Client> {
+    let builder = reqwest::Client::builder()
+        .tls_backend_preconfigured(tls_config())
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(USER_AGENT);
+    let builder = match url.host() {
+        Some(url::Host::Domain(name)) if !(allow_loopback && loopback(url)) => {
+            let port = url.port_or_known_default().unwrap_or(443);
+            builder.resolve_to_addrs(name, &public_addresses(name, port).await?)
+        }
+        _ => builder,
+    };
+    builder.build().map_err(|e| format!("Couldn't download that skin: {e}"))
+}
+
+/// Every address `host` resolves to, if all of them are public (`partners::rules::public_ip`: never loopback, private,
+/// link-local, unique-local, CGNAT, unspecified, multicast, documentation or reserved, nor an IPv4-mapped or 6to4 IPv6
+/// address of those). One private answer refuses the whole name: a name answering both kinds is what a rebinding attack
+/// looks like, and the connection could pick either.
+pub(crate) async fn public_addresses(host: &str, port: u16) -> CmdResult<Vec<std::net::SocketAddr>> {
+    let not_found = || "Couldn't download that skin: that address wasn't found (check it, and your internet connection).".to_string();
+    let found = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host, port))).await.map_err(|_| not_found())?.map_err(|_| not_found())?;
+    let addresses: Vec<_> = found.collect();
+    if addresses.is_empty() {
+        return Err(not_found());
+    }
+    if !addresses.iter().all(|a| crate::partners::rules::public_ip(a.ip())) {
+        return Err(LOCAL_NETWORK.into());
+    }
+    Ok(addresses)
+}
+
 fn loopback(url: &reqwest::Url) -> bool {
     url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
 }
 
-/// An image address a skin may be added from: https (with no user name or password), never a local or private network.
+/// An image address a skin may be added from: https (with no user name or password), never a local or private network by
+/// its name or IP address. What a name resolves to is checked when it is downloaded (`download_pasted`).
 pub fn skin_url(text: &str, allow_loopback: bool) -> CmdResult<reqwest::Url> {
     let bad = || "That isn't a web address. Paste the skin picture's full address (https://…).".to_string();
     let url = reqwest::Url::parse(text.trim()).map_err(|_| bad())?;
@@ -268,8 +342,8 @@ pub fn skin_url(text: &str, allow_loopback: bool) -> CmdResult<reqwest::Url> {
     }
     match url.host() {
         Some(url::Host::Domain(d)) if d.contains('.') && !d.eq_ignore_ascii_case("localhost") && !d.ends_with(".local") => Ok(url),
-        Some(url::Host::Ipv4(ip)) if !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()) => Ok(url),
-        _ => Err("That address points at a local network. Use a public https:// address.".into()),
+        Some(url::Host::Ipv4(ip)) if crate::partners::rules::public_ipv4(ip) => Ok(url),
+        _ => Err(LOCAL_NETWORK.into()),
     }
 }
 
@@ -350,7 +424,7 @@ pub async fn add_in(http: &reqwest::Client, mojang: &Mojang, dir: &Path, source:
         }
         Source::Url(text) => {
             let url = skin_url(&text, mojang.loopback_textures)?;
-            let bytes = download_png(http, url.clone()).await?;
+            let bytes = download_pasted(&url, mojang.loopback_textures).await?;
             check_skin_png(&bytes)?;
             let variant = guess_variant(&bytes);
             keep_in(dir, &bytes, SavedSkin {

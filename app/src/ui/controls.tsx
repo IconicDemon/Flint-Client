@@ -17,7 +17,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: IconName;
   iconRight?: IconName;
   loading?: boolean;
-  /** No click sound even on a primary or danger button (the caller plays its own cue). Other variants are always silent. */
+  /** Kept for callers; buttons never make a sound of their own (only the moments that matter do, from their callers). */
   silent?: boolean;
 };
 
@@ -35,11 +35,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       className={`btn btn-${variant} btn-${size} ${loading ? "is-loading" : ""} ${className}`}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      onClick={(e) => {
-        // Only the main action of a view makes a sound; secondary, ghost and icon buttons stay silent.
-        if (!silent && (variant === "primary" || variant === "danger")) sound.play("tap");
-        onClick?.(e);
-      }}
+      onClick={onClick}
       {...rest}
     >
       {icon && (loading ? <Spinner size={iconSize} /> : <Icon name={icon} size={iconSize} />)}
@@ -137,10 +133,8 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       className={`switch ${checked ? "is-on" : ""}`}
-      onClick={() => {
-        sound.play("toggle");
-        onChange(!checked);
-      }}
+      // Switches are silent, as in the game's menu.
+      onClick={() => onChange(!checked)}
     >
       <span className="switch-thumb" />
     </button>
@@ -181,10 +175,8 @@ export function Checkbox({
         checked={checked}
         disabled={disabled}
         aria-label={label}
-        onChange={(e) => {
-          sound.play("toggle");
-          onChange(e.target.checked);
-        }}
+        // Checkboxes are silent, as in the game's menu.
+        onChange={(e) => onChange(e.target.checked)}
       />
       <span className="checkbox-box" aria-hidden>
         <Icon name={indeterminate && !checked ? "minimize" : "check"} size={13} />

@@ -134,9 +134,7 @@ public final class ModMenuScreen extends KitScreen {
 		try {
 			toggleKey.opened(MenuHost.openKeyHeld());
 			motion.open();
-			if (settings().soundsEnabled()) {
-				MenuHost.playOpenSound(settings().soundVolume());
-			}
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.openCue(MenuParent.menu(parent)));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
@@ -329,27 +327,36 @@ public final class ModMenuScreen extends KitScreen {
 		fade.begin(Clock.millis());
 		motion.close();
 		try {
-			if (settings().soundsEnabled()) {
-				MenuHost.playCloseSound(settings().soundVolume());
-			}
+			// Back to the HUD page (the window's Close) is moving within the menu: a click, not the close sound.
+			closeCue = com.flintclient.client.control.sound.MenuSounds.closeCue(MenuParent.menu(leavesTo()));
+			com.flintclient.client.control.sound.MenuSounds.play(closeCue);
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
 	}
+
+	/** The sound the closing fade began with: a fresh press of the menu key that turns it round answers it. */
+	private com.flintclient.client.control.sound.MenuSound closeCue = com.flintclient.client.control.sound.MenuSound.CLOSE;
 
 	private void reopen() {
 		fade.end();
 		closeToGame = false;
 		closed = false;
 		motion.open();
+		// The close sound already played: the menu coming back says so too, or it would stand open after a close sound.
+		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.reopenCue(closeCue));
+	}
+
+	/** Where closing goes: Right Shift leaves Flint altogether; Escape and Close go back to where the window was opened from. */
+	private @Nullable Object leavesTo() {
+		return closeToGame && parent instanceof MenuParent page ? page.returnTo() : parent;
 	}
 
 	private void finishClose() {
 		fade.end();
 		closed = false;
 		if (hostIsShown()) {
-			// Right Shift leaves Flint altogether; Escape and Close go back to where the window was opened from.
-			hostShow(closeToGame && parent instanceof MenuParent page ? page.returnTo() : parent);
+			hostShow(leavesTo());
 		}
 	}
 
@@ -407,6 +414,13 @@ public final class ModMenuScreen extends KitScreen {
 		return frosted;
 	}
 
+	/** This frame the window is glass (Theme › Appearance › Glass, over a live game or the blurred title artwork). */
+	private boolean glassy;
+
+	boolean glassy() {
+		return glassy;
+	}
+
 	/**
 	 * The game (or Flint's artwork on the title screen) behind the window: blurred when that's on, and dimmed with the fade. Over
 	 * a live game ({@link #live}) neither: only the window is frosted, so the HUD mods being switched on show where they really are.
@@ -416,7 +430,9 @@ public final class ModMenuScreen extends KitScreen {
 		try {
 			boolean first = !framed;
 			framed = true;
-			MenuStyle.applyTheme(settings().menuTheme());
+			// Theme › Appearance › Glass: the menu's colours made as glass (they blend in and out as a change of theme does).
+			boolean glassOn = settings().gameBool(com.flintclient.client.control.model.GameOptions.MENU_GLASS);
+			MenuStyle.applyTheme(settings().menuTheme(), glassOn);
 			if (motion.advance(first ? 0 : Motion.frameSeconds())) {
 				closed = true;
 			}
@@ -426,24 +442,41 @@ public final class ModMenuScreen extends KitScreen {
 			setContentZoom(motion.zoom(0.97F, 0.985F));
 			live = hostInWorld() && MenuHost.livePreview();
 			frosted = false;
-			if (live && !com.flintclient.client.platform.Frame.silent()) {
-				// General › Menu blur strength: Minecraft's menu blur reads it while the menu shows (0: no blur).
-				ControlState.menuBlurFor(settings().game(com.flintclient.client.control.model.GameOptions.MENU_BLUR));
+			glassy = false;
+			if ((live || glassOn) && !com.flintclient.client.platform.Frame.silent()) {
+				// General › Menu blur strength: Minecraft's menu blur reads it while the menu shows (0: no blur); glass asks for
+				// a stronger one, so nothing behind it keeps its detail.
+				int blur = settings().game(com.flintclient.client.control.model.GameOptions.MENU_BLUR);
+				ControlState.menuBlurFor(glassOn ? MenuStyle.glassBlurFor(blur) : blur);
 			}
 			if (!hostInWorld()) {
 				hostPaintMenuBackdrop(c);
 				c.frame().nextLayer();
 			}
+			boolean blurred = false;
 			if (settings().transitionBlur() && MenuHost.menuBlurOn()) {
 				// False when something else blurred this frame already, or another screen draws this one under its own blur.
 				// Owner round 6 (171): the blur covers the whole screen evenly behind the menu, never a frosted window over a sharp
 				// game (half blurred, half sharp); with the blur off nothing is blurred.
-				frosted = c.frame().blurBehind() && live;
+				blurred = c.frame().blurBehind();
+				frosted = blurred && live;
 			}
-			// General › Menu transparency: the panels, cards and top row see-through over a live game (solid elsewhere).
-			MenuStyle.useSeeThrough(live ? MenuStyle.seeThroughFor(settings().game(com.flintclient.client.control.model.GameOptions.MENU_TRANSPARENCY),
-				frosted) : 1, live);
-			if (!live) {
+			// Glass: over a live game (blurred or not), or over the title screen's artwork when that was blurred.
+			glassy = glassOn && (live || blurred);
+			int transparency = settings().game(com.flintclient.client.control.model.GameOptions.MENU_TRANSPARENCY);
+			if (glassy) {
+				MenuStyle.useSeeThrough(MenuStyle.glassAlpha(transparency, blurred, settings().menuTheme().look()), true);
+			} else {
+				// General › Menu transparency: the panels, cards and top row see-through over a live game (solid elsewhere).
+				MenuStyle.useSeeThrough(live ? MenuStyle.seeThroughFor(transparency, frosted) : 1, live);
+			}
+			if (glassy && !live) {
+				// Over the blurred title artwork the glass itself gives the cover: only the wallpaper's own touch of shade.
+				float previous = c.opacity();
+				c.setOpacity(previous * shown);
+				c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.SCRIM_OVER_WALLPAPER);
+				c.setOpacity(previous);
+			} else if (!live) {
 				float previous = c.opacity();
 				c.setOpacity(previous * shown);
 				c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));

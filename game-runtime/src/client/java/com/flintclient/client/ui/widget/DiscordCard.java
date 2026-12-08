@@ -39,6 +39,12 @@ public final class DiscordCard extends FlintButton {
 	private final Supplier<@Nullable Community> community;
 	private final TextLine tag = new TextLine(FlintFonts.CAPS, "FREE COSMETICS");
 	private final TextLine title = new TextLine(FlintFonts.LABEL, "");
+	/**
+	 * The title in fewer words at the same size ("Join Discord"), for a card too narrow for it whole, and failing that the
+	 * title a size down: it is never cut short ("Join our Dis…").
+	 */
+	private final TextLine titleShort = new TextLine(FlintFonts.LABEL, "");
+	private final TextLine titleSmall = new TextLine(FlintFonts.SMALL_BOLD, "");
 	private final TextLine summary = new TextLine(FlintFonts.SMALL, "");
 	private final TextLine summary2 = new TextLine(FlintFonts.SMALL, "");
 	private int wrappedFor = -1;
@@ -157,12 +163,19 @@ public final class DiscordCard extends FlintButton {
 			c.text(tag, tx + c.px(1.8F), c.baselineFor(tag, ty + th / 2), Palette.ACCENT_INK);
 		}
 		int inner = right - left;
-		c.text(title, left, y + c.px(18.5F), Palette.TEXT, inner);
+		// The whole title always: in fewer words, else a size down, where the card is too narrow for it (the card keeps its
+		// height).
+		TextLine heading = c.width(title) <= inner ? title : c.width(titleShort) <= inner ? titleShort : titleSmall;
+		c.text(heading, left, y + c.px(18.5F), Palette.TEXT, inner);
 		// The summary on up to two lines, the second clear of the arrow.
 		int key = (inner * 31 + shownSummary.hashCode()) * 31 + com.flintclient.client.render.PixelFace.everywhere();
 		if (key != wrappedFor) {
 			wrappedFor = key;
 			wrap(c, shownSummary, inner);
+			// Too long for two lines on a small window: the cape's name alone, so nothing ends in an ellipsis.
+			if (c.width(summary2) > inner - c.px(6.5F) && shownSummary.startsWith("Preview: ")) {
+				wrap(c, shownSummary.substring("Preview: ".length()), inner);
+			}
 		}
 		int ink = Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover);
 		c.text(summary, left, y + c.px(26.4F), ink, inner);
@@ -194,15 +207,19 @@ public final class DiscordCard extends FlintButton {
 	/** What the card says for the community view as it is now (remade only when it changes). */
 	private void refresh(@Nullable Community now, boolean joined, @Nullable Reward cape) {
 		String t;
+		String shortTitle;
 		String s;
 		if (joined) {
 			t = "You're in!";
+			shortTitle = t;
 			s = "Your Discord rewards are unlocked";
 		} else if (now != null && now.pending()) {
 			t = "Almost in";
+			shortTitle = t;
 			s = "Finish joining Flint's Discord";
 		} else {
 			t = "Join our Discord";
+			shortTitle = "Join Discord";
 			List<Reward> rewards = now == null ? List.of() : now.discordRewards();
 			// The player wears it here as a preview only, and the card says so.
 			s = cape != null ? "Preview: " + cape.name() : rewards.size() + " free cosmetics for members";
@@ -210,6 +227,8 @@ public final class DiscordCard extends FlintButton {
 		if (!t.equals(shownTitle)) {
 			shownTitle = t;
 			title.set(t);
+			titleShort.set(shortTitle);
+			titleSmall.set(t);
 		}
 		if (!s.equals(shownSummary)) {
 			shownSummary = s;

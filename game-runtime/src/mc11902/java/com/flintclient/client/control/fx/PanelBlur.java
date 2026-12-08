@@ -43,7 +43,7 @@ public final class PanelBlur {
 	/** The menu's blur of {@code strength} (1..10) over what is drawn so far, kept to the rectangles asked for (whole without). */
 	public static void blur(Minecraft mc, float strength, float partialTick) {
 		int n = Frame.takeBlurClip(RECTS);
-		if (!GUARD.on() || strength < 1.0F) {
+		if (!GUARD.on() || strength < 1.0F || !com.flintclient.client.ModConflicts.openGl()) {
 			return;
 		}
 		try {

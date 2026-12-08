@@ -23,6 +23,9 @@ const AMBIENT_SHARE = 0.85;
 const KEY_DISTANCE = 60;
 
 export function applyTrueColor(viewer: SkinViewer) {
+  // Skips three.js's per-shader error read-back: it waits for each shader to finish compiling, which held the page
+  // 50-100 ms every time the Store opened (a new viewer compiles its shaders again). The shaders are fixed and known good.
+  viewer.renderer.debug.checkShaderErrors = false;
   viewer.renderer.outputColorSpace = "srgb-linear" as typeof viewer.renderer.outputColorSpace;
   viewer.globalLight.intensity = Math.PI * AMBIENT_SHARE;
   viewer.cameraLight.intensity = (Math.PI * (1 - AMBIENT_SHARE)) / KEY_COS_FRONT;

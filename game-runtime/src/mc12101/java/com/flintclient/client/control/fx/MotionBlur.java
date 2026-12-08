@@ -176,7 +176,7 @@ public final class MotionBlur {
 
 	/** False once the effect has failed on this run (it then stays off until restart). */
 	public static boolean available() {
-		return GUARD.on();
+		return GUARD.on() && com.flintclient.client.ModConflicts.openGl();
 	}
 
 	// ---- The frame.
@@ -196,7 +196,7 @@ public final class MotionBlur {
 		earlyMode = NmbTiming.NONE;
 		earlyDrawn = false;
 		int percent = percent();
-		if (!enabled() || percent <= 0 || !GUARD.on()) {
+		if (!enabled() || percent <= 0 || !(GUARD.on() && com.flintclient.client.ModConflicts.openGl())) {
 			if (hasResources()) {
 				release();
 			}
@@ -285,7 +285,7 @@ public final class MotionBlur {
 
 	/** Whether this frame wants the early pass (between the terrain and the entities). */
 	public static boolean wantsEarly() {
-		return frameActive && velocityReady && !earlyDrawn && earlyMode != NmbTiming.NONE && GUARD.on();
+		return frameActive && velocityReady && !earlyDrawn && earlyMode != NmbTiming.NONE && GUARD.on() && com.flintclient.client.ModConflicts.openGl();
 	}
 
 	/** After the solid and cutout terrain, before the entities: the terrain's blur ({@link NmbTiming#earlyMode}). */
@@ -308,7 +308,7 @@ public final class MotionBlur {
 
 	/** After the world and before the hand: Natural's camera blur, or Smooth's trail. */
 	public static void late(RenderTarget main) {
-		if (!frameActive || !GUARD.on()) {
+		if (!frameActive || !(GUARD.on() && com.flintclient.client.ModConflicts.openGl())) {
 			return;
 		}
 		frameActive = false;

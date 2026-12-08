@@ -13,6 +13,11 @@ import org.jspecify.annotations.Nullable;
  * (only clamped), the content is clipped to the view, and a child focused from the keyboard is scrolled
  * into view. Offsets are applied in whole pixels, so everything inside moves together without shimmer.
  *
+ * <p>Content ends softly at an edge with more to scroll beyond it: over a short band it fades out to nothing at the edge
+ * ({@link Canvas#pushEdgeFade}: a real alpha fade of what is drawn there, not a colour painted over it), so it looks the same
+ * over a see-through glass window as on a solid surface, costs next to nothing (everything is still drawn once), and needs no
+ * GL of its own (VulkanMod and 1.8.9 alike). The fade at an edge grows in over the first band of scrolling that way.
+ *
  * <p>The content is always laid out {@link #GUTTER} narrower than the view: the bar never covers a control at
  * its right edge, a press in that strip always reaches the bar, and nothing reflows (a grid losing a column,
  * say) when the content grows long enough to scroll. Pages make the view {@code GUTTER} wider than their
@@ -44,9 +49,10 @@ public class ScrollView extends Node {
 	private int flatThumb;
 	private float flatWheel = WHEEL;
 	private float flatGutter;
-	/** The surface colour the content fades into at an edge with more beyond it (0: no fade). */
-	private int fadeColor;
-	private float fadeUnits;
+	/** The band the content fades out over at an edge with more beyond it (units; -1: a share of the wheel step, 0: none). */
+	private float fadeUnits = -1;
+	/** A band as a share of the wheel step, when none is set. */
+	private static final float FADE_OF_WHEEL = 0.7F;
 
 	public ScrollView(Node content) {
 		this.content = add(content);
@@ -57,13 +63,17 @@ public class ScrollView extends Node {
 	}
 
 	/**
-	 * Fades the content into {@code surface} over {@code units} at the top and bottom edges while there is more to
-	 * scroll that way, so a list ends softly instead of being cut by the view's edge.
+	 * Fades the content out over {@code units} at the top and bottom edges while there is more to scroll that way (0: a hard
+	 * edge). Without a call, the band is a share of the wheel step, so it scales with the page's own units.
 	 */
-	public ScrollView fadeEdges(int surface, float units) {
-		this.fadeColor = surface;
-		this.fadeUnits = units;
+	public ScrollView fadeEdges(float units) {
+		this.fadeUnits = Math.max(0, units);
 		return this;
+	}
+
+	/** The fading band in units. */
+	private float fadeBand() {
+		return fadeUnits >= 0 ? fadeUnits : FADE_OF_WHEEL * (flatThumb != 0 ? flatWheel : WHEEL);
 	}
 
 	/**
@@ -209,10 +219,24 @@ public class ScrollView extends Node {
 		}
 		int x0 = px0(c);
 		int y0 = py0(c);
-		c.pushClip(x0, y0, x0 + pxW(c), y0 + pxH(c));
+		int x1 = x0 + pxW(c);
+		int y1 = y0 + pxH(c);
+		// The fade at each edge grows in over the first band's worth of scrolling that way, so a list at its top has no fade there.
+		float band = fadeBand();
+		int bandPx = Math.min(c.px(band), (y1 - y0) / 4);
+		float top = bandPx >= 2 ? Math.min(1, applied / band) : 0;
+		float bottom = bandPx >= 2 ? Math.min(1, (model.maxOffset() - applied) / band) : 0;
+		boolean fades = top > 0.004F || bottom > 0.004F;
+		c.pushClip(x0, y0, x1, y1);
+		if (fades) {
+			c.pushEdgeFade(y0, y0 + bandPx, top, y1 - bandPx, y1, bottom);
+		}
 		try {
 			super.paintChildren(c);
 		} finally {
+			if (fades) {
+				c.popEdgeFade();
+			}
 			c.popClip();
 		}
 	}
@@ -222,21 +246,6 @@ public class ScrollView extends Node {
 		if (!model.scrollable()) {
 			barAlpha = 0;
 			return;
-		}
-		if (fadeColor != 0) {
-			int x0 = px0(c);
-			int x1 = c.px(x + w - GUTTER);
-			int fade = c.px(fadeUnits);
-			float top = Math.min(1, model.offset() / Math.max(1, fadeUnits));
-			float bottom = Math.min(1, (model.maxOffset() - model.offset()) / Math.max(1, fadeUnits));
-			int clear = fadeColor & 0x00FFFFFF;
-			if (top > 0.01F) {
-				c.gradient(x0, py0(c), x1, py0(c) + fade, Palette.withAlpha(fadeColor, top), clear);
-			}
-			if (bottom > 0.01F) {
-				int y1 = py0(c) + pxH(c);
-				c.gradient(x0, y1 - fade, x1, y1, clear, Palette.withAlpha(fadeColor, bottom));
-			}
 		}
 		boolean pointerIn = screen != null && containsPoint(screen.mouseX(), screen.mouseY());
 		if (flatThumb != 0) {

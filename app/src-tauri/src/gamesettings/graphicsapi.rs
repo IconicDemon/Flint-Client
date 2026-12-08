@@ -37,6 +37,12 @@ fn has_shader_mod(mods: &Path, game_version: &str) -> bool {
     ids.contains("iris") || ids.contains("oculus")
 }
 
+/// macOS has no native Vulkan driver, so Flint never picks Vulkan on a Mac (Minecraft's Default there is OpenGL) and takes
+/// back a Vulkan it chose itself earlier. The player's own Vulkan choice is left alone.
+pub(crate) fn decide_for_mac(current: Option<&str>, last: Option<&str>) -> Option<&'static str> {
+    (current == Some("vulkan") && last == Some("vulkan")).then_some("opengl")
+}
+
 /// Call before the game starts, after the profile's mods are in place.
 pub fn before_launch(state: &AppState, game_dir: &Path, game_version: &str) {
     if crate::fabricver::compare(game_version, FIRST_VERSION) == std::cmp::Ordering::Less {
@@ -57,17 +63,31 @@ pub fn before_launch(state: &AppState, game_dir: &Path, game_version: &str) {
     let current = doc.get(KEY).map(|v| v.trim().trim_matches('"').to_owned());
     let last = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_owned());
     let shaders = has_shader_mod(&game_dir.join("mods"), game_version);
-    let Some(value) = decide(current.as_deref(), shaders, last.as_deref()) else { return };
+    let mac = cfg!(target_os = "macos");
+    let choice = if mac { decide_for_mac(current.as_deref(), last.as_deref()) } else { decide(current.as_deref(), shaders, last.as_deref()) };
+    let Some(value) = choice else { return };
     doc.set(KEY, &format!("\"{value}\""));
     if crate::core::write_atomic(&path, doc.to_string().as_bytes()).is_ok() {
-        let note = if value == "vulkan" { "vulkan" } else { "opengl-shaders" };
+        let note = match value {
+            "vulkan" => "vulkan",
+            _ if mac => "opengl-mac",
+            _ => "opengl-shaders",
+        };
         let _ = std::fs::write(&marker, note);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::decide;
+    use super::{decide, decide_for_mac};
+
+    #[test]
+    fn a_mac_never_gets_vulkan_from_flint() {
+        assert_eq!(decide_for_mac(None, None), None, "no options.txt: Minecraft's Default (OpenGL)");
+        assert_eq!(decide_for_mac(Some("default"), None), None);
+        assert_eq!(decide_for_mac(Some("vulkan"), Some("vulkan")), Some("opengl"), "Flint's own Vulkan is taken back");
+        assert_eq!(decide_for_mac(Some("vulkan"), None), None, "the player's own Vulkan stays");
+    }
 
     #[test]
     fn a_profile_without_shaders_starts_on_vulkan() {

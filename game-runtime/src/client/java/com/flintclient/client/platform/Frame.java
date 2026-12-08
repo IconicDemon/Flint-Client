@@ -76,20 +76,52 @@ public final class Frame {
 		return Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
 	}
 
+	/** Framebuffer pixels per window point now: 2 on a Retina Mac, 1 on Windows and X11 ({@code UiScale.backing}). */
+	public static float backingScale() {
+		com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
+		return com.flintclient.client.ui.kit.UiScale.backing(window.getWidth(), window.getScreenWidth());
+	}
+
 	/**
-	 * Window pixels per GUI unit now, exactly: a whole number at Minecraft's own scales, the fraction at a half-step GUI scale
-	 * (1.5, 2.5, 3.5), read from the window's own GUI size ({@code framebuffer / guiScaled}) so Flint draws on whole window pixels
-	 * at any scale. At a whole scale it is {@link #windowGuiScale()} exactly, so nothing changes there.
+	 * Pixels per GUI unit of what Flint draws into now, exactly ({@link GuiScaleState#ratio}): a whole number at Minecraft's own
+	 * scales; the fraction at a half-step GUI scale (Flint's GUI Scale module, or another mod such as Better GUI Scale), read
+	 * from the window's own GUI size ({@code framebuffer / guiScaled}), never from the window's whole GUI scale field, so Flint's
+	 * menus fill the window, land on whole pixels and take clicks where they are drawn at any scale. At a whole scale it is
+	 * {@link #windowGuiScale()} exactly, so nothing changes there.
 	 */
 	public static float windowGuiRatio() {
-		if (GuiScaleState.fractional() > 0) {
-			com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
-			int units = window.getGuiScaledWidth();
-			if (units > 0) {
-				return Math.max(1.0F, (float) window.getWidth() / units);
-			}
-		}
-		return windowGuiScale();
+		com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
+		return GuiScaleState.ratio(GuiScaleState.fractional(), GuiScaleState.foreign(), supersampledNow(), window.getWidth(),
+			window.getGuiScaledWidth(), windowGuiScale());
+	}
+
+	/**
+	 * Whether another mod draws this frame's GUI into a smaller picture of its own (Better GUI Scale's smooth mode): never while
+	 * a Flint screen is shown, as Flint has that mod draw those frames straight to the window (so Flint's menus stay crisp).
+	 */
+	public static boolean supersampledNow() {
+		return GuiScaleState.foreign() > 0 && GuiScaleState.foreignSupersampled() && !flintScreenShown();
+	}
+
+	/** Whether the screen shown is one of Flint's own (its menus, pages, editors and windows). */
+	public static boolean flintScreenShown() {
+		Object screen = HostScreen.current();
+		return screen != null && screen.getClass().getName().startsWith("com.flintclient.");
+	}
+
+	/**
+	 * The width in pixels of what Flint draws into: the window, or another mod's smaller picture while it draws the GUI into
+	 * one ({@link #supersampledNow}): its GUI width at the whole scale.
+	 */
+	public static int drawWidth() {
+		com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
+		return supersampledNow() ? Math.max(1, window.getGuiScaledWidth() * windowGuiScale()) : window.getWidth();
+	}
+
+	/** The height in pixels of what Flint draws into ({@link #drawWidth}). */
+	public static int drawHeight() {
+		com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
+		return supersampledNow() ? Math.max(1, window.getGuiScaledHeight() * windowGuiScale()) : window.getHeight();
 	}
 
 	/** The text engine for measuring outside a frame (layout). */
@@ -106,6 +138,7 @@ public final class Frame {
 	public TextEngine beginPixels(float guiScale) {
 		font = Minecraft.getInstance().font;
 		Matrix3x2fStack pose = pose();
+		sharpBegin();
 		pose.pushMatrix();
 		pose.scale(1.0F / guiScale, 1.0F / guiScale);
 		pixelPose.set(pose);
@@ -114,6 +147,68 @@ public final class Frame {
 
 	public void endPixels() {
 		pose().popMatrix();
+		sharpEnd();
+	}
+
+	/** Per open {@link #beginPixels}: whether it pushed sharp GUI scaling's marker clip ({@link #sharpBegin}). */
+	private final boolean[] sharpMarks = new boolean[16];
+	/** Per open {@link #beginPixels}: whether it pushed the marker clip. */
+	private final boolean[] sharpClips = new boolean[16];
+	private int sharpDepth;
+	/** The GUI frame ({@link GuiSharp#frameCount}) the open {@link #beginPixels} belong to. */
+	private int sharpFrame;
+
+	/**
+	 * Sharp half-step GUI scaling ({@link GuiSharp}): Flint's drawing stays out of the larger target the vanilla GUI is drawn into.
+	 * While the pass is on, the frame draws under a clip of the whole screen (given without the pose, so it never clips anything),
+	 * which the batching lines note as Flint's ({@code mixin.feature.ScissorStackSharpMixin}), along with every clip pushed inside;
+	 * the lines that draw at once switch targets here. Nothing at a whole scale.
+	 */
+	private void sharpBegin() {
+		if (sharpFrame != GuiSharp.frameCount()) {
+			// A new GUI frame: nothing is open (one an exception left open last frame is forgotten, its marks with it).
+			sharpFrame = GuiSharp.frameCount();
+			sharpDepth = 0;
+			java.util.Arrays.fill(sharpMarks, false);
+			java.util.Arrays.fill(sharpClips, false);
+		}
+		// Past the 16 frames tracked, no begin either: sharpEnd can't pair an end with it (begin and end stay symmetric).
+		boolean mark = sharpDepth < sharpMarks.length && !silent && graphics != null && GuiSharp.drawScale() > 0;
+		// The marker clip only where batched draws are told apart by their clips (not where the GUI switches targets at once).
+		boolean clip = mark && GuiSharp.marksClips();
+		if (sharpDepth < sharpMarks.length) {
+			sharpMarks[sharpDepth] = mark;
+			sharpClips[sharpDepth] = clip;
+		}
+		sharpDepth++;
+		if (mark) {
+			GuiSharp.flintBegin(graphics);
+		}
+		if (clip) {
+			Matrix3x2fStack pose = graphics.pose();
+			pose.pushMatrix();
+			pose.identity();
+			graphics.enableScissor(0, 0, graphics.guiWidth(), graphics.guiHeight());
+			pose.popMatrix();
+		}
+	}
+
+	private void sharpEnd() {
+		if (sharpDepth == 0) {
+			return;
+		}
+		sharpDepth--;
+		if (sharpDepth >= sharpMarks.length) {
+			return;
+		}
+		if (sharpClips[sharpDepth]) {
+			sharpClips[sharpDepth] = false;
+			graphics.disableScissor();
+		}
+		if (sharpMarks[sharpDepth]) {
+			sharpMarks[sharpDepth] = false;
+			GuiSharp.flintEnd(graphics);
+		}
 	}
 
 	/** Moves what follows by ({@code dx}, {@code dy}) pixels until {@link #pop}. */

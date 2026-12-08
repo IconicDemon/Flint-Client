@@ -28,6 +28,10 @@ public final class BorderlessWindow189 {
 	private static boolean pending;
 	private static int windowedX = -1;
 	private static int windowedY = -1;
+	/** The monitor bounds (left, top, right, bottom) the borderless window was made at; null while it isn't up. */
+	private static int[] applied;
+	/** When the borderless window next checks its monitor's bounds (System.nanoTime). */
+	private static long nextCheck;
 	/** Flint's switch as last seen each tick (null before the first). */
 	private static Boolean seen;
 
@@ -71,7 +75,40 @@ public final class BorderlessWindow189 {
 				LOG.warn("Flint: couldn't make the borderless fullscreen window", e);
 			}
 		}
-		return false;
+		return followDesktop();
+	}
+
+	/**
+	 * Once a second while the borderless window is up: the player changed the desktop's resolution, moved the monitor in the
+	 * display layout or unplugged it. The window was made at the old bounds, so it would keep them (the game and Flint's UI in one
+	 * corner, or past the screen's edge with clicks off what is drawn; Minecraft's own resize check skips fullscreen). It is made
+	 * again at the monitor's bounds now; true then (resize the game). Minimised: checked once it is back.
+	 */
+	private static boolean followDesktop() {
+		if (!active || applied == null) {
+			return false;
+		}
+		long now = System.nanoTime();
+		if (now - nextCheck < 0L) {
+			return false;
+		}
+		nextCheck = now + 1_000_000_000L;
+		try {
+			if (!Display.isVisible()) {
+				return false;
+			}
+			int[] bounds = monitorBounds((applied[0] + applied[2]) / 2, (applied[1] + applied[3]) / 2);
+			if (bounds == null || java.util.Arrays.equals(bounds, applied)) {
+				return false;
+			}
+			LOG.info("Flint: borderless fullscreen made again: the monitor is now {} (was {})", java.util.Arrays.toString(bounds),
+				java.util.Arrays.toString(applied));
+			enterAt(bounds);
+			return true;
+		} catch (LWJGLException | RuntimeException | LinkageError e) {
+			LOG.warn("Flint: couldn't fit the borderless fullscreen window to its monitor", e);
+			return false;
+		}
 	}
 
 	/**
@@ -100,6 +137,13 @@ public final class BorderlessWindow189 {
 			Display.setFullscreen(true);
 			return;
 		}
+		enterAt(bounds);
+	}
+
+	/** The borderless window over {@code bounds} (left, top, right, bottom). */
+	private static void enterAt(int[] bounds) throws LWJGLException {
+		applied = bounds;
+		nextCheck = System.nanoTime() + 1_000_000_000L;
 		if (Display.isFullscreen()) {
 			Display.setFullscreen(false);
 		}
@@ -128,6 +172,7 @@ public final class BorderlessWindow189 {
 
 	private static void leave() throws LWJGLException {
 		active = false;
+		applied = null;
 		DisplayMode mode = Display.getDisplayMode();
 		if (Pylon189.active()) {
 			// Minecraft has just asked for its windowed size (setDisplayMode): SDL gives the window its border and that size back.

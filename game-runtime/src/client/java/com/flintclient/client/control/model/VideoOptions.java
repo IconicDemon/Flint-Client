@@ -26,11 +26,14 @@ public final class VideoOptions {
 	public static final BoolSetting VIEW_BOBBING = new BoolSetting("bobView", "View bobbing", "The camera sways as you walk", true);
 
 	// ---------- quality ----------
-	/** Fast, Fancy or Fabulous; -1 when Minecraft's own Video Settings made it Custom (1.21.11 and later). */
+	/**
+	 * Fast, Fancy or Fabulous; Custom when one of the quality options was changed on its own (1.21.11 and later; the choice is
+	 * left out where Minecraft has no Custom, see {@code MinecraftOptions.choices}).
+	 */
 	public static final OptionSetting GRAPHICS = new OptionSetting("graphics", "Graphics",
 		"Minecraft's graphics preset; on newer versions it also sets the quality options below, as Minecraft's own button does. Fabulous "
 			+ "needs a graphics driver Minecraft doesn't warn about", 1, "fast", "Fast",
-		"fancy", "Fancy", "fabulous", "Fabulous");
+		"fancy", "Fancy", "fabulous", "Fabulous", "custom", "Custom");
 	public static final IntSetting RENDER_DISTANCE = new IntSetting("renderDistance", "Render distance", "How far the world is drawn", 12, 2, 32,
 		1, " chunks");
 	public static final IntSetting SIMULATION_DISTANCE = new IntSetting("simulationDistance", "Simulation distance",

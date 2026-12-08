@@ -40,14 +40,18 @@ pub const PERFORMANCE_SET: [(&str, &str); 6] = [
 /// - Ksyxis: no spawn-area preload, so a world opens sooner (MIT);
 /// - Dynamic FPS (its 1.8.9 port, the same mod and settings file as the other lines'): throttles a game in the background (MIT).
 ///
-/// Left out of the default set: Argentum and Cera, which need Pylon and Java 25, are the profile's opt-in Enhanced rendering
-/// (`ENHANCED_RENDERING_189`); Sarcio (memory fixes, a Java 25 class file) showed no FPS gain on 1.8.9 (QA 11-16: +3 % turning,
-/// -15 % with 289 mobs). A player who adds a Java 25 mod still gets Java 25 for it (`runtime::java_for_mods`).
+/// Where the Argentum renderer runs (Windows) the set also has it: `PERFORMANCE_SET_189_ARGENTUM`. Left out: Cera (see
+/// `ENHANCED_RENDERING_189`); Sarcio (memory fixes, a Java 25 class file) showed no FPS gain on 1.8.9 (QA 11-16: +3 % turning,
+/// -15 % with 289 mobs; perf189 12-05, Sarcio 1.2.0 with Argentum: -30 % to +20 % by scene); Starlight has no Ornithe build;
+/// Async Logger replaces the log4j setup Flint rewrites for Instant Swap's standby game; Windows Priority Boost raises the
+/// game's scheduling class against Flint's own choice (GPU priority for smooth screen sharing, the standby game stepping back).
+/// A player who adds a Java 25 mod still gets Java 25 for it (`runtime::java_for_mods`).
 pub const PERFORMANCE_SET_189: [(&str, &str); 2] = [
     ("ksyxis", "Opens worlds sooner"),
     ("legacydynamicfps", "Throttles the game while it's in the background"),
 ];
-/// The Argentum renderer for Minecraft 1.8.9 ("Enhanced rendering" in code), off unless the player turns it on for a profile:
+/// The Argentum renderer for Minecraft 1.8.9 ("Enhanced rendering" in code): in a new 1.8.9 profile's performance set where it
+/// runs (`PERFORMANCE_SET_189_ARGENTUM`), and a per-profile switch the player can turn off or on:
 /// Ornithe builds from Modrinth's CDN, never bundled (Argentum is All Rights Reserved), with what they need from Modrinth's
 /// dependency data (Ornithe Standard Libraries; `with_osl` adds it for any jar that needs its modules):
 /// - Pylon (LGPL-3.0): LWJGL 3 and SDL 3 under Minecraft's LWJGL 2 `Display`/`Keyboard`/`Mouse`. Modrinth lists it as optional
@@ -169,10 +173,21 @@ pub async fn set_enhanced_rendering(app: AppHandle, state: State<'_, AppState>, 
     Ok(Some(id))
 }
 
-/// The performance set for a Minecraft version: 1.8.9's own (`PERFORMANCE_SET_189`), else `PERFORMANCE_SET`.
+/// Minecraft 1.8.9's performance set where the Argentum renderer runs (`ENHANCED_PLATFORM`): `PERFORMANCE_SET_189` plus
+/// Argentum and Pylon (`ENHANCED_RENDERING_189`), so a new 1.8.9 profile starts with the renderer on (FlintQA perf189, 12-05:
+/// view distance 8 and 12, standing, turning and with the Right Shift menu open). The Argentum renderer switch still turns it
+/// off per profile; a profile made before keeps what it has.
+pub const PERFORMANCE_SET_189_ARGENTUM: [(&str, &str); 4] = [PERFORMANCE_SET_189[0], PERFORMANCE_SET_189[1], ENHANCED_RENDERING_189[0], ENHANCED_RENDERING_189[1]];
+
+/// The performance set for a Minecraft version: 1.8.9's own (with the Argentum renderer where it runs, else
+/// `PERFORMANCE_SET_189`), else `PERFORMANCE_SET`.
 pub fn performance_set(game_version: &str) -> &'static [(&'static str, &'static str)] {
     if crate::ornithe::on_ornithe(game_version) {
-        &PERFORMANCE_SET_189
+        if ENHANCED_PLATFORM {
+            &PERFORMANCE_SET_189_ARGENTUM
+        } else {
+            &PERFORMANCE_SET_189
+        }
     } else {
         &PERFORMANCE_SET
     }
@@ -182,7 +197,7 @@ pub fn performance_set(game_version: &str) -> &'static [(&'static str, &'static 
 /// real jars. A jar already in the mods folder with one of these ids is that project, whatever its
 /// file is called. Fabric API (a dependency) isn't here: one the player added may be too old for
 /// the set, and with a second copy Fabric simply loads the newer one.
-const PERFORMANCE_MOD_IDS: [(&str, &[&str]); 8] = [
+const PERFORMANCE_MOD_IDS: [(&str, &[&str]); 10] = [
     ("sodium", &["sodium"]),
     ("lithium", &["lithium"]),
     ("ferrite-core", &["ferritecore"]),
@@ -191,6 +206,8 @@ const PERFORMANCE_MOD_IDS: [(&str, &[&str]); 8] = [
     ("dynamic-fps", &["dynamic_fps"]),
     ("ksyxis", &["ksyxis"]),
     ("legacydynamicfps", &["dynamic_fps"]),
+    ("pylon", &["pylon"]),
+    ("argentum", &["argentum"]),
 ];
 /// Performance-set mods left out on a Minecraft version whose builds Modrinth lists for it but which crash the game there at
 /// start (their own mixins find nothing to change), checked in the game. ImmediatelyFast's builds for 1.19 to 1.19.2 change
@@ -204,6 +221,15 @@ fn performance_skipped(slug: &str, game_version: &str) -> bool {
 }
 
 const IRIS: &str = "YL57xq9U";
+/// Libraries a mod's exact-build requirement doesn't hold to: Fabric API keeps working for mods built against an older
+/// build of it on the same Minecraft, so it comes in its newest build for the profile. (Entity Culling 1.6.1 for 1.19.2
+/// names Fabric API 0.76.0; held to it, a fresh profile showed Fabric API as outdated right after install.)
+const NEWEST_LIBRARIES: &[&str] = &["P7dR8mSH"];
+
+/// The exact build a dependency on `project` asks for (`version_id`), if the resolver holds to it (`NEWEST_LIBRARIES` it doesn't).
+fn held_pin<'a>(project: &str, version_id: Option<&'a str>) -> Option<&'a str> {
+    version_id.filter(|_| !NEWEST_LIBRARIES.contains(&project))
+}
 const DISABLED: &str = ".disabled";
 /// Where an install moves a same-named jar that Flint didn't put there, inside `mods`. Fabric only
 /// loads jars at the top of `mods` (and skips hidden names), so a jar kept here is inert.
@@ -398,7 +424,7 @@ fn project_kind(project: &Value) -> String {
 
 // ---------- planning ----------
 
-struct Pending {
+pub(crate) struct Pending {
     project: Value,
     kind: String,
     version_id: Option<String>,
@@ -458,9 +484,66 @@ pub(crate) trait Catalog {
     async fn version(&self, id: &str) -> CmdResult<Value>;
     /// A project's versions for one kind of content on one Minecraft version, newest first.
     async fn versions(&self, project_id: &str, kind: &str, game_version: &str) -> CmdResult<Value>;
+    /// Looks up, all at once, what the resolver is about to ask for one item at a time (`warm_level`). Answers nothing:
+    /// the lookups that follow just find them in memory. (Test catalogs answer from memory already.)
+    async fn warm(&self, _level: &[&Pending], _profile: &Profile, _installed_mods: &HashMap<String, String>) {}
+}
+
+/// How many version lists `warm_level` asks Modrinth for at once: a level of 16 mods takes about 3 round trips instead of
+/// 16, and stays far inside Modrinth's 300 requests a minute.
+const WARM_PARALLEL: usize = 6;
+
+/// Before the resolver goes through one level of a plan (one project and one Modrinth round trip after another), what it
+/// is about to ask for is fetched at once: the exact builds named, every project's version list side by side, then every
+/// project and build the chosen versions depend on in two bulk requests (`/projects`, `/versions`). The resolver then
+/// runs as before, answered from memory, so its plan and messages are the same; anything that failed here is simply
+/// looked up again there, and reported as before.
+async fn warm_level(state: &AppState, level: &[&Pending], profile: &Profile, installed_mods: &HashMap<String, String>) {
+    use futures_util::StreamExt;
+    if bench_serial() || level.is_empty() {
+        return;
+    }
+    let game_version = profile.game_version.as_str();
+    // Modrinth's only: CurseForge projects are looked up as before.
+    let level: Vec<&Pending> = level.iter().copied().filter(|p| !curseforge::is_ref(p.project["id"].as_str().unwrap_or_default())).collect();
+    let pinned: Vec<String> = level.iter().filter_map(|p| p.version_id.clone()).filter(|id| !curseforge::is_ref(id)).collect();
+    state.modrinth.prefetch(&state.http, Bulk::Versions, &pinned).await;
+    // Made in a loop rather than by a stream's closure, whose borrowing futures Rust can't prove Send (as in install_batch_as).
+    let mut each = Vec::with_capacity(level.len());
+    for p in level {
+        each.push(async move {
+            let pid = p.project["id"].as_str().unwrap_or_default();
+            if let Some(id) = &p.version_id {
+                if let Ok(v) = version(state, id).await {
+                    if fits(&v, &p.kind, game_version) {
+                        return Some(v);
+                    }
+                }
+            }
+            let list = Catalog::versions(state, pid, &p.kind, game_version).await.ok()?;
+            pick_version(list.as_array()?)
+        });
+    }
+    let chosen: Vec<Option<Value>> = futures_util::stream::iter(each).buffer_unordered(WARM_PARALLEL).collect().await;
+    let chosen: Vec<Value> = chosen.into_iter().flatten().collect();
+    let (mut projects, mut versions) = (Vec::new(), Vec::new());
+    for dep in chosen.iter().flat_map(|v| v["dependencies"].as_array().into_iter().flatten()) {
+        if let Some(id) = dep["version_id"].as_str().filter(|id| !curseforge::is_ref(id)) {
+            versions.push(id.to_owned());
+        }
+        if let Some(id) = dep["project_id"].as_str().filter(|id| !installed_mods.contains_key(*id) && !curseforge::is_ref(id)) {
+            if matches!(dep["dependency_type"].as_str(), Some("required" | "optional")) {
+                projects.push(id.to_owned());
+            }
+        }
+    }
+    futures_util::future::join(state.modrinth.prefetch(&state.http, Bulk::Projects, &projects), state.modrinth.prefetch(&state.http, Bulk::Versions, &versions)).await;
 }
 
 impl Catalog for AppState {
+    async fn warm(&self, level: &[&Pending], profile: &Profile, installed_mods: &HashMap<String, String>) {
+        warm_level(self, level, profile, installed_mods).await;
+    }
     async fn project(&self, id: &str) -> CmdResult<Value> {
         project(self, id).await
     }
@@ -578,7 +661,98 @@ async fn resolve(state: &AppState, profile: &Profile, profile_id: Option<&str>, 
         Some(id) if profile.loader == "fabric" => crate::perfcore::scan_mods(&state.paths.profile_dir(id).join("mods")),
         _ => Vec::new(),
     };
-    resolve_with_jars(state, &installed, &jars, profile, roots).await
+    let mut plan = resolve_with_jars(state, &installed, &jars, profile, roots).await?;
+    if profile.loader == "fabric" {
+        check_pinned_jars(state, profile_id, &installed, &mut plan).await;
+    }
+    Ok(plan)
+}
+
+/// Where a planned mod requires another by one exact build (Iris and Sodium), what each mod's jar declares decides, and
+/// Modrinth's data doesn't say it: Reese's Sodium Options 2.2.6 needs Sodium 0.9.3 or newer, so it can't join the Sodium
+/// 0.9.2 Iris requires. Those mods' jars (the pinned mod, and every planned mod that requires it) are fetched and checked
+/// now, as the install checks them (`fits_with_mods`), so a plan never says "ok" for a set that the install refuses. A
+/// mod that can't go in with them is marked a conflict; one that can't be fetched now is left to the install's check.
+async fn check_pinned_jars(state: &AppState, profile_id: Option<&str>, installed: &[ContentEntry], plan: &mut Value) {
+    let items: Vec<Value> = plan["items"].as_array().cloned().unwrap_or_default();
+    // The planned builds come in one request (the lookups below find them in memory).
+    let ids: Vec<String> = items.iter().filter(|i| i["status"] == "ok" && i["kind"] == "mod").filter_map(|i| i["versionId"].as_str().map(str::to_owned)).filter(|id| !curseforge::is_ref(id)).collect();
+    state.modrinth.prefetch(&state.http, Bulk::Versions, &ids).await;
+    let mut chosen: Vec<(String, Value)> = Vec::new();
+    for item in items.iter().filter(|i| i["status"] == "ok" && i["kind"] == "mod") {
+        let (Some(pid), Some(vid)) = (item["projectId"].as_str(), item["versionId"].as_str()) else { continue };
+        if let Ok(v) = version(state, vid).await {
+            chosen.push((pid.to_owned(), v));
+        }
+    }
+    let required = |v: &Value| -> Vec<(String, bool)> {
+        v["dependencies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|d| d["dependency_type"] == "required")
+            .filter_map(|d| Some((d["project_id"].as_str()?.to_owned(), d["version_id"].is_string())))
+            .collect()
+    };
+    let pinned: HashSet<String> = chosen.iter().flat_map(|(_, v)| required(v)).filter(|(_, exact)| *exact).map(|(p, _)| p).collect();
+    if pinned.is_empty() {
+        return;
+    }
+    let involved: Vec<&(String, Value)> = chosen.iter().filter(|(pid, v)| pinned.contains(pid) || required(v).iter().any(|(p, _)| pinned.contains(p))).collect();
+    let dir = std::env::temp_dir().join(format!("flint-plan-{}-{}", std::process::id(), now_secs()));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let mut each = Vec::with_capacity(involved.len());
+    for (pid, v) in involved {
+        let dir = &dir;
+        each.push(async move {
+            let file = primary_file(v)?;
+            let name = safe_name(file["filename"].as_str()?).ok()?.to_owned();
+            let (Expected::Sha512(hash), url, hosts) = file_source(state, pid, file)? else { return None };
+            jobs::host_allowed(url, hosts).ok()?;
+            let response = state.stream_http.get(url).send().await.ok()?.error_for_status().ok()?;
+            let bytes = response.bytes().await.ok()?;
+            if hex::encode(Sha512::digest(&bytes)) != hash.to_ascii_lowercase() {
+                return None;
+            }
+            let path = dir.join(&name);
+            std::fs::write(&path, &bytes).ok()?;
+            crate::perfcore::read_mod_jar(&path, &name).map(|jar| (pid.clone(), jar))
+        });
+    }
+    let jars: Vec<(String, crate::perfcore::ModJar)> = futures_util::future::join_all(each).await.into_iter().flatten().collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    let present = profile_id.map(|id| crate::perfcore::scan_mods(&state.paths.profile_dir(id).join("mods"))).unwrap_or_default();
+    let replaced: Vec<String> = installed.iter().filter(|e| e.kind == "mod" && jars.iter().any(|(pid, _)| *pid == e.project_id)).map(|e| e.file_name.clone()).collect();
+    let incoming: Vec<crate::perfcore::ModJar> = jars.iter().map(|(_, jar)| jar.clone()).collect();
+    let clashes = crate::perfcore::incoming_clashes(&present, &replaced, &incoming);
+    for clash in &clashes {
+        let culprits: Vec<&String> = jars.iter().filter(|(_, jar)| jar.file == clash.declarer.file || jar.file == clash.other.file).map(|(pid, _)| pid).collect();
+        // The build another mod requires stays; the mod that can't go in with it is the one left out.
+        let out: Vec<&String> = match culprits.iter().copied().filter(|pid| !pinned.contains(*pid)).collect::<Vec<_>>() {
+            free if free.is_empty() => culprits,
+            free => free,
+        };
+        for item in plan["items"].as_array_mut().into_iter().flatten() {
+            if item["status"] == "ok" && item["kind"] == "mod" && item["projectId"].as_str().is_some_and(|p| out.iter().any(|o| *o == p)) {
+                item["status"] = json!("conflict");
+                item["message"] = json!(format!("Can't go in with the rest of this plan: {}", clash.summary(false)));
+            }
+        }
+    }
+    if !clashes.is_empty() {
+        plan["blockers"] = json!(plan_blockers(plan["items"].as_array().map(Vec::as_slice).unwrap_or_default()));
+    }
+}
+
+/// What stops a plan: every required item that is unavailable or in conflict.
+fn plan_blockers(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter(|i| i["required"].as_bool() == Some(true) && matches!(i["status"].as_str(), Some("unavailable" | "conflict")))
+        .map(|i| format!("{}: {}", i["title"].as_str().unwrap_or("A project"), i["message"].as_str().unwrap_or("unavailable")))
+        .collect()
 }
 
 /// Plans `roots` and everything they need for a profile holding `installed`.
@@ -669,6 +843,8 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
     // Every project in the plan that requires each project (`seen` keeps only the first one to ask for it).
     let mut required_by_all: HashMap<String, Vec<String>> = HashMap::new();
     let mut incompatible: HashMap<String, String> = HashMap::new();
+    // Mods a planned mod requires by one exact build (Iris names one Sodium build): project → (build, who needs it).
+    let mut pins: HashMap<String, (String, String)> = HashMap::new();
     let mut queue = roots;
 
     if shaders && queue.iter().any(|p| p.kind == "shader") && !installed_mods.contains_key(IRIS) && !installed_slugs.contains("iris") {
@@ -680,6 +856,19 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
 
     let mut depth = 0;
     while !queue.is_empty() && depth < 6 {
+        // What this level will look up, fetched at once first (see `warm_level`): the projects it will plan.
+        let mut ahead: HashSet<String> = HashSet::new();
+        let level: Vec<&Pending> = queue
+            .iter()
+            .filter(|p| {
+                let pid = p.project["id"].as_str().unwrap_or_default();
+                let key = format!("{}:{pid}", p.kind);
+                let needed = version_filter(pid, &p.kind, &profile.game_version).0;
+                let loaders_fit = p.project["loaders"].as_array().is_some_and(|l| l.iter().any(|x| x.as_str().is_some_and(|x| needed.contains(&x))));
+                !pid.is_empty() && !seen.contains(&key) && !installed_ids.contains(&key) && takes(profile, &p.kind) && loaders_fit && ahead.insert(key)
+            })
+            .collect();
+        catalog.warm(&level, profile, &installed_mods).await;
         let mut next: Vec<Pending> = Vec::new();
         for p in queue.drain(..) {
             let pid = p.project["id"].as_str().unwrap_or_default().to_owned();
@@ -781,6 +970,10 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
                     _ => None,
                 };
                 let Some(dep_id) = dep_project else { continue };
+                let dep_version = held_pin(&dep_id, dep_version);
+                if let (Some("required"), Some(vid), "mod") = (dep["dependency_type"].as_str(), dep_version, p.kind.as_str()) {
+                    pins.entry(dep_id.clone()).or_insert_with(|| (vid.to_owned(), p.project["title"].as_str().unwrap_or("Another mod").to_owned()));
+                }
                 match dep["dependency_type"].as_str() {
                     Some(kind @ ("required" | "optional")) => {
                         if installed_mods.contains_key(&dep_id) {
@@ -867,6 +1060,44 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
         depth += 1;
     }
 
+    // A mod planned at one build while another planned mod requires an exact other build of it (Sodium 0.9.3 asked for
+    // with Iris, which requires Sodium 0.9.2: Sodium 0.9.3 rules that Iris out and Minecraft wouldn't start) takes the build
+    // required, as an installed one does (`pinned_change`). Where that build isn't for this Minecraft, the plan says so.
+    for item in items.iter_mut().filter(|i| i["status"] == "ok" && i["kind"] == "mod") {
+        let pid = item["projectId"].as_str().unwrap_or_default().to_owned();
+        let Some((pin, by)) = pins.get(&pid) else { continue };
+        if item["versionId"].as_str() == Some(pin.as_str()) {
+            continue;
+        }
+        let title = item["title"].as_str().unwrap_or("This mod").to_owned();
+        match catalog.version(pin).await {
+            Ok(v) if v["project_id"].as_str() == Some(pid.as_str()) && fits(&v, "mod", &profile.game_version) && primary_file(&v).is_some() => {
+                let number = |file: &Value, number: &Value| {
+                    let number = number.as_str().unwrap_or_default();
+                    crate::fabricver::guess_from_names(file.as_str().unwrap_or_default(), number).map_or_else(|| number.to_owned(), |n| short_version(&n).to_owned())
+                };
+                let from = number(&item["fileName"], &item["versionNumber"]);
+                let file = primary_file(&v);
+                let to = number(&file.map(|f| f["filename"].clone()).unwrap_or_default(), &v["version_number"]);
+                item["versionId"] = v["id"].clone();
+                item["versionNumber"] = v["version_number"].clone();
+                item["versionType"] = v["version_type"].clone();
+                item["datePublished"] = v["date_published"].clone();
+                item["fileName"] = file.map(|f| f["filename"].clone()).unwrap_or_default();
+                item["size"] = file.map(|f| f["size"].clone()).unwrap_or_default();
+                item["message"] = json!(format!("{title} {from} → {to}, required by {by}"));
+            }
+            Ok(_) => {
+                item["status"] = json!("conflict");
+                item["message"] = json!(format!("{by} requires a {title} build that isn't made for Minecraft {}", profile.game_version));
+            }
+            Err(_) => {
+                item["status"] = json!("conflict");
+                item["message"] = json!(format!("Flint couldn't look up the {title} build {by} requires. Try again later."));
+            }
+        }
+    }
+
     for item in items.iter_mut() {
         let id = item["projectId"].as_str().unwrap_or_default().to_owned();
         if let Some(parents) = required_by_all.get(&format!("{}:{id}", item["kind"].as_str().unwrap_or_default())) {
@@ -885,11 +1116,7 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
             }
         }
     }
-    let blockers: Vec<String> = items
-        .iter()
-        .filter(|i| i["required"].as_bool() == Some(true) && matches!(i["status"].as_str(), Some("unavailable" | "conflict")))
-        .map(|i| format!("{}: {}", i["title"].as_str().unwrap_or("A project"), i["message"].as_str().unwrap_or("unavailable")))
-        .collect();
+    let blockers = plan_blockers(&items);
     Ok(json!({
         "items": items,
         "blockers": blockers,
@@ -915,7 +1142,11 @@ pub struct PlanRequest {
 pub async fn content_plan(state: State<'_, AppState>, profile_id: String, requests: Vec<PlanRequest>) -> CmdResult<Value> {
     let profile = find_profile(&state, &profile_id)?;
     let mut roots = Vec::new();
-    for r in requests.into_iter().take(12) {
+    let requests: Vec<PlanRequest> = requests.into_iter().take(12).collect();
+    // The projects named come in one request instead of one each (the lookups below find them in memory).
+    let named: Vec<String> = requests.iter().map(|r| r.project.clone()).filter(|id| !curseforge::is_ref(id)).collect();
+    state.modrinth.prefetch(&state.http, Bulk::Projects, &named).await;
+    for r in requests {
         if !matches!(r.kind.as_str(), "mod" | "resourcepack" | "shader" | "datapack") {
             return Err("That kind of content is installed differently.".into());
         }
@@ -1173,6 +1404,9 @@ pub async fn mods_resolve(
     let mut unmatched = Vec::new();
     let mut matches: Vec<Value> = Vec::new();
     let mut taken: HashSet<String> = HashSet::new();
+    // The projects named come in one request instead of one each (the lookups below find them in memory).
+    let named: Vec<String> = requests.iter().filter_map(|r| r.project.clone()).filter(|id| !curseforge::is_ref(id)).collect();
+    state.modrinth.prefetch(&state.http, Bulk::Projects, &named).await;
     for (request, kind) in requests.into_iter().zip(kinds) {
         let mut message: String = match kind {
             Some("resourcepack") => "No matching resource pack on Modrinth for this version",
@@ -1545,6 +1779,17 @@ pub(crate) async fn install_batch_as(
             j.items_total = total;
         });
     }
+    // Every item's version and project come in two bulk requests instead of two round trips each (`stage_item` finds them
+    // in memory; anything missing there is looked up, and reported, as before).
+    let ids: Vec<String> = items.iter().map(|i| i.version_id.clone()).filter(|id| !curseforge::is_ref(id)).collect();
+    state.modrinth.prefetch(&state.http, Bulk::Versions, &ids).await;
+    let mut projects = Vec::new();
+    for id in ids.iter().filter(|_| !bench_serial()) {
+        if let Some(project) = state.modrinth.cached_value(&format!("/version/{id}"), VERSIONS_TTL).and_then(|v| v["project_id"].as_str().map(str::to_owned)) {
+            projects.push(project);
+        }
+    }
+    state.modrinth.prefetch(&state.http, Bulk::Projects, &projects).await;
     let batch = Batch { app, state, job, profile: &profile, profile_id, staging: &staging, world: &world, quiet };
     let staged: CmdResult<Vec<Staged>> = async {
         use futures_util::{StreamExt, TryStreamExt};
@@ -1967,6 +2212,7 @@ pub async fn content_list(app: AppHandle, profile_id: String) -> CmdResult<Value
 /// Everything installed in a profile. Reads folders and world icons, so commands run it off the main thread.
 pub fn list_content(state: &AppState, profile_id: &str) -> CmdResult<Value> {
     let profile = find_profile(state, profile_id)?;
+    forget_deleted(state, profile_id);
     let manifest = load(state, profile_id);
     let identified: HashMap<String, Identified> = read_json(&identified_path(state, profile_id));
     let worlds = worlds(state, profile_id);
@@ -2000,6 +2246,39 @@ pub fn list_content(state: &AppState, profile_id: &str) -> CmdResult<Value> {
         "running": state.running.lock().unwrap().contains_key(profile_id),
         "irisInstalled": iris,
     }))
+}
+
+/// Content the player deleted from the profile's folders themselves (in the file manager, say) is forgotten, as Remove
+/// would: the launcher's list follows the folders. Neither the file nor its switched-off copy (`.disabled`) is there: the
+/// entry and its rollback copy go. Only while nothing else changes the profile's files (an install, update, rollback or
+/// folder move holds the file lock while its files are on their way), and only while the profile's folder is there (a
+/// drive that isn't plugged in forgets nothing).
+fn forget_deleted(state: &AppState, profile_id: &str) {
+    let Ok(_guard) = state.file_lock.try_lock() else { return };
+    if !state.paths.profile_dir(profile_id).is_dir() {
+        return;
+    }
+    let mut manifest = load(state, profile_id);
+    let before = manifest.len();
+    let mut backups = Vec::new();
+    manifest.retain(|e| {
+        let Ok(dir) = kind_dir(state, profile_id, &e.kind, e.world.as_deref()) else { return true };
+        let there = dir.join(&e.file_name).exists() || dir.join(format!("{}{DISABLED}", e.file_name)).exists();
+        if !there {
+            if let Some(previous) = &e.previous {
+                backups.push(backup_dir(state, profile_id, &e.kind).join(&previous.file_name));
+            }
+        }
+        there
+    });
+    if manifest.len() == before {
+        return;
+    }
+    if save(state, profile_id, &manifest).is_ok() {
+        for backup in backups {
+            let _ = std::fs::remove_file(backup);
+        }
+    }
 }
 
 fn sha512_file(path: &Path) -> Option<String> {
@@ -2297,9 +2576,17 @@ pub async fn content_rollback(state: State<'_, AppState>, profile_id: String, ki
 /// Projects already in the mods folder under any file name (`present` holds the mod ids its jars
 /// declare) are left out too, so a Sodium the player added by hand never gets a second copy.
 fn performance_install_items(items: &[Value], present: &HashSet<String>) -> Vec<InstallItem> {
+    // The Argentum renderer (1.8.9) is Argentum and Pylon together: Argentum doesn't start without Pylon's LWJGL 3, and Pylon
+    // alone only swaps the window library. When Modrinth has no usable build of one, neither goes in; the rest of the set does.
+    let usable = |i: &Value| i["status"] == "ok" && i["versionId"].is_string();
+    let renderer = |i: &Value| i["source"] == "flint" && ENHANCED_RENDERING_189.iter().any(|(slug, _)| i["slug"] == *slug);
+    let renderer_whole = ENHANCED_RENDERING_189
+        .iter()
+        .all(|(slug, _)| already_present(slug, present) || items.iter().any(|i| i["source"] == "flint" && i["slug"] == *slug && usable(i)));
     let ok: Vec<&Value> = items
         .iter()
-        .filter(|i| i["status"] == "ok" && i["versionId"].is_string() && !already_present(i["slug"].as_str().unwrap_or_default(), present))
+        .filter(|i| usable(i) && !already_present(i["slug"].as_str().unwrap_or_default(), present))
+        .filter(|i| renderer_whole || !renderer(i))
         .collect();
     let title = |i: &Value| i["title"].as_str().unwrap_or_default().to_owned();
     let mut kept: HashSet<String> = ok.iter().filter(|i| i["source"] == "flint").map(|i| title(i)).collect();
@@ -2378,7 +2665,12 @@ pub async fn apply_performance_set(app: &AppHandle, state: &AppState, profile_id
     // The resolver only knows what Flint installed; jars added by hand are found by their mod ids.
     // Only a jar built for this Minecraft version counts: a copy for another version would stop
     // Fabric from starting if Flint left its own out.
-    let present = crate::perfcore::mod_ids_for(&crate::perfcore::scan_mods(&state.paths.profile_dir(profile_id).join("mods")), &profile.game_version);
+    let mods = crate::perfcore::scan_mods(&state.paths.profile_dir(profile_id).join("mods"));
+    let mut present = crate::perfcore::mod_ids_for(&mods, &profile.game_version);
+    if crate::ornithe::on_ornithe(&profile.game_version) {
+        // Pylon is one jar for every Minecraft before 1.13, which the version-exact ids miss (`enhanced_present`).
+        present.extend(enhanced_present(&mods).into_iter().filter(|id| ENHANCED_IDS.contains(&id.as_str())));
+    }
     let items = performance_install_items(plan["items"].as_array().map(Vec::as_slice).unwrap_or_default(), &present);
     let outcome = if items.is_empty() {
         Ok(json!({ "installed": [], "failed": [] }))
@@ -2863,6 +3155,40 @@ mod tests {
         }
     }
 
+    /// Modrinth for 1.19.2 as published (2026-12-06): Entity Culling 1.6.1 names Fabric API 0.76.0 (hfsU4hXq) though 0.77.0
+    /// (6g95K303) is out. A fresh profile takes Fabric API 0.77.0, so it isn't "outdated" right after install; another
+    /// library's exact build is still held to.
+    #[tokio::test]
+    async fn fabric_api_comes_in_its_newest_build_whatever_build_a_mod_names() {
+        let version = |id: &str, project: &str, number: &str, date: &str, deps: Value| {
+            json!({ "id": id, "project_id": project, "version_number": number, "version_type": "release", "date_published": date, "game_versions": ["1.19.2"], "loaders": ["fabric"], "dependencies": deps,
+                    "files": [{ "filename": format!("{project}-{number}.jar"), "primary": true, "url": format!("https://cdn.modrinth.com/{id}.jar"), "hashes": { "sha512": "ab" }, "size": 10 }] })
+        };
+        let catalog = CurseForgeCatalog {
+            projects: vec![
+                json!({ "id": "NNAgCjsB", "slug": "entityculling", "title": "Entity Culling", "project_type": "mod", "loaders": ["fabric"], "client_side": "required" }),
+                json!({ "id": "P7dR8mSH", "slug": "fabric-api", "title": "Fabric API", "project_type": "mod", "loaders": ["fabric"], "client_side": "optional" }),
+                json!({ "id": "lib", "slug": "lib", "title": "Lib", "project_type": "mod", "loaders": ["fabric"], "client_side": "optional" }),
+            ],
+            // Newest first, as Modrinth lists them.
+            files: vec![
+                version("ec161", "NNAgCjsB", "1.6.1-mc1.19.2", "2023-03-01T00:00:00Z", json!([{ "project_id": "P7dR8mSH", "version_id": "hfsU4hXq", "dependency_type": "required" }, { "project_id": "lib", "version_id": "lib-1", "dependency_type": "required" }])),
+                version("6g95K303", "P7dR8mSH", "0.77.0+1.19.2", "2023-04-01T00:00:00Z", json!([])),
+                version("hfsU4hXq", "P7dR8mSH", "0.76.0+1.19.2", "2023-02-01T00:00:00Z", json!([])),
+                version("lib-2", "lib", "2.0", "2023-05-01T00:00:00Z", json!([])),
+                version("lib-1", "lib", "1.0", "2023-01-01T00:00:00Z", json!([])),
+            ],
+        };
+        let profile = Profile { id: "p".into(), game_version: "1.19.2".into(), loader: "fabric".into(), ..Default::default() };
+        let root = Pending { project: catalog.projects[0].clone(), kind: "mod".into(), version_id: None, source: "flint".into(), reason: None, required_by: None, required: true };
+        let plan = resolve_among(&catalog, &[], &profile, vec![root]).await.unwrap();
+        let by = |id: &str| plan["items"].as_array().unwrap().iter().find(|i| i["projectId"] == id).cloned().unwrap();
+        assert_eq!((by("P7dR8mSH")["status"].as_str(), by("P7dR8mSH")["versionId"].as_str()), (Some("ok"), Some("6g95K303")), "{plan}");
+        assert_eq!(by("lib")["versionId"], "lib-1", "{plan}");
+        assert_eq!(held_pin("P7dR8mSH", Some("hfsU4hXq")), None);
+        assert_eq!(held_pin("AANobbMI", Some("bAZQdGpg")), Some("bAZQdGpg"));
+    }
+
     /// Flint's record and the jar of the performance set's Sodium in a profile.
     fn sodium_installed(version_id: &str, number: &str, breaks_iris: &str) -> (ContentEntry, crate::perfcore::ModJar) {
         let file = format!("sodium-fabric-{number}.jar");
@@ -2877,6 +3203,36 @@ mod tests {
             ..Default::default()
         };
         (entry, jar)
+    }
+
+    /// Sodium and Iris asked for together on 26.3: the plan took the newest Sodium (0.9.3, which rules Iris out) and said
+    /// "ok", then the install refused both. The plan now takes the Sodium build Iris requires.
+    #[tokio::test]
+    async fn a_planned_mod_takes_the_build_another_planned_mod_requires() {
+        let catalog = iris_sodium_catalog();
+        let on = |game: &str| Profile { id: "p".into(), game_version: game.into(), loader: "fabric".into(), ..Default::default() };
+        let root = |project: &Value| Pending { project: project.clone(), kind: "mod".into(), version_id: None, source: "user".into(), reason: None, required_by: None, required: true };
+        let by = |plan: &Value, id: &str| plan["items"].as_array().unwrap().iter().find(|i| i["projectId"] == id).cloned().unwrap();
+        for roots in [vec![root(&catalog.projects[1]), root(&catalog.projects[0])], vec![root(&catalog.projects[0]), root(&catalog.projects[1])]] {
+            let plan = resolve_among(&catalog, &[], &on("26.3"), roots).await.unwrap();
+            assert_eq!(plan["blockers"], json!([]), "{plan}");
+            assert_eq!(plan["items"].as_array().unwrap().iter().filter(|i| i["projectId"] == "AANobbMI").count(), 1, "{plan}");
+            let sodium = by(&plan, "AANobbMI");
+            assert_eq!((sodium["status"].as_str(), sodium["versionId"].as_str()), (Some("ok"), Some("bAZQdGpg")), "{plan}");
+            assert_eq!(sodium["fileName"], "sodium-fabric-0.9.2+mc26.3.jar");
+            assert_eq!(by(&plan, "YL57xq9U")["versionId"], "vTN4NRGW");
+        }
+        let plan = resolve_among(&catalog, &[], &on("26.3"), vec![root(&catalog.projects[1]), root(&catalog.projects[0])]).await.unwrap();
+        assert_eq!(by(&plan, "AANobbMI")["message"], "Sodium 0.9.3 → 0.9.2, required by Iris Shaders");
+
+        // The build required isn't for this Minecraft: the plan says so instead of "ok".
+        let mut catalog = iris_sodium_catalog();
+        catalog.files.iter_mut().find(|v| v["id"] == "bAZQdGpg").unwrap()["game_versions"] = json!(["26.2"]);
+        let plan = resolve_among(&catalog, &[], &on("26.3"), vec![root(&catalog.projects[1]), root(&catalog.projects[0])]).await.unwrap();
+        let sodium = by(&plan, "AANobbMI");
+        assert_eq!(sodium["status"], "conflict", "{plan}");
+        assert_eq!(sodium["message"], "Iris Shaders requires a Sodium build that isn't made for Minecraft 26.3");
+        assert_eq!(plan["blockers"].as_array().unwrap().len(), 1, "{plan}");
     }
 
     #[tokio::test]
@@ -3459,7 +3815,12 @@ mod tests {
     #[test]
     fn minecraft_1_8_9_gets_its_own_ornithe_performance_set() {
         let slugs = |v: &str| performance_set(v).iter().map(|(s, _)| *s).collect::<Vec<_>>();
-        assert_eq!(slugs("1.8.9"), ["ksyxis", "legacydynamicfps"]);
+        // With the Argentum renderer where it runs (Windows), the LWJGL 2 renderer's set elsewhere.
+        if cfg!(windows) {
+            assert_eq!(slugs("1.8.9"), ["ksyxis", "legacydynamicfps", "pylon", "argentum"]);
+        } else {
+            assert_eq!(slugs("1.8.9"), ["ksyxis", "legacydynamicfps"]);
+        }
         for v in ["26.3", "1.21.11", "1.19", "26.4"] {
             assert_eq!(slugs(v), ["sodium", "lithium", "ferrite-core", "immediatelyfast", "entityculling", "dynamic-fps"], "{v}");
         }
@@ -3469,11 +3830,14 @@ mod tests {
     }
 
     #[test]
-    fn enhanced_rendering_is_opt_in_and_only_on_ornithe_1_8_9() {
-        // Not in any default set: off, 1.8.9 keeps its LWJGL 2 window and Mojang's Java 21.
-        for v in ["1.8.9", "26.3", "1.21.11"] {
+    fn enhanced_rendering_is_default_on_1_8_9_where_it_runs_and_only_there() {
+        // In 1.8.9's default set only where the switch exists (so a player can turn it off); never in another line's set.
+        for v in ["26.3", "1.21.11", "1.19"] {
             assert!(performance_set(v).iter().all(|(s, _)| !ENHANCED_IDS.contains(s)), "{v}");
         }
+        let in_189 = performance_set("1.8.9").iter().filter(|(s, _)| ENHANCED_IDS.contains(s)).count();
+        assert_eq!(in_189, if ENHANCED_PLATFORM { ENHANCED_RENDERING_189.len() } else { 0 });
+        assert!(PERFORMANCE_SET_189.iter().all(|(s, _)| !ENHANCED_IDS.contains(s)), "the LWJGL 2 renderer's set");
         assert!(ENHANCED_RENDERING_189.iter().all(|(s, _)| ENHANCED_IDS.contains(s)), "turning it off takes out what it put in");
         assert_eq!(ENHANCED_RENDERING_189.map(|(s, _)| s), ["pylon", "argentum"], "Argentum and the LWJGL 3 it needs, not Cera");
         let profile = |version: &str, loader: &str| Profile { game_version: version.into(), loader: loader.into(), ..Profile::default() };
@@ -3497,9 +3861,28 @@ mod tests {
 
     #[test]
     fn every_performance_set_mod_has_known_mod_ids() {
-        for (slug, _) in PERFORMANCE_SET.into_iter().chain(PERFORMANCE_SET_189) {
+        for (slug, _) in PERFORMANCE_SET.into_iter().chain(PERFORMANCE_SET_189).chain(PERFORMANCE_SET_189_ARGENTUM) {
             assert!(PERFORMANCE_MOD_IDS.iter().any(|(s, ids)| *s == slug && !ids.is_empty()), "{slug}");
         }
+    }
+
+    #[test]
+    fn the_argentum_renderer_goes_in_whole_or_not_at_all() {
+        let item = |slug: &str, status: &str| json!({ "title": slug, "slug": slug, "source": "flint", "status": status, "versionId": slug });
+        let osl = json!({ "title": "OSL", "slug": "osl", "source": "dependency", "status": "ok", "versionId": "osl", "requiredByAll": ["legacydynamicfps", "argentum"] });
+        let ids = |plan: &[Value], present: &HashSet<String>| performance_install_items(plan, present).into_iter().map(|i| i.version_id).collect::<Vec<_>>();
+        let none = HashSet::new();
+        let whole = [item("ksyxis", "ok"), item("legacydynamicfps", "ok"), item("pylon", "ok"), item("argentum", "ok"), osl.clone()];
+        assert_eq!(ids(&whole, &none), ["ksyxis", "legacydynamicfps", "pylon", "argentum", "osl"]);
+        // Modrinth has no usable Argentum build: Pylon stays out too, the rest of the set goes in.
+        let no_argentum = [item("ksyxis", "ok"), item("legacydynamicfps", "ok"), item("pylon", "ok"), item("argentum", "unavailable"), osl.clone()];
+        assert_eq!(ids(&no_argentum, &none), ["ksyxis", "legacydynamicfps", "osl"]);
+        let no_pylon = [item("ksyxis", "ok"), item("pylon", "unavailable"), item("argentum", "ok")];
+        assert_eq!(ids(&no_pylon, &none), ["ksyxis"]);
+        // A Pylon the player already has counts as there: only Argentum is fetched.
+        let present: HashSet<String> = ["pylon".to_owned()].into();
+        let no_pylon_needed = [item("ksyxis", "ok"), item("argentum", "ok")];
+        assert_eq!(ids(&no_pylon_needed, &present), ["ksyxis", "argentum"]);
     }
 
     #[test]
@@ -3749,6 +4132,50 @@ mod tests {
         let sodium = manifest.iter().find(|m| m.file_name == "sodium.jar").unwrap();
         assert_eq!(sodium.version_id, "v1");
         assert_eq!(std::fs::read(state.paths.profile_dir("p1").join("mods").join("sodium.jar")).unwrap(), b"old", "the old version is back in place");
+    }
+
+    #[test]
+    fn content_deleted_from_the_folder_is_forgotten_unless_files_are_on_their_way() {
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        commit_staged(&state, "p1", vec![staged_file(&state, "mod", "sodium.jar", None, b"old")], false, false).unwrap();
+        let mut newer = staged_file(&state, "mod", "sodium.jar", None, b"new");
+        newer.entry.version_id = "v2".into();
+        let batch = vec![newer, staged_file(&state, "mod", "lithium.jar", None, b"l"), staged_file(&state, "mod", "iris.jar", None, b"i"), staged_file(&state, "resourcepack", "Gone.zip", None, b"g")];
+        commit_staged(&state, "p1", batch, false, false).unwrap();
+        let mods = state.paths.profile_dir("p1").join("mods");
+        std::fs::rename(mods.join("iris.jar"), mods.join(format!("iris.jar{DISABLED}"))).unwrap();
+        // Deleted by hand in the file manager: sodium (with a rollback copy) and the pack.
+        std::fs::remove_file(mods.join("sodium.jar")).unwrap();
+        std::fs::remove_file(state.paths.profile_dir("p1").join("resourcepacks").join("Gone.zip")).unwrap();
+        let backup = backup_dir(&state, "p1", "mod").join("sodium.jar");
+        assert!(backup.exists());
+
+        // While an install holds the file lock, nothing is forgotten (its files may be on their way).
+        {
+            let _busy = state.file_lock.try_lock().unwrap();
+            forget_deleted(&state, "p1");
+            assert_eq!(load(&state, "p1").len(), 4);
+        }
+
+        forget_deleted(&state, "p1");
+        let manifest = load(&state, "p1");
+        // Sodium and the pack are gone; Lithium and the switched-off Iris stay.
+        let mut names: Vec<&str> = manifest.iter().map(|m| m.file_name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, vec!["iris.jar", "lithium.jar"]);
+        assert!(!backup.exists(), "its rollback copy goes with it");
+    }
+
+    #[test]
+    fn a_profile_folder_that_is_not_there_forgets_nothing() {
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        commit_staged(&state, "p1", vec![staged_file(&state, "mod", "sodium.jar", None, b"jar")], false, false).unwrap();
+        std::fs::remove_dir_all(state.paths.profile_dir("p1")).unwrap();
+        forget_deleted(&state, "p1");
+        // Nothing was written (the manifest lives in that folder, which stays absent until the drive is back).
+        assert!(!state.paths.profile_dir("p1").exists());
     }
 
     #[test]

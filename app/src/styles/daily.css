@@ -167,6 +167,8 @@
 
 .fd-day {
   position: relative;
+  /* The tile's own width places its claimed tick (.fd-tick below). */
+  container: fd-day / inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -315,6 +317,27 @@
   background: var(--accent-fill);
   color: var(--accent-ink);
   animation: fd-stamp 260ms var(--ease) both;
+}
+
+/* Narrow tiles (the week's six days in the 460 px panel, or a smaller window): the tick overhangs the corner by less, so
+   it stays out of the 6 px gap instead of touching the next tile. */
+@container fd-day (max-width: 60px) {
+  .fd-tick {
+    top: -5px;
+    right: -2px;
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* Very narrow tiles: no room left at the corner, so the tick sits on the middle of the top edge (where a Today or Bonus
+   tab would be; a claimed day has neither). */
+@container fd-day (max-width: 38px) {
+  .fd-tick {
+    top: -7px;
+    right: auto;
+    left: calc(50% - 6.5px);
+  }
 }
 
 /* The track under the week: filled to the last claimed day. */

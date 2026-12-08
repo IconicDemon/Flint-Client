@@ -39,11 +39,14 @@ impl Adapter for Lunar {
             // Lunar is here (its settings), but it keeps no launcher profiles.
             return if scan::real_dir(&root.join("settings").join("game")) { Found::Profiles(Vec::new()) } else { Found::NotHere };
         }
-        let copy = match DbCopy::open(&db, &env.temp) {
+        let copy = match DbCopy::open(&db, &env.temp, TABLES) {
             Ok(copy) => copy,
             Err(e) => return Found::Unreadable(format!("Flint couldn't read Lunar Client's profile list. {e}")),
         };
-        let rows = match rows(copy.conn()) {
+        let read = rows(copy.conn());
+        // Removed as soon as the rows are read.
+        copy.close();
+        let rows = match read {
             Ok(rows) => rows,
             Err(_) => return Found::Unreadable("Lunar Client's profile list is in a form Flint can't read, so its profiles can't be listed.".into()),
         };
@@ -51,6 +54,9 @@ impl Adapter for Lunar {
         Found::Profiles(rows.into_iter().take(super::MAX_INSTANCES).map(|row| source(root, row, default_game.as_deref())).collect())
     }
 }
+
+/// The only table of `profiles.db` Flint reads (any other read is refused by the copy, `DbCopy`).
+pub(super) const TABLES: &[&str] = &["profiles"];
 
 struct Row {
     id: String,

@@ -540,3 +540,9 @@ skip mixin/fx/SuperSampleViewportMixin.java
 # Damage Tint: 1.21.1 has no mace smash damage type (1.21.2 added it); a melee hit from someone holding a mace is the mace kind.
 file control/platform/DamageKinds.java
 s source\.is\(DamageTypes\.MACE_SMASH\) => (source.getDirectEntity() instanceof LivingEntity flint\$attacker && flint\$attacker.getMainHandItem().is(net.minecraft.world.item.Items.MACE))
+# Sharp half-step GUI scaling batches through GuiRenderer (1.21.6 and later); 1.21.1 draws at once (its own GameRenderer hook).
+skip mixin/feature/GuiRendererSharpMixin.java
+skip mixin/feature/GuiDrawSharpAccessor.java
+skip mixin/feature/ScissorStackSharpMixin.java
+skip mixin/feature/GlEncoderSharpMixin.java
+skip control/fx/SharpGuiGl.java

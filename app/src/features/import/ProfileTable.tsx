@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ImportListing, ImportSourceProfile } from "../../lib/api";
 import { list, shortDate } from "../../lib/format";
 import { useT } from "../../lib/i18n";
-import { sound } from "../../lib/sound";
 import { Badge, Button, Checkbox, Segmented, TextField } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Dropdown, Tooltip } from "../../ui/overlays";
@@ -59,7 +58,6 @@ export function ProfileTable({ listing, selected, onSelect, loading = false }: {
   const toggle = (p: ImportSourceProfile, withShift: boolean) => {
     if (!selectable(p)) return;
     const on = !picked.has(p.key);
-    sound.play("toggle");
     onSelect(withShift && anchor.current ? selectRange(selected, rows, anchor.current, p.key, on) : toggleKey(selected, p.key, on));
     anchor.current = p.key;
   };

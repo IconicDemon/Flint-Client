@@ -8,10 +8,6 @@ s catalog\.mods\(\)\.getLast\(\) => com.flintclient.client.compat.J17.getLast(ca
 file graphics/PreparationsTest.java
 s workers\.queued\.removeLast\(\); => com.flintclient.client.compat.J17.removeLast(workers.queued);
 
-# 1.19.2 names a sound's file itself (1.19.3 added the sound lister): sounds/<path>.ogg.
-file control/platform/UiSoundsTest.java
-s Sound\.SOUND_LISTER\.idToFile\((UiSounds\.\w+)\) => new net.minecraft.resources.ResourceLocation($1.getNamespace(), "sounds/" + $1.getPath() + ".ogg")
-
 # 1.19.2's tick durations know no tick rate (1.20.3 added it, and the format Flint's HUD uses): the HUD's durations are checked
 # against 1.20.3's format, kept here.
 file control/hud/render/HudFormatTest.java

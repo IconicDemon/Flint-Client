@@ -13,6 +13,8 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// Partial files smaller than this are discarded rather than continued: fetching them again costs less than a request.
 pub const RESUME_MIN: u64 = 512 * 1024;
@@ -88,6 +90,279 @@ pub fn serves_range(status: u16, content_range: Option<&str>, start: u64, end: u
     status == 206 && content_range.and_then(parse_content_range).is_some_and(|(s, e, total)| s == start && e == end && total.is_none_or(|t| t == size))
 }
 
+/// Tries per file before a download fails: a dropped or stalled connection, a busy server (429, 5xx) and a corrupted
+/// transfer are tried again (a partial file worth continuing is continued); a refusal such as 404 is not.
+pub const ATTEMPTS: u32 = 6;
+/// A file whose bytes fail their checksum is fetched at most this many times in all.
+pub const CHECKSUM_ATTEMPTS: u32 = 2;
+/// The longest Flint waits before trying again, whatever the server's `Retry-After` says.
+pub const RETRY_WAIT_MAX: Duration = Duration::from_secs(60);
+/// HTTP requests for files (game files, mods, pack files, ranges of large files) open at once across every download in
+/// this run of Flint: two installs and a modpack at once share these instead of each opening its own 32.
+pub const INFLIGHT_MAX: usize = 64;
+/// A stream is judged over windows this long.
+pub const STALL_WINDOW: Duration = Duration::from_secs(10);
+/// A stream slower than this (bytes a second) over a window is reconnected, unless the whole link is slow (see [stalled]).
+pub const STALL_RATE: u64 = 64 * 1024;
+
+/// Why an attempt at a download failed, and whether (and when) it is tried again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub message: String,
+    pub retry: Retry,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Retry {
+    /// A refusal (404, 403, a cancelled download): no other attempt.
+    Never,
+    /// A dropped or stalled connection, a short or corrupted file: tried again after [backoff].
+    Soon,
+    /// A busy server (429, 503 with `Retry-After`): tried again after this long.
+    After(Duration),
+}
+
+impl Failure {
+    pub fn never(message: impl Into<String>) -> Self {
+        Failure { message: message.into(), retry: Retry::Never }
+    }
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure { message, retry: Retry::Soon }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(message: &str) -> Self {
+        Failure::from(message.to_owned())
+    }
+}
+
+/// Statuses worth asking again: a timeout, rate limiting, and the server's own trouble.
+pub fn retryable_status(status: u16) -> bool {
+    matches!(status, 408 | 425 | 429 | 500 | 502 | 503 | 504)
+}
+
+/// A `Retry-After` header: seconds, or an HTTP date (`Sun, 06 Nov 1994 08:49:37 GMT`), as the wait from `now` (Unix
+/// seconds).
+pub fn retry_after(value: Option<&str>, now: u64) -> Option<Duration> {
+    let value = value?.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    // IMF-fixdate, the form HTTP servers send.
+    let mut parts = value.split_whitespace().skip(1);
+    let day: i64 = parts.next()?.parse().ok()?;
+    let name = parts.next()?;
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| *m == name)? as i64 + 1;
+    let year: i64 = parts.next()?.parse().ok()?;
+    let mut clock = parts.next()?.split(':').map(|n| n.parse::<i64>().ok());
+    let (h, m, s) = (clock.next()??, clock.next()??, clock.next()??);
+    // Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
+    let (y, mo) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * mo + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let at = days * 86_400 + h * 3600 + m * 60 + s;
+    Some(Duration::from_secs(at.saturating_sub(now as i64).max(0) as u64))
+}
+
+/// `Ok` for a successful answer; otherwise the failure its status means (busy: tried again, after its `Retry-After` when
+/// it gives one; refused: not).
+pub fn check_status(response: &reqwest::Response) -> Result<(), Failure> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let message = format!("the server answered {status}");
+    if !retryable_status(status.as_u16()) {
+        return Err(Failure::never(message));
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let after = retry_after(response.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()), now);
+    Err(Failure { message, retry: after.map_or(Retry::Soon, Retry::After) })
+}
+
+/// How long to wait before attempt `attempt` (1 for the first retry): the server's `Retry-After` (at most
+/// [RETRY_WAIT_MAX]), else an exponential backoff from 0.5 s to 8 s; each with up to a quarter more at random, so files
+/// that failed together don't all ask again at the same moment. `None`: no other attempt.
+pub fn backoff(attempt: u32, retry: Retry) -> Option<Duration> {
+    use rand::Rng;
+    let base = match retry {
+        Retry::Never => return None,
+        Retry::After(wait) => wait.min(RETRY_WAIT_MAX),
+        Retry::Soon => Duration::from_millis(500u64 << attempt.saturating_sub(1).min(4)),
+    };
+    let jitter = rand::thread_rng().gen_range(0..=base.as_millis() as u64 / 4 + 50);
+    Some(base + Duration::from_millis(jitter))
+}
+
+/// The slot an HTTP request for a file holds while it runs (see [INFLIGHT_MAX]).
+pub async fn slot() -> tokio::sync::SemaphorePermit<'static> {
+    static INFLIGHT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(INFLIGHT_MAX);
+    INFLIGHT.acquire().await.expect("the download slots are never closed")
+}
+
+/// Bytes every download stream received, and how many streams are open: the link as a whole, which [stalled] compares a
+/// stream against.
+static LINK_BYTES: AtomicU64 = AtomicU64::new(0);
+static STREAMS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether a stream that got `mine` bytes over a [STALL_WINDOW], while every stream together got `link` over that window
+/// with `streams` open, has stalled: nothing at all, or under [STALL_RATE] when the link could give it more. On a slow
+/// line shared by many files (2 Mbit/s and 32 files: 8 KB/s each) a stream is only reconnected when it gets under an
+/// eighth of its share (streams are never shared evenly: TCP and the servers favour some), so a slow but healthy download
+/// is never cut.
+pub fn stalled(mine: u64, link: u64, streams: usize) -> bool {
+    let floor = STALL_RATE * STALL_WINDOW.as_secs();
+    let share = link / streams.max(1) as u64;
+    mine < floor.min(share / 8).max(1)
+}
+
+/// Watches one download stream: [Watch::next] gives its chunks and fails with a stall when [stalled] says so (the
+/// attempt is then tried again, continuing the partial file) instead of waiting on a connection that delivers nothing.
+pub struct Watch {
+    since: Instant,
+    window: Duration,
+    mine: u64,
+    link_at: u64,
+    /// Rings at the end of the window; one timer per stream, moved when a window ends (not one per chunk).
+    alarm: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Watch {
+    pub fn new() -> Self {
+        Self::with_window(STALL_WINDOW)
+    }
+
+    /// A watch judging windows of `window` (tests use short ones).
+    pub fn with_window(window: Duration) -> Self {
+        STREAMS.fetch_add(1, Ordering::Relaxed);
+        Watch { since: Instant::now(), window, mine: 0, link_at: LINK_BYTES.load(Ordering::Relaxed), alarm: None }
+    }
+
+    /// Ends the window when it is over (`rung`: the alarm says so): `Err` when the stream stalled during it.
+    fn judge(&mut self, rung: bool) -> Result<(), Failure> {
+        if !rung && self.since.elapsed() < self.window {
+            return Ok(());
+        }
+        let link = LINK_BYTES.load(Ordering::Relaxed).saturating_sub(self.link_at);
+        if stalled(self.mine, link, STREAMS.load(Ordering::Relaxed)) {
+            return Err(Failure::from(format!("the download stalled ({} KB in {} s)", self.mine / 1024, self.window.as_secs())));
+        }
+        (self.since, self.mine, self.link_at) = (Instant::now(), 0, LINK_BYTES.load(Ordering::Relaxed));
+        let end = tokio::time::Instant::from_std(self.since + self.window);
+        if let Some(alarm) = self.alarm.as_mut() {
+            alarm.as_mut().reset(end);
+        }
+        Ok(())
+    }
+
+    /// The stream's next chunk (`None` at its end).
+    pub async fn next<S, B>(&mut self, stream: &mut S) -> Result<Option<B>, Failure>
+    where
+        S: futures_util::Stream<Item = reqwest::Result<B>> + Unpin,
+        B: AsRef<[u8]>,
+    {
+        use futures_util::StreamExt;
+        loop {
+            let end = tokio::time::Instant::from_std(self.since + self.window);
+            let alarm = self.alarm.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(end)));
+            tokio::select! {
+                biased;
+                item = stream.next() => match item {
+                    Some(Ok(chunk)) => {
+                        let n = chunk.as_ref().len() as u64;
+                        self.mine += n;
+                        LINK_BYTES.fetch_add(n, Ordering::Relaxed);
+                        self.judge(false)?;
+                        return Ok(Some(chunk));
+                    }
+                    Some(Err(e)) => return Err(Failure::from(crate::core::friendly_network(&e))),
+                    None => return Ok(None),
+                },
+                () = alarm.as_mut() => self.judge(true)?,
+            }
+        }
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        STREAMS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Decides, while a whole install downloads, whether fewer files at once serve a slow link better: after 4 s of warm-up
+/// it measures 6 s; when that is under 1.5 MB/s ([parallel_for_link]) it tries fewer for 8 s and keeps fewer only when
+/// the speed held (within a fifth). A link that is slow because it is far away (each small file waits on round trips,
+/// so many at once is what makes it fast) gets its files back instead of staying throttled for the whole install.
+pub struct SlowLink {
+    parallel: usize,
+    phase: Phase,
+}
+
+enum Phase {
+    Warmup,
+    Measure { at: Duration, bytes: u64 },
+    Trial { at: Duration, bytes: u64, rate: f64, lowered: usize },
+    Done,
+}
+
+/// What [SlowLink::tick] asks of the download.
+#[derive(Debug, PartialEq)]
+pub enum LinkStep {
+    Keep,
+    /// Run this many fewer files at once.
+    Lower(usize),
+    /// Give back this many.
+    Restore(usize),
+}
+
+impl SlowLink {
+    pub fn new(parallel: usize) -> Self {
+        SlowLink { parallel, phase: Phase::Warmup }
+    }
+
+    /// Called often with the time since the download started and the bytes it has so far.
+    pub fn tick(&mut self, elapsed: Duration, bytes: u64) -> LinkStep {
+        const WARMUP: Duration = Duration::from_secs(4);
+        const MEASURE: Duration = Duration::from_secs(6);
+        const TRIAL: Duration = Duration::from_secs(8);
+        let rate = |at: Duration, from: u64| bytes.saturating_sub(from) as f64 / elapsed.saturating_sub(at).as_secs_f64().max(0.001);
+        match self.phase {
+            Phase::Warmup if elapsed >= WARMUP => self.phase = Phase::Measure { at: elapsed, bytes },
+            Phase::Measure { at, bytes: from } if elapsed >= at + MEASURE => {
+                let measured = rate(at, from);
+                let lowered = self.parallel - parallel_for_link(self.parallel, measured);
+                if lowered == 0 {
+                    self.phase = Phase::Done;
+                } else {
+                    self.phase = Phase::Trial { at: elapsed, bytes, rate: measured, lowered };
+                    return LinkStep::Lower(lowered);
+                }
+            }
+            Phase::Trial { at, bytes: from, rate: before, lowered } if elapsed >= at + TRIAL => {
+                self.phase = Phase::Done;
+                if rate(at, from) < before * 0.8 {
+                    return LinkStep::Restore(lowered);
+                }
+            }
+            _ => {}
+        }
+        LinkStep::Keep
+    }
+}
+
 /// The ranges (inclusive) a file of `size` bytes is fetched in: [RANGED_PARTS] of nearly equal size, fewer for a file
 /// under [RANGED_MIN] * 2 (none at all under [RANGED_MIN]: one stream).
 pub fn ranges(size: u64) -> Vec<(u64, u64)> {
@@ -127,8 +402,7 @@ pub async fn fetch_ranges(
     progress: &(dyn Fn(u64) + Sync),
     stop: &(dyn Fn() -> Option<String> + Sync),
     update: &mut (dyn FnMut(&[u8]) + Send),
-) -> Result<bool, String> {
-    use futures_util::StreamExt;
+) -> Result<bool, Failure> {
     use std::io::Write;
     let ranges = ranges(size);
     if ranges.is_empty() {
@@ -150,7 +424,12 @@ pub async fn fetch_ranges(
             todo.push((file, start + have, end));
         }
     }
-    let request = |start: u64, end: u64| client.get(url).header(reqwest::header::RANGE, range_of(start, end)).send();
+    // Each range holds a request slot ([slot]) while it downloads.
+    let request = |start: u64, end: u64| async move {
+        let slot = slot().await;
+        let response = client.get(url).header(reqwest::header::RANGE, range_of(start, end)).send().await.map_err(|e| Failure::from(crate::core::friendly_network(&e)))?;
+        Ok::<_, Failure>((slot, response))
+    };
     let serves = |response: &reqwest::Response, start: u64, end: u64| {
         let content_range = response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok());
         serves_range(response.status().as_u16(), content_range, start, end, size)
@@ -161,13 +440,13 @@ pub async fn fetch_ranges(
             let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&file).map_err(|e| e.to_string())?;
             let mut offset = from;
             let mut stream = response.bytes_stream();
-            while let Some(chunk) = stream.next().await {
+            let mut watch = Watch::new();
+            while let Some(chunk) = watch.next(&mut stream).await? {
                 if let Some(error) = stop() {
-                    return Err(error);
+                    return Err(Failure::never(error));
                 }
-                let chunk = chunk.map_err(|e| crate::core::friendly_network(&e))?;
                 if offset + chunk.len() as u64 > end + 1 {
-                    return Err("size mismatch".to_owned());
+                    return Err(Failure::from("size mismatch"));
                 }
                 out.write_all(&chunk).map_err(|e| e.to_string())?;
                 offset += chunk.len() as u64;
@@ -176,24 +455,31 @@ pub async fn fetch_ranges(
             if offset == end + 1 {
                 Ok(())
             } else {
-                Err("size mismatch".to_owned())
+                Err(Failure::from("size mismatch"))
             }
         }
     };
     if let Some((first_file, first_from, first_end)) = todo.first() {
-        // The first range still wanted asks whether the server serves ranges at all.
-        let first = request(*first_from, *first_end).await.map_err(|e| crate::core::friendly_network(&e))?;
+        // The first range still wanted asks whether the server serves ranges at all. A busy server (429, 5xx) is not a
+        // server without ranges: that attempt fails, to be tried again.
+        let (first_slot, first) = request(*first_from, *first_end).await?;
         if !serves(&first, *first_from, *first_end) {
+            check_status(&first).or_else(|e| if e.retry == Retry::Never { Ok(()) } else { Err(e) })?;
             return Ok(false);
         }
         let rest = todo[1..].iter().map(|(file, from, end)| async move {
-            let response = request(*from, *end).await.map_err(|e| crate::core::friendly_network(&e))?;
+            let (_slot, response) = request(*from, *end).await?;
+            check_status(&response)?;
             if !serves(&response, *from, *end) {
-                return Err(format!("the server stopped serving ranges ({})", response.status()));
+                return Err(Failure::from(format!("the server stopped serving ranges ({})", response.status())));
             }
             take(file, response, *from, *end).await
         });
-        let all = std::iter::once(futures_util::future::Either::Left(take(first_file, first, *first_from, *first_end))).chain(rest.map(futures_util::future::Either::Right));
+        let first = async move {
+            let _slot = first_slot;
+            take(first_file, first, *first_from, *first_end).await
+        };
+        let all = std::iter::once(futures_util::future::Either::Left(first)).chain(rest.map(futures_util::future::Either::Right));
         futures_util::future::try_join_all(all).await?;
     }
     // Joined in order into the whole partial file, hashed as it goes.
@@ -212,7 +498,7 @@ pub async fn fetch_ranges(
     }
     out.into_inner().map_err(|e| e.to_string())?.sync_data().map_err(|e| e.to_string())?;
     if std::fs::metadata(part).map(|m| m.len()).ok() != Some(size) {
-        return Err("size mismatch".to_owned());
+        return Err(Failure::from("size mismatch"));
     }
     discard_ranges(part);
     Ok(true)
@@ -373,6 +659,127 @@ mod tests {
         // Another file isn't held up, and a finished target is forgotten.
         let _other = claim(&target.with_file_name("other.jar")).await;
         assert!(!BUSY.lock().unwrap().contains_key(&target));
+    }
+
+
+    #[test]
+    fn retry_after_reads_seconds_and_http_dates() {
+        assert_eq!(retry_after(Some("30"), 0), Some(Duration::from_secs(30)));
+        assert_eq!(retry_after(Some(" 0 "), 0), Some(Duration::ZERO));
+        // 1994-11-06 08:49:37 UTC is 784111777.
+        assert_eq!(retry_after(Some("Sun, 06 Nov 1994 08:49:37 GMT"), 784_111_777 - 45), Some(Duration::from_secs(45)));
+        assert_eq!(retry_after(Some("Sun, 06 Nov 1994 08:49:37 GMT"), 784_111_777 + 10), Some(Duration::ZERO), "a date gone by: now");
+        assert_eq!(retry_after(Some("Thu, 01 Jan 1970 00:00:00 GMT"), 0), Some(Duration::ZERO));
+        assert_eq!(retry_after(Some("Wed, 29 Feb 2028 12:00:00 GMT"), 1_835_438_400 - 5), Some(Duration::from_secs(5)));
+        assert_eq!(retry_after(Some("soon"), 0), None);
+        assert_eq!(retry_after(None, 0), None);
+    }
+
+    #[test]
+    fn busy_and_broken_servers_are_asked_again_refusals_are_not() {
+        for status in [408, 425, 429, 500, 502, 503, 504] {
+            assert!(retryable_status(status), "{status}");
+        }
+        for status in [400, 401, 403, 404, 410, 416, 501] {
+            assert!(!retryable_status(status), "{status}");
+        }
+    }
+
+    #[test]
+    fn backoff_grows_with_jitter_and_honours_retry_after() {
+        assert_eq!(backoff(1, Retry::Never), None);
+        for attempt in 1..=8 {
+            let base = Duration::from_millis(500u64 << (attempt - 1).min(4));
+            let wait = backoff(attempt, Retry::Soon).unwrap();
+            assert!(wait >= base && wait <= base + base / 4 + Duration::from_millis(50), "{attempt}: {wait:?}");
+        }
+        let wait = backoff(1, Retry::After(Duration::from_secs(7))).unwrap();
+        assert!(wait >= Duration::from_secs(7) && wait < Duration::from_secs(9), "{wait:?}");
+        assert!(backoff(1, Retry::After(Duration::from_secs(3600))).unwrap() < RETRY_WAIT_MAX + Duration::from_secs(16), "capped");
+    }
+
+    #[test]
+    fn a_slow_but_fair_stream_is_never_cut() {
+        let window = STALL_WINDOW.as_secs();
+        // Nothing at all in a window: stalled, however slow the link.
+        assert!(stalled(0, 0, 1));
+        assert!(stalled(0, 50_000_000, 32));
+        // A fast line: a stream far behind the others (10 KB/s while each other gets 2 MB/s) is reconnected...
+        assert!(stalled(10_000 * window, 2_000_000 * window * 32, 32));
+        // ...but not one doing well under 64 KB/s when the whole link is that slow: 2 Mbit/s shared by 32 files is 8 KB/s
+        // each.
+        assert!(!stalled(8_000 * window, 250_000 * window, 32));
+        assert!(!stalled(3_000 * window, 250_000 * window, 32), "a stream at a third of its share is still fine");
+        assert!(!stalled(1_000 * window, 250_000 * window, 32), "nor at an eighth");
+        assert!(stalled(500 * window, 250_000 * window, 32), "a sixteenth is not");
+        // At or above 64 KB/s a stream is never stalled.
+        assert!(!stalled(STALL_RATE * window, 100_000_000 * window, 4));
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_stops_delivering_is_cut() {
+        use futures_util::StreamExt;
+        let chunks = vec![Ok::<Vec<u8>, reqwest::Error>(vec![1u8; 1000])];
+        let mut stream = futures_util::stream::iter(chunks).chain(futures_util::stream::pending());
+        let mut watch = Watch::with_window(Duration::from_millis(200));
+        assert_eq!(watch.next(&mut stream).await.unwrap().map(|c| c.len()), Some(1000));
+        let started = Instant::now();
+        let error = watch.next(&mut stream).await.unwrap_err();
+        assert!(error.message.contains("stalled"), "{error:?}");
+        assert_eq!(error.retry, Retry::Soon, "tried again");
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_keeps_delivering_is_left_alone() {
+        use futures_util::StreamExt;
+        // A chunk every 50 ms for a second: windows of 200 ms each see bytes.
+        let mut stream = Box::pin(futures_util::stream::iter(0..20).then(|_| async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            Ok::<Vec<u8>, reqwest::Error>(vec![0u8; 100 * 1024])
+        }));
+        let mut watch = Watch::with_window(Duration::from_millis(200));
+        let mut got = 0;
+        while let Some(chunk) = watch.next(&mut stream).await.unwrap() {
+            got += chunk.len();
+        }
+        assert_eq!(got, 20 * 100 * 1024);
+    }
+
+    #[test]
+    fn fewer_files_at_once_stay_only_when_the_speed_holds() {
+        let s = Duration::from_secs;
+        // A fast link: decided after the measuring window, nothing changes.
+        let mut link = SlowLink::new(32);
+        let mut steps = Vec::new();
+        for t in 0..30 {
+            steps.push(link.tick(s(t), t * 20_000_000));
+        }
+        assert!(steps.iter().all(|step| *step == LinkStep::Keep));
+        // A slow line (1 MB/s whatever the number of files): lowered, and kept lowered.
+        let mut link = SlowLink::new(32);
+        let steps: Vec<LinkStep> = (0..30).map(|t| link.tick(s(t), t * 1_000_000)).filter(|s| *s != LinkStep::Keep).collect();
+        assert_eq!(steps, [LinkStep::Lower(26)]);
+        // A far-away link (slow because of round trips): lowering halves the speed, so the files come back.
+        let mut link = SlowLink::new(32);
+        let (mut bytes, mut rate, mut steps) = (0u64, 1_000_000u64, Vec::new());
+        for t in 0..30 {
+            let step = link.tick(s(t), bytes);
+            if step == LinkStep::Lower(26) {
+                rate = 400_000;
+            }
+            if step == LinkStep::Restore(26) {
+                rate = 1_000_000;
+            }
+            if step != LinkStep::Keep {
+                steps.push(step);
+            }
+            bytes += rate;
+        }
+        assert_eq!(steps, [LinkStep::Lower(26), LinkStep::Restore(26)]);
+        // Few files at once already: nothing to lower.
+        let mut link = SlowLink::new(4);
+        assert!((0..30).all(|t| link.tick(s(t), t * 100_000) == LinkStep::Keep));
     }
 
     #[test]

@@ -2,6 +2,8 @@
 # Java 21 against 1.8.9's libraries and Flint's relocated Gson.
 include control/model/**
 include control/store/**
+# The menus' sounds: what plays when, and the files and sound events 1.8.9 ships (its own sounds.json).
+include control/sound/**
 include control/hud/*.java
 include control/feature/**
 include module/account/LauncherLinkMediaTest.java

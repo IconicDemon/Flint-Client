@@ -743,6 +743,28 @@
   margin: 3px 0;
 }
 
+/* The name and author lines beside the icon take the room the real ones do. */
+.is-skeleton .result-text {
+  flex: 1;
+  gap: 2px;
+}
+
+.sk-meta {
+  height: 9px;
+  margin-top: 4px;
+}
+
+.result-list .sk-meta {
+  display: none;
+}
+
+.sk-btn {
+  width: 84px;
+  height: 30px;
+  margin-top: 4px;
+  border-radius: var(--r-sm);
+}
+
 @keyframes shimmer {
   to {
     background-position: -200% 0;

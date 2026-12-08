@@ -355,6 +355,10 @@ final class PageControls {
 			float k = Math.clamp((mx - trackLeft()) / Math.max(1, w - box() - r(22)), 0, 1);
 			int raw = Math.round(min + k * (max - min));
 			int snapped = Math.clamp(min + Math.round((raw - min) / (float) step) * step, min, max);
+			if (snapped != shownValue()) {
+				// A step along the track ticks (at most every 70 ms: MenuSounds); a click on the track is one step too.
+				com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.TICK);
+			}
 			if (onRelease) {
 				pending = snapped;
 			} else {

@@ -201,6 +201,9 @@ final class ListPicker extends Node {
 				}
 			}
 		}
+		if (!visible()) {
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
+		}
 		setVisible(true);
 		invalidate();
 		KitScreen screen = screen();

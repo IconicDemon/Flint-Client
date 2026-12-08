@@ -297,25 +297,44 @@ public final class Mc263Emotes {
 
 	// ---------- other players' emotes (phase 2: the relay isn't there yet) ----------
 
-	/** Another player's emote: loading or playing since {@code startedAt} (System.nanoTime). */
+	/**
+	 * Another player's emote: loading or playing since {@code startedAt} (System.nanoTime); once stopped ({@code stoppedAt} not
+	 * 0) it fades out over {@link EmotePose#BLEND_SECONDS} from where it was, as yours does, instead of snapping to standing.
+	 */
 	private static final class Remote {
 		final Loaded<Texture> loaded;
 		final long startedAt;
 		/** Its playable clip, found once it has loaded (null: not yet). */
 		CosmeticAnimation.@Nullable Clip clip;
+		long stoppedAt;
+		double stoppedSeconds;
+		float stoppedWeight;
 
 		Remote(Loaded<Texture> loaded, long startedAt) {
 			this.loaded = loaded;
 			this.startedAt = startedAt;
 		}
+
+		void stop(long now) {
+			CosmeticAnimation.Clip c = clip;
+			stoppedSeconds = (now - startedAt) / 1e9;
+			stoppedWeight = c == null ? 0 : EmotePose.weight(c, stoppedSeconds);
+			stoppedAt = now;
+		}
 	}
+
+	/**
+	 * A safety cap, not a rule of emotes: should the relay's "stopped" never arrive (a dropped message, a player who left), an
+	 * announced emote still ends (fading out) after this long. Yours loop until you move.
+	 */
+	private static final double REMOTE_MAX_SECONDS = 30;
 
 	private static final java.util.Map<java.util.UUID, Remote> REMOTE = new java.util.HashMap<>();
 
 	/**
 	 * Phase 2's entry point: another player near you started {@code emote} (a Store emote item, {@code asset.model} with its
 	 * animation, as the relay would hand it over), {@code agoMillis} ago. It plays on them as yours plays on you, until it ends,
-	 * {@link #remoteStop} or 30 s. Game thread. What the relay needs: the Friends live hub carrying "player P started emote E
+	 * {@link #remoteStop} or {@link #REMOTE_MAX_SECONDS} (fading out as yours does). Game thread. What the relay needs: the Friends live hub carrying "player P started emote E
 	 * at T" (and "stopped") to Flint players in the same server, and the emote's item (its {@code asset.model}) from the Store's
 	 * public lookup; the game calls this and {@link #remoteStop}, and announces your own through {@link #RELAY}.
 	 */
@@ -329,7 +348,16 @@ public final class Mc263Emotes {
 	}
 
 	public static void remoteStop(java.util.UUID player) {
-		REMOTE.remove(player);
+		Remote r = REMOTE.get(player);
+		if (r == null) {
+			return;
+		}
+		if (r.clip == null) {
+			// Never drawn yet: nothing to fade.
+			REMOTE.remove(player);
+		} else if (r.stoppedAt == 0) {
+			r.stop(System.nanoTime());
+		}
 	}
 
 	/** Another player's emote clip now (null: none), for {@link Mc263Cosmetics#extract}; {@code seconds[0]}: how far into it. */
@@ -352,12 +380,28 @@ public final class Mc263Emotes {
 				return null;
 			}
 		}
-		double t = (System.nanoTime() - r.startedAt) / 1e9;
-		if (c.done(t) || t > 30) {
+		long now = System.nanoTime();
+		if (r.stoppedAt == 0) {
+			double t = (now - r.startedAt) / 1e9;
+			if (c.done(t)) {
+				// A one-shot's own end: it has already blended out.
+				REMOTE.remove(player);
+				return null;
+			}
+			if (t <= REMOTE_MAX_SECONDS) {
+				seconds[0] = t;
+				seconds[1] = EmotePose.weight(c, t);
+				return c;
+			}
+			r.stop(now);
+		}
+		float f = 1 - (now - r.stoppedAt) / (float) FADE_NANOS;
+		if (f <= 0) {
 			REMOTE.remove(player);
 			return null;
 		}
-		seconds[0] = t;
+		seconds[0] = r.stoppedSeconds;
+		seconds[1] = Math.min(r.stoppedWeight, f * r.stoppedWeight);
 		return c;
 	}
 

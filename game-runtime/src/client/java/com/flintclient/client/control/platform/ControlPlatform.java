@@ -29,13 +29,11 @@ public interface ControlPlatform {
 	String hudEditorKeyName();
 
 	/**
-	 * Plays the open sound at {@code volume} (0 to 1); Minecraft also applies its master and UI volumes.
-	 * Screens use {@code ControlCenter.playOpenSound}, which turns the sounds off if this fails.
+	 * Plays one of Flint's interface sounds ({@code event}: a sound event of Flint's sounds.json, as "ui.open") at
+	 * {@code volume} (0 to 1) as an interface sound, so Minecraft's master and interface volumes apply on top.
+	 * The menu uses {@code sound.MenuSounds}, through {@code ControlCenter.playMenuSound}, which turns the sounds off if this fails.
 	 */
-	void playOpenSound(float volume);
-
-	/** Plays the close sound, as {@link #playOpenSound} does the open one ({@code ControlCenter.playCloseSound}). */
-	void playCloseSound(float volume);
+	void playUiSound(String event, float volume);
 
 	/** Whether the narrator is on and reads interface (system) messages. */
 	boolean narratorOn();

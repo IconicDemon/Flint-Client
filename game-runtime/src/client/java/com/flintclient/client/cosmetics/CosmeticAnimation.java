@@ -22,7 +22,8 @@ import org.jspecify.annotations.Nullable;
  * and per bone its rotation (degrees), position (pixels) and scale channels. A channel is one value, or keyframes with
  * {@code pre}/{@code post} values, {@code lerp_mode} {@code linear}, {@code catmullrom} or {@code step}, and Blockbench's
  * (GeckoLib's) {@code easing} names. Values are numbers or {@link Molang} expressions; one this subset can't read is left
- * at rest (0, or 1 for a scale). Clips are found by their short name: {@code animation.<id>.idle} is {@code idle}.
+ * at rest (0, or 1 for a scale). Clips are found by their short name: {@code animation.<id>.idle} is {@code idle}, also when
+ * {@code <id>} holds dots (see {@link #shortNames}).
  * {@link #sample} writes a clip's pose without allocating. Pure Java.
  */
 public record CosmeticAnimation(Map<String, Clip> clips) {
@@ -175,30 +176,90 @@ public record CosmeticAnimation(Map<String, Clip> clips) {
 		if (animations.size() > CosmeticLimits.MAX_ANIMATIONS) {
 			throw new Refused(animations.size() + " animations (at most " + CosmeticLimits.MAX_ANIMATIONS + ")");
 		}
-		Map<String, Clip> clips = new LinkedHashMap<>();
+		List<String> keys = new ArrayList<>();
 		for (Map.Entry<String, JsonElement> e : animations.entrySet()) {
-			if (!e.getValue().isJsonObject() || e.getKey().length() > 200) {
-				continue;
+			if (e.getValue().isJsonObject() && e.getKey().length() <= 200) {
+				keys.add(e.getKey());
 			}
-			Clip clip = clip(shortName(e.getKey()), e.getValue().getAsJsonObject(), maxSeconds);
+		}
+		List<String> names = shortNames(keys);
+		Map<String, Clip> clips = new LinkedHashMap<>();
+		for (int i = 0; i < keys.size(); i++) {
+			Clip clip = clip(names.get(i), animations.getAsJsonObject(keys.get(i)), maxSeconds);
 			clips.putIfAbsent(clip.name(), clip);
 		}
 		return new CosmeticAnimation(java.util.Collections.unmodifiableMap(clips));
 	}
 
-	/** {@code animation.<id>.idle} → {@code idle}; {@code animation.<id>.swim.null} → {@code swim.null}; others as they are. */
+	/** The clips a worn model plays by name (see {@link ModelPose}): its {@code <clip>} part is one of these. */
+	static final String[] WORN_CLIPS = {"idle", "walk", "fly", "swim"};
+
+	private static final String PREFIX = "animation.";
+
+	/**
+	 * Each key's clip name, in order. A Bedrock key is {@code animation.<id>.<clip>}, and {@code <id>} may itself hold dots
+	 * ({@code animation.flint.cape.v2.idle}), so the clip can't be cut at the first dot. A key ending in a worn clip's name
+	 * ({@link #WORN_CLIPS}) is that clip, and tells where the file's {@code <id>} ends; every other key with that same
+	 * {@code animation.<id>.} start keeps the rest ({@code animation.flint.cape.v2.swim.null} → {@code swim.null}). A key
+	 * no id is known for: {@link #shortName}.
+	 */
+	static List<String> shortNames(List<String> keys) {
+		List<String> prefixes = new ArrayList<>();
+		for (String key : keys) {
+			String s = key.toLowerCase(Locale.ROOT);
+			int last = s.lastIndexOf('.');
+			if (s.startsWith(PREFIX) && last > PREFIX.length() && worn(s.substring(last + 1))) {
+				String prefix = s.substring(0, last + 1);
+				if (!prefixes.contains(prefix)) {
+					prefixes.add(prefix);
+				}
+			}
+		}
+		List<String> out = new ArrayList<>(keys.size());
+		for (String key : keys) {
+			String s = key.toLowerCase(Locale.ROOT);
+			String best = null;
+			for (String prefix : prefixes) {
+				// The longest known id start that still leaves a clip name.
+				if (s.startsWith(prefix) && s.length() > prefix.length() && (best == null || prefix.length() > best.length())) {
+					best = prefix;
+				}
+			}
+			out.add(best != null ? s.substring(best.length()) : shortName(s));
+		}
+		return out;
+	}
+
+	/**
+	 * One key alone: {@code animation.<id>.idle} → {@code idle} (also when {@code <id>} holds dots: a worn clip's name as the
+	 * last part wins); {@code animation.<id>.swim.null} → {@code swim.null}; {@code animation.<name>} → {@code <name>};
+	 * others as they are.
+	 */
 	static String shortName(String full) {
 		String s = full.toLowerCase(Locale.ROOT);
-		if (s.startsWith("animation.")) {
-			int dot = s.indexOf('.', "animation.".length());
+		int last = s.lastIndexOf('.');
+		if (last >= 0 && last + 1 < s.length() && worn(s.substring(last + 1))) {
+			return s.substring(last + 1);
+		}
+		if (s.startsWith(PREFIX)) {
+			int dot = s.indexOf('.', PREFIX.length());
 			if (dot > 0 && dot + 1 < s.length()) {
 				return s.substring(dot + 1);
 			}
-			if (dot < 0 && s.length() > "animation.".length()) {
-				return s.substring("animation.".length());
+			if (dot < 0 && s.length() > PREFIX.length()) {
+				return s.substring(PREFIX.length());
 			}
 		}
 		return s;
+	}
+
+	private static boolean worn(String name) {
+		for (String w : WORN_CLIPS) {
+			if (w.equals(name)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static Clip clip(String name, JsonObject a, double maxSeconds) throws Refused {

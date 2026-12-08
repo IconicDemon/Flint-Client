@@ -56,6 +56,13 @@ public interface GraphicsBridge {
 		// Kept to the Right Shift window's panel while it asks (control/fx/PanelBlur); else Minecraft's own whole-screen blur.
 		com.flintclient.client.control.fx.PanelBlur.blur(mc, mc.getTimer().getGameTimeDeltaPartialTick(false));
 		mc.getMainRenderTarget().bindWrite(false);
+		if (!com.flintclient.client.ModConflicts.openGl()) {
+			// The blur's last pass writes its quad's depth over the whole screen. Under OpenGL that lies behind the GUI; under
+			// VulkanMod (Vulkan's depth range) it lies in front, so every depth-tested GUI draw after it (all text, every fill:
+			// 1.21.1's buffered render types) failed the test and the Right Shift window showed only its icons. The depth is
+			// cleared as Minecraft clears it before a screen (RenderSystem's clear, which VulkanMod runs as its own).
+			RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+		}
 	}
 
 	// ---------- shapes ----------

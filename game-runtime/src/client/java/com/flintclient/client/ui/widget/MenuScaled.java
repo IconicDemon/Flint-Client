@@ -32,7 +32,7 @@ public final class MenuScaled extends FlintButton {
 	/** Places the control at ({@code x}, {@code y}) in menu units, and this button over it in GUI units (rounded outwards). */
 	public void place(int x, int y, int w, int h) {
 		inner.setRectangle(w, h, x, y);
-		float toGui = MenuScale.pixels() / Frame.windowGuiScale();
+		float toGui = MenuScale.pixels() / Frame.windowGuiRatio();
 		int gx = (int) Math.floor(x * toGui);
 		int gy = (int) Math.floor(y * toGui);
 		int gr = (int) Math.ceil((x + w) * toGui);

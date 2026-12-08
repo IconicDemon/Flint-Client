@@ -48,6 +48,10 @@ public final class ThirdPartyMixinPlugin implements IMixinConfigPlugin {
 			// them on 11-27 (706dde04) was the PC's load: those QA games were focused on their hidden desktop.
 			return FabricLoader.getInstance().isModLoaded("dynamic_fps");
 		}
+		if (mixinClassName.contains(".BetterGuiScale")) {
+			// Better GUI Scale (1.21.11): Flint reads its exact fraction and has it draw Flint screens straight to the window.
+			return FabricLoader.getInstance().isModLoaded("betterguiscale");
+		}
 		if (mixinClassName.contains(".Essential")) {
 			FabricLoader loader = FabricLoader.getInstance();
 			return loader.isModLoaded("essential") || loader.isModLoaded("essential-container");

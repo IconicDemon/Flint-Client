@@ -21,7 +21,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * draws the food row inline in renderPlayerHealth (its "food" profiler section, blitting from icons.png), the hearts in
  * renderHearts and renderHeart.
  */
-@Mixin(Gui.class)
+// priority 1100: applied after a mod that overwrites Gui.render (VulkanMod 0.3 on 1.19.2), so these hooks land in its copy
+// instead of failing Mixin's merged-method check (an injector may target a merged method only above its priority).
+@Mixin(value = Gui.class, priority = 1100)
 abstract class HudFoodMixin {
 	@Shadow
 	private int screenWidth;

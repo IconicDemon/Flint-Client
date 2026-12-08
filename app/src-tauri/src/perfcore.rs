@@ -144,7 +144,10 @@ pub fn choose_policy_for_java(automatic: bool, _hardware: &HardwareInfo, java: O
 /// `default-user-jvm`). Compared with the JVM's defaults (a 200 ms pause goal), they ask G1 for
 /// short pauses (50 ms), keep a larger young generation for Minecraft's many short-lived objects
 /// and hold back headroom so collections don't fall behind, which is what causes long stalls.
-/// G1 itself is the default collector on Java 9+, and is selected explicitly for Java 8.
+/// G1 itself is the default collector on Java 9+, and is selected explicitly for Java 8. Since 1.0.6 two more, which
+/// every Java from 8 to 25 takes with G1: reference processing on all GC threads (shorter pauses with Minecraft's many
+/// weak and soft references), and a mod's `System.gc()` as a concurrent cycle instead of a full, stop-the-world one
+/// (a multi-hundred-millisecond freeze each time).
 fn gc_args() -> Vec<String> {
     [
         "-XX:+UnlockExperimentalVMOptions",
@@ -153,6 +156,8 @@ fn gc_args() -> Vec<String> {
         "-XX:G1ReservePercent=20",
         "-XX:MaxGCPauseMillis=50",
         "-XX:G1HeapRegionSize=32M",
+        "-XX:+ParallelRefProcEnabled",
+        "-XX:+ExplicitGCInvokesConcurrent",
     ]
     .map(str::to_owned)
     .to_vec()
@@ -984,13 +989,15 @@ mod tests {
         json!({ "javaVersion": { "component": component, "majorVersion": major }, "arguments": { "jvm": [], "game": [] } })
     }
 
-    const LEGACY: [&str; 6] = [
+    const LEGACY: [&str; 8] = [
         "-XX:+UnlockExperimentalVMOptions",
         "-XX:+UseG1GC",
         "-XX:G1NewSizePercent=20",
         "-XX:G1ReservePercent=20",
         "-XX:MaxGCPauseMillis=50",
         "-XX:G1HeapRegionSize=32M",
+        "-XX:+ParallelRefProcEnabled",
+        "-XX:+ExplicitGCInvokesConcurrent",
     ];
 
     #[test]

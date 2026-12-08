@@ -16,7 +16,8 @@ public final class GpuTimer {
 	private static final int[] QUERIES = new int[4];
 	private static final boolean[] PENDING = new boolean[4];
 	private static boolean made;
-	private static boolean failed;
+	// Off from the start when another mod draws instead of OpenGL (VulkanMod: ModConflicts): its GL calls would crash the game.
+	private static boolean failed = !com.flintclient.client.ModConflicts.openGl();
 	private static int next;
 	private static int active = -1;
 	private static long last = -1;

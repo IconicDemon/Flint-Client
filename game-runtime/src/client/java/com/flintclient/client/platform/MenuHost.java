@@ -69,25 +69,17 @@ public final class MenuHost {
 		return keys == null ? "Right Shift" : Mc263ControlPlatform.keyName(keys.controlCenter()).getString();
 	}
 
-	/** Whether the game plays the menu's open and close sounds (their settings show only then). */
+	/** Whether the game plays the menu's interface sounds (their settings show only then): every line does. */
 	public static boolean menuSounds() {
 		return true;
 	}
 
-	public static void playOpenSound(float volume) {
-		ControlCenter.playOpenSound(volume);
-	}
-
-	public static void playCloseSound(float volume) {
-		ControlCenter.playCloseSound(volume);
-	}
-
-	/** A daily reward claimed: a bright chime over a soft level-up, with an orb's sparkle. */
-	public static void playClaimSound() {
-		var sounds = Minecraft.getInstance().getSoundManager();
-		sounds.play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.AMETHYST_BLOCK_CHIME, 1.25F, 1.0F));
-		sounds.play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP, 1.5F, 0.35F));
-		sounds.play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP, 1.8F, 0.45F));
+	/**
+	 * Plays Flint's interface sound {@code event} (sounds.json, as "ui.open") at {@code volume} (0 to 1) as an interface
+	 * sound; only {@code control.sound.MenuSounds} calls it, having decided it plays.
+	 */
+	public static void playUiSound(String event, float volume) {
+		ControlCenter.playMenuSound(event, volume);
 	}
 
 	/** Minecraft blurs what is behind its menus (its menu blur option is up). */

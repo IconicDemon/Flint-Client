@@ -1,7 +1,7 @@
 //! One adapter per launcher. Each finds its launcher's data folders, proves there are real profiles, and lists them
-//! (name, Minecraft version, loader, last played, icon, game folder). Adapters only read: databases are copied to a
-//! temporary folder first and the copy is read. Each file's header cites where its format comes from; a launcher Flint
-//! can't read reliably is reported as unreadable rather than guessed.
+//! (name, Minecraft version, loader, last played, icon, game folder). Adapters only read: databases are copied into
+//! Flint's own data folder first and the copy is read (`DbCopy`). Each file's header cites where its format comes from;
+//! a launcher Flint can't read reliably is reported as unreadable rather than guessed.
 
 use super::{Env, LauncherId, Source};
 use serde_json::Value;
@@ -292,18 +292,66 @@ pub fn iso_seconds(text: &str) -> Option<u64> {
     (secs > 0).then_some(secs as u64)
 }
 
+/// The start of the name of each database copy's folder (`DbCopy`), which the sweep looks for.
+const COPY_PREFIX: &str = "flint-import-";
+
+/// The copies this run of Flint is reading right now, so a sweep never removes one in use (an import can list one
+/// launcher while another command lists the rest).
+static LIVE_COPIES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn live_copies() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    LIVE_COPIES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Removes the database copies an earlier import left in `temp` (`Env::temp`): a crash or a forced quit skips `DbCopy`'s
+/// own clean-up (release builds abort on a panic, so `Drop` doesn't run either). Called when Flint starts and before
+/// each import; a copy this run is still reading is kept. Only `DbCopy`'s own folders are touched.
+pub fn sweep_copies(temp: &Path) {
+    let Ok(entries) = std::fs::read_dir(temp) else { return };
+    // Held while removing, so a copy can't start in a folder being swept (`DbCopy::open` claims its folder first).
+    let live = live_copies();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !entry.file_name().to_string_lossy().starts_with(COPY_PREFIX) || live.contains(&path) {
+            continue;
+        }
+        // Never follows a link out of the folder: only a real folder of Flint's own is removed.
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => {
+                let _ = std::fs::remove_dir_all(&path);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Words that mark a sign-in table or column (Modrinth App's `minecraft_users` with its `access_token`, for example).
+/// No adapter may list such a table as readable, and no column named with one is ever read (`DbCopy::open`).
+pub const CREDENTIAL_WORDS: [&str; 10] = ["user", "account", "token", "auth", "credential", "session", "secret", "password", "cookie", "key"];
+
+/// Whether a table or column name looks like it holds sign-in data.
+fn credential_like(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    CREDENTIAL_WORDS.iter().any(|word| name.contains(word))
+}
+
 /// A private, read-only copy of another launcher's SQLite database: the database and its `-wal` and `-shm` files are
-/// copied into a fresh folder under `Env::temp` (opened with the sharing the launcher allows, so nothing is locked), and
-/// the copy is opened read-only. The original is never opened by SQLite. The folder is removed when this is dropped.
+/// copied into a fresh folder under `Env::temp` (Flint's own `<data>/cache/import-tmp`, never the system's temporary
+/// folder; opened with the sharing the launcher allows, so nothing is locked), and the copy is opened read-only. The
+/// original is never opened by SQLite. Only the tables the adapter names can be read, and never a column named like a
+/// sign-in (`CREDENTIAL_WORDS`): SQLite itself refuses any other read (its authorizer), so the launcher's sign-in
+/// tables can't be read through the copy even by mistake. The adapter removes the copy with `close` as soon as it has
+/// read its rows; dropping it removes it too, and `sweep_copies` removes one a crash left behind.
 pub struct DbCopy {
     conn: Option<rusqlite::Connection>,
     dir: PathBuf,
 }
 
 impl DbCopy {
-    /// Copies and opens `db`. A database that changes while it's copied (its launcher is writing) is copied again, a
-    /// few times; a database that never holds still is refused rather than read half-written.
-    pub fn open(db: &Path, temp: &Path) -> Result<DbCopy, String> {
+    /// Copies and opens `db`, readable only in the tables `readable` names (`sqlite_master`, the list of tables, can
+    /// always be read). A database that changes while it's copied (its launcher is writing) is copied again, a few
+    /// times; a database that never holds still is refused rather than read half-written.
+    pub fn open(db: &Path, temp: &Path, readable: &'static [&'static str]) -> Result<DbCopy, String> {
         let name = db.file_name().ok_or("No database file")?.to_owned();
         let companions = |suffix: &str| {
             let mut file = name.clone();
@@ -314,8 +362,10 @@ impl DbCopy {
         let stamp = || sources.iter().map(|p| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()))).collect::<Vec<_>>();
         for _ in 0..4 {
             let before = stamp();
-            let dir = temp.join(format!("flint-import-{}", crate::core::random_hex(6)));
-            // Removes its folder when dropped, whichever way this attempt ends.
+            let dir = temp.join(format!("{COPY_PREFIX}{}", crate::core::random_hex(6)));
+            // Claimed before it exists, so a sweep running beside this never takes it; removed (and released) when
+            // dropped, whichever way this attempt ends.
+            live_copies().push(dir.clone());
             let mut copy = DbCopy { conn: None, dir };
             std::fs::create_dir_all(&copy.dir).map_err(|_| "Flint couldn't prepare a temporary folder to read it.".to_string())?;
             for source in &sources {
@@ -333,7 +383,9 @@ impl DbCopy {
                 continue;
             }
             let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-            let conn = rusqlite::Connection::open_with_flags(copy.dir.join(&name), flags).map_err(|_| "Its database couldn't be opened.".to_string())?;
+            let mut conn = rusqlite::Connection::open_with_flags(copy.dir.join(&name), flags).map_err(|_| "Its database couldn't be opened.".to_string())?;
+            conn.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| reads_only(readable, context.action)))
+                .map_err(|_| "Its database couldn't be opened.".to_string())?;
             copy.conn = Some(conn);
             return Ok(copy);
         }
@@ -343,13 +395,44 @@ impl DbCopy {
     pub fn conn(&self) -> &rusqlite::Connection {
         self.conn.as_ref().expect("open while the copy exists")
     }
+
+    /// Closes the copy and removes it now, once its rows are read: the copy is never kept longer than the read.
+    pub fn close(mut self) {
+        self.remove();
+    }
+
+    fn remove(&mut self) {
+        // Closed before its folder goes (Windows won't remove an open file).
+        drop(self.conn.take());
+        let _ = std::fs::remove_dir_all(&self.dir);
+        live_copies().retain(|dir| dir != &self.dir);
+    }
 }
 
 impl Drop for DbCopy {
     fn drop(&mut self) {
-        // Closed before its folder goes (Windows won't remove an open file).
-        drop(self.conn.take());
-        let _ = std::fs::remove_dir_all(&self.dir);
+        self.remove();
+    }
+}
+
+/// What a database copy allows (SQLite's authorizer, asked for each statement as it's prepared): a plain SELECT, its
+/// functions, and reading the tables the adapter named (and the list of tables), never a column named like a sign-in.
+/// Anything else (another table, a write, PRAGMA, ATTACH) is refused, so the statement fails to prepare.
+fn reads_only(readable: &[&str], action: rusqlite::hooks::AuthAction<'_>) -> rusqlite::hooks::Authorization {
+    use rusqlite::hooks::{AuthAction, Authorization};
+    let allowed = match action {
+        AuthAction::Select | AuthAction::Function { .. } => true,
+        AuthAction::Read { table_name, column_name } => {
+            let table = table_name.to_ascii_lowercase();
+            let listed = table == "sqlite_master" || table == "sqlite_schema" || readable.iter().any(|t| t.eq_ignore_ascii_case(&table));
+            listed && !credential_like(&table) && !credential_like(column_name)
+        }
+        _ => false,
+    };
+    if allowed {
+        Authorization::Allow
+    } else {
+        Authorization::Deny
     }
 }
 
@@ -384,7 +467,7 @@ mod tests {
         let before = fingerprint();
         let temp = dir.0.join("temp");
         {
-            let copy = DbCopy::open(&db, &temp).unwrap();
+            let copy = DbCopy::open(&db, &temp, &["t"]).unwrap();
             let names: Vec<String> = copy.conn().prepare("SELECT name FROM t ORDER BY name").unwrap().query_map([], |r| r.get(0)).unwrap().flatten().collect();
             assert_eq!(names, ["first", "second"]);
             assert!(copy.conn().execute("INSERT INTO t VALUES ('x')", []).is_err(), "the copy is read-only");
@@ -395,7 +478,7 @@ mod tests {
         drop(writer);
         // Not a database at all.
         std::fs::write(launcher.join("broken.db"), b"not sqlite").unwrap();
-        let broken = DbCopy::open(&launcher.join("broken.db"), &temp).and_then(|c| c.conn().query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
+        let broken = DbCopy::open(&launcher.join("broken.db"), &temp, &[]).and_then(|c| c.conn().query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()));
         assert!(broken.is_err());
         assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
     }
@@ -420,7 +503,7 @@ mod tests {
             )
             .unwrap();
         drop(writer);
-        let copy = DbCopy::open(&db, &dir.0.join("temp")).unwrap();
+        let copy = DbCopy::open(&db, &dir.0.join("temp"), &["profiles", "search", "shapes"]).unwrap();
         let rows = |sql: &str| -> Vec<String> { copy.conn().prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().flatten().collect() };
         assert_eq!(rows("SELECT name FROM profiles ORDER BY name"), ["PvP", "Survival"]);
         assert_eq!(rows("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"), ["profiles", "search", "shapes"]);
@@ -428,5 +511,86 @@ mod tests {
             let error = copy.conn().prepare(&format!("SELECT * FROM {table}")).map(|_| ()).unwrap_err().to_string();
             assert!(error.contains("no such module"), "{table}: {error} (the app's SQLite should leave this extension out)");
         }
+    }
+
+    /// A launcher's sign-in tables (Modrinth App's `minecraft_users` with its `access_token`) can't be read through a
+    /// copy, by any statement: SQLite refuses the read as the statement is prepared. A sign-in column in a table the
+    /// adapter may read is refused too, and so is anything but a SELECT.
+    #[test]
+    fn sign_in_tables_and_columns_are_never_readable() {
+        let dir = TestDir::new();
+        let db = dir.0.join("app.db");
+        let writer = rusqlite::Connection::open(&db).unwrap();
+        writer
+            .execute_batch(
+                "CREATE TABLE instances (id TEXT, name TEXT, access_token TEXT);
+                 INSERT INTO instances VALUES ('a', 'Survival', 'secret-token');
+                 CREATE TABLE minecraft_users (uuid TEXT, username TEXT, access_token TEXT, refresh_token TEXT, active INTEGER);
+                 INSERT INTO minecraft_users VALUES ('u', 'Player', 'secret-token', 'secret-refresh', 1);
+                 CREATE VIEW everyone AS SELECT * FROM minecraft_users;",
+            )
+            .unwrap();
+        drop(writer);
+        let copy = DbCopy::open(&db, &dir.0.join("temp"), &["instances", "everyone"]).unwrap();
+        let conn = copy.conn();
+        let name: String = conn.query_row("SELECT name FROM instances", [], |r| r.get(0)).unwrap();
+        assert_eq!(name, "Survival", "the tables the adapter names read as before");
+        for sql in [
+            "SELECT access_token FROM minecraft_users",
+            "SELECT * FROM minecraft_users",
+            "SELECT count(uuid) FROM minecraft_users",
+            "SELECT name FROM instances WHERE id IN (SELECT uuid FROM minecraft_users)",
+            "SELECT * FROM everyone",
+            "SELECT access_token FROM instances",
+            "SELECT * FROM instances",
+            "PRAGMA table_info(minecraft_users)",
+            "ATTACH DATABASE ':memory:' AS other",
+            "DELETE FROM instances",
+        ] {
+            let error = conn.prepare(sql).map(|_| ()).expect_err(sql).to_string();
+            assert!(error.contains("prohibited") || error.contains("not authorized"), "{sql}: {error}");
+        }
+        copy.close();
+        assert_eq!(std::fs::read_dir(dir.0.join("temp")).unwrap().count(), 0, "closing removes the copy at once");
+    }
+
+    /// The tables each adapter reads are profile tables only: none is named like a sign-in table, and every statement
+    /// the adapters make is checked by `sign_in_tables_and_columns_are_never_readable`'s guard as it runs (their own
+    /// tests read real-shaped databases that have the sign-in tables beside them).
+    #[test]
+    fn adapters_read_no_sign_in_table() {
+        for (adapter, tables) in [("modrinth", modrinth::TABLES), ("lunar", lunar::TABLES)] {
+            for table in tables {
+                assert!(!credential_like(table), "{adapter} must not read {table}");
+            }
+        }
+        for name in ["minecraft_users", "minecraft_device_tokens", "modrinth_users", "access_token", "refresh_token", "accounts", "auth_session"] {
+            assert!(credential_like(name), "{name} is a sign-in name");
+        }
+    }
+
+    /// A copy a crash left behind is swept away; a copy being read right now, and anything that isn't a copy, stay.
+    #[test]
+    fn leftover_copies_are_swept_and_live_ones_kept() {
+        let dir = TestDir::new();
+        let temp = dir.0.join("import-tmp");
+        let db = dir.0.join("app.db");
+        rusqlite::Connection::open(&db).unwrap().execute_batch("CREATE TABLE profiles (name TEXT);").unwrap();
+        let leftover = temp.join(format!("{COPY_PREFIX}dead01"));
+        std::fs::create_dir_all(&leftover).unwrap();
+        std::fs::write(leftover.join("app.db"), b"an old copy").unwrap();
+        let other = temp.join("not-a-copy");
+        std::fs::create_dir_all(&other).unwrap();
+        let live = DbCopy::open(&db, &temp, &["profiles"]).unwrap();
+        sweep_copies(&temp);
+        assert!(!leftover.exists(), "the leftover is gone");
+        assert!(other.is_dir(), "only copies are swept");
+        assert!(live.dir.is_dir(), "a copy in use is kept");
+        assert_eq!(live.conn().query_row("SELECT count(*) FROM profiles", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        let live_dir = live.dir.clone();
+        live.close();
+        assert!(!live_dir.exists(), "closing removes the copy at once");
+        assert!(!live_copies().contains(&live_dir), "and releases it");
+        sweep_copies(&dir.0.join("missing"));
     }
 }

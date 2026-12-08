@@ -22,9 +22,9 @@ import { STORE_SLOTS, type StoreInventory, type StoreItem, type StoreOrder, type
  */
 export type StorePhase = "noAccount" | "testIdentity" | "loading" | "error" | "locked" | "signedOut" | "unreachable" | "offline" | "ready";
 
-export function storePhase({ account, view, loadError }: { account: { qa?: boolean } | null; view: StoreView | null; loadError: string | null }): StorePhase {
+export function storePhase({ account, view, loadError }: { account: { qa?: boolean; offline?: boolean } | null; view: StoreView | null; loadError: string | null }): StorePhase {
   if (!account) return "noAccount";
-  if (account.qa) return "testIdentity";
+  if (account.qa || account.offline) return "testIdentity";
   if (!view) return loadError ? "error" : "loading";
   if (!view.signedIn) return view.locked ? "locked" : "signedOut";
   if (view.stale) return view.inventory ? "offline" : "unreachable";

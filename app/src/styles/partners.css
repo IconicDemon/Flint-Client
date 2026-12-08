@@ -430,11 +430,12 @@
 
 .side-featured h2 {
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12.5px;
+  /* The label row keeps the height it had, so the Home column still fits the same cards. */
+  line-height: 13px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  letter-spacing: 0;
+  color: var(--text-2);
 }
 
 .p-feature-open {
@@ -651,10 +652,9 @@
 .p-drawer-section h3 {
   margin: 24px 0 10px;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--text-3);
 }
 

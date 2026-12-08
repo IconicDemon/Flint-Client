@@ -349,6 +349,18 @@
   margin-top: 7px;
 }
 
+/* Cards behind the front one show their picture only: their text would be cut off by the front card. Bringing a card
+   to the front brings its name back. */
+.pc-card:not(.is-focus) :is(.pc-info, .pc-top) {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.pc-card.is-focus :is(.pc-info, .pc-top) {
+  opacity: 1;
+  transition: opacity var(--t-panel) var(--ease-out);
+}
+
 .pc-nav {
   display: flex;
   align-items: center;

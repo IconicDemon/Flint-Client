@@ -30,6 +30,15 @@
   opacity: var(--disabled-opacity);
 }
 
+/* A primary action that can't be used yet reads as a quiet, neutral button: a half-faded accent turns muddy (brown on
+   Orange, dusty pink on Ice Cream) and looks broken rather than waiting. A loading button keeps its colour. */
+.btn-primary:disabled:not(.is-loading) {
+  opacity: 1;
+  background: var(--surface-3);
+  color: var(--text-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
 /* Loading keeps the button's size: the spinner takes the icon's slot, or sits over a hidden label. */
 .btn.is-loading {
   opacity: 0.85;
@@ -817,7 +826,7 @@
   box-shadow:
     inset 0 0 0 1px var(--line-strong),
     var(--shadow-3);
-  animation: pop-in-bottom var(--t-micro) var(--ease-out);
+  animation: pop-in-bottom var(--t-popover) var(--ease-out);
 }
 
 /* A popover opened from a dialog (its portal comes after the dialog's) sits above it. */
@@ -826,16 +835,23 @@
 }
 
 /* Each popover grows out of its trigger: data-side is the side of the trigger it opened on. */
+.popover {
+  transform-origin: top center;
+}
+
 .popover[data-side="top"] {
   animation-name: pop-in-top;
+  transform-origin: bottom center;
 }
 
 .popover[data-side="right"] {
   animation-name: pop-in-right;
+  transform-origin: left center;
 }
 
 .popover[data-side="left"] {
   animation-name: pop-in-left;
+  transform-origin: right center;
 }
 
 .popover.is-closing {
@@ -846,28 +862,28 @@
 @keyframes pop-in-bottom {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-6px) scale(0.97);
   }
 }
 
 @keyframes pop-in-top {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    transform: translateY(6px) scale(0.97);
   }
 }
 
 @keyframes pop-in-right {
   from {
     opacity: 0;
-    transform: translateX(-4px) scale(0.98);
+    transform: translateX(-6px) scale(0.97);
   }
 }
 
 @keyframes pop-in-left {
   from {
     opacity: 0;
-    transform: translateX(4px) scale(0.98);
+    transform: translateX(6px) scale(0.97);
   }
 }
 
@@ -949,10 +965,9 @@
 
 .menu-heading {
   padding: 8px 10px 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--text-3);
 }
 
@@ -1037,7 +1052,7 @@
 @keyframes modal-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(12px) scale(0.97);
   }
 }
 
@@ -1137,7 +1152,7 @@
   box-shadow:
     inset 0 0 0 1px var(--line-strong),
     var(--shadow-2);
-  animation: rise-in var(--t-slow) var(--ease);
+  animation: toast-in var(--t-toast) var(--ease-out);
 }
 
 .toast > svg {
@@ -1465,11 +1480,15 @@
   color: var(--fg);
 }
 
+/* Up to two lines, so a description reads in full instead of ending in "…"; cards in a row keep one height. */
 .pick-note {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-height: calc(2 * 1.4em);
   font-size: 11.5px;
+  line-height: 1.4;
   color: var(--text-3);
 }
 
@@ -1582,6 +1601,11 @@
   font-synthesis: none;
 }
 
+/* Monocraft's letters are a third wider: its sample line takes a smaller size so the whole phrase fits. */
+[data-font-preview="minecraft"] .font-line {
+  font-size: 11.5px;
+}
+
 /* Discord's own colour, only on a Discord button or mark (Connect Discord). */
 .btn.btn-discord {
   background: #5865f2;
@@ -1602,4 +1626,54 @@
 /* A quieter Discord action (an invite): the usual button with Discord's mark in its colour. */
 .btn.btn-discord-quiet > svg:first-child {
   color: #7983f5;
+}
+
+/* A toast slides up from the corner and settles, a touch smaller at first. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+
+/* ---------- Card entrances ----------
+   Result, profile and store cards rise in one after another as a page or a new set of results arrives: the first eight,
+   a short beat apart, so a long grid never waits. Zero specificity, and backwards fill only, so hover lifts still work. */
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(-n + 8)) {
+  animation: card-in var(--t-card) var(--ease-out) backwards;
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(2)) {
+  animation-delay: calc(var(--stagger) * 1);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(3)) {
+  animation-delay: calc(var(--stagger) * 2);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(4)) {
+  animation-delay: calc(var(--stagger) * 3);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(5)) {
+  animation-delay: calc(var(--stagger) * 4);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(6)) {
+  animation-delay: calc(var(--stagger) * 5);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(7)) {
+  animation-delay: calc(var(--stagger) * 6);
+}
+
+:where(.lib-grid, .lib-list, .pg, .store-grid) > :where(:nth-child(8)) {
+  animation-delay: calc(var(--stagger) * 7);
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
 }

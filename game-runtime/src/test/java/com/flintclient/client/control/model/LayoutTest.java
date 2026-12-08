@@ -15,7 +15,9 @@ class LayoutTest {
 	@Test
 	void aNewLayoutHasEveryModuleOffInRegistryOrder() {
 		Layout layout = new Layout("default", "Default");
-		assertEquals(0, layout.enabledCount());
+		// Winter Music is the one module on from the start (it plays only during the winter event).
+		assertEquals(1, layout.enabledCount());
+		assertTrue(layout.module("winter_music").enabled());
 		assertEquals(ModuleRegistry.size(), layout.modules().size());
 		for (int i = 0; i < ModuleRegistry.size(); i++) {
 			assertSame(ModuleRegistry.all().get(i), layout.modules().get(i).descriptor());
@@ -91,7 +93,7 @@ class LayoutTest {
 		Layout renamed = layout.copyAs("b", "B");
 		assertEquals("b", renamed.id());
 		assertEquals("B", renamed.name());
-		assertEquals(1, renamed.enabledCount());
+		assertEquals(2, renamed.enabledCount(), "FPS and Winter Music (on from the start)");
 	}
 
 	@Test

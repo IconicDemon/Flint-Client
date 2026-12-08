@@ -34,6 +34,8 @@ function context() {
   if (gl || failed) return gl;
   try {
     const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+    // No per-shader error read-back (it waits on each compile; see lib/trueColor.ts).
+    renderer.debug.checkShaderErrors = false;
     // The same colour rules as the 3D preview (lib/trueColor.ts): textures exactly as painted.
     renderer.outputColorSpace = "srgb-linear" as typeof renderer.outputColorSpace;
     renderer.setClearColor(0x000000, 0);

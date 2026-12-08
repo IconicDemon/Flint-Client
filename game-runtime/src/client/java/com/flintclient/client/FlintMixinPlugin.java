@@ -49,6 +49,10 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 		if (!FlintFeatures.RECAP && FlintFeatures.recapMixin(mixinClassName)) {
 			return false;
 		}
+		// Another mod replaces what this hook works on (VulkanMod's window, say): not merged, its feature reports that mod.
+		if (ModConflicts.skip(mixinClassName)) {
+			return false;
+		}
 		// Anti-tamper: on an unverified launch (enforcement on) none of Flint's hooks are merged into Minecraft, so a copy
 		// run from another launcher gets none of Flint's features — a clean stand-down with nothing left half-wired to throw.
 		// The verdict is computed once in FlintPreLaunch before any Minecraft class loads; here it is only read.

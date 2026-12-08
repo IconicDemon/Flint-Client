@@ -42,7 +42,7 @@ public final class ClarityGl189 {
 	 */
 	public static boolean apply(float amount, boolean aa, int colorTex, int w, int h) {
 
-		if (failed || amount <= 0 && !aa || colorTex <= 0 || w <= 0 || h <= 0) {
+		if (failed || !ShaderSupport189.usable() || amount <= 0 && !aa || colorTex <= 0 || w <= 0 || h <= 0) {
 			return false;
 		}
 		try {

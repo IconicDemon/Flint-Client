@@ -595,6 +595,9 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
           return args.part === "geometry" || args.part === "animation" ? prodText(prodBase, url) : prodDataUrl(prodBase, url);
         }
         await sleep(80);
+        // QA: `&emoteUrl=…` plays a real emote file (animation.json) on every mock emote.
+        const emoteUrl = params.get("emoteUrl");
+        if (emoteUrl && args.part === "animation" && found.kind === "emote") return (await fetch(emoteUrl)).text();
         return modelFile(found, String(args.part));
       }
       case "store_changes":
@@ -634,8 +637,13 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
       case "store_creator":
         await sleep(200);
         return creators.one(String(args.handle));
-      case "store_home":
-        return creators.home(!flags.has("nobanners"));
+      case "store_home": {
+        const home = creators.home(!flags.has("nobanners"));
+        // QA: `&featureEmotes` features the account's own emotes first, so an owned emote's Store page opens from Home.
+        const who = active();
+        if (params.has("featureEmotes") && who) home.featured = [...itemsOf(who).filter((o) => o.kind === "emote").map((o) => o.cosmeticId), ...home.featured];
+        return home;
+      }
       case "store_buy": {
         await sleep(500);
         const found = listedItem(args.cosmeticId);

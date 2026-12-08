@@ -29,6 +29,7 @@ import { FeaturedPartner } from "../partners/FeaturedPartner";
 import { RepairCard, useRepair } from "./RepairCard";
 import { ShowcaseCard } from "./ShowcaseCard";
 import { preloadWallpapers, Wallpaper } from "./Wallpaper";
+import { ChristmasCard, SeasonBackdrop, useSeason } from "../season/Season";
 
 const SkinStage = lazy(() => import("./SkinStage"));
 
@@ -47,15 +48,25 @@ export function Home({ navigate, active }: { navigate: Navigate; active: boolean
   // The Flint Store cape the account wears, else its Minecraft cape, else none (lib/capeSource.ts).
   const cape = useDisplayedCape(account?.uuid);
 
-  useEffect(() => preloadWallpapers(wallpapers.split("|").filter(Boolean)), [wallpapers]);
+  // While a season runs, the Village video is Home's only background: no wallpaper is shown or decoded ahead (the
+  // profile's own wallpaper is untouched and comes back when the season ends).
+  const seasonOn = useSeason().id !== "off";
+  useEffect(() => {
+    if (!seasonOn) preloadWallpapers(wallpapers.split("|").filter(Boolean));
+  }, [wallpapers, seasonOn]);
 
   return (
     <div className="home">
-      <Wallpaper
-        src={versionMeta(profile?.gameVersion ?? "").wallpaper}
-        parallax={active && settings.parallax && motionOk && effects === "full"}
-        crossfade={motionOk}
-      />
+      {seasonOn ? (
+        <SeasonBackdrop active={active} />
+      ) : (
+        <Wallpaper
+          src={versionMeta(profile?.gameVersion ?? "").wallpaper}
+          parallax={active && settings.parallax && motionOk && effects === "full"}
+          crossfade={motionOk}
+        />
+      )}
+      {seasonOn && <ChristmasCard />}
       <div className="home-layout">
         <LaunchPanel profile={profile} navigate={navigate} />
         <div className="home-stage">
@@ -258,7 +269,9 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
       return void run("launch", () => api.launch(profile.id));
     }
     if (repairing) return;
-    if (state.state === "error" && profile.installed) return void repair.start(profile.id);
+    // Install Rosetta (a version that runs under Rosetta 2 on a Mac without it) is Fix-it too, installed or not: it installs
+    // Rosetta behind macOS's password prompt, then starts the game.
+    if (state.state === "error" && (profile.installed || state.fix === "rosetta")) return void repair.start(profile.id, true);
     return void run("install", () => api.installProfile(profile.id, false));
   };
 
@@ -302,6 +315,10 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
     label = t("home.repair.title");
     icon = null;
     tone = "is-busy";
+  } else if (state.state === "error" && state.fix === "rosetta") {
+    label = t("home.play.installRosetta");
+    icon = "download";
+    tone = "is-error";
   } else if (state.state === "error") {
     label = profile.installed ? t("home.play.repair") : t("common.retry");
     icon = "refresh";
@@ -470,9 +487,10 @@ function NewsSection() {
             href={releasePage(note)}
             label={t("home.news.openFlint", { version: note.version })}
             art={<NewsArt cover={RELEASE_COVERS[note.version] ?? note.cover} />}
-            title={`Flint ${note.version} · ${note.title}`}
+            version={note.version}
             // A date without a time is that day where the player is, not midnight UTC (the day before in the Americas).
-            meta={`Flint · ${shortDate(`${note.date}T12:00:00`)}`}
+            date={shortDate(`${note.date}T12:00:00`)}
+            title={note.title}
             description={note.summary}
           />
         );
@@ -482,25 +500,32 @@ function NewsSection() {
 }
 
 /**
- * One news item: picture, title (two lines at most), source and date, and a line of its description. With a page to
- * open it is a button (pointer, hover and press feedback, keyboard focus, Enter or Space) that opens it in the browser.
+ * One news item: picture, then the version and its date on one line and the release's headline under it (it is the
+ * excerpt: short enough to read whole, where the longer summary never fit). The picture already says it is Flint, so
+ * the text doesn't repeat it; the summary is the tooltip. With a page to open it is a button (pointer, hover and press
+ * feedback, keyboard focus, Enter or Space) that opens it in the browser.
  */
-function NewsItem({ href, label, art, title, meta, description, flint = false }: { href: string | null; label: string; art: ReactNode; title: string; meta: string; description: string; flint?: boolean }) {
+function NewsItem({ href, label, art, version, date, title, description, flint = false }: { href: string | null; label: string; art: ReactNode; version: string; date: string; title: string; description: string; flint?: boolean }) {
   const kind = flint ? "is-flint" : "";
+  const tip = description ? `${title}
+
+${description}` : title;
   const body = (
     <>
       {art}
       <span className="news-text">
-        <strong>{title}</strong>
-        <span className="news-meta">{meta}</span>
-        {description && <span className="news-desc">{description}</span>}
+        <span className="news-head">
+          <strong>{version}</strong>
+          <span className="news-date">{date}</span>
+        </span>
+        <span className="news-title">{title}</span>
       </span>
       {href && <Icon name="external" size={13} className="news-go" />}
     </>
   );
-  if (!href) return <article className={`news-item ${kind}`}>{body}</article>;
+  if (!href) return <article className={`news-item ${kind}`} title={tip}>{body}</article>;
   return (
-    <button type="button" className={`news-item is-link ${kind}`} title={title} aria-label={label} onClick={() => void api.openExternal(href)}>
+    <button type="button" className={`news-item is-link ${kind}`} title={tip} aria-label={label} onClick={() => void api.openExternal(href)}>
       {body}
     </button>
   );

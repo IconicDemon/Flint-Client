@@ -1,7 +1,6 @@
 package com.flintclient.client.ui;
 
-import com.mojang.blaze3d.platform.Window;
-import net.minecraft.client.Minecraft;
+import com.flintclient.client.platform.Frame;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -35,8 +34,16 @@ public final class MenuScale {
 
 	/** Pixels per menu unit for the current window (fractional: tenth steps). */
 	public static float pixels() {
-		Window window = Minecraft.getInstance().getWindow();
-		return forWindow(window.getWidth(), window.getHeight());
+		return forWindow(Frame.drawWidth(), Frame.drawHeight(), Frame.windowGuiScale(), Frame.backingScale());
+	}
+
+	/**
+	 * {@link #forWindow(int, int)} on a framebuffer of {@code backing} pixels per point (a Retina Mac: 2): there at least
+	 * Minecraft's GUI scale {@code guiScale}, as far as the layout's least size fits ({@code UiScale.hiDpi}). Pure.
+	 */
+	static float forWindow(int width, int height, int guiScale, float backing) {
+		float fits = (float) Math.floor(Math.min(width / MIN_WIDTH, height / MIN_HEIGHT) * STEPS) / STEPS;
+		return com.flintclient.client.ui.kit.UiScale.hiDpi(forWindow(width, height), guiScale, backing, fits);
 	}
 
 	/**
@@ -53,15 +60,18 @@ public final class MenuScale {
 
 	/** Sets {@code screen}'s width and height to the window in menu units (from its {@code init()}). */
 	public static void adopt(Screen screen) {
-		Window window = Minecraft.getInstance().getWindow();
 		float px = pixels();
-		screen.width = Math.max(1, (int) (window.getWidth() / px));
-		screen.height = Math.max(1, (int) (window.getHeight() / px));
+		screen.width = Math.max(1, (int) (Frame.drawWidth() / px));
+		screen.height = Math.max(1, (int) (Frame.drawHeight() / px));
 	}
 
-	/** A position in GUI units (as Minecraft reports the mouse) in menu units. */
+	/**
+	 * A position in GUI units (as Minecraft reports the mouse) in menu units. A GUI unit is {@link Frame#windowGuiRatio()} window
+	 * pixels: at the GUI Scale module's half steps (1.5, 2.5, 3.5) that is the fraction, not the whole number the window reports
+	 * as its GUI scale (the step above it), so the pointer lands where the menu is drawn and clicks reach the control under it.
+	 */
 	public static double toMenu(double gui) {
-		return gui * Math.max(1, Minecraft.getInstance().getWindow().getGuiScale()) / pixels();
+		return gui * Frame.windowGuiRatio() / pixels();
 	}
 
 	public static MouseButtonEvent toMenu(MouseButtonEvent event) {

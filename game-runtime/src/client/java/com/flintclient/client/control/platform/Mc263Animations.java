@@ -101,6 +101,11 @@ public final class Mc263Animations {
 		ItemStack lastOff;
 		int swapTimer;
 		int lastSwapTick = -1;
+		/** Freezing's and Ladder's block checks, made once per player tick (see their {@code valid}). */
+		int frozenTick = Integer.MIN_VALUE;
+		boolean frozen;
+		int ladderTick = Integer.MIN_VALUE;
+		boolean onLadder;
 		boolean disableBodyRotation;
 		boolean rotateBodyToHead;
 		boolean falling;
@@ -290,8 +295,11 @@ public final class Mc263Animations {
 
 	/** Each part goes to the highest-priority animation that wants it. */
 	private static void animate(AbstractClientPlayer player, Data d, PlayerModel model, AvatarRenderState state, float delta, float swing, ModuleState s) {
-		int[] priorities = new int[PARTS];
-		Anim[] winners = new Anim[PARTS];
+		// Reused (render thread only, never nested): two arrays a player a frame add up on a full server.
+		int[] priorities = PRIORITIES;
+		Anim[] winners = WINNERS;
+		java.util.Arrays.fill(priorities, 0);
+		java.util.Arrays.fill(winners, null);
 		for (Anim anim : ANIMS) {
 			if (!anim.enabled(s) || !anim.valid(player, d, s, state)) {
 				continue;
@@ -1274,6 +1282,15 @@ public final class Mc263Animations {
 
 		@Override
 		boolean valid(AbstractClientPlayer player, Data d, ModuleState s, AvatarRenderState state) {
+			// Block lookups: once per player tick, not every frame (asked twice a frame, before and after the model is set up).
+			if (d.ladderTick != player.tickCount) {
+				d.ladderTick = player.tickCount;
+				d.onLadder = onLadder(player);
+			}
+			return d.onLadder;
+		}
+
+		private static boolean onLadder(AbstractClientPlayer player) {
 			if (!player.onClimbable() || player.onGround() || player.getLastClimbablePos().isEmpty()) {
 				return false;
 			}
@@ -1838,8 +1855,13 @@ public final class Mc263Animations {
 
 		@Override
 		boolean valid(AbstractClientPlayer player, Data d, ModuleState s, AvatarRenderState state) {
-			return player.canFreeze() && player.level().getBlockStatesIfLoaded(player.getBoundingBox().deflate(1.0E-6))
-				.anyMatch(block -> block.is(Blocks.POWDER_SNOW) || block.is(Blocks.POWDER_SNOW_CAULDRON));
+			// A stream over the blocks around the player: once per player tick, not every frame.
+			if (d.frozenTick != player.tickCount) {
+				d.frozenTick = player.tickCount;
+				d.frozen = player.canFreeze() && player.level().getBlockStatesIfLoaded(player.getBoundingBox().deflate(1.0E-6))
+					.anyMatch(block -> block.is(Blocks.POWDER_SNOW) || block.is(Blocks.POWDER_SNOW_CAULDRON));
+			}
+			return d.frozen;
 		}
 
 		@Override
@@ -1871,4 +1893,7 @@ public final class Mc263Animations {
 		new Sleep(), new MapHolding(), new Boat(), new Horse(), LADDER, new EatDrink(), new VanillaShield(), new Passenger(), new WholeBody(0),
 		new WholeBody(1), new Elytra(), new WholeBody(2), new Pet(), new Falling(), new Hug(), new Naruto(), new CustomBow(), new ActionRotationLock(),
 		new Burning(), new ClampCrossbow(), new Freezing()};
+	/** {@link #animate}'s per-part winners, reused. */
+	private static final int[] PRIORITIES = new int[PARTS];
+	private static final Anim[] WINNERS = new Anim[PARTS];
 }

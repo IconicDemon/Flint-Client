@@ -7,6 +7,8 @@
 // - "Check for updates" (Settings) is the manual check: it reports "You're up to date" or the error.
 // - Download shows real progress from the updater's byte events (no estimate).
 // - Installing replaces the app and restarts Flint, so it waits while Minecraft is running.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useSyncExternalStore } from "react";
@@ -23,7 +25,56 @@ export type UpdateState =
   | { phase: "downloading"; version: string; received: number; total: number | null }
   | { phase: "ready"; version: string }
   | { phase: "installing"; version: string }
-  | { phase: "error"; message: string; during: "check" | "download" | "install"; version: string | null };
+  | { phase: "error"; message: string; during: "check" | "download" | "install"; version: string | null; next?: RetryStep };
+
+/**
+ * What went wrong, as far as Retry is concerned (1.0.6). Retry no longer repeats the same failing download: it reads the
+ * failure and picks the next step ({@link retryStep}).
+ */
+export type FailureKind = "network" | "timeout" | "disk" | "inUse" | "signature" | "noBuild" | "other";
+
+/**
+ * What Retry does next: try the update again, fetch the version's full installer from Flint's release feed instead
+ * (checked against the feed's SHA-256 and, on Windows, its "Flint Client" signature; src-tauri/src/selfupdate.rs), or
+ * (when that failed too, or there is none for this computer) send the player to the website.
+ */
+export type RetryStep = "again" | "installer" | "website";
+
+/** Where "Download from the website" goes. */
+export const WEBSITE = "https://flintclient.com/";
+
+/** Sorts an updater, installer or download failure (tauri-plugin-updater's texts, Rust's io errors, Flint's own). */
+export function classifyFailure(error: unknown): FailureKind {
+  const text = String(error instanceof Error ? error.message : error ?? "");
+  if (/signature|signed for version|different key|integrity check|checksum|isn't signed by/i.test(text)) return "signature";
+  if (/no space|not enough space|disk (is )?full|ENOSPC|os error (28|39|112)\b/i.test(text)) return "disk";
+  if (/used by another process|os error (5|32|33)\b|access is denied|permission denied|EBUSY|EACCES|resource busy/i.test(text)) return "inUse";
+  if (/platform/i.test(text)) return "noBuild";
+  if (/timed? ?out|timeout/i.test(text)) return "timeout";
+  if (/decoding response body|status: \d+|network|connect|dns|resolve|offline|request/i.test(text)) return "network";
+  return "other";
+}
+
+/**
+ * The next step after a failure. `failures` is this update's failures so far, oldest first (the newest last).
+ * - A signature or verification failure never fixes itself (the published 1.0.5 bundle failed every time): the full installer.
+ * - The same failure twice in a row: the full installer.
+ * - A failed full installer, or none for this computer (macOS), or no build of the update for it: the website.
+ * - Otherwise (a dropped connection, a timeout, a full disk or a file in use the first time): the update again.
+ */
+export function retryStep(failures: readonly FailureKind[], installerFailed: boolean, installerPossible: boolean): RetryStep {
+  const last = failures[failures.length - 1];
+  if (installerFailed || last === "noBuild") return "website";
+  if (!last) return "again";
+  const twice = failures.length >= 2 && failures[failures.length - 2] === last;
+  if (last === "signature" || twice) return installerPossible ? "installer" : "website";
+  return "again";
+}
+
+/** Only Windows and Linux (an AppImage) have a full-installer fallback; the Rust side says when an install has none. */
+function installerPossible(): boolean {
+  return typeof navigator === "undefined" || !/Mac/i.test(navigator.platform || navigator.userAgent || "");
+}
 
 /** The first quiet check waits this long after start-up, so it never competes with the launcher loading. */
 export const FIRST_CHECK_DELAY_MS = 4_000;
@@ -35,6 +86,11 @@ export const CHECK_TIMEOUT_MS = 15_000;
 let state: UpdateState = { phase: "idle" };
 let pending: Update | null = null;
 let busy = false;
+/** This update's failures (cleared when another version is found) and whether its full installer failed too. */
+let failures: FailureKind[] = [];
+let installerFailed = false;
+/** The full installer was downloaded and checked: "Restart to update" runs it instead of the update bundle. */
+let installerReady = false;
 const listeners = new Set<() => void>();
 
 function set(next: UpdateState) {
@@ -62,6 +118,8 @@ export function useUpdates(): UpdateState {
 export function friendlyError(error: unknown, during: "check" | "download" | "install" = "check"): string {
   const text = String(error instanceof Error ? error.message : error ?? "");
   if (/signature|signed for version|different key/i.test(text)) return t("shell.update.errors.signature");
+  if (/no space|not enough space|disk (is )?full|ENOSPC|os error (28|39|112)\b/i.test(text)) return t("shell.update.errors.disk");
+  if (/used by another process|os error (32|33)\b|EBUSY|resource busy/i.test(text)) return t("shell.update.errors.inUse");
   if (/platform/i.test(text)) return t("shell.update.errors.noBuild");
   if (/timed? ?out|timeout/i.test(text)) return t("shell.update.errors.timeout");
   if (during === "download" && /decoding response body|status: \d+/i.test(text)) return t("shell.update.errors.downloadIncomplete");
@@ -86,6 +144,11 @@ export async function checkForUpdates(manual = false): Promise<boolean> {
   try {
     const update = await check({ timeout: CHECK_TIMEOUT_MS });
     if (update) {
+      if (update.version !== pending?.version) {
+        failures = [];
+        installerFailed = false;
+        installerReady = false;
+      }
       pending = update;
       set({ phase: "available", version: update.version, notes: update.body ?? "", date: update.date ?? null });
     } else {
@@ -128,7 +191,7 @@ export async function downloadUpdate(): Promise<void> {
     });
     set({ phase: "ready", version: update.version });
   } catch (error) {
-    set({ phase: "error", message: friendlyError(error, "download"), during: "download", version: update.version });
+    fail(error, "download", update.version);
   } finally {
     busy = false;
   }
@@ -144,10 +207,18 @@ export async function installAndRestart(gameRunning: boolean): Promise<void> {
   busy = true;
   set({ phase: "installing", version: update.version });
   try {
-    await update.install();
-    await relaunch();
+    if (installerReady) {
+      await invoke("update_fallback_install");
+    } else {
+      await update.install();
+      await relaunch();
+    }
   } catch (error) {
-    set({ phase: "error", message: friendlyError(error, "install"), during: "install", version: update.version });
+    if (installerReady) {
+      installerReady = false;
+      installerFailed = true;
+    }
+    fail(error, "install", update.version);
   } finally {
     busy = false;
   }
@@ -188,15 +259,58 @@ export function canInstallNow(current: UpdateState, gameRunning: boolean): boole
   return current.phase === "ready" && !gameRunning;
 }
 
-/** After a failed download or install: back to "available" so Retry starts again. */
+/** Records a failed download or install and shows it with the step Retry will take. */
+function fail(error: unknown, during: "download" | "install", version: string): void {
+  failures = [...failures, classifyFailure(error)].slice(-6);
+  const next = retryStep(failures, installerFailed, installerPossible());
+  let message = friendlyError(error, during);
+  if (next === "installer") message = `${message} ${t("shell.update.fallbackNext")}`;
+  if (next === "website") message = `${message} ${t("shell.update.errors.final")}`;
+  set({ phase: "error", message, during, version, next });
+}
+
+/**
+ * Downloads the version's full installer from Flint's release feed and checks it (selfupdate.rs); "ready" then runs it.
+ * Its progress is the download job's (kind "update", no profile).
+ */
+export async function downloadInstaller(): Promise<void> {
+  const update = pending;
+  if (!update || busy) return;
+  busy = true;
+  set({ phase: "downloading", version: update.version, received: 0, total: null });
+  let off: (() => void) | null = null;
+  try {
+    off = await listen<{ kind: string; profileId?: string | null; bytesDone: number; bytesTotal: number | null; state: string }>("job", (e) => {
+      const job = e.payload;
+      if (job.kind !== "update" || job.profileId || job.state !== "running") return;
+      set({ phase: "downloading", version: update.version, received: job.bytesDone ?? 0, total: job.bytesTotal ?? null });
+    }).catch(() => null);
+    await invoke("update_fallback_download", { version: update.version });
+    installerReady = true;
+    set({ phase: "ready", version: update.version });
+  } catch (error) {
+    installerFailed = true;
+    fail(error, "download", update.version);
+  } finally {
+    off?.();
+    busy = false;
+  }
+}
+
+/**
+ * Retry after a failed download or install: the step the failure called for ({@link retryStep}). "website" is not done
+ * here (the panel's button opens the site); it never loops on the same failing download.
+ */
 export function retryUpdate(): void {
   if (state.phase !== "error") return;
   if (state.during === "check" || !pending) {
     void checkForUpdates(true);
-  } else {
-    set({ phase: "available", version: pending.version, notes: pending.body ?? "", date: pending.date ?? null });
-    void downloadUpdate();
+    return;
   }
+  const next = state.next ?? "again";
+  if (next === "website") return;
+  set({ phase: "available", version: pending.version, notes: pending.body ?? "", date: pending.date ?? null });
+  void (next === "installer" ? downloadInstaller() : downloadUpdate());
 }
 
 /**

@@ -115,6 +115,49 @@ export function FolderButtons() {
   );
 }
 
+/**
+ * Windows: whether an older Flint, run as administrator, left its "Open at login" entry for every user of the computer
+ * (src-tauri/src/loginitem.rs). Flint never changes it on its own; the row below only shows while it is there.
+ */
+export function useMachineStartupEntry() {
+  const [present, setPresent] = useState(false);
+  useEffect(() => {
+    void api
+      .loginItemMachineEntry()
+      .then((entry) => setPresent(entry.present))
+      .catch(() => {});
+  }, []);
+  return [present, setPresent] as const;
+}
+
+/** Removes that entry: Windows asks for an administrator's permission once, only when the player clicks. */
+export function MachineStartupButton({ onRemoved }: { onRemoved: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const after = await api.loginItemMachineEntryRemove();
+      if (after.present) {
+        toast({ tone: "danger", title: t("settings.troubleshooting.machineStartup.failed") });
+      } else {
+        toast({ tone: "success", title: t("settings.troubleshooting.machineStartup.removed") });
+        onRemoved();
+      }
+    } catch (e) {
+      toast({ tone: "danger", title: t("settings.troubleshooting.machineStartup.failed"), body: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="sm" icon="trash" onClick={() => void remove()} loading={busy}>
+      {t("settings.troubleshooting.machineStartup.remove")}
+    </Button>
+  );
+}
+
 /** Whether any profile has backups, so the Backups row only shows when there is something to open. */
 export function useHasBackups() {
   const { overview } = useStorageOverview();

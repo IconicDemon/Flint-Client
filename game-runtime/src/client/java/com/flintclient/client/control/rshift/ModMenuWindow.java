@@ -105,6 +105,10 @@ final class ModMenuWindow extends Node implements Host {
 
 	/** Opens {@code where} ({@code index}: which settings tab). */
 	void show(Place where, int index) {
+		// Moving to another tab clicks (not the first page the window shows, nor the tab already shown).
+		if (shownAt != 0 && (where != place || (where == Place.PAGE && index != pageIndex))) {
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
+		}
 		closePickers();
 		if (page != null) {
 			remove(page);
@@ -169,6 +173,11 @@ final class ModMenuWindow extends Node implements Host {
 	void openMod(Catalog.Mod mod) {
 		show(Place.MODS, 0);
 		mods.open(mod);
+	}
+
+	@Override
+	public void openTheme() {
+		show(Place.THEME, 0);
 	}
 
 	@Override
@@ -320,13 +329,18 @@ final class ModMenuWindow extends Node implements Host {
 		float textX = blockX + d(22 + 16 + 12);
 		MenuStyle.text(c, date, textX, cy, MenuStyle.TEXT);
 		MenuStyle.text(c, time, textX + date.width(c) + d(12), cy, MenuStyle.TEXT);
-		if (screen.live()) {
-			// Over a live game the window is glass over the (evenly blurred, when the blur is on) game.
+		if (screen.live() || screen.glassy()) {
+			// Over a live game the window is glass over the (evenly blurred, when the blur is on) game; with Glass on, over the
+			// blurred title artwork too.
 			MenuStyle.glass(c, winX, winY, winW, winH, MenuStyle.radius(), MenuStyle.seeThrough());
-			outlineCovered(c);
+			if (screen.live()) {
+				outlineCovered(c);
+			}
 		} else {
 			MenuStyle.block(c, winX, winY, winW, winH, MenuStyle.radius(), 0, 0);
 		}
+		// A season: frost along the window's top edge.
+		com.flintclient.client.season.SeasonScene.frostEdge(c, c.px(winX + MenuStyle.radius()), c.px(winY), c.px(winX + winW - MenuStyle.radius()), Math.max(1, c.px(1.0F)));
 	}
 
 	// ---------- over a live game ----------
@@ -345,6 +359,8 @@ final class ModMenuWindow extends Node implements Host {
 		int x1 = c.px(winX + winW);
 		int y1 = c.px(winY + winH);
 		int g = com.flintclient.client.platform.Frame.windowGuiScale();
+		// Pixels per GUI unit as drawn (a fraction at a half-step GUI scale; the whole scale above it would misplace the outlines).
+		float r = com.flintclient.client.platform.Frame.windowGuiRatio();
 		int line = Math.max(1, g / 2);
 		// Only the part on the glass: outside it the mod itself shows.
 		c.pushClip(x0, y0, x1, y1);
@@ -353,10 +369,10 @@ final class ModMenuWindow extends Node implements Host {
 				if (!com.flintclient.client.control.hud.render.HudRenderer.lastRectAt(i, hudRect)) {
 					continue;
 				}
-				int rx = Math.round(hudRect[0] * g);
-				int ry = Math.round(hudRect[1] * g);
-				int rw = Math.round(hudRect[2] * g);
-				int rh = Math.round(hudRect[3] * g);
+				int rx = Math.round(hudRect[0] * r);
+				int ry = Math.round(hudRect[1] * r);
+				int rw = Math.round(hudRect[2] * r);
+				int rh = Math.round(hudRect[3] * r);
 				if (rw > 0 && rh > 0 && rx < x1 && rx + rw > x0 && ry < y1 && ry + rh > y0) {
 					c.ring(rx, ry, rw, rh, 2 * g, line, COVERED);
 				}
@@ -392,10 +408,11 @@ final class ModMenuWindow extends Node implements Host {
 		}
 		int g = com.flintclient.client.platform.Frame.windowGuiScale();
 		int pad = g;
-		int rx = Math.round(hudRect[0] * g) - pad;
-		int ry = Math.round(hudRect[1] * g) - pad;
-		int rw = Math.round(hudRect[2] * g) + 2 * pad;
-		int rh = Math.round(hudRect[3] * g) + 2 * pad;
+		float r = com.flintclient.client.platform.Frame.windowGuiRatio();
+		int rx = Math.round(hudRect[0] * r) - pad;
+		int ry = Math.round(hudRect[1] * r) - pad;
+		int rw = Math.round(hudRect[2] * r) + 2 * pad;
+		int rh = Math.round(hudRect[3] * r) + 2 * pad;
 		float k = Math.min(1, amount);
 		c.frame().nextLayer();
 		c.roundRect(rx, ry, rw, rh, 3 * g, com.flintclient.client.render.Palette.withAlpha(MenuStyle.ACCENT, 0.10F * k));

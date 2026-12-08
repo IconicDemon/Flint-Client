@@ -37,6 +37,23 @@ class PackFixerTest {
 		}, archiver);
 	}
 
+	/**
+	 * Scans {@code kind}, and once more after a moment if {@code file} is still there: a file just written can be held
+	 * briefly (an antivirus reading it, under load), and the fixer then leaves it for its next look, as its worker does.
+	 */
+	private static void scanTaking(PackFixer fixer, Kind kind, Path file) {
+		fixer.scan(kind, false, false);
+		for (int i = 0; i < 3 && Files.exists(file); i++) {
+			try {
+				Thread.sleep(250);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+			fixer.scan(kind, false, false);
+		}
+	}
+
 	private PackFixer fixer() {
 		return fixer((archive, zip, work) -> {
 			throw new PackFixer.Unreadable("no archiver in this test", "test");
@@ -162,7 +179,7 @@ class PackFixerTest {
 	@Test
 	void aWorldInAZipBecomesAWorldFolder() throws IOException {
 		put(Kind.WORLDS, "Parkour Map.zip", zip(entries("Parkour Map v2/level.dat", "lvl", "Parkour Map v2/region/r.0.0.mca", "r")));
-		fixer().scan(Kind.WORLDS, false, false);
+		scanTaking(fixer(), Kind.WORLDS, game.resolve("saves/Parkour Map.zip"));
 		assertEquals("lvl", Files.readString(game.resolve("saves/Parkour Map/level.dat")));
 		assertTrue(Files.isRegularFile(game.resolve("saves/Parkour Map/region/r.0.0.mca")));
 		assertTrue(Files.isRegularFile(game.resolve("flint/originals/saves/Parkour Map.zip")));
@@ -172,7 +189,7 @@ class PackFixerTest {
 	@Test
 	void entriesReachingOutsideTheirFolderAreLeftOut() throws IOException {
 		put(Kind.WORLDS, "Sneaky.zip", zip(entries("../../escaped.txt", "x", "/abs.txt", "y", "W/level.dat", "lvl", "W/C:evil", "z")));
-		fixer().scan(Kind.WORLDS, false, false);
+		scanTaking(fixer(), Kind.WORLDS, game.resolve("saves/Sneaky.zip"));
 		assertTrue(Files.isRegularFile(game.resolve("saves/Sneaky/level.dat")));
 		for (Path near : List.of(game, game.resolve("saves"), game.getParent(), game.resolve("flint/unpacking"))) {
 			assertFalse(Files.exists(near.resolve("escaped.txt")), near.toString());

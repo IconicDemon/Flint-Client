@@ -1,0 +1,536 @@
+/*
+ * Flint's seasonal look (features/season/Season.tsx). Every rule here is scoped to :root[data-season], which exists only
+ * while a season runs: with the season off nothing in this file matches, so the old look is exactly the old look.
+ * Orange stays the accent; winter adds frost, snow and (Dec 24-26) warm red and gold, calm and flat. No text shadow.
+ */
+
+:root[data-season] {
+  --frost-rgb: 214, 232, 255;
+  --flake: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h1v1H3zM1 1h1v1H1zM3 1h1v1H3zM5 1h1v1H5zM2 2h3v1H2zM0 3h3v1H0zM4 3h3v1H4zM2 4h3v1H2zM1 5h1v1H1zM3 5h1v1H3zM5 5h1v1H5zM3 6h1v1H3z'/%3E%3C/svg%3E");
+  --frost-line: rgba(var(--frost-rgb), 0.22);
+  --frost-soft: rgba(var(--frost-rgb), 0.08);
+  --season-warm: #e8b44a;
+  --season-red: #c4392f;
+  /* A pixel snow cap (16x6, drawn at 2x): a soft bumpy top, a cool shade on its last row. Tiled along card tops. */
+  --snow-cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23f2f6fc' d='M4 0h4v1H4zM2 1h8v1H2zM12 1h3v1h-3zM1 2h15v1H1zM0 3h16v2H0z'/%3E%3Cpath fill='%23c9d6e6' d='M0 5h16v1H0z'/%3E%3C/svg%3E");
+}
+
+/* ---------- Home: the Village video ---------- */
+
+.season-backdrop .season-poster,
+.season-backdrop .season-video {
+  object-position: 50% 50%;
+}
+
+.season-backdrop .season-video {
+  opacity: 0;
+  transition: opacity 700ms var(--ease, ease);
+}
+
+.season-backdrop .season-video.is-ready {
+  opacity: 1;
+}
+
+/* The still, when this machine can't play the video: a very slow drift on its own GPU layer, no layout. */
+.season-backdrop .season-poster.is-drift {
+  will-change: transform;
+  animation: season-drift 48s ease-in-out infinite alternate;
+}
+
+@keyframes season-drift {
+  from {
+    transform: scale(1.04) translate3d(-0.8%, 0, 0);
+  }
+  to {
+    transform: scale(1.08) translate3d(0.8%, -0.6%, 0);
+  }
+}
+
+/* A gentle extra scrim over the bright snow so Home's text stays readable. */
+.season-backdrop .season-shade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(var(--bg-rgb), 0.16);
+}
+
+/* Snow: tiled layers moved by the compositor only (transform), never painted again (Season.tsx Snowfall). */
+.season-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.season-snow-drift {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--tile) * -1);
+  right: 0;
+  will-change: transform;
+  animation: season-snow-drift linear infinite;
+}
+
+.season-snow-layer {
+  position: absolute;
+  top: calc(var(--tile) * -1);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background-repeat: repeat;
+  background-size: var(--tile) var(--tile);
+  image-rendering: pixelated;
+  will-change: transform;
+  animation: season-snow-fall linear infinite;
+}
+
+@keyframes season-snow-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, var(--tile), 0);
+  }
+}
+
+@keyframes season-snow-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--tile), 0, 0);
+  }
+}
+
+.season-snow.is-paused .season-snow-drift,
+.season-snow.is-paused .season-snow-layer {
+  animation-play-state: paused;
+}
+
+/* ---------- Frost and snow caps ---------- */
+
+/* Home's side cards and the rewards tile: a frosty edge and a pixel snow cap resting on top. */
+:root[data-season] :is(.side-news, .side-featured, .fd-chip, .wd-panel, .home-side > .side-friends) {
+  border-color: var(--frost-line);
+  box-shadow: inset 0 1px 0 var(--frost-soft);
+}
+
+:root[data-season] :is(.side-news, .side-featured, .fd-chip) {
+  position: relative;
+}
+
+:root[data-season] :is(.side-news, .side-featured, .fd-chip)::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: -7px;
+  left: 18px;
+  right: 18px;
+  height: 12px;
+  background: var(--snow-cap) repeat-x 0 0 / 32px 12px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+:root[data-season] .fd-chip::before {
+  left: 10px;
+  right: 10px;
+  top: -6px;
+  height: 10px;
+  background-size: 26px 10px;
+}
+
+/* The Play button wears a snow cap; the rail gets a frosty ring and the logo a little cap of its own. */
+:root[data-season] .play-btn {
+  position: relative;
+}
+
+:root[data-season] .play-btn::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 16px;
+  right: 16px;
+  height: 12px;
+  background: var(--snow-cap) repeat-x 0 0 / 32px 12px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+:root[data-season] .rail {
+  box-shadow:
+    inset 0 0 0 1px var(--frost-line),
+    0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-season] .rail-logo {
+  position: relative;
+}
+
+:root[data-season] .rail-logo::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 20px;
+  height: 8px;
+  transform: translateX(-50%);
+  background: var(--snow-cap) repeat-x 0 0 / 21px 8px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* Store and Wardrobe: frosty cards and a pixel snowflake after the page title. */
+:root[data-season] .wd-card {
+  border-color: var(--frost-line);
+}
+
+:root[data-season] .store-head-title h1::after {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-left: 10px;
+  vertical-align: 2px;
+  background: rgb(var(--frost-rgb));
+  -webkit-mask: var(--flake) center / contain no-repeat;
+  mask: var(--flake) center / contain no-repeat;
+}
+
+/* ---------- Top bar: the season chip ---------- */
+
+.season-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--frost-line);
+  border-radius: 999px;
+  background: rgba(var(--bg-rgb), 0.55);
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: none;
+}
+
+.season-chip .season-flake {
+  color: rgb(var(--frost-rgb));
+  flex: none;
+}
+
+.season-chip.is-christmas .season-flake {
+  color: var(--season-warm);
+}
+
+.season-chip.is-eve,
+.season-chip.is-day {
+  border-color: rgba(var(--accent-rgb), 0.55);
+}
+
+.season-chip.is-eve .season-flake,
+.season-chip.is-day .season-flake {
+  color: var(--accent);
+}
+
+.season-chip-text {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 860px) {
+  .season-chip-text {
+    display: none;
+  }
+  .season-chip {
+    padding: 0 8px;
+  }
+}
+
+/* ---------- Christmas (Dec 24-26) ---------- */
+
+:root[data-season="christmas"] {
+  --frost-line: rgba(232, 180, 74, 0.32);
+  --frost-soft: rgba(232, 180, 74, 0.1);
+}
+
+.season-lights {
+  position: absolute;
+  top: 0;
+  left: calc(var(--content-left, 0px) - 8px);
+  right: 0;
+  height: 16px;
+  display: flex;
+  gap: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.season-bulb {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 16px;
+}
+
+/* The wire: a shallow pixel droop between bulbs. */
+.season-bulb::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0 0 50% 50%;
+}
+
+/* The bulb: a 4x6 pixel lamp under a 4x2 cap. */
+.season-bulb::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 15px;
+  width: 4px;
+  height: 6px;
+  background: var(--bulb);
+  box-shadow:
+    0 -2px 0 0 #3a3632,
+    0 0 6px 0 color-mix(in srgb, var(--bulb) 45%, transparent);
+  animation: season-twinkle 4.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.9s);
+}
+
+.season-bulb.is-0 {
+  --bulb: #e0483c;
+  --i: 0;
+}
+.season-bulb.is-1 {
+  --bulb: #f2bd52;
+  --i: 2;
+}
+.season-bulb.is-2 {
+  --bulb: #4fae6a;
+  --i: 4;
+}
+.season-bulb.is-3 {
+  --bulb: #fff3dc;
+  --i: 1;
+}
+.season-bulb.is-4 {
+  --bulb: #f0913a;
+  --i: 3;
+}
+
+@keyframes season-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+:root[data-motion="reduced"] .season-bulb::after {
+  animation: none;
+}
+
+/* The daily rewards tile, gift-wrapped: a red ribbon down it and a gold pixel bow on top. */
+:root[data-season="christmas"] .fd-chip {
+  background-image: linear-gradient(to right, transparent calc(100% - 11px), rgba(196, 57, 47, 0.38) calc(100% - 11px), rgba(196, 57, 47, 0.38) calc(100% - 5px), transparent calc(100% - 5px));
+}
+
+:root[data-season="christmas"] .fd-chip::before {
+  left: auto;
+  right: -3px;
+  top: -9px;
+  width: 22px;
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23e8b44a' d='M0 0h2v1H0zM9 0h2v1H9zM0 1h4v1H0zM7 1h4v1H7zM1 2h9v2H1zM0 4h4v1H0zM7 4h4v1H7zM2 5h2v1H2zM7 5h2v1H7z'/%3E%3Cpath fill='%23c4392f' d='M4 2h3v2H4z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Christmas Day: the card on Home. */
+.season-card {
+  position: absolute;
+  z-index: 4;
+  /* Under the top bar, lined up with the season chip: clear of the character and its name at every window size. */
+  top: 76px;
+  left: calc(var(--content-left, 92px) + 8px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(440px, calc(100% - var(--content-left, 92px) - 32px));
+  padding: 14px 16px;
+  border: 1px solid rgba(232, 180, 74, 0.45);
+  border-radius: 14px;
+  background: rgba(var(--bg-rgb), 0.82);
+  color: var(--fg);
+  animation: fade-in 600ms var(--ease, ease) both;
+}
+
+.season-card-gift {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  image-rendering: pixelated;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' shape-rendering='crispEdges'%3E%3Cpath fill='%23c4392f' d='M1 3h7v6H1z'/%3E%3Cpath fill='%23a62e26' d='M1 3h7v1H1z'/%3E%3Cpath fill='%23e8b44a' d='M4 3h1v6H4zM1 5h7v1H1zM2 1h2v2H2zM5 1h2v2H5z'/%3E%3Cpath fill='%23f4d27e' d='M3 2h3v1H3z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.season-card-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.season-card-text strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.season-card-text span {
+  color: var(--fg-muted, rgba(255, 255, 255, 0.7));
+  font-size: 13px;
+}
+
+.season-card-close {
+  margin-left: auto;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg-muted, rgba(255, 255, 255, 0.7));
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.season-card-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fg);
+}
+
+/* ---------- New Year ---------- */
+
+.season-celebration {
+  position: fixed;
+  z-index: 900;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: season-celebrate 9s ease both;
+}
+
+.season-fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.season-celebration-text {
+  position: relative;
+  padding: 14px 26px;
+  border: 1px solid rgba(var(--accent-rgb), 0.55);
+  border-radius: 16px;
+  background: rgba(var(--bg-rgb), 0.78);
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3.2vw, 38px);
+  text-shadow: none;
+}
+
+@keyframes season-celebrate {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---------- Small extras (each runs once, then is gone) ---------- */
+
+.season-flurry {
+  position: fixed;
+  z-index: 880;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* A 12x16 pixel snowman with an orange nose, peeking up from the bottom right corner. */
+.season-friend {
+  position: fixed;
+  z-index: 880;
+  right: 28px;
+  bottom: 0;
+  width: 72px;
+  height: 96px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16' shape-rendering='crispEdges'%3E%3Cpath fill='%231b1a18' d='M3 0h6v1H3zM4 1h4v2H4zM2 3h8v1H2z'/%3E%3Cpath fill='%23f2f6fc' d='M4 4h4v1H4zM3 5h6v3H3zM4 8h4v1H4zM3 9h6v1H3zM2 10h8v4H2zM3 14h6v1H3z'/%3E%3Cpath fill='%23c9d6e6' d='M3 13h6v1H3zM4 15h4v1H4z'/%3E%3Cpath fill='%231b1a18' d='M4 6h1v1H4zM7 6h1v1H7zM6 10h1v1H6zM6 12h1v1H6z'/%3E%3Cpath fill='%23f0913a' d='M6 7h2v1H6z'/%3E%3Cpath fill='%23cd8b3e' d='M3 9h6v1H3zM8 10h1v2H8z'/%3E%3C/svg%3E")
+    center bottom / contain no-repeat;
+  animation: season-peek 6s ease-in-out both;
+}
+
+@keyframes season-peek {
+  0% {
+    transform: translateY(100%);
+  }
+  15%,
+  80% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  40% {
+    transform: translateY(0) rotate(4deg);
+  }
+  50% {
+    transform: translateY(0) rotate(0);
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+/* A sleigh and its reindeer crossing high over Home, as a dark pixel silhouette. */
+.season-sleigh {
+  position: fixed;
+  z-index: 5;
+  top: 86px;
+  left: 0;
+  width: 128px;
+  height: 32px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  opacity: 0.85;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23101014' d='M0 3h1v1H0zM1 4h3v2H1zM2 6h1v1H2zM4 6h1v1H4zM8 3h1v1H8zM9 4h3v2H9zM10 6h1v1h-1zM12 6h1v1h-1zM16 2h1v1h-1zM17 3h1v1h-1zM18 4h1v1h-1zM20 1h2v1h-2zM19 2h5v3h-5zM23 0h3v2h-3zM18 5h9v1h-9zM19 6h8v1h-8zM4 4h5v1H4zM12 4h7v1h-7z'/%3E%3Cpath fill='%23f0913a' d='M0 3h1v1H0z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  animation: season-sleigh 14s linear both;
+}
+
+@keyframes season-sleigh {
+  from {
+    transform: translate3d(calc(100vw + 20px), 30px, 0);
+  }
+  to {
+    transform: translate3d(-140px, -20px, 0);
+  }
+}

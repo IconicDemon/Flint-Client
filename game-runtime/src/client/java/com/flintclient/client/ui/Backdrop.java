@@ -87,6 +87,10 @@ public final class Backdrop {
 
 	/** The artwork under a veil of {@code colour} at {@code veil} (the wallpaper, when there is one, at {@code wallpaperVeil}). */
 	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
+		// While a season is on, its turning Village is the only background (the artwork and the wallpaper wait, untouched).
+		if (com.flintclient.client.season.SeasonScene.paintBackdrop(c, c.px(widthGui + 1), c.px(heightGui + 1), veil, colour)) {
+			return;
+		}
 		// This launch's wallpaper (MenuWallpaper) when there is one; the artwork otherwise.
 		if (MenuWallpaper.paint(c, c.px(widthGui + 1), c.px(heightGui + 1), wallpaperVeil, colour)) {
 			return;

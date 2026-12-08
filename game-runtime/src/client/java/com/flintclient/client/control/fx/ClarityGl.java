@@ -26,7 +26,8 @@ public final class ClarityGl {
 	private static final String VERTEX = com.flintclient.client.control.fx.ClarityShader.VERTEX;
 	private static final String FRAGMENT = com.flintclient.client.control.fx.ClarityShader.FRAGMENT;
 
-	private static boolean failed;
+	// Off from the start when another mod draws instead of OpenGL (VulkanMod: ModConflicts): its GL calls would crash the game.
+	private static boolean failed = !com.flintclient.client.ModConflicts.openGl();
 	private static boolean warnedIncomplete;
 	/** Whether this OpenGL has sampler objects (3.3 and newer: every line Minecraft 1.17+ runs on). */
 	// Asked on first use (render thread, OpenGL current), never in the static initialiser: that also runs on another backend

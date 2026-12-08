@@ -97,6 +97,7 @@ export function StoreApproveDialog({ open, onClose, uuid, name, host, disabled }
           <p className="store-code" aria-label={t("store.approve.codeAria", { code: confirming })}>
             {confirming}
           </p>
+          <OwnCodeOnly />
           <p className="muted modal-copy">{t("store.approve.confirmWarning", { host })}</p>
           {error && (
             <p className="install-warn" role="alert">
@@ -108,6 +109,7 @@ export function StoreApproveDialog({ open, onClose, uuid, name, host, disabled }
       ) : (
         <form id="store-approve-form" className="store-code-form" onSubmit={submit}>
           <p className="muted modal-copy">{disabled ? t("store.approve.offline") : t("store.approve.intro", { host, name })}</p>
+          {!disabled && <OwnCodeOnly />}
           <TextField
             ref={codeField}
             label={t("store.approve.codeLabel")}
@@ -123,5 +125,20 @@ export function StoreApproveDialog({ open, onClose, uuid, name, host, disabled }
         </form>
       )}
     </Modal>
+  );
+}
+
+/**
+ * The one rule that defeats a sent code: someone who starts a sign-in on their own browser and gets the player to approve its
+ * code is signed in as the player. The Store doesn't tell Flint which browser or when a code was made, so the rule is said
+ * plainly, in both steps.
+ */
+function OwnCodeOnly() {
+  const t = useT();
+  return (
+    <p className="install-warn" role="note">
+      <Icon name="alert" size={15} />
+      {t("store.approve.ownCodeOnly")}
+    </p>
   );
 }

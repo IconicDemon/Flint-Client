@@ -134,8 +134,6 @@ Fonts are generated from the launcher's fonts by `tools/make_fonts.py`; licences
   before chat (so F1 and the loading screen hide it the way they hide vanilla's), and vanilla's effect icons are
   left out when the Effects module asks.
 - `MouseHandlerMixin`: counts real left/right presses that reach gameplay (CPS).
-- `SoundBufferLibraryMixin`: hands Minecraft's sound engine the samples of Flint's two generated UI sounds
-  (`control/sound/ToneSynth`; no audio files ship).
 - `ClientPackSourceMixin`: when Fabric's resource loader is absent, Flint's own assets are added as a built-in
   resource pack (its metadata comes from code at the running game's pack format, so the jar carries no `pack.mcmeta` for Fabric to pick up); with Fabric API nothing changes.
 - `KeyMappingAccessor`: the bound key, for key names and physical key state.

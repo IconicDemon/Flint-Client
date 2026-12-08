@@ -33,6 +33,17 @@
   user-select: none;
 }
 
+/* A bare mark on a dark tile, the size and corners of the app icons beside it. */
+.imp-mark.has-logo.is-glyph {
+  padding: calc(var(--size) * 0.16);
+  background: #1c1c1c;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.imp-mark.has-logo.is-glyph img {
+  border-radius: 0;
+}
+
 .imp-mark.is-pair {
   font-size: calc(var(--size) * 0.32);
 }

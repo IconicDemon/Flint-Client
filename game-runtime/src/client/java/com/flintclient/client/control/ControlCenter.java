@@ -10,12 +10,9 @@ import com.flintclient.client.control.platform.ControlPlatform;
 import com.flintclient.client.control.platform.HookGuard;
 import com.flintclient.client.control.platform.Mc263ControlPlatform;
 import com.flintclient.client.control.platform.ReleaseLatch;
-import com.flintclient.client.control.platform.UiSounds;
 import com.flintclient.client.control.rshift.HudPageScreen;
 import com.flintclient.client.control.rshift.ModMenuScreen;
-import com.mojang.blaze3d.audio.SoundBuffer;
 import com.mojang.blaze3d.platform.InputConstants;
-import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -23,7 +20,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -121,15 +117,13 @@ public final class ControlCenter {
 				var window = Minecraft.getInstance().getWindow();
 				com.flintclient.client.render.FontPreload.prepareFaces(
 					com.flintclient.client.control.rshift.ModMenuScreen.menuFonts(window.getWidth(), window.getHeight()));
-				// Also made ahead on the warm-up thread: the open and close sounds' samples and the menu's icon font, which the first
-				// opening otherwise synthesised and read between the key and its first frame (QA, 26.3: a 29-50 ms frame).
+				// Also made ahead on the warm-up thread: the menu's icon font, which the first opening otherwise read between the key
+				// and its first frame (QA, 26.3: a 29-50 ms frame).
 				com.flintclient.client.platform.Services.warmUp(() -> {
 					try {
-						com.flintclient.client.control.sound.ToneSynth.openShared();
-						com.flintclient.client.control.sound.ToneSynth.closeShared();
 						com.flintclient.client.platform.GlyphRaster.preload();
 					} catch (RuntimeException | LinkageError e) {
-						FlintClient.LOGGER.debug("Flint: couldn't make the menu's sounds and icons ahead; the first opening does", e);
+						FlintClient.LOGGER.debug("Flint: couldn't make the menu's icons ahead; the first opening does", e);
 					}
 				});
 			} catch (RuntimeException | LinkageError e) {
@@ -373,46 +367,17 @@ public final class ControlCenter {
 	}
 
 	/**
-	 * Plays the open sound at the Control Center's sound volume (0 to 1; the caller checks the sound setting).
-	 * The one way to play it: a failure here turns the sounds off instead of reaching the screen.
+	 * Plays one of Flint's interface sounds ({@code event}, as "ui.open") at {@code volume} (0 to 1); the caller,
+	 * {@code sound.MenuSounds}, decides whether it sounds. A failure here turns the sounds off instead of reaching the screen.
 	 */
-	public static void playOpenSound(float volume) {
-		if (!SOUND.on() || !ControlState.settings().gameBool(com.flintclient.client.control.model.GameOptions.MENU_SOUND)) {
-			return;
-		}
-		try {
-			PLATFORM.playOpenSound(volume);
-		} catch (RuntimeException | LinkageError e) {
-			SOUND.fail(e);
-		}
-	}
-
-	/** Plays the close sound, as {@link #playOpenSound} does the open one. */
-	public static void playCloseSound(float volume) {
-		if (!SOUND.on() || !ControlState.settings().gameBool(com.flintclient.client.control.model.GameOptions.MENU_SOUND)) {
-			return;
-		}
-		try {
-			PLATFORM.playCloseSound(volume);
-		} catch (RuntimeException | LinkageError e) {
-			SOUND.fail(e);
-		}
-	}
-
-	/**
-	 * From {@code SoundBufferLibrary.getCompleteBuffer}, when the sound engine needs the data of a file in
-	 * Flint's namespace: the samples of a generated sound, or null to leave the file to Minecraft (any other
-	 * file, or the sounds have failed and are off).
-	 */
-	public static @Nullable CompletableFuture<SoundBuffer> soundBuffer(Identifier file) {
+	public static void playMenuSound(String event, float volume) {
 		if (!SOUND.on()) {
-			return null;
+			return;
 		}
 		try {
-			return UiSounds.buffer(file);
+			PLATFORM.playUiSound(event, volume);
 		} catch (RuntimeException | LinkageError e) {
 			SOUND.fail(e);
-			return null;
 		}
 	}
 

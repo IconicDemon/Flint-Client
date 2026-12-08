@@ -111,6 +111,9 @@ public abstract class GameGuiMixin extends GuiElement {
 	 */
 	@Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GameGui;hasCrosshair()Z"))
 	private boolean flint$crosshair(GameGui gui) {
+		// Sharp half-step GUI (SharpGui189): the crosshair inverts the colour behind it, so it is drawn straight onto the window
+		// (what the HUD drew so far shrunk there first) until the blend is set back after it (flint$qaCrosshairDrawn).
+		com.flintclient.legacy.mods.SharpGui189.windowBegin();
 		if (minecraft.screen != null && minecraft.screen.getClass().getName().startsWith("com.flintclient.")
 			&& !com.flintclient.legacy.pov.PovSession189.inHudPass()) {
 			return false;
@@ -135,9 +138,21 @@ public abstract class GameGuiMixin extends GuiElement {
 		return false;
 	}
 
+	/** Sharp half-step GUI (SharpGui189): the vignette darkens what is behind it, so it is drawn straight onto the window. */
+	@Inject(method = "renderVignette", at = @At("HEAD"))
+	private void flint$sharpVignetteBegin(float brightness, net.minecraft.client.render.Window window, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.windowBegin();
+	}
+
+	@Inject(method = "renderVignette", at = @At("RETURN"))
+	private void flint$sharpVignetteEnd(float brightness, net.minecraft.client.render.Window window, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.windowEnd();
+	}
+
 	/** QA (the QA mod's listener, QaCrosshair): right after Minecraft's crosshair is drawn (the blend set back after it), and at the end of the HUD. */
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/platform/GlStateManager;blendFuncSeparate(IIII)V", ordinal = 2))
 	private void flint$qaCrosshairDrawn(float tickDelta, CallbackInfo ci) {
+		com.flintclient.legacy.mods.SharpGui189.windowEnd();
 		com.flintclient.legacy.ui.QaCrosshair.Listener qa = com.flintclient.legacy.ui.QaCrosshair.listener;
 		if (qa != null) {
 			qa.afterDraw(false);

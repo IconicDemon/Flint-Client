@@ -11,9 +11,13 @@ include FlintLog.java
 include StartupTrace.java
 # Which features this release ships with (compile-time switches).
 include FlintFeatures.java
+# Other mods that take over a Flint feature (Fabric Loader only, no Minecraft).
+include ModConflicts.java
 include ClassWarmer.java
 # The saved settings and layouts every screen reads, and the quick state lookup over them.
 include control/ControlState.java
+# The menus' interface sounds: which plays when (MenuSounds), played through platform/MenuHost.
+include control/sound/**
 include control/feature/Mods.java
 # What a server's rules keep off (Mods.on asks it).
 include control/feature/ServerRules.java
@@ -31,6 +35,8 @@ include ui/Motion.java
 include ui/FlintFrame.java
 # This launch's menu wallpaper (the Flint app picks it).
 include ui/MenuWallpaper.java
+# The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
+include season/**
 # The Right Shift menu.
 include control/rshift/**
 # Screens and panels of mods only 26.x and 1.21.x have (their own engine's screens and packs).

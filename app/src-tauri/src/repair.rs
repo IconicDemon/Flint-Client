@@ -40,6 +40,73 @@ pub enum Clue {
     OutOfMemory,
     HeapTooBig,
     DamagedFiles,
+    /// Java itself couldn't be started (missing, damaged or not a Java at all): Mojang's Java for the version goes back in.
+    JavaBroken,
+    /// The game couldn't read a settings file: `options.txt` or a mod's file under `config/` (path relative to the profile).
+    BrokenConfig { file: String },
+    /// The graphics driver crashed or has no OpenGL Minecraft can use. Nothing in Flint fixes a driver: only explained.
+    GraphicsDriver,
+    /// A file the game needs is held by another program (often a Minecraft still running outside Flint).
+    FileInUse,
+    /// The version runs under Rosetta 2 on Apple silicon (Intel-only natives, 1.8.9's LWJGL 2) and this Mac doesn't have it.
+    RosettaMissing,
+}
+
+/// A settings file under the profile the game failed to read, from one log line: `config/<name>` (also written with `\\`),
+/// a plain relative path with a settings file's extension, never leaving `config/`.
+fn config_path(line: &str) -> Option<String> {
+    const EXT: [&str; 10] = ["json", "json5", "jsonc", "toml", "properties", "cfg", "conf", "yml", "yaml", "txt"];
+    let bytes = line.as_bytes();
+    let mut from = 0;
+    while let Some(at) = line[from..].find("config").map(|i| i + from) {
+        from = at + "config".len();
+        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' || bytes[at - 1] == b'-');
+        let sep = bytes.get(from).copied();
+        if !before_ok || !matches!(sep, Some(b'/' | b'\\')) {
+            continue;
+        }
+        let rest: String = line[from + 1..].chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '\\')).collect();
+        let rest = rest.replace('\\', "/");
+        let rest = rest.trim_end_matches('.');
+        let ext_ok = rest.rsplit_once('.').is_some_and(|(_, e)| EXT.contains(&e.to_ascii_lowercase().as_str()));
+        if ext_ok && !rest.is_empty() && !rest.starts_with('/') && !rest.split('/').any(|p| p.is_empty() || p == "..") && rest.len() <= 160 {
+            return Some(format!("config/{rest}"));
+        }
+    }
+    None
+}
+
+/// Settings files the logs say couldn't be read: `options.txt` (Minecraft's "Failed to load options"), and a mod's config
+/// file named on a parse error's line or the two lines after it.
+fn broken_configs(text: &str) -> Vec<String> {
+    const PARSE: [&str; 10] = [
+        "JsonSyntaxException",
+        "MalformedJsonException",
+        "JsonParseException",
+        "ParsingException",
+        "Failed to load config",
+        "Failed to read config",
+        "Failed to parse config",
+        "Could not load config",
+        "Error loading config",
+        "Error reading config",
+    ];
+    let mut found: Vec<String> = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let options = line.contains("Failed to load options") || (line.contains("options.txt") && (line.contains("Exception") || line.contains("Failed to")));
+        if options && !found.iter().any(|f| f == "options.txt") {
+            found.push("options.txt".into());
+        }
+        if PARSE.iter().any(|p| line.contains(p)) {
+            if let Some(file) = lines[i..lines.len().min(i + 3)].iter().find_map(|l| config_path(l)) {
+                if !found.contains(&file) {
+                    found.push(file);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// `Mod 'Name' (id)`, `mod 'Name' (id)` or a bare `id`: (name, id).
@@ -147,6 +214,11 @@ fn crash_mods(text: &str) -> Vec<String> {
 
 /// Every clue in the logs, in order, without repeats.
 pub fn read_clues(text: &str) -> Vec<Clue> {
+    // The game couldn't start at all without Rosetta 2: nothing else in these words (older logs, Java's "Bad CPU type") is
+    // this start's failure, and Java and its files are fine.
+    if crate::rosetta::is_missing_error(text) {
+        return vec![Clue::RosettaMissing];
+    }
     let mut clues: Vec<Clue> = Vec::new();
     let mut add = |c: Clue| {
         if !clues.contains(&c) {
@@ -185,6 +257,25 @@ pub fn read_clues(text: &str) -> Vec<Clue> {
     ];
     if DAMAGED.iter().any(|n| has(n)) {
         add(Clue::DamagedFiles);
+    }
+    // The launcher's own words when Java didn't start, and Java's when its own files are damaged.
+    const JAVA: [&str; 4] = ["Could not start Java", "Error: could not open `", "Error: could not find java.dll", "Error: missing `server' JVM"];
+    if JAVA.iter().any(|n| has(n)) {
+        add(Clue::JavaBroken);
+    }
+    for file in broken_configs(text) {
+        add(Clue::BrokenConfig { file });
+    }
+    // A native crash inside a graphics driver (Java's hs_err file or the console names the driver's DLL), or no usable OpenGL.
+    const DRIVERS: [&str; 14] = ["atio6axx", "atioglxx", "amdxc64", "nvoglv64", "nvoglv32", "ig9icd64", "ig9icd32", "ig7icd64", "ig75icd64", "ig8icd64", "igxelpicd64", "ig11icd", "libnvidia-glcore", "radeonsi_dri"];
+    const NO_GL: [&str; 6] = ["GLFW error 65542", "GLFW error 65543", "WGL: The driver does not appear to support OpenGL", "Pixel format not accelerated", "GLX: No GLXFBConfigs returned", "Couldn't set pixel format"];
+    let lower = text.to_ascii_lowercase();
+    if ((has("EXCEPTION_ACCESS_VIOLATION") || has("SIGSEGV")) && DRIVERS.iter().any(|d| lower.contains(d))) || NO_GL.iter().any(|n| has(n)) {
+        add(Clue::GraphicsDriver);
+    }
+    const IN_USE: [&str; 5] = ["being used by another process", "DirectoryLock$LockException", "session.lock: already locked", "OverlappingFileLockException", "The process cannot access the file"];
+    if IN_USE.iter().any(|n| has(n)) {
+        add(Clue::FileInUse);
     }
     for id in crash_mods(text) {
         add(Clue::CrashIn { mod_id: id });
@@ -262,7 +353,16 @@ pub enum Action {
     UseFlintJava { path: String },
     /// Re-check and put back the game's files (Minecraft, libraries, Java), hashing every one.
     CheckFiles,
+    /// A settings file the game couldn't read: kept as `<file>.flint-backup`, so the game writes a fresh one.
+    ResetConfig { file: String, reason: String },
+    /// Install Rosetta 2 (Apple's `softwareupdate`, behind macOS's own password prompt), which the version runs under.
+    InstallRosetta,
 }
+
+/// What Repair says about the graphics driver: nothing in Flint can fix one.
+pub const DRIVER_ADVICE: &str = "The graphics driver crashed or can't run Minecraft's OpenGL. Flint can't fix a driver: update it from NVIDIA, AMD or Intel's website (or Windows Update), restart the computer, then press Play again.";
+/// What Repair says when a file the game needs is held by another program.
+pub const IN_USE_ADVICE: &str = "A file the game needs is in use by another program, often a Minecraft window that is still open. Close other Minecraft windows (or restart the computer), then press Play again.";
 
 const BUILT_IN: [&str; 5] = ["minecraft", "java", "fabricloader", "fabric-loader", "mixinextras"];
 
@@ -501,9 +601,22 @@ pub fn plan(input: &Input) -> (Vec<Action>, Vec<String>) {
                 }
             }
             Clue::DamagedFiles => actions.push(Action::CheckFiles),
+            Clue::JavaBroken => match &input.custom_java {
+                Some(path) => actions.push(Action::UseFlintJava { path: path.clone() }),
+                None => actions.push(Action::CheckFiles),
+            },
+            Clue::BrokenConfig { file } => {
+                let reason = if file == "options.txt" { "Minecraft couldn't read its settings file".to_owned() } else { format!("the game couldn't read {file}") };
+                actions.push(Action::ResetConfig { file: file.clone(), reason });
+            }
+            Clue::GraphicsDriver if !unresolved.iter().any(|u| u == DRIVER_ADVICE) => unresolved.push(DRIVER_ADVICE.into()),
+            Clue::FileInUse if !unresolved.iter().any(|u| u == IN_USE_ADVICE) => unresolved.push(IN_USE_ADVICE.into()),
+            Clue::RosettaMissing => actions.push(Action::InstallRosetta),
             _ => {}
         }
     }
+    let mut seen_java = false;
+    actions.retain(|a| !matches!(a, Action::UseFlintJava { .. }) || !std::mem::replace(&mut seen_java, true));
     let mut seen_files = false;
     actions.retain(|a| !matches!(a, Action::CheckFiles) || !std::mem::replace(&mut seen_files, true));
     (actions, unresolved)
@@ -558,7 +671,31 @@ fn describe_left(action: &Action) -> String {
         Action::Memory { reason, .. } => format!("{reason}."),
         Action::UseFlintJava { .. } => "The custom Java in Settings can't run this version.".into(),
         Action::CheckFiles => "Some of the game's files may be damaged.".into(),
+        Action::ResetConfig { file, reason } => format!("{reason} ({file})."),
+        Action::InstallRosetta => "This version needs Rosetta 2, which isn't installed on this Mac.".into(),
     }
+}
+
+/// `options.txt` or a plain relative path under `config/` (no `..`, no backslash or drive, no empty part).
+fn settings_file(file: &str) -> bool {
+    let plain = !file.contains('\\') && !file.contains(':') && !file.split('/').any(|p| p.is_empty() || p == "..");
+    plain && (file == "options.txt" || file.starts_with("config/"))
+}
+
+/// Puts a settings file the game couldn't read aside as `<file>.flint-backup` (replacing an older backup), so the game
+/// writes a fresh one. Only `options.txt` and files under `config/` of this profile. Returns the backup's name, or None
+/// when the file isn't there (nothing to reset).
+pub fn reset_config(profile_dir: &std::path::Path, file: &str) -> CmdResult<Option<String>> {
+    if !settings_file(file) {
+        return Err(format!("{file} isn't a settings file of this profile"));
+    }
+    let path = profile_dir.join(file);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let backup = format!("{file}.flint-backup");
+    std::fs::rename(&path, profile_dir.join(&backup)).map_err(|e| format!("{file} couldn't be put aside: {e}"))?;
+    Ok(Some(backup))
 }
 
 #[tauri::command]
@@ -637,6 +774,15 @@ async fn repair(app: &AppHandle, id: &str) -> CmdResult<Value> {
                 }
             }
             Action::CheckFiles => check_files = true,
+            Action::ResetConfig { file, reason } => match reset_config(&state.paths.profile_dir(id), file) {
+                Ok(Some(backup)) => fixed.push(Fix { kind: "reset", name: file.clone(), from: None, to: None, reason: Some(reason.clone()), undo: Some(json!({ "kind": "restoreFile", "file": file, "backup": backup })) }),
+                Ok(None) => {}
+                Err(e) => remaining.push(e),
+            },
+            Action::InstallRosetta => match crate::rosetta::install().await {
+                Ok(()) => fixed.push(Fix { kind: "rosetta", name: "Rosetta 2".into(), from: None, to: None, reason: Some(format!("Minecraft {} runs through it on Apple silicon", profile.game_version)), undo: None }),
+                Err(e) => remaining.push(e),
+            },
         }
     }
     if !updates.is_empty() {
@@ -773,6 +919,15 @@ pub async fn profile_repair_undo(app: AppHandle, state: State<'_, AppState>, id:
             crate::content::content_rollback(state, id, "mod".into(), project.to_owned(), None).await
         }
         Some("memory") => update_profile(&state, &id, |p| p.memory_mb = undo["memoryMb"].as_u64()).await.map(|_| ()),
+        Some("restoreFile") => {
+            let file = undo["file"].as_str().ok_or("Nothing to undo")?;
+            let backup = undo["backup"].as_str().ok_or("Nothing to undo")?;
+            if backup != format!("{file}.flint-backup") || !settings_file(file) {
+                return Err("Nothing to undo".into());
+            }
+            let dir = state.paths.profile_dir(&id);
+            std::fs::rename(dir.join(backup), dir.join(file)).map_err(|e| format!("{file} couldn't be put back: {e}"))
+        }
         Some("javaPath") => {
             let path = undo["path"].as_str().ok_or("Nothing to undo")?;
             let _guard = state.file_lock.lock().await;
@@ -1041,5 +1196,72 @@ Suspected Mods:
         assert!(matches!(&actions[0], Action::SetLoader { to, .. } if to == "0.19.5"));
         assert!(actions.iter().any(|a| matches!(a, Action::Update { file, reason, .. } if file == "oldmod.jar" && reason == "made for Minecraft 1.20 or 1.20.1")), "{actions:?}");
         assert!(actions.iter().any(|a| matches!(a, Action::Install { id, needed_by } if id == "fabric-api" && needed_by == "AppleSkin")), "{actions:?}");
+    }
+
+    #[test]
+    fn broken_settings_files_are_found_and_reset() {
+        let log = "[12:00:01] [Render thread/ERROR]: Failed to load options\njava.lang.NumberFormatException: For input string: \"x\"\n\
+[12:00:02] [main/ERROR]: Failed to load config file\ncom.google.gson.JsonSyntaxException: Unterminated object at line 3 path $.a\n\tat C:\\Users\\p\\profiles\\a\\config\\sodium-options.json\n\
+[12:00:03] [main/WARN]: Error loading config for ../evil: config/../../evil.json";
+        let clues = read_clues(log);
+        assert!(clues.contains(&Clue::BrokenConfig { file: "options.txt".into() }), "{clues:?}");
+        assert!(clues.contains(&Clue::BrokenConfig { file: "config/sodium-options.json".into() }), "{clues:?}");
+        assert!(!clues.iter().any(|c| matches!(c, Clue::BrokenConfig { file } if file.contains(".."))), "{clues:?}");
+        assert_eq!(config_path("reading myconfig/a.json"), None);
+        assert_eq!(config_path("at config/iris.properties."), Some("config/iris.properties".into()));
+        assert_eq!(config_path("config/folder"), None);
+
+        let mut p = profile(vec![], vec![Clue::BrokenConfig { file: "options.txt".into() }]);
+        p.loader = Some("0.19.5".into());
+        assert_eq!(plan(&p).0, [Action::ResetConfig { file: "options.txt".into(), reason: "Minecraft couldn't read its settings file".into() }]);
+
+        let dir = std::env::temp_dir().join(format!("flint-repair-reset-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("config")).unwrap();
+        std::fs::write(dir.join("options.txt"), "fov:x").unwrap();
+        assert_eq!(reset_config(&dir, "options.txt").unwrap(), Some("options.txt.flint-backup".into()));
+        assert!(!dir.join("options.txt").exists() && dir.join("options.txt.flint-backup").exists());
+        assert_eq!(reset_config(&dir, "config/none.json").unwrap(), None);
+        for bad in ["../options.txt", "config/../../x.json", "saves/World/level.dat", "C:/x/options.txt", "config\\a.json", "config//a.json"] {
+            assert!(reset_config(&dir, bad).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn java_driver_and_locked_files() {
+        let mut p = profile(vec![], read_clues("Could not start Java: The system cannot find the file specified. (os error 2)"));
+        p.loader = Some("0.19.5".into());
+        assert_eq!(plan(&p).0, [Action::CheckFiles]);
+        p.custom_java = Some("D:/jdk/bin/javaw.exe".into());
+        p.clues = read_clues("Could not start Java: x\njava.lang.UnsupportedClassVersionError: y");
+        assert_eq!(plan(&p).0, [Action::UseFlintJava { path: "D:/jdk/bin/javaw.exe".into() }]);
+
+        let hs_err = "# A fatal error has been detected by the Java Runtime Environment:\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffb, pid=1, tid=2\n# Problematic frame:\n# C  [atio6axx.dll+0x1a2b3c]";
+        for text in [hs_err, "[main/ERROR]: GLFW error 65542: WGL: The driver does not appear to support OpenGL"] {
+            p.clues = read_clues(text);
+            assert!(p.clues.contains(&Clue::GraphicsDriver), "{text}");
+            let (actions, left) = plan(&p);
+            assert!(actions.is_empty() && left == [DRIVER_ADVICE.to_owned()], "{actions:?} {left:?}");
+        }
+        // A plain access violation in Java itself is not blamed on the driver.
+        assert!(!read_clues("EXCEPTION_ACCESS_VIOLATION\n# C  [jvm.dll+0x1]").contains(&Clue::GraphicsDriver));
+
+        p.clues = read_clues("java.nio.file.FileSystemException: C:\\p\\logs\\latest.log: The process cannot access the file because it is being used by another process");
+        assert_eq!(plan(&p).1, [IN_USE_ADVICE.to_owned()]);
+        p.clues = read_clues("net.minecraft.util.DirectoryLock$LockException: /saves/World/session.lock: already locked (possibly by other Minecraft instance?)");
+        assert_eq!(plan(&p).1, [IN_USE_ADVICE.to_owned()]);
+    }
+
+    #[test]
+    fn missing_rosetta_is_installed_and_nothing_else_is_touched() {
+        let mut p = profile(vec![], Vec::new());
+        p.loader = Some("0.19.5".into());
+        p.custom_java = Some("/Library/Java/bin/java".into());
+        // Flint's own message before the download, and macOS's when an Intel Java is started without Rosetta.
+        for text in [crate::rosetta::missing_message("1.8.9"), "Could not start Java: Bad CPU type in executable (os error 86)\njava.lang.OutOfMemoryError".to_owned()] {
+            p.clues = read_clues(&text);
+            assert_eq!(p.clues, [Clue::RosettaMissing], "{text}");
+            assert_eq!(plan(&p), (vec![Action::InstallRosetta], Vec::new()), "no Java switch, file check or memory change: {text}");
+        }
     }
 }

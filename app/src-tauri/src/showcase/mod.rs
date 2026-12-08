@@ -31,7 +31,6 @@ use slide::{Feed, Slide};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
 
 pub const FEED_PATH: &str = "/api/v1/showcase/";
 pub const PLACEMENT: &str = "launcher";
@@ -249,5 +248,5 @@ pub async fn showcase_image(state: State<'_, AppState>, showcase: State<'_, Show
 pub fn showcase_open(app: AppHandle, showcase: State<'_, ShowcaseState>, id: String) -> CmdResult<()> {
     let slide = showcase.current(&id, now()).ok_or("This slide isn't showing any more.")?;
     let link = slide.link.ok_or("This slide has no link.")?;
-    app.opener().open_url(link.as_str(), None::<&str>).map_err(|_| "Flint couldn't open that link.".to_string())
+    crate::browser::open(&app, link.as_str()).map_err(|_| "Flint couldn't open that link.".to_string())
 }

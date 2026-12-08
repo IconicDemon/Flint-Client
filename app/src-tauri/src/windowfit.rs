@@ -37,6 +37,82 @@ pub fn default_size(work_width: f64, work_height: f64) -> (f64, f64) {
     (width.min(work_width).round(), height.min(work_height).max(MIN_HEIGHT.min(work_height)).round())
 }
 
+/// The smallest the window may be (logical pixels) on a monitor whose free area is `work_width` × `work_height`:
+/// Flint's minimum, or the free area where that is smaller (a 1366 × 768 laptop at 125% has 1093 × 582 free; 1920 ×
+/// 1080 at 175%, 1097 × 617; a projector or a lowered desktop resolution, less), so the window always fits its screen
+/// and can be moved and resized there instead of running past the screen's edge.
+pub fn min_size_for(work_width: f64, work_height: f64) -> (f64, f64) {
+    let fit = |min: f64, free: f64| if free > 0.0 { min.min(free.floor()) } else { min };
+    (fit(MIN_WIDTH, work_width), fit(MIN_HEIGHT, work_height))
+}
+
+/// Keeps the window's minimum size within the free area of the monitor it is on now (`min_size_for`), and when the
+/// window is larger than that area after its scale changed (`shrink`: the desktop's resolution or scale was lowered
+/// while it was open, or it went to a smaller screen), fits it inside. A window being dragged is never moved.
+fn fit_monitor(window: &WebviewWindow, last_min: &std::sync::Mutex<(f64, f64)>, shrink: bool) {
+    let Some(monitor) = window.current_monitor().ok().flatten() else { return };
+    let scale = monitor.scale_factor();
+    if scale.is_nan() || scale <= 0.0 {
+        return;
+    }
+    let work = monitor.work_area();
+    let (free_w, free_h) = (work.size.width as f64 / scale, work.size.height as f64 / scale);
+    let min = min_size_for(free_w, free_h);
+    {
+        let mut last = last_min.lock().unwrap_or_else(|e| e.into_inner());
+        if *last != min && window.set_min_size(Some(LogicalSize::new(min.0, min.1))).is_ok() {
+            *last = min;
+        }
+    }
+    if !shrink || window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    if let Some((width, height)) = logical_size(window) {
+        if width > free_w + 1.0 || height > free_h + 1.0 {
+            let (width, height) = (width.min(free_w), height.min(free_h));
+            let _ = window.set_size(LogicalSize::new(width, height));
+            centre(window, &monitor, width, height);
+        }
+    }
+}
+
+/// Where a `width` × `height` window goes to stand in the middle of a monitor's free area that starts at `work_x`,
+/// `work_y` and is `work_width` × `work_height` (all logical pixels; points on macOS). A window larger than the area
+/// starts at its top-left corner, never above or left of it (under the menu bar, or on the screen to its left).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn centred_in(work_x: f64, work_y: f64, work_width: f64, work_height: f64, width: f64, height: f64) -> (f64, f64) {
+    (
+        (work_x + ((work_width - width) / 2.0).max(0.0)).round(),
+        (work_y + ((work_height - height) / 2.0).max(0.0)).round(),
+    )
+}
+
+/// Centres a `width` × `height` (logical) window in `monitor`'s free area. On macOS the position is set in points
+/// from the screen's own visible frame (below the menu bar, beside the Dock), not through the hidden window's screen,
+/// which a window that hasn't been shown yet may not have: that left the window at the top-left of a MacBook's screen.
+/// Elsewhere the system's own centring (which knows the window's frame and the monitor's scale) is used.
+fn centre(window: &WebviewWindow, monitor: &tauri::Monitor, width: f64, height: f64) {
+    #[cfg(target_os = "macos")]
+    {
+        let scale = monitor.scale_factor();
+        if scale.is_finite() && scale > 0.0 {
+            let work = monitor.work_area();
+            let (x, y) = centred_in(
+                work.position.x as f64 / scale,
+                work.position.y as f64 / scale,
+                work.size.width as f64 / scale,
+                work.size.height as f64 / scale,
+                width,
+                height,
+            );
+            let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+            return;
+        }
+    }
+    let _ = (monitor, width, height);
+    let _ = window.center();
+}
+
 /// The interface zoom for a window of `width` × `height` logical pixels: how many times larger than the design size
 /// it is, by its tighter side, from 1 (the design size and smaller) to 2, in `ZOOM_STEP`s.
 pub fn zoom_for(width: f64, height: f64) -> f64 {
@@ -70,15 +146,22 @@ pub fn start(window: WebviewWindow, show: bool) {
         let scale = monitor.scale_factor();
         let work = monitor.work_area();
         let (width, height) = default_size(work.size.width as f64 / scale, work.size.height as f64 / scale);
+        let min = min_size_for(work.size.width as f64 / scale, work.size.height as f64 / scale);
+        let _ = window.set_min_size(Some(LogicalSize::new(min.0, min.1)));
         let _ = window.set_size(LogicalSize::new(width, height));
-        let _ = window.center();
+        centre(&window, &monitor, width, height);
     }
     let current = std::sync::Arc::new(std::sync::Mutex::new(1.0));
+    let last_min = std::sync::Arc::new(std::sync::Mutex::new((MIN_WIDTH, MIN_HEIGHT)));
     apply_zoom(&window, &current);
     let follower = window.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
             apply_zoom(&follower, &current);
+        }
+        // Moved to another screen, its scale changed, or Windows moved or resized it after a desktop resolution change.
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+            fit_monitor(&follower, &last_min, matches!(event, WindowEvent::ScaleFactorChanged { .. }));
         }
     });
     if show {
@@ -102,6 +185,33 @@ mod tests {
         // A screen smaller than the minimum: the window never outgrows it.
         let (w, h) = default_size(1024.0, 600.0);
         assert!(w <= 1024.0 && h <= 600.0, "{w}×{h}");
+    }
+
+    #[test]
+    fn a_new_window_stands_in_the_middle_of_its_screen() {
+        // A 13-inch MacBook Air (1470 × 956 points; menu bar 37, Dock 70 below): the default window, centred in the
+        // free area, below the menu bar.
+        let (w, h) = default_size(1470.0, 849.0);
+        let (x, y) = centred_in(0.0, 37.0, 1470.0, 849.0, w, h);
+        assert_eq!((w, h), (1147.0, 717.0));
+        assert_eq!((x, y), (162.0, 103.0));
+        // A second screen to the left (negative origin) at 125%: still inside that screen.
+        assert_eq!(centred_in(-2048.0, 0.0, 2048.0, 1114.0, 1597.0, 998.0), (-1823.0, 58.0));
+        // A window larger than the area starts at its corner, never above the menu bar.
+        assert_eq!(centred_in(0.0, 37.0, 1000.0, 600.0, 1080.0, 660.0), (0.0, 37.0));
+    }
+
+    #[test]
+    fn the_minimum_size_never_outgrows_the_screen() {
+        // A desktop monitor: Flint's own minimum.
+        assert_eq!(min_size_for(1920.0, 1032.0), (MIN_WIDTH, MIN_HEIGHT));
+        // 1366 × 768 at 125% (1093 × 582 free) and 1920 × 1080 at 175% (1097 × 590 free): the height fits the screen.
+        assert_eq!(min_size_for(1092.8, 582.4), (MIN_WIDTH, 582.0));
+        assert_eq!(min_size_for(1097.1, 589.7), (MIN_WIDTH, 589.0));
+        // A lowered desktop resolution (1024 × 768, taskbar 40): both sides fit.
+        assert_eq!(min_size_for(1024.0, 728.0), (1024.0, MIN_HEIGHT));
+        // No monitor information: Flint's minimum.
+        assert_eq!(min_size_for(0.0, 0.0), (MIN_WIDTH, MIN_HEIGHT));
     }
 
     #[test]

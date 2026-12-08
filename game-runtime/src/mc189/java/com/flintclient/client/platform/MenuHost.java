@@ -89,22 +89,28 @@ public final class MenuHost {
 		return name.isEmpty() ? "None" : Keys.displayName(name);
 	}
 
-	/** 1.8.9 plays no open and close sounds (the menu's own are generated for newer Minecraft's sound engine), so their settings hide. */
+	/** Whether the game plays the menu's interface sounds (their settings show only then): 1.8.9 does, as every line. */
 	public static boolean menuSounds() {
-		return false;
+		return true;
 	}
 
-	public static void playOpenSound(float volume) {
+	/**
+	 * Plays Flint's interface sound {@code event} (the 1.8.9 jar's sounds.json, as "ui.open") at {@code volume} (0 to 1),
+	 * as 1.8.9 plays its button click: heard at the listener, no distance falloff, so its master volume applies on top
+	 * (1.8.9 has no interface category). Only {@code control.sound.MenuSounds} calls it, having decided it plays.
+	 */
+	public static void playUiSound(String event, float volume) {
+		Minecraft.getInstance().getSoundManager().play(new UiSound(new net.minecraft.resource.Identifier("flintclient", event), Math.min(volume, 1.0F)));
 	}
 
-	public static void playCloseSound(float volume) {
-	}
-
-	/** A daily reward claimed: 1.8.9's level-up, bright, with an orb's sparkle (it has no amethyst). */
-	public static void playClaimSound() {
-		var sounds = Minecraft.getInstance().getSoundManager();
-		sounds.play(net.minecraft.client.sound.instance.SimpleSoundInstance.of(new net.minecraft.resource.Identifier("random.levelup"), 1.5F));
-		sounds.play(net.minecraft.client.sound.instance.SimpleSoundInstance.of(new net.minecraft.resource.Identifier("random.orb"), 1.8F));
+	/** One of Flint's interface sounds as 1.8.9 plays it (its SimpleSoundInstance has no volume with no falloff). */
+	private static final class UiSound extends net.minecraft.client.sound.instance.AbstractSoundInstance {
+		UiSound(net.minecraft.resource.Identifier location, float volume) {
+			super(location);
+			this.volume = volume;
+			this.pitch = 1.0F;
+			this.attenuation = net.minecraft.client.sound.instance.SoundInstance.Attenuation.NONE;
+		}
 	}
 
 	/** Flint blurs what is behind its menus on 1.8.9 itself (legacy/ui/MenuBlur189; Minecraft 1.8.9 has no menu blur). */

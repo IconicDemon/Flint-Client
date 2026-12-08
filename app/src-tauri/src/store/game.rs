@@ -250,8 +250,8 @@ pub async fn art(state: &AppState, uuid: &str, id: &str) -> CmdResult<String> {
 /// The Flint account a game plays as, if it may use the Store: a Microsoft account of Flint's.
 pub fn game_account(state: &AppState, playing: &str) -> CmdResult<String> {
     let (uuid, account) = flint_account(state, playing).map_err(|_| "Flint doesn't have the account this game plays as.".to_owned())?;
-    if account.qa {
-        return Err("The test identity has no Minecraft account, so it can't use the Flint Store.".into());
+    if let Some(refusal) = crate::auth::offline_refusal(&account, "use the Flint Store") {
+        return Err(refusal);
     }
     Ok(uuid)
 }

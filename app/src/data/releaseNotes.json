@@ -1,5 +1,75 @@
 [
   {
+    "version": "1.0.6",
+    "date": "2026-12-05",
+    "page_url": "https://flintclient.com/releases/1.0.6/",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.6.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.6, The Winter Update."
+    },
+    "title": "The Winter Update",
+    "summary": "Flint now runs alongside VulkanMod, picks your laptop's strong graphics card, signs in on every Linux setup and downloads reliably on slow or shaky connections. 1.8.9 is several times faster, the Right Shift menu gets an optional glass look and calmer sounds, and the Store, Daily Rewards and Mods pages are cleaner.",
+    "points": [
+      "Works with VulkanMod on every version VulkanMod supports, with no crash at start or in a world.",
+      "Minecraft uses your laptop's high-performance graphics card by default on Windows, for much higher FPS on laptops with two GPUs.",
+      "New 1.8.9 profiles get a faster renderer: several times the FPS of before.",
+      "Linux: Microsoft sign-in always works, with a code and a link to copy if no browser opens.",
+      "Downloads keep going on slow or unstable connections, retry on their own, and never stall.",
+      "Optional glass look for the Right Shift menu: Theme, Appearance, Glass.",
+      "Offline accounts in Settings, under Accounts."
+    ],
+    "sections": [
+      {
+        "heading": "Performance",
+        "points": [
+          "On Windows, Minecraft runs on the high-performance graphics card by default (Settings, Minecraft). Flint never changes a choice you made yourself, and removes its own when you turn this off or uninstall.",
+          "New 1.8.9 profiles on Windows come with a faster renderer, for several times the FPS of before. You can turn it off per profile.",
+          "Better Java settings: crash logs go to the profile's crash-reports folder, Java options left over from other programs no longer slow the game, and the game gets a higher priority.",
+          "The Animations mod costs about half what it did per frame."
+        ]
+      },
+      {
+        "heading": "Compatibility",
+        "points": [
+          "Fixed: Minecraft crashed with VulkanMod. Flint now runs alongside it on 26.1.2, 1.21.11, 1.21.10, 1.21.1 and 1.19.2. Where VulkanMod draws the game itself, Flint's borderless fullscreen, Recap, motion blur and menu blur step aside and say so.",
+          "Tested before release with Sodium, Iris, Lithium, FerriteCore, ModernFix, ImmediatelyFast, Entity Culling and VulkanMod.",
+          "Fixed: adding Sodium add-ons together with Iris no longer looks fine and then fails to install."
+        ]
+      },
+      {
+        "heading": "Launcher",
+        "points": [
+          "Linux: signing in with Microsoft opens your browser on every distro, AppImage or deb. If none opens, Flint shows a code for microsoft.com/link and a link to copy.",
+          "Downloads reconnect when a connection stalls, wait when a server asks them to, and retry mods and modpacks too. A shaky connection no longer fails an install.",
+          "Offline accounts: add one in Settings, under Accounts, with any name from 3 to 16 letters, numbers or underscores. A Microsoft account needs to stay signed in.",
+          "Delete a mod from a profile's folder and it leaves the launcher's list the moment you come back.",
+          "Smoother page changes, calmer sounds that only play for real moments, cleaner labels, and a tidier Home news panel."
+        ]
+      },
+      {
+        "heading": "In game",
+        "points": [
+          "Glass: an optional clear, frosted look for the Right Shift menu, off by default (Theme, Appearance).",
+          "New menu sounds: a soft open, close and click, and nothing on hover or on every button. Turn them off on the Theme page.",
+          "The Store and Daily Rewards are calmer and clearer, and the rewards card reads well on light themes.",
+          "Mods page and Library: cleaner cards, and a clear strip when mod changes wait for a restart.",
+          "The theme is picked in one place: the Theme tab.",
+          "Fixed: on Flint's main menu, clicks landed in the wrong place at GUI Scale 1.5, 2.5 or 3.5."
+        ]
+      },
+      {
+        "heading": "Security",
+        "points": [
+          "Switching to or removing another account from inside the game needs your OK in the launcher.",
+          "Uninstalling removes only that edition's own data folder and its startup entry.",
+          "Safer skin links, safer web requests, an updated text sanitiser, and the installer brings Microsoft's WebView2 setup with it."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.5",
     "date": "2026-12-01",
     "page_url": "https://flintclient.com/releases/1.0.5/",
@@ -24,7 +94,7 @@
         "heading": "Launcher",
         "points": [
           "Redesigned Store, Cosmetics and owned items: bigger art, the name first, clear Owned, Equipped and Locked states, and a preview when you hover.",
-          "Choose your own accent colour in Settings > Appearance, and the launcher is fully translated into all 17 languages.",
+          "Choose your own accent colour in Settings, under Appearance, and the launcher is fully translated into all 17 languages.",
           "Playtime on every profile, plus a Playtime view with streaks and your last 14 days; a Screenshots tab for each profile.",
           "A status chip tells you when you’re offline, sign-in is down, or you’ve been signed out.",
           "Clearer crash help: Flint names the mods a crash points at and explains Windows crash codes in plain words. Share a cleaned-up log link in one click, with personal details removed.",
