@@ -1734,6 +1734,7 @@
   "settings.java.args.unusable": "Nie można użyć tych argumentów: {error}",
   "settings.java.checkAndSave": "Sprawdź i zapisz",
   "settings.java.checking": "Sprawdzanie…",
+  "settings.java.cleaner.defaultNote": "Domyślnie Płynne jest używane tylko, gdy ten komputer ma co najmniej 12 GB RAM, a przy uruchamianiu wolna jest ustawiona pamięć plus 2 GB; w przeciwnym razie Oficjalne.",
   "settings.java.cleaner.descOfficial": "Profile z Minecraftem 1.21 zwalniają pamięć za pomocą G1, tak jak oficjalny launcher Minecrafta. Płynne używa zamiast tego Generational ZGC, metody, której Mojang używa w 26.x, ze znacznie krótszymi przerwami. Płynne zajmuje więcej RAM-u: około 5 GB zamiast 2 GB przy ustawionych 4 GB. Zmienia się tylko Java, nigdy gra. Działa od następnego kliknięcia Graj.",
   "settings.java.cleaner.descSmooth": "Profile z Minecraftem 1.21 zwalniają pamięć za pomocą Generational ZGC, metody, której Mojang używa w 26.x: znacznie krótsze przerwy, równiejsze klatki. W zamian zajmuje więcej RAM-u: około 5 GB zamiast 2 GB przy ustawionych 4 GB. Zmienia się tylko Java, nigdy gra. Działa od następnego kliknięcia Graj.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 czyszczenie pamięci",

@@ -280,7 +280,7 @@ public final class LayoutStore {
 		}
 		if (entry.onDisk) {
 			try {
-				Files.deleteIfExists(entry.store.file());
+				entry.store.deleteFile();
 			} catch (IOException e) {
 				LOGGER.warn("Couldn't delete {}", entry.store.file(), e);
 				return LayoutResult.failed("Couldn't delete the layout file.");

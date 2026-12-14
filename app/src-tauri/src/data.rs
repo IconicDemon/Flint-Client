@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
-pub const SUPPORTED_VERSIONS: [&str; 11] =
-    ["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"];
+pub const SUPPORTED_VERSIONS: [&str; 12] =
+    ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"];
 pub const DISCORD_INVITE: &str = "https://discord.gg/flintclient";
 /// Built-in address of Flint's AI gateway, the production Cloudflare Worker (Mojang-verified players
 /// only; no key or secret in the app). FLINT_AI_GATEWAY_URL (at run or build time) can point a build
@@ -789,6 +789,55 @@ pub fn memory() -> Option<Memory> {
     Some(Memory { installed_mb: kb / 1024, usable_mb: kb / 1024 })
 }
 
+/// Physical memory free for a new program right now, in MB (what the system could hand out without swapping).
+#[cfg(windows)]
+pub fn available_memory_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: the call only writes into the value handed to it, sized as the API requires.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 || status.ullTotalPhys == 0 {
+        return None;
+    }
+    Some(status.ullAvailPhys / (1024 * 1024))
+}
+
+/// macOS: free, inactive, speculative and purgeable pages (`vm_stat`), which the system hands out before it compresses or swaps.
+#[cfg(target_os = "macos")]
+pub fn available_memory_mb() -> Option<u64> {
+    let out = std::process::Command::new("/usr/bin/vm_stat").output().ok()?;
+    vm_stat_available_mb(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn vm_stat_available_mb(text: &str) -> Option<u64> {
+    let page: u64 = text.lines().next()?.split("page size of ").nth(1)?.split_whitespace().next()?.parse().ok()?;
+    let pages = |name: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|rest| rest.trim_start_matches(':').trim().trim_end_matches('.').parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    let total = pages("Pages free") + pages("Pages inactive") + pages("Pages speculative") + pages("Pages purgeable");
+    (total > 0).then(|| total * page / (1024 * 1024))
+}
+
+/// Linux: `MemAvailable` from /proc/meminfo.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn available_memory_mb() -> Option<u64> {
+    meminfo_available_mb(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(crate) fn meminfo_available_mb(text: &str) -> Option<u64> {
+    text.lines().find_map(|l| l.strip_prefix("MemAvailable:")).and_then(|rest| rest.split_whitespace().next()).and_then(|kb| kb.parse::<u64>().ok()).map(|kb| kb / 1024)
+}
+
+/// This computer's memory as a launch starts: installed RAM and what is free now.
+pub fn memory_now() -> crate::perfcore::MemoryNow {
+    crate::perfcore::MemoryNow { total_mb: memory().map(|m| m.installed_mb), free_mb: available_memory_mb() }
+}
+
 /// Reads the version string and major version from `java -version` output
 /// (`"1.8.0_402"` is Java 8, `"25.0.3"` is Java 25).
 pub fn parse_java_version(text: &str) -> (String, Option<u32>) {
@@ -1219,6 +1268,18 @@ pub fn app_data_root(app: &AppHandle) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_memory_is_read_on_linux_and_macos() {
+        let meminfo = "MemTotal:       16303428 kB\nMemFree:         1023456 kB\nMemAvailable:    9437184 kB\nBuffers:          123 kB\n";
+        assert_eq!(meminfo_available_mb(meminfo), Some(9216));
+        assert_eq!(meminfo_available_mb("MemTotal: 1 kB\n"), None, "an old kernel without MemAvailable");
+        let vm_stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages active:                            500000.\nPages inactive:                          120000.\nPages speculative:                         2000.\nPages throttled:                              0.\nPages wired down:                         90000.\nPages purgeable:                           4000.\n";
+        assert_eq!(vm_stat_available_mb(vm_stat), Some((10000 + 120000 + 2000 + 4000) * 16384 / (1024 * 1024)));
+        assert_eq!(vm_stat_available_mb("nonsense"), None);
+        // This computer's own reading works.
+        assert!(available_memory_mb().is_some_and(|mb| mb > 0));
+    }
 
     /// Live (network): Flint's own skin lookup against Mojang, timed. `cargo test -- --ignored skin_lookup_live`;
     /// FLINT_SKIN_TEST_UUID picks the player (default: Notch).

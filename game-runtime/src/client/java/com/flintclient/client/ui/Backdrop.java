@@ -9,8 +9,8 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.SimpleTexture;
+import com.flintclient.client.compat.RenderPipelines;
+import com.flintclient.client.compat.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureContents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackResources;
@@ -191,7 +191,7 @@ public final class Backdrop {
 		}
 		SimpleTexture texture = new SimpleTexture(ARTWORK);
 		texture.apply(contents);
-		minecraft.getTextureManager().register(ARTWORK, texture);
+		com.flintclient.client.compat.Textures.register(ARTWORK, texture);
 	}
 
 	private static void dropPreload() {

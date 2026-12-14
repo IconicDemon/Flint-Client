@@ -12,7 +12,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
@@ -136,7 +136,7 @@ final class Mc263MapTiles {
 			}
 			Identifier id = Identifier.fromNamespaceAndPath(FlintClient.MOD_ID, "map/" + (made++) + "_" + lod);
 			tile = new Tile(world, layer, rx, rz, lod, id);
-			Minecraft.getInstance().getTextureManager().register(id, tile.texture);
+			com.flintclient.client.compat.Textures.register(id, tile.texture);
 			TILES.put(key, tile);
 			bytes += tile.bytes();
 			GpuResourceTracker.get().register(GpuResourceTracker.Kind.PREVIEW, tile.bytes() / 2);

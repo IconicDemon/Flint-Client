@@ -24,6 +24,7 @@ public final class VisualPolish extends Module {
 	public final Setting.Int clarityStrength = integer(VisualMods.VisualPolish.CLARITY_STRENGTH);
 	public final Setting.Bool antiAliasing = bool(VisualMods.VisualPolish.ANTI_ALIASING);
 	public final Setting.Choice renderQuality = option(VisualMods.VisualPolish.RENDER_QUALITY);
+	public final Setting.Bool pacing = bool(VisualMods.VisualPolish.PACING);
 	/** Render quality's fixed scales, in the option's order (index 0 is Auto). */
 	private static final float[] SCALES = {0F, 1.25F, 1.5F, 2F};
 	private final com.flintclient.client.control.fx.AutoScale auto = new com.flintclient.client.control.fx.AutoScale();
@@ -76,6 +77,16 @@ public final class VisualPolish extends Module {
 		scale = !enabled() ? 1F : isAuto ? auto.update(now, frameNanos, targetFps, gpuNanos, yaw, pitch) : SCALES[index];
 		com.flintclient.client.control.fx.VisualPolish.reportScale(isAuto, scale);
 		return scale;
+	}
+
+	/** Whether the frame cap waits evenly now (Even frame pacing, {@code FramePacing189Mixin}). */
+	public boolean evenPacing() {
+		return enabled() && pacing.on();
+	}
+
+	/** Whether Render quality Auto is on now (Visual Polish on, Auto chosen): only then are the frame rate to keep and the card's timing asked for. */
+	public boolean autoQuality() {
+		return enabled() && renderQuality.index() <= 0;
 	}
 
 	/** The scale Render quality draws at next: Auto's coming change (its target made ahead), else the scale now. */

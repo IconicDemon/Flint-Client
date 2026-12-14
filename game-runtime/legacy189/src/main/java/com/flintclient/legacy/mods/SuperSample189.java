@@ -45,9 +45,14 @@ public final class SuperSample189 {
 		long frame = lastBegin == 0 ? 0 : now - lastBegin;
 		lastBegin = now;
 		VisualPolish polish = com.flintclient.legacy.Flint.ready() ? com.flintclient.legacy.Flint.modules().visualPolish : null;
-		float scale = polish == null ? 1F : polish.frameScale(now, frame, GpuTimer189.lastNanos(), targetFps(mc),
+		// The frame rate to keep and the card's timing are only for Render quality Auto: with Visual Polish off or a fixed scale, no
+		// display-mode lookup and no GL timer query (its result reads are sync points) every frame.
+		boolean auto = polish != null && polish.autoQuality();
+		float scale = polish == null ? 1F : polish.frameScale(now, frame, GpuTimer189.lastNanos(), auto ? targetFps(mc) : 0,
 			mc.player == null ? Float.NaN : mc.player.yaw, mc.player == null ? Float.NaN : mc.player.pitch);
-		GpuTimer189.begin();
+		if (auto) {
+			GpuTimer189.begin();
+		}
 		if (failed || SuperSampleGl189.failed() || scale <= 1F || mc.width <= 0 || mc.height <= 0) {
 			ahead(mc, polish, now);
 			return;
@@ -158,12 +163,19 @@ public final class SuperSample189 {
 
 	/** The frame rate Auto keeps: the Max Framerate, or the display's refresh up to 144 when it is unlimited or VSync is on. */
 	private static int targetFps(Minecraft mc) {
-		int refresh = 0;
-		try {
-			refresh = org.lwjgl.opengl.Display.getDesktopDisplayMode().getFrequency();
-		} catch (RuntimeException | LinkageError e) {
-			// unknown: the default applies
+		long now = System.nanoTime();
+		if (refreshAt == 0 || now - refreshAt > 5_000_000_000L) {
+			// The display's refresh, asked again every 5 s (not every frame).
+			refreshAt = now;
+			try {
+				refresh = org.lwjgl.opengl.Display.getDesktopDisplayMode().getFrequency();
+			} catch (RuntimeException | LinkageError e) {
+				refresh = 0; // unknown: the default applies
+			}
 		}
 		return com.flintclient.client.control.fx.AutoScale.target(mc.options.fpsLimit, mc.options.vsync, refresh);
 	}
+
+	private static int refresh;
+	private static long refreshAt;
 }

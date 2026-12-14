@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "ये आर्गुमेंट इस्तेमाल नहीं हो सकते: {error}",
   "settings.java.checkAndSave": "जाँचें और सेव करें",
   "settings.java.checking": "जाँच हो रही है…",
+  "settings.java.cleaner.defaultNote": "डिफ़ॉल्ट रूप से स्मूद तभी इस्तेमाल होता है जब इस कंप्यूटर में कम से कम 12 GB RAM हो और खेलते समय सेट की गई मेमोरी से 2 GB ज़्यादा खाली हो; नहीं तो आधिकारिक।",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 प्रोफ़ाइल G1 से मेमोरी खाली करती हैं, जैसे Minecraft का अपना लॉन्चर करता है। स्मूद इसकी जगह Generational ZGC इस्तेमाल करता है, वही तरीका जो Mojang 26.x के लिए इस्तेमाल करता है, बहुत छोटे ठहराव के साथ। स्मूद ज़्यादा RAM इस्तेमाल करता है: 4 GB सेट होने पर लगभग 2 GB की जगह 5 GB। सिर्फ़ Java बदलता है, गेम कभी नहीं। अगली बार Play दबाने पर लागू होता है।",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 प्रोफ़ाइल Generational ZGC से मेमोरी खाली करती हैं, वही तरीका जो Mojang 26.x के लिए इस्तेमाल करता है: बहुत छोटे ठहराव, ज़्यादा स्थिर फ़्रेम। बदले में ज़्यादा RAM इस्तेमाल होती है: 4 GB सेट होने पर लगभग 2 GB की जगह 5 GB। सिर्फ़ Java बदलता है, गेम कभी नहीं। अगली बार Play दबाने पर लागू होता है।",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 मेमोरी क्लीनर",

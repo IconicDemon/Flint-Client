@@ -307,7 +307,7 @@ public final class VisualMods {
 	public static final class MotionBlur {
 		public static final String ID = "motion_blur";
 		public static final OptionSetting MODE = new OptionSetting("mode", "Mode",
-			"Smooth: each frame blends into the last, the smooth trail of Lunar Client and AFKZ Motion Blur. Natural: each pixel "
+			"Smooth: each frame blends into the last, the smooth trail of Lunar Client and AFKZ Motion Blur; it adds a visible trail behind everything that moves. Natural: each pixel "
 				+ "blurs along its own motion, as Natural Motion Blur does; with a shader pack on it blurs as Smooth", 0,
 			"smooth", "Smooth", "natural", "Natural");
 		public static final IntSetting STRENGTH = new IntSetting("strength", "Strength",

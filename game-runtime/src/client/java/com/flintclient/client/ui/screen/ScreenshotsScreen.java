@@ -18,8 +18,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.RenderPipelines;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
@@ -195,7 +195,7 @@ public final class ScreenshotsScreen extends FlintPageScreen {
 				image.close();
 				return;
 			}
-			minecraft.getTextureManager().register(id, new DynamicTexture(() -> "Flint screenshot", image));
+			com.flintclient.client.compat.Textures.register(id, new DynamicTexture(() -> "Flint screenshot", image));
 			GpuResourceTracker.get().register(GpuResourceTracker.Kind.SCREENSHOT, GpuResourceTracker.rgba8(image.getWidth(), image.getHeight()));
 		}, minecraft);
 	}

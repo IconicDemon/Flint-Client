@@ -29,15 +29,12 @@ final class IconTile extends Pressable {
 	@Override
 	protected void paint(Canvas c) {
 		float rad = MenuStyle.radius();
-		float lift = d(2) * hover * (1 - press);
-		float top = y - lift;
-		if (hover > 0.01F) {
-			MenuStyle.box(c, x + d(1), y + d(2), w - d(2), h, rad, Palette.withAlpha(0xFF000000, 0.30F * hover));
-		}
+		// No lift or shadow: the pointer lightens the tile toward white, as every block.
+		float top = y;
 		MenuStyle.block(c, x, top, w, h, rad, hover, 0);
 		MenuStyle.pressed(c, x, top, w, h, rad, press);
 		int rest = Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, 0.7F);
-		glyph.draw(c, x + w / 2, top + h / 2, h * 0.46F, Palette.lerp(rest, MenuStyle.ACCENT, Math.max(hover, focus)));
+		glyph.draw(c, x + w / 2, top + h / 2, h * 0.46F, Palette.lerp(rest, MenuStyle.TEXT, Math.max(hover, focus)));
 		MenuStyle.focusRing(c, x, top, w, h, rad, focus);
 	}
 }

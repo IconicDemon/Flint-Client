@@ -4,7 +4,7 @@
 // script passed through Settings -> Extra Java arguments) logs the title and world times; a poller sees the window.
 //
 // usage: node game-runtime/qa/bench/launch-chain.mjs --exe <flint-app.exe> --data <dir> --tag <name>
-//        [--versions 26.3,26.2,26.1.2,1.21.11,1.21.10,1.21.1,1.8.9] [--warm 2] [--kinds first,cold,warm]
+//        [--versions 26.4,26.3,26.2,26.1.2,1.21.11,1.21.10,1.21.1,1.8.9] [--warm 2] [--kinds first,cold,warm]
 // Per version: a first launch right after the install (it adds Flint's performance mods and records Java's start-up
 // cache, so it is reported apart as "first"), then a "cold" launch (the first with the start-up cache built; Flint has
 // launched that profile once this session) and `--warm` more in a row. Results go to FlintQA/bench/results/<tag>-launch.jsonl
@@ -26,7 +26,7 @@ const EXE = opt("exe", null);
 const DATA = opt("data", null);
 const TAG = opt("tag", null);
 if (!EXE || !DATA || !TAG) throw new Error("--exe, --data and --tag are required");
-const VERSIONS = opt("versions", "26.3,26.2,26.1.2,1.21.11,1.21.10,1.21.1,1.8.9").split(",");
+const VERSIONS = opt("versions", "26.4,26.3,26.2,26.1.2,1.21.11,1.21.10,1.21.1,1.8.9").split(",");
 const WARM = Number(opt("warm", "2"));
 // Which launches to time (a version's "first" can only be taken once per build, so a re-run can leave it out).
 const KINDS = opt("kinds", "first,cold,warm").split(",");
@@ -36,7 +36,7 @@ const RUNS = path.join(os.homedir(), "FlintQA", "launch-runs", TAG);
 fs.mkdirSync(RUNS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const line = (v) => (v.startsWith("26.1") ? "26.1" : v);
-const qaJar = (v) => (v === "26.3" ? path.join(QA, "build", "libs", "flint-qa-1.0.0.jar") : path.join(QA, "build", `mc-${line(v)}`, "libs", `flint-qa-1.0.0+${line(v)}.jar`));
+const qaJar = (v) => (v === "26.4" ? path.join(QA, "build", "libs", "flint-qa-1.0.0.jar") : path.join(QA, "build", `mc-${line(v)}`, "libs", `flint-qa-1.0.0+${line(v)}.jar`));
 
 // ---------- the app, over CDP ----------
 const stderrPath = path.join(RUNS, "launcher-stderr.log");

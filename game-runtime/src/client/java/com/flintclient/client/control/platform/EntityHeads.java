@@ -111,7 +111,7 @@ final class EntityHeads {
 
 	/** A sheep's wool colour (0xRRGGBB) while it has wool, else -1. */
 	static int woolColor(LivingEntity entity) {
-		return entity instanceof Sheep sheep && !sheep.isSheared() && !sheep.isBaby() ? sheep.getColor().getTextureDiffuseColor() & 0xFFFFFF : -1;
+		return entity instanceof Sheep sheep && !sheep.isSheared() && !sheep.isBaby() ? com.flintclient.client.compat.ClientCompat.dyeColor(sheep.getColor()) & 0xFFFFFF : -1;
 	}
 
 	/** The sheep's wool texture. */

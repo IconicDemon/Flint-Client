@@ -105,7 +105,7 @@ public final class Mc263ControlPlatform implements ControlPlatform {
 	public void playUiSound(String event, float volume) {
 		// As vanilla's button click: heard at the listener, no distance falloff, in the interface category.
 		SoundEvent sound = SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath(com.flintclient.client.FlintClient.MOD_ID, event));
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0F, Math.min(volume, 1.0F)));
+		Minecraft.getInstance().getSoundManager().play(com.flintclient.client.compat.ClientCompat.uiSound(sound, 1.0F, Math.min(volume, 1.0F)));
 	}
 
 	@Override

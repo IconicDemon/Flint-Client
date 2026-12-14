@@ -1,7 +1,7 @@
 package com.flintclient.client.control.platform.ambient;
 
+import com.flintclient.client.util.FlintMath;
 import com.google.gson.annotations.SerializedName;
-import net.minecraft.util.Mth;
 
 /**
  * How a sound plays: its pitch, fades, how much it mutes other sounds, pauses and lengths, its channel. A condition can
@@ -36,7 +36,7 @@ class AmbientSoundProperties {
 
 	void init(AmbientEngine engine) {
 		if (mute != null) {
-			mute = Mth.clamp(mute, 0.0, 1.0);
+			mute = FlintMath.clamp(mute, 0.0, 1.0);
 		}
 	}
 

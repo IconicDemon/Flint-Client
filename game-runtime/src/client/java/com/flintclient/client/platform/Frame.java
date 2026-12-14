@@ -3,7 +3,7 @@ package com.flintclient.client.platform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 
@@ -323,6 +323,20 @@ public final class Frame {
 		graphics.fill(x0, y0, x1, y1, argb);
 	}
 
+	/** {@code n} rectangles ({@code r}: x0, y0, x1, y1, argb, five ints each), each exactly a {@link #fill}. */
+	public void fillRects(int[] r, int n) {
+		if (silent || n <= 0) {
+			return;
+		}
+		if (com.flintclient.client.compat.McCompat.fillRects(graphics, r, n)) {
+			return;
+		}
+		for (int i = 0; i < n; i++) {
+			int k = i * 5;
+			graphics.fill(r[k], r[k + 1], r[k + 2], r[k + 3], r[k + 4]);
+		}
+	}
+
 	/** A rectangle running from {@code top} to {@code bottom}. */
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
 		if (silent) {
@@ -340,6 +354,25 @@ public final class Frame {
 			return;
 		}
 		graphics.blit(RenderPipelines.GUI_TEXTURED, texture.id(), x, y, u, v, w, h, sw, sh, texW, texH, argb);
+	}
+
+	/**
+	 * {@code n} columns of {@code texture}, each exactly {@link #blit}{@code (texture, x, y, u, v, w, h, sw, sh, texW, texH, argb)}
+	 * with {@code cols} holding x, w, u, v, sw, sh (six floats a column): one draw call on the lines whose every blit is its own
+	 * draw (1.21.1, 1.19.x), the GUI's own batching elsewhere.
+	 */
+	public void blitColumns(Texture texture, float[] cols, int n, int y, int h, int texW, int texH, int argb) {
+		if (silent || n <= 0) {
+			return;
+		}
+		if (com.flintclient.client.compat.McCompat.blitColumns(graphics, texture, cols, n, y, h, texW, texH, argb)) {
+			return;
+		}
+		for (int i = 0; i < n; i++) {
+			int k = i * 6;
+			graphics.blit(RenderPipelines.GUI_TEXTURED, texture.id(), (int) cols[k], y, cols[k + 2], cols[k + 3], (int) cols[k + 1], h, (int) cols[k + 4],
+				(int) cols[k + 5], texW, texH, argb);
+		}
 	}
 
 	/** A run of text with its top-left at ({@code x}, {@code y}) font units, {@code scale} pixels per font unit, without a shadow. */

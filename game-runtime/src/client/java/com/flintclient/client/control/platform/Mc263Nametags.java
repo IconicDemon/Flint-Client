@@ -227,7 +227,7 @@ public final class Mc263Nametags {
 		// The team's colour as RGB (-1: none), as each line reads it.
 		int team = you.getTeam() instanceof net.minecraft.world.scores.PlayerTeam t ? com.flintclient.client.compat.McCompat.teamRgb(t, -1) : -1;
 		net.minecraft.network.chat.MutableComponent out = Component.empty();
-		name.visit((style, piece) -> {
+		com.flintclient.client.compat.ClientCompat.visit(name, (style, piece) -> {
 			net.minecraft.network.chat.TextColor color = style.getColor();
 			boolean teams = team != -1 && color != null && (color.getValue() & 0xFFFFFF) == (team & 0xFFFFFF);
 			out.append(Component.literal(piece).withStyle(color == null || teams ? style.withColor(own) : style));

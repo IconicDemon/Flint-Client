@@ -1,5 +1,6 @@
 package com.flintclient.client.platform;
 
+import com.flintclient.client.compat.ScreenBase;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.ui.Backdrop;
 import com.mojang.blaze3d.platform.Window;
@@ -18,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * it never touches Minecraft's screen API itself. Each engine has its own (1.8.9's forwards LWJGL 2's mouse, wheel and
  * keyboard), so a kit screen is the same class on every line. Platform class (see {@link Clock}). Render thread.
  */
-public abstract class HostScreen extends Screen {
+public abstract class HostScreen extends ScreenBase {
 	/** A step of the screen threw: it draws and takes nothing more and closes (see {@link #broke}). */
 	private boolean broken;
 	/** Readied out of sight ({@code control.rshift.MenuRehearsal}): never shown, so nothing an opening does runs. */
@@ -491,7 +492,7 @@ public abstract class HostScreen extends Screen {
 		for (Object guest : guests) {
 			net.minecraft.client.gui.components.AbstractWidget widget = (net.minecraft.client.gui.components.AbstractWidget) guest;
 			double[] local = toGuest(guest, x, y);
-			if (widget.visible && widget.active && widget.isMouseOver(local[0], local[1])) {
+			if (com.flintclient.client.compat.GameCompat.visible(widget) && widget.active && widget.isMouseOver(local[0], local[1])) {
 				guestPress.accept(widget);
 				return true;
 			}

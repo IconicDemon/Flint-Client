@@ -440,8 +440,9 @@ final class ListPicker extends Node {
 	@Override
 	protected void paint(Canvas c) {
 		float pw = r(PANEL_W);
-		// The page behind dims evenly (no banded glow round the panel).
+		// The page behind dims evenly, and the panel casts one soft shadow (no banded glow round it).
 		c.fill(c.px(x), c.px(y), c.px(x + w), c.px(y + h), Palette.withAlpha(0xFF000000, 0.45F));
+		MenuStyle.box(c, px, py + MenuStyle.d(4), pw, ph, MenuStyle.radius(), 0x40000000);
 		MenuStyle.block(c, px, py, pw, ph, MenuStyle.radius(), 0, 0);
 		MenuStyle.text(c, title, px + r(PAD), py + r(PAD) + r(20), MenuStyle.ROW_TEXT);
 		MenuStyle.fitted(c, count, px + r(PAD), done.y() + done.height() / 2, MenuStyle.LABEL, done.x() - px - r(PAD) * 2);

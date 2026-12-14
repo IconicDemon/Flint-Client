@@ -16,7 +16,7 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--rail);
   color: var(--accent-ink);
@@ -56,7 +56,7 @@
 }
 
 .friends-side h1 {
-  font-size: 30px;
+  font-size: var(--fs-page);
 }
 
 .friends-side .tabs {
@@ -193,9 +193,9 @@
   gap: 5px;
   margin-left: -5px;
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   transition:
     color var(--t-micro) var(--ease),
     background-color var(--t-micro) var(--ease);
@@ -252,12 +252,12 @@
 }
 
 .friends-pref strong {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 
 .friends-pref .faint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 
@@ -265,7 +265,7 @@
   display: block;
   padding: 2px 10px 8px;
   color: var(--accent-text);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: left;
 }
 
@@ -281,7 +281,7 @@
   gap: 7px;
   margin: 16px 10px 6px;
   font-family: var(--font-ui);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-3);
@@ -293,7 +293,7 @@
 }
 
 .friends-count {
-  color: var(--text-4);
+  color: var(--text-3);
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -361,13 +361,13 @@ button.friend-main:focus-visible {
 }
 
 .friend-text strong {
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 500;
 }
 
 .friend-sub {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .friend-sub.is-playing {
@@ -391,7 +391,7 @@ button.friend-main:focus-visible {
   border-radius: var(--r-pill);
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 20px;
   text-align: center;
@@ -408,7 +408,7 @@ button.friend-main:focus-visible {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   color: var(--text-3);
   opacity: 0;
   transform: translateY(-50%);
@@ -449,7 +449,7 @@ button.friend-main:focus-visible {
 .friend-tag {
   padding: 0 6px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .friend-row.is-self {
@@ -459,7 +459,7 @@ button.friend-main:focus-visible {
 .friends-hint {
   padding: 10px;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
 }
 
@@ -469,7 +469,7 @@ button.friend-main:focus-visible {
   gap: 8px;
   padding: 10px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 /* ---------- The chat ---------- */
@@ -551,12 +551,12 @@ button.friend-main:focus-visible {
 }
 
 .chat-start .faint {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .chat-beginning {
   margin: 4px 0 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: center;
 }
 
@@ -585,8 +585,8 @@ button.friend-main:focus-visible {
   align-items: center;
   gap: 14px;
   margin: 18px 0 8px;
-  color: var(--text-4);
-  font-size: 11.5px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 
@@ -625,10 +625,10 @@ button.friend-main:focus-visible {
   position: relative;
   max-width: min(72%, 560px);
   padding: 8px 13px;
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: var(--surface-3);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.45;
   text-align: left;
   white-space: pre-wrap;
@@ -667,7 +667,7 @@ button.friend-main:focus-visible {
 .bubble.is-private {
   cursor: pointer;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .bubble.is-private .bubble-text {
@@ -693,7 +693,7 @@ button.friend-main:focus-visible {
   gap: 6px;
   padding: 0 12px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -709,8 +709,8 @@ button.friend-main:focus-visible {
 
 .msg-meta {
   margin: 4px 6px 0;
-  color: var(--text-4);
-  font-size: 11px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -732,7 +732,7 @@ button.friend-main:focus-visible {
   height: 16px;
   margin: 2px 18px -4px;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 16px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -750,7 +750,7 @@ button.friend-main:focus-visible {
   gap: 8px;
   margin: 6px 14px 14px;
   padding: 5px 5px 5px 15px;
-  border-radius: 14px;
+  border-radius: var(--r-md);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   transition: box-shadow var(--t-fast) var(--ease);
@@ -770,20 +770,20 @@ button.friend-main:focus-visible {
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.45;
   resize: none;
   outline: none;
 }
 
 .composer textarea::placeholder {
-  color: var(--text-4);
+  color: var(--text-3);
 }
 
 .composer-count {
   align-self: center;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -793,7 +793,7 @@ button.friend-main:focus-visible {
 
 .composer .composer-send {
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   transition:
     background-color var(--t-fast) var(--ease),
     color var(--t-fast) var(--ease),
@@ -830,7 +830,7 @@ button.friend-main:focus-visible {
   background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -843,7 +843,7 @@ button.friend-main:focus-visible {
 
 .private-warning {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
 }
 
@@ -884,7 +884,7 @@ button.friend-main:focus-visible {
 }
 
 .chat.is-skeleton .faint {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 @media (max-width: 980px) {

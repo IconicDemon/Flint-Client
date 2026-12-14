@@ -141,9 +141,9 @@ public final class SeasonScene {
 		want(setFor(id));
 		CompletableFuture<int[]> pending = decoding;
 		if (pending != null) {
-			if (texture == null && !waitedFirst) {
-				// The very first frame waits for its decoding (long done by then: it started with Flint), so the first menu is
-				// already the Village, never a frame of something else.
+			if (texture == null && !waitedFirst && !inWorld) {
+				// The very first frame waits for its decoding (long done by then: it started with Flint, or when the world was
+				// left), so the first menu is already the Village, never a frame of something else. Never inside a world.
 				waitedFirst = true;
 				try {
 					pending.get(3, TimeUnit.SECONDS);
@@ -238,6 +238,10 @@ public final class SeasonScene {
 		int colW = COLUMN_PX;
 		int tint = c.tint(0xFFFFFFFF);
 		double quarter = Math.PI / 2;
+		// Every column goes into one array and to the frame in one call: on 1.21.1 and 1.19.x each blit was its own draw call,
+		// about 1300 a frame at 2560 px, which cost a slow PC much of its frame rate on every menu. Same quads, same pixels.
+		float[] cols = columns(w);
+		int n = 0;
 		for (int x0 = 0; x0 < w; x0 += colW) {
 			int x1 = Math.min(w, x0 + colW);
 			double aL = yaw + Math.atan((x0 - w * 0.5) / f);
@@ -259,9 +263,27 @@ public final class SeasonScene {
 			if (sw <= 0) {
 				continue;
 			}
-			c.frame().blit(t, x0, 0, (float) (uL * SUB), (float) (v0 * SUB), x1 - x0, h, sw, (int) Math.round(vSpan * SUB),
-				STRIP_W * SUB, FACE * SUB, tint);
+			int at = n * 6;
+			cols[at] = x0;
+			cols[at + 1] = x1 - x0;
+			cols[at + 2] = (float) (uL * SUB);
+			cols[at + 3] = (float) (v0 * SUB);
+			cols[at + 4] = sw;
+			cols[at + 5] = (int) Math.round(vSpan * SUB);
+			n++;
 		}
+		c.frame().blitColumns(t, cols, n, 0, h, STRIP_W * SUB, FACE * SUB, tint);
+	}
+
+	/** The column array, kept between frames (grown, never per frame, when the window is wider than ever before). */
+	private static float[] columnArray = new float[0];
+
+	private static float[] columns(int w) {
+		int need = (w / COLUMN_PX + 2) * 6;
+		if (columnArray.length < need) {
+			columnArray = new float[need];
+		}
+		return columnArray;
 	}
 
 	// ---------- Christmas Day: a string of warm lights along the top ----------
@@ -433,6 +455,28 @@ public final class SeasonScene {
 		if (Season.on()) {
 			Eggs.logoClick(dx, dy, markH);
 		}
+	}
+
+	private static boolean inWorld;
+
+	/**
+	 * A world was joined (render thread): the panorama (an 8128 × 2016 texture, 65 MB of video memory) is freed, as Flint's
+	 * menu artwork is, so a slow PC's GPU has all of its memory for the game.
+	 */
+	public static void worldJoined() {
+		inWorld = true;
+		if (texture != null) {
+			texture.release();
+			texture = null;
+			textureSet = null;
+		}
+	}
+
+	/** The world was left (render thread): the panorama is decoded again on a worker, and the next menu frame waits for it. */
+	public static void worldLeft() {
+		inWorld = false;
+		waitedFirst = false;
+		start();
 	}
 
 	/** Frees the panorama (the season ended while running). Render thread. */

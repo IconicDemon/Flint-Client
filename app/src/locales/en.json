@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "These arguments can't be used: {error}",
   "settings.java.checkAndSave": "Check & save",
   "settings.java.checking": "Checking…",
+  "settings.java.cleaner.defaultNote": "By default, Smooth is used only when this computer has at least 12 GB of RAM and the memory set plus 2 GB free when you press Play; otherwise Official.",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 profiles free memory with G1, as Minecraft's own launcher does. Smooth uses Generational ZGC instead, the cleaner Mojang uses for 26.x, with much shorter pauses. Smooth keeps more RAM in use: about 5 GB instead of 2 GB with 4 GB set. Only Java changes, never the game. Takes effect the next time you press Play.",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 profiles free memory with Generational ZGC, the cleaner Mojang uses for 26.x: much shorter pauses, steadier frames. It keeps more RAM in use: about 5 GB instead of 2 GB with 4 GB set. Only Java changes, never the game. Takes effect the next time you press Play.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21",

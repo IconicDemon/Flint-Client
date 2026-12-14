@@ -28,6 +28,11 @@ final class QaGame {
 	private QaGame() {
 	}
 
+	/** Whether a widget shows (a public field here; 26.4 reads it through isVisible()). */
+	static boolean visible(net.minecraft.client.gui.components.AbstractWidget w) {
+		return w.visible;
+	}
+
 	static @Nullable Screen screen(Minecraft mc) {
 		return mc.screen;
 	}

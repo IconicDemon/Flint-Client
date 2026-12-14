@@ -324,7 +324,7 @@ final class ModMenuWindow extends Node implements Host {
 		float blockX = winX + com.flintclient.client.render.MaskAtlas.markWidth(markH) / (float) c.scale() + d(56);
 		float blockH = d(40);
 		float blockW = d(22 + 16 + 12) + date.width(c) + d(12) + time.width(c) + d(22);
-		MenuStyle.block(c, blockX, cy - blockH / 2, blockW, blockH, MenuStyle.radius(), 0, 0);
+		MenuStyle.headerBlock(c, blockX, cy - blockH / 2, blockW, blockH, MenuStyle.radius(), 0, 0);
 		(sunUp ? Glyph.SUN : Glyph.MOON).draw(c, blockX + d(22 + 8), cy, d(16), MenuStyle.TEXT);
 		float textX = blockX + d(22 + 16 + 12);
 		MenuStyle.text(c, date, textX, cy, MenuStyle.TEXT);
@@ -422,14 +422,14 @@ final class ModMenuWindow extends Node implements Host {
 	/** The open tab's page fades and rises in as it is shown; the rest draws as it is. */
 	@Override
 	protected void paintChildren(Canvas c) {
-		float k = MenuStyle.appear(shownAt, 200);
+		float k = MenuStyle.appear(shownAt, 180);
 		for (int i = 0; i < childCount(); i++) {
 			Node child = child(i);
 			if (!child.visible()) {
 				continue;
 			}
 			if (child == page || child == mods) {
-				MenuStyle.appearing(c, child, k, d(10), Node::paintChild);
+				MenuStyle.appearing(c, child, k, d(6), Node::paintChild);
 			} else {
 				paintChild(c, child);
 			}

@@ -610,11 +610,11 @@ final class SettingsList extends Node {
 			@Override
 			protected void paint(Canvas c) {
 				open = MenuStyle.ease(open, !collapsed());
-				int ink = Palette.lerp(MenuStyle.TEXT, MenuStyle.ACCENT, hover);
+				int ink = Palette.lerp(MenuStyle.ROW_LABEL_TEXT, MenuStyle.TEXT, hover);
 				float cy = y + h / 2;
 				// A chevron pointing down when open, right when folded.
 				Glyph chevron = open >= 0.5F ? Glyph.CHEVRON_DOWN : Glyph.CHEVRON_RIGHT;
-				chevron.draw(c, x + MenuStyle.d(8), cy, MenuStyle.d(14), MenuStyle.ACCENT);
+				chevron.draw(c, x + MenuStyle.d(8), cy, MenuStyle.d(14), Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover));
 				MenuStyle.fitted(c, title, x + d(16) + d(12), cy, ink, w - d(16) - d(12));
 				MenuStyle.focusRing(c, x - d(4), y - d(2), w + d(8), h + d(4), d(4), focus);
 			}

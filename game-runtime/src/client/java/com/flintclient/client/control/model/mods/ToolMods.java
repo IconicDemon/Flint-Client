@@ -104,8 +104,8 @@ public final class ToolMods {
 			"Arms holding a crossbow don't swing past straight ahead", false);
 		public static final BoolSetting BURNING = new BoolSetting("burningAnimation", "Burning animation",
 			"Arms flail while you burn (not with fire resistance)", true);
-		public static final BoolSetting SMOOTHING = new BoolSetting("enableAnimationSmoothing", "Animation smoothing",
-			"Arms and legs ease between poses instead of jumping", true);
+		public static final BoolSetting SMOOTHING = new BoolSetting("animationSmoothing", "Animation smoothing",
+			"Arms and legs ease between poses instead of jumping", false);
 		public static final BoolSetting NO_LEG_SMOOTHING = new BoolSetting("disableLegSmoothing", "Disable leg smoothing",
 			"Only the arms are smoothed", false);
 		public static final FloatSetting SMOOTHING_SPEED = new FloatSetting("animationSmoothingSpeed", "Smoothing amount",

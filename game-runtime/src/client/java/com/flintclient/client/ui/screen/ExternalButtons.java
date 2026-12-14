@@ -67,7 +67,7 @@ public final class ExternalButtons {
 		/** Presses the mod's own button. False when it didn't take the press. */
 		boolean press() {
 			try {
-				return widget.active && widget.visible && McCompat.clickWidget(widget);
+				return widget.active && com.flintclient.client.compat.GameCompat.visible(widget) && McCompat.clickWidget(widget);
 			} catch (RuntimeException | LinkageError e) {
 				FlintClient.LOGGER.warn("Flint: {}'s title screen button failed", name, e);
 				return false;
@@ -97,7 +97,7 @@ public final class ExternalButtons {
 		try {
 			Map<String, Integer> seen = new HashMap<>();
 			for (GuiEventListener child : probe.children()) {
-				if (!(child instanceof AbstractWidget widget) || !widget.visible || vanilla(widget) || essential(widget) || placeholder(widget)) {
+				if (!(child instanceof AbstractWidget widget) || !com.flintclient.client.compat.GameCompat.visible(widget) || vanilla(widget) || essential(widget) || placeholder(widget)) {
 					continue;
 				}
 				ModContainer mod = owner(widget);

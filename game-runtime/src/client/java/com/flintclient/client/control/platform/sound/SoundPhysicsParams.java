@@ -10,36 +10,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * One immutable reading of Sound Physics' settings, made on the game thread whenever they change and read by the sound
  * thread: the numbers, and the reflectivity and occlusion of each block (by block first, then by sound type, then the
- * default, as Sound Physics Remastered's block files work).
+ * default, as Sound Physics Remastered's block files work; {@link SoundKinds} says what a block sounds like on this line).
  *
  * <p>Adapted from Sound Physics Remastered (GPL-3.0; see META-INF/licenses/GPL-3.0-SoundPhysicsRemastered.txt).
  */
 final class SoundPhysicsParams {
-	/** Minecraft's sound types, in {@code SoundPhysicsSettings.SOUND_TYPES} order (named in code: 1.21.x is obfuscated). */
-	static final SoundType[] TYPES = {SoundType.WOOD, SoundType.GRAVEL, SoundType.GRASS, SoundType.LILY_PAD, SoundType.STONE, SoundType.METAL,
-		SoundType.GLASS, SoundType.WOOL, SoundType.SAND, SoundType.SNOW, SoundType.POWDER_SNOW, SoundType.LADDER, SoundType.ANVIL,
-		SoundType.SLIME_BLOCK, SoundType.HONEY_BLOCK, SoundType.WET_GRASS, SoundType.CORAL_BLOCK, SoundType.BAMBOO, SoundType.BAMBOO_SAPLING,
-		SoundType.SCAFFOLDING, SoundType.SWEET_BERRY_BUSH, SoundType.CROP, SoundType.HARD_CROP, SoundType.VINE, SoundType.NETHER_WART,
-		SoundType.LANTERN, SoundType.STEM, SoundType.NYLIUM, SoundType.FUNGUS, SoundType.ROOTS, SoundType.SHROOMLIGHT, SoundType.WEEPING_VINES,
-		SoundType.TWISTING_VINES, SoundType.SOUL_SAND, SoundType.SOUL_SOIL, SoundType.BASALT, SoundType.WART_BLOCK, SoundType.NETHERRACK,
-		SoundType.NETHER_BRICKS, SoundType.NETHER_SPROUTS, SoundType.NETHER_ORE, SoundType.BONE_BLOCK, SoundType.NETHERITE_BLOCK,
-		SoundType.ANCIENT_DEBRIS, SoundType.LODESTONE, SoundType.CHAIN, SoundType.NETHER_GOLD_ORE, SoundType.GILDED_BLACKSTONE, SoundType.CANDLE,
-		SoundType.AMETHYST, SoundType.AMETHYST_CLUSTER, SoundType.SMALL_AMETHYST_BUD, SoundType.MEDIUM_AMETHYST_BUD, SoundType.LARGE_AMETHYST_BUD,
-		SoundType.TUFF, SoundType.CALCITE, SoundType.DRIPSTONE_BLOCK, SoundType.POINTED_DRIPSTONE, SoundType.COPPER, SoundType.CAVE_VINES,
-		SoundType.SPORE_BLOSSOM, SoundType.AZALEA, SoundType.FLOWERING_AZALEA, SoundType.MOSS_CARPET, SoundType.MOSS, SoundType.BIG_DRIPLEAF,
-		SoundType.SMALL_DRIPLEAF, SoundType.ROOTED_DIRT, SoundType.HANGING_ROOTS, SoundType.AZALEA_LEAVES, SoundType.SCULK_SENSOR,
-		SoundType.SCULK_CATALYST, SoundType.SCULK, SoundType.SCULK_VEIN, SoundType.SCULK_SHRIEKER, SoundType.GLOW_LICHEN, SoundType.DEEPSLATE,
-		SoundType.DEEPSLATE_BRICKS, SoundType.DEEPSLATE_TILES, SoundType.POLISHED_DEEPSLATE, SoundType.FROGLIGHT, SoundType.FROGSPAWN,
-		SoundType.MANGROVE_ROOTS, SoundType.MUDDY_MANGROVE_ROOTS, SoundType.MUD, SoundType.MUD_BRICKS, SoundType.PACKED_MUD, SoundType.HANGING_SIGN,
-		SoundType.NETHER_WOOD_HANGING_SIGN, SoundType.BAMBOO_WOOD_HANGING_SIGN, SoundType.BAMBOO_WOOD, SoundType.NETHER_WOOD, SoundType.CHERRY_WOOD,
-		SoundType.CHERRY_SAPLING, SoundType.CHERRY_LEAVES, SoundType.CHERRY_WOOD_HANGING_SIGN, SoundType.CHISELED_BOOKSHELF,
-		SoundType.SUSPICIOUS_SAND, SoundType.SUSPICIOUS_GRAVEL, SoundType.DECORATED_POT, SoundType.DECORATED_POT_CRACKED};
 	/** The blocks of {@code SoundPhysicsSettings.OCCLUSION_BLOCKS}, in its order. */
 	private static final Block[] OCCLUSION_BLOCK_IDS = {Blocks.JUKEBOX, Blocks.LAVA, Blocks.WATER};
 
@@ -81,8 +61,9 @@ final class SoundPhysicsParams {
 	final boolean performanceLogging;
 	final boolean renderBounces;
 	final boolean renderOcclusion;
-	private final IdentityHashMap<SoundType, Float> typeReflectivity = new IdentityHashMap<>();
-	private final IdentityHashMap<SoundType, Float> typeOcclusion = new IdentityHashMap<>();
+	/** By sound kind ({@link SoundKinds}: the sound type, or the sound set on 26.4). */
+	private final IdentityHashMap<Object, Float> typeReflectivity = new IdentityHashMap<>();
+	private final IdentityHashMap<Object, Float> typeOcclusion = new IdentityHashMap<>();
 	private final IdentityHashMap<Block, Float> blockOcclusion = new IdentityHashMap<>();
 	/** Sound rates: sound id → most per tick (only the ids set; the rest have no limit). */
 	private final Map<Identifier, Integer> rates = new HashMap<>();
@@ -126,9 +107,9 @@ final class SoundPhysicsParams {
 		performanceLogging = s.bool(PERFORMANCE_LOGGING);
 		renderBounces = s.bool(RENDER_BOUNCES);
 		renderOcclusion = s.bool(RENDER_OCCLUSION);
-		for (int i = 0; i < TYPES.length; i++) {
-			typeReflectivity.put(TYPES[i], s.decimal(REFLECTIVITY[i]));
-			typeOcclusion.put(TYPES[i], s.decimal(OCCLUSION[i]));
+		for (Map.Entry<Object, Integer> kind : SoundKinds.INDICES.entrySet()) {
+			typeReflectivity.put(kind.getKey(), s.decimal(REFLECTIVITY[kind.getValue()]));
+			typeOcclusion.put(kind.getKey(), s.decimal(OCCLUSION[kind.getValue()]));
 		}
 		for (int i = 0; i < OCCLUSION_BLOCK_IDS.length; i++) {
 			blockOcclusion.put(OCCLUSION_BLOCK_IDS[i], s.decimal(OCCLUSION_BLOCK[i]));
@@ -143,7 +124,7 @@ final class SoundPhysicsParams {
 
 	/** How much sound {@code state} reflects (block files: by sound type, else the default). */
 	float reflectivity(BlockState state) {
-		Float value = typeReflectivity.get(state.getSoundType());
+		Float value = typeReflectivity.get(SoundKinds.of(state));
 		return value != null ? value : defaultReflectivity;
 	}
 
@@ -153,7 +134,7 @@ final class SoundPhysicsParams {
 		if (value != null) {
 			return value;
 		}
-		value = typeOcclusion.get(state.getSoundType());
+		value = typeOcclusion.get(SoundKinds.of(state));
 		return value != null ? value : defaultOcclusion;
 	}
 

@@ -1119,7 +1119,7 @@ public final class Mc263Features {
 		if (location == null || !net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.containsKey(location)) {
 			return;
 		}
-		mc().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(location), 1.0F, volume));
+		mc().getSoundManager().play(com.flintclient.client.compat.ClientCompat.uiSound(SoundEvent.createVariableRangeEvent(location), 1.0F, volume));
 	}
 
 	/** The server started a cooldown on {@code group} for {@code ticks}. */

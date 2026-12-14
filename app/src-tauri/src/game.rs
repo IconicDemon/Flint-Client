@@ -2096,7 +2096,8 @@ fn jvm_args_with(
 /// Linux, Mojang's G1 set on older Windows. Used since 2026-11-03 instead of Flint's G1 set with compact headers, after
 /// garbage-collector crashes in G1 on Java 25 (Mojang's 25.0.1 has a G1 bug, JDK-8377811); the official launcher doesn't
 /// run 26.x on G1. The heap's ceiling stays the profile's memory setting; Mojang's starting size is kept when it fits
-/// under it. A collector the player chose in the extra arguments replaces Mojang's.
+/// under it (26.4 sets its ceiling from the computer's memory instead, `-XX:ErgoHeapSizeLimit=4G -XX:MaxRAMPercentage=25`,
+/// which the profile's -Xmx replaces the same way). A collector the player chose in the extra arguments replaces Mojang's.
 fn recommended_jvm(version: &Value, vars: &HashMap<&str, String>, arch: &str, memory_mb: u64, extra: &[String]) -> Option<Vec<String>> {
     let list = version["arguments"].get("default-user-jvm")?;
     let mut args = Vec::new();
@@ -2104,7 +2105,8 @@ fn recommended_jvm(version: &Value, vars: &HashMap<&str, String>, arch: &str, me
     let collector_flag = |a: &str| a == "-XX:+UseZGC" || a == "-XX:+UseG1GC" || a.starts_with("-XX:G1") || a.starts_with("-XX:MaxGCPauseMillis");
     let player_collector = crate::perfcore::chosen_collector(extra).is_some() || extra.iter().any(|a| a == "-XX:+UseG1GC");
     args.retain(|a| {
-        if a.starts_with("-Xmx") || (player_collector && collector_flag(a)) {
+        let ceiling = a.starts_with("-Xmx") || a.starts_with("-XX:MaxRAMPercentage=") || a.starts_with("-XX:ErgoHeapSizeLimit=");
+        if ceiling || (player_collector && collector_flag(a)) {
             return false;
         }
         match a.strip_prefix("-Xms") {
@@ -2141,6 +2143,46 @@ fn prepare_java_env(command: &mut tokio::process::Command) {
     for name in JAVA_ENV_OPTIONS {
         command.env_remove(name);
     }
+}
+
+/// Linux: the game starts from the desktop's own environment, not the launcher's. The AppImage launcher puts its bundled
+/// libraries first on `LD_LIBRARY_PATH` (built on a newer distribution than many players run); inherited by the game they
+/// replace the host's libraries under Mesa's GPU drivers, which then fail to load and leave the game drawing on the CPU
+/// (llvmpipe, lavapipe) at a few frames per second. [crate::browser::host_env] gives back the host's values (the same clean-up
+/// the browser opener uses). Java also needs a UTF-8 locale to read file names right: `LC_ALL=C.UTF-8` only when the
+/// environment names none. Call first, before the launch's own variables are set, so they all stay.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn start_from_host_env(command: &mut tokio::process::Command, vars: Vec<(String, String)>) {
+    let host = crate::browser::host_env(vars.clone());
+    for (key, _) in &vars {
+        if !host.iter().any(|(k, _)| k == key) {
+            command.env_remove(key);
+        }
+    }
+    for (key, value) in &host {
+        if !vars.iter().any(|(k, v)| k == key && v == value) {
+            command.env(key, value);
+        }
+    }
+    if !has_utf8_locale(&host) {
+        command.env("LC_ALL", "C.UTF-8");
+    }
+}
+
+/// Whether the character set the C library takes from `vars` is UTF-8: the first set one of `LC_ALL`, `LC_CTYPE`, `LANG`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn has_utf8_locale(vars: &[(String, String)]) -> bool {
+    let value = |name: &str| vars.iter().find(|(k, v)| k == name && !v.is_empty()).map(|(_, v)| v.to_ascii_lowercase());
+    value("LC_ALL")
+        .or_else(|| value("LC_CTYPE"))
+        .or_else(|| value("LANG"))
+        .is_some_and(|locale| locale.contains("utf-8") || locale.contains("utf8"))
+}
+
+/// The launcher's environment as text; a variable that isn't valid text is left to be inherited as it is.
+#[cfg(target_os = "linux")]
+fn launcher_env() -> Vec<(String, String)> {
+    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
 }
 
 /// Java's own crash file (`hs_err_pid….log`, a native crash in a graphics driver or Java) in the profile's crash-reports
@@ -2419,12 +2461,14 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     ]);
 
     // The flags follow the Java actually started (Java 21 where Mojang has no Java 25, or a custom Java).
-    // Settings → Java and memory → Memory cleaner: Generational ZGC instead of G1 on Minecraft 1.21.x when chosen (and the
-    // heap is at least 4 GB, the size it was measured at).
-    let cleaner = crate::perfcore::MemoryCleaner::from_setting(load_settings(state)["memoryCleaner"].as_str()).for_launch(
+    // Settings → Java and memory → Memory cleaner on Minecraft 1.21.x: the player's choice, or by default Generational ZGC
+    // where the computer has the memory for it (perfcore::cleaner_for_launch), else G1. Said in the launch log's first line.
+    let (cleaner, cleaner_note) = crate::perfcore::cleaner_for_launch(
+        crate::perfcore::chosen_cleaner(&load_settings(state)),
         &profile.game_version,
         java_major.map(u64::from),
         tuning.heap_max_mb,
+        crate::data::memory_now(),
     );
     let mut args = jvm_args_with(
         &installed,
@@ -2476,8 +2520,10 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     // Where the game's window goes (a saved fullscreen state is written into options.txt now, before the game reads it),
     // and the size it opens at (--width/--height, read by every version), so its first frame is already about the size
     // it is placed at once it shows.
-    // 26.2 and newer: Vulkan by default, OpenGL by itself while a shader mod is in the profile (gamesettings::graphicsapi).
-    crate::gamesettings::graphicsapi::before_launch(state, &game_dir, &profile.game_version);
+    // 26.2 and newer: Vulkan by default, OpenGL by itself while a shader mod is in the profile (gamesettings::graphicsapi);
+    // never Vulkan from Flint on a Mac or on Linux (OpenGL on Linux 26.4); on a first 26.4 start from an older options.txt
+    // that needs OpenGL, OpenGL on the command line too.
+    args.extend(crate::gamesettings::graphicsapi::before_launch(state, &game_dir, &profile.game_version));
     let window_choices = crate::gamewindow::launch_choices(state, &game_dir);
     if let Some((width, height)) = crate::gamewindow::opening_size(window_choices.1) {
         args.extend(["--width".to_owned(), width.to_string(), "--height".to_owned(), height.to_string()]);
@@ -2503,7 +2549,13 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     // Where the time between Play and here went, as the launch log's first line (the game's output follows it).
     {
         use std::io::Write;
-        let _ = writeln!(log, "[Flint] Minecraft {} prepared in {}; Java start-up cache: {}", profile.game_version, steps.summary(), cache_plan.describe());
+        let _ = writeln!(
+            log,
+            "[Flint] Minecraft {} prepared in {}; Java start-up cache: {}; memory cleaner: {cleaner_note}",
+            profile.game_version,
+            steps.summary(),
+            cache_plan.describe()
+        );
     }
     let log_err = log.try_clone().map_err(|e| e.to_string())?;
 
@@ -2515,6 +2567,8 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         .stdout(log)
         .stderr(log_err)
         .kill_on_drop(false);
+    #[cfg(target_os = "linux")]
+    start_from_host_env(&mut command, launcher_env());
     // The launch attestation the game reads (integrity.rs): the companion folder, and a per-launch signature when signing is on.
     for (key, value) in &attest.env {
         command.env(key, value);
@@ -2758,10 +2812,12 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         ("classpath_separator", separator.to_owned()),
         ("library_directory", state.paths.game().join("libraries").display().to_string()),
     ]);
-    let cleaner = crate::perfcore::MemoryCleaner::from_setting(load_settings(state)["memoryCleaner"].as_str()).for_launch(
+    let (cleaner, _) = crate::perfcore::cleaner_for_launch(
+        crate::perfcore::chosen_cleaner(&load_settings(state)),
         &profile.game_version,
         java_major.map(u64::from),
         tuning.heap_max_mb,
+        crate::data::memory_now(),
     );
     let mut args = jvm_args_with(
         &installed,
@@ -2804,6 +2860,8 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
     let log_err = log.try_clone().map_err(|e| e.to_string())?;
     let mut command = tokio::process::Command::new(&installed.java);
     command.args(&args).current_dir(&game_dir).stdin(std::process::Stdio::null()).stdout(log).stderr(log_err).kill_on_drop(false);
+    #[cfg(target_os = "linux")]
+    start_from_host_env(&mut command, launcher_env());
     #[cfg(windows)]
     {
         command.creation_flags(crate::swap::URGENT_FLAGS);
@@ -3016,6 +3074,16 @@ mod tests {
     use super::*;
     use crate::core::TestDir;
     use crate::perfcore::HardwareInfo;
+
+    #[test]
+    fn minecraft_26_4_s_heap_ceiling_flags_give_way_to_the_profile_s_memory() {
+        // 26.4's default-user-jvm sizes the heap from the computer's memory; the profile's -Xmx is the ceiling instead.
+        let version = json!({ "arguments": { "default-user-jvm": [
+            { "value": ["-XX:ErgoHeapSizeLimit=4G", "-XX:MaxRAMPercentage=25", "-XX:+UseCompactObjectHeaders", "-XX:+AlwaysPreTouch", "-XX:+UseStringDeduplication"] }
+        ] } });
+        let args = recommended_jvm(&version, &HashMap::new(), "x86_64", 4096, &[]).unwrap();
+        assert_eq!(args, ["-XX:+UseCompactObjectHeaders", "-XX:+AlwaysPreTouch", "-XX:+UseStringDeduplication"]);
+    }
 
     #[test]
     fn each_standby_game_logs_to_its_own_files() {
@@ -4012,6 +4080,106 @@ mod launch_env_tests {
         for name in JAVA_ENV_OPTIONS {
             assert!(removed.iter().any(|r| r == name), "{name} removed");
         }
+    }
+
+    fn vars(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    /// The child's environment when it starts from `vars` (the launcher's): what the command sets over what it inherits.
+    fn child_env(command: &tokio::process::Command, vars: &[(String, String)]) -> Vec<(String, String)> {
+        let mut env: Vec<(String, String)> = vars.to_vec();
+        for (key, value) in command.as_std().get_envs() {
+            let key = key.to_string_lossy().into_owned();
+            env.retain(|(k, _)| *k != key);
+            if let Some(value) = value {
+                env.push((key, value.to_string_lossy().into_owned()));
+            }
+        }
+        env
+    }
+
+    fn get<'a>(env: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn the_game_never_inherits_the_appimage_libraries() {
+        let launcher = vars(&[
+            ("APPDIR", "/tmp/.mount_FlintXy"),
+            ("APPIMAGE", "/home/p/Flint.AppImage"),
+            ("ARGV0", "Flint.AppImage"),
+            ("OWD", "/home/p"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_FlintXy/usr/lib:/tmp/.mount_FlintXy/usr/lib/x86_64-linux-gnu:/opt/own/lib"),
+            ("PATH", "/tmp/.mount_FlintXy/usr/bin:/usr/local/bin:/usr/bin"),
+            ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_FlintXy/usr/lib/gdk-pixbuf-2.0/loaders.cache"),
+            ("HOME", "/home/p"),
+            ("DISPLAY", ":0"),
+            ("LANG", "en_US.UTF-8"),
+            ("DRI_PRIME", "1"),
+            ("_JAVA_OPTIONS", "-Xmx256m"),
+        ]);
+        let mut command = tokio::process::Command::new("java");
+        start_from_host_env(&mut command, launcher.clone());
+        // What the launch adds afterwards stays (attestation, the game link, GPU offload); Java options still go.
+        command.env("FLINT_ATTEST_DIR", "/x").env("__NV_PRIME_RENDER_OFFLOAD", "1");
+        prepare_java_env(&mut command);
+        let env = child_env(&command, &launcher);
+        for gone in ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_PIXBUF_MODULE_FILE", "_JAVA_OPTIONS"] {
+            assert_eq!(get(&env, gone), None, "{gone}");
+        }
+        assert_eq!(get(&env, "LD_LIBRARY_PATH"), Some("/opt/own/lib"), "the player's own library folder stays");
+        assert_eq!(get(&env, "PATH"), Some("/usr/local/bin:/usr/bin"));
+        assert!(env.iter().all(|(_, v)| !v.contains("/tmp/.mount_FlintXy")), "{env:?}");
+        for (key, value) in [("HOME", "/home/p"), ("DISPLAY", ":0"), ("LANG", "en_US.UTF-8"), ("DRI_PRIME", "1"), ("FLINT_ATTEST_DIR", "/x"), ("__NV_PRIME_RENDER_OFFLOAD", "1")] {
+            assert_eq!(get(&env, key), Some(value), "{key}");
+        }
+        assert_eq!(get(&env, "LC_ALL"), None, "a UTF-8 locale is left alone");
+    }
+
+    #[test]
+    fn the_appimage_saved_originals_come_back() {
+        let launcher = vars(&[
+            ("APPDIR", "/tmp/.mount_FlintXy"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_FlintXy/usr/lib"),
+            ("APPIMAGE_ORIGINAL_LD_LIBRARY_PATH", "/opt/cuda/lib64"),
+            ("LANG", "C.UTF-8"),
+        ]);
+        let mut command = tokio::process::Command::new("java");
+        start_from_host_env(&mut command, launcher.clone());
+        let env = child_env(&command, &launcher);
+        assert_eq!(get(&env, "LD_LIBRARY_PATH"), Some("/opt/cuda/lib64"));
+        assert_eq!(get(&env, "APPIMAGE_ORIGINAL_LD_LIBRARY_PATH"), None);
+        // Only the AppImage's own library folder: nothing is left.
+        let launcher = vars(&[("APPDIR", "/tmp/.mount_FlintXy"), ("LD_LIBRARY_PATH", "/tmp/.mount_FlintXy/usr/lib"), ("LANG", "C.UTF-8")]);
+        let mut command = tokio::process::Command::new("java");
+        start_from_host_env(&mut command, launcher.clone());
+        assert_eq!(get(&child_env(&command, &launcher), "LD_LIBRARY_PATH"), None);
+    }
+
+    #[test]
+    fn outside_an_appimage_the_environment_is_unchanged() {
+        let launcher = vars(&[("LD_LIBRARY_PATH", "/opt/own/lib"), ("PATH", "/usr/bin"), ("LANG", "de_DE.utf8")]);
+        let mut command = tokio::process::Command::new("java");
+        start_from_host_env(&mut command, launcher);
+        assert_eq!(command.as_std().get_envs().count(), 0, "nothing set or removed");
+    }
+
+    #[test]
+    fn a_utf8_locale_is_added_only_when_none_is_set() {
+        let locale = |list: &[(&str, &str)]| {
+            let launcher = vars(list);
+            let mut command = tokio::process::Command::new("java");
+            start_from_host_env(&mut command, launcher.clone());
+            get(&child_env(&command, &launcher), "LC_ALL").map(str::to_owned)
+        };
+        assert_eq!(locale(&[]), Some("C.UTF-8".into()), "no locale at all");
+        assert_eq!(locale(&[("LANG", "C")]), Some("C.UTF-8".into()));
+        assert_eq!(locale(&[("LANG", "fr_FR.ISO-8859-1")]), Some("C.UTF-8".into()));
+        assert_eq!(locale(&[("LANG", "fr_FR.UTF-8")]), None);
+        assert_eq!(locale(&[("LANG", "C"), ("LC_CTYPE", "en_GB.utf8")]), None);
+        assert_eq!(locale(&[("LANG", "en_US.UTF-8"), ("LC_ALL", "POSIX")]), Some("C.UTF-8".into()), "LC_ALL wins over LANG");
+        assert_eq!(locale(&[("LC_ALL", "en_US.UTF-8")]), Some("en_US.UTF-8".into()), "kept as it is");
     }
 
     #[test]

@@ -197,7 +197,7 @@ final class ModsPage extends Node {
 				continue;
 			}
 			if (child == page) {
-				MenuStyle.appearing(c, child, k, d(8), Node::paintChild);
+				MenuStyle.appearing(c, child, k, d(6), Node::paintChild);
 			} else {
 				paintChild(c, child);
 			}
@@ -441,9 +441,8 @@ final class ModsPage extends Node {
 			for (int i = 0; i < childCount(); i++) {
 				Node child = child(i);
 				if (child != held && child.visible() && !offScreen(c, child)) {
-					// The cards come in one after another, each a few milliseconds after the one before (at most a quarter second).
-					int order = child instanceof Card card ? card.order : 0;
-					MenuStyle.appearing(c, child, MenuStyle.appear(gridAt + Math.min(order, 16) * 12L, 200), d(8), Node::paintChild);
+					// The cards come in together, a short fade with no rise (no cascade, card after card).
+					MenuStyle.appearing(c, child, MenuStyle.appear(gridAt, 160), 0, Node::paintChild);
 				}
 			}
 			if (held == null) {

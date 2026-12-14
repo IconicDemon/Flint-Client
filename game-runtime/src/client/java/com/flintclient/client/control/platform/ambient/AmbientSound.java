@@ -1,5 +1,6 @@
 package com.flintclient.client.control.platform.ambient;
 
+import com.flintclient.client.util.FlintMath;
 import com.google.gson.annotations.JsonAdapter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -12,7 +13,6 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import org.jspecify.annotations.Nullable;
 
@@ -229,7 +229,7 @@ final class AmbientSound extends AmbientCondition {
 			cachedAimedOutputVolume = (float) (aimedVolume.volume() * volumeSetting * env.dimension.volumeSetting * AmbientSounds.masterVolume());
 			currentProperties = selection.getProperties();
 			last.subSelection = null;
-			aimedPitch = Mth.clamp(currentProperties.getPitch(env), 0.5F, 2.0F);
+			aimedPitch = FlintMath.clamp(currentProperties.getPitch(env), 0.5F, 2.0F);
 		} else {
 			aimedVolume = AmbientVolume.SILENT;
 			cachedAimedConditionVolume = 0;

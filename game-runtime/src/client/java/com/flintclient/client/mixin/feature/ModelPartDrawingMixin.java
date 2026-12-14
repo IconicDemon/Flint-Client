@@ -2,6 +2,8 @@ package com.flintclient.client.mixin.feature;
 
 import com.flintclient.client.control.platform.CustomPart;
 import com.flintclient.client.control.platform.PartDrawing;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Map;
@@ -12,8 +14,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.objectweb.asm.Opcodes;
 
 /**
  * 3D Skins and Wavy Capes: a model part with a drawing of Flint's draws it in place of its boxes. Drawn here, at the
@@ -44,14 +45,19 @@ abstract class ModelPartDrawingMixin implements CustomPart {
 		return flint$drawing;
 	}
 
-	@Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("HEAD"),
-		cancellable = true)
-	private void flint$draw(PoseStack poseStack, VertexConsumer buffer, int light, int overlay, int color, CallbackInfo callback) {
+	/**
+	 * The part's own visibility check, the first thing {@code render} does: a visible part with a drawing draws it here and then
+	 * reads as hidden, so Minecraft's own boxes are skipped. Wrapping the check (instead of a cancellable inject at the head)
+	 * makes no callback object per part per frame.
+	 */
+	@ModifyExpressionValue(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V",
+		at = @At(value = "FIELD", target = "Lnet/minecraft/client/model/geom/ModelPart;visible:Z", opcode = Opcodes.GETFIELD, ordinal = 0))
+	private boolean flint$draw(boolean visible, @Local(argsOnly = true) PoseStack poseStack, @Local(argsOnly = true) VertexConsumer buffer,
+		@Local(argsOnly = true, ordinal = 0) int light, @Local(argsOnly = true, ordinal = 1) int overlay, @Local(argsOnly = true, ordinal = 2) int color) {
 		PartDrawing drawing = flint$drawing;
 		if (drawing == null || !visible) {
-			return;
+			return visible;
 		}
-		callback.cancel();
 		poseStack.pushPose();
 		translateAndRotate(poseStack);
 		if (!skipDraw) {
@@ -61,5 +67,6 @@ abstract class ModelPartDrawingMixin implements CustomPart {
 			child.render(poseStack, buffer, light, overlay, color);
 		}
 		poseStack.popPose();
+		return false;
 	}
 }

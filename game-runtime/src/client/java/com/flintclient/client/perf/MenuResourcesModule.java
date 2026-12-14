@@ -5,7 +5,8 @@ import com.flintclient.client.ui.Backdrop;
 
 /**
  * {@code menuResources}: Flint's menu holds a shape atlas (a texture plus its image) and the 1600×900
- * menu artwork, which nothing draws while a world is played. They're released when a world is joined
+ * menu artwork (and, while a season is on, its 65 MB Village panorama), which nothing draws while a
+ * world is played. They're released when a world is joined
  * and made again the next time a Flint screen draws. When the world is left, the artwork starts
  * decoding on a worker thread so the menu doesn't have to wait for it.
  */
@@ -30,10 +31,12 @@ final class MenuResourcesModule implements PerfModule {
 	public void onWorldJoined() {
 		MaskAtlas.get().release();
 		Backdrop.release();
+		com.flintclient.client.season.SeasonScene.worldJoined();
 	}
 
 	@Override
 	public void onWorldLeft() {
 		Backdrop.preload();
+		com.flintclient.client.season.SeasonScene.worldLeft();
 	}
 }

@@ -13,8 +13,8 @@ import org.lwjgl.opengl.DisplayMode;
 
 /**
  * Flint's Borderless fullscreen on 1.8.9 (the shared switch, on by default): Minecraft's Fullscreen (F11) becomes an undecorated
- * LWJGL 2 window over the whole monitor the game is on, one pixel wider than it (as Minecraft 26.x does, so Windows doesn't
- * promote it to exclusive presentation), at the desktop's resolution: no display mode change, instant Alt+Tab, and a screen
+ * LWJGL 2 window over exactly the monitor the game is on (a frameless popup: Windows promotes a window that covers the monitor
+ * exactly to independent flip, without the extra refresh of composition), at the desktop's resolution: no display mode change, instant Alt+Tab, and a screen
  * capture (Discord, OBS) sees every frame. Off: LWJGL 2's own fullscreen, unchanged. The window's place and size before are
  * kept and put back. Windows only (the monitor's bounds come from user32 through JNA); elsewhere the switch changes nothing.
  * Render thread only.
@@ -167,8 +167,53 @@ public final class BorderlessWindow189 {
 		Display.setLocation(bounds[0], bounds[1]);
 		Display.setDisplayMode(new DisplayMode(width, height));
 		Display.setLocation(bounds[0], bounds[1]);
+		frameless(bounds);
 		active = true;
 	}
+
+	/**
+	 * The window exactly over {@code bounds}: LWJGL 2 gives its undecorated window a resizing frame (WS_THICKFRAME, as Minecraft
+	 * makes the display resizable), so the window reached past the monitor on every side by the frame and Windows composed it
+	 * instead of promoting it to independent flip (a refresh of extra latency). The frame and caption styles off, a plain popup,
+	 * and the window placed at the monitor's exact bounds. Exclusive fullscreen never comes here.
+	 */
+	private static void frameless(int[] bounds) {
+		Pointer hwnd = com.flintclient.legacy.swap.SwapWindow189.hwnd();
+		if (hwnd == null) {
+			return;
+		}
+		try {
+			boolean wide = com.sun.jna.Native.POINTER_SIZE == 8;
+			Function getStyle = Function.getFunction("user32", wide ? "GetWindowLongPtrW" : "GetWindowLongW");
+			Function setStyle = Function.getFunction("user32", wide ? "SetWindowLongPtrW" : "SetWindowLongW");
+			long style = wide ? getStyle.invokeLong(new Object[] {hwnd, GWL_STYLE}) : getStyle.invokeInt(new Object[] {hwnd, GWL_STYLE}) & 0xFFFFFFFFL;
+			long popup = (style & ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_POPUP;
+			if (popup != style) {
+				if (wide) {
+					setStyle.invokeLong(new Object[] {hwnd, GWL_STYLE, popup});
+				} else {
+					setStyle.invokeInt(new Object[] {hwnd, GWL_STYLE, (int) popup});
+				}
+			}
+			Function.getFunction("user32", "SetWindowPos").invokeInt(new Object[] {hwnd, Pointer.NULL, bounds[0], bounds[1], bounds[2] - bounds[0],
+				bounds[3] - bounds[1], SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOOWNERZORDER});
+			if (popup != style) {
+				LOG.info("Flint: borderless fullscreen window made frameless at the monitor's exact bounds {}", java.util.Arrays.toString(bounds));
+			}
+		} catch (RuntimeException | LinkageError e) {
+			LOG.warn("Flint: couldn't make the borderless fullscreen window frameless", e);
+		}
+	}
+
+	private static final int GWL_STYLE = -16;
+	private static final long WS_POPUP = 0x80000000L;
+	private static final long WS_CAPTION = 0x00C00000L;
+	private static final long WS_THICKFRAME = 0x00040000L;
+	private static final long WS_MAXIMIZEBOX = 0x00010000L;
+	private static final int SWP_NOZORDER = 0x0004;
+	private static final int SWP_NOACTIVATE = 0x0010;
+	private static final int SWP_FRAMECHANGED = 0x0020;
+	private static final int SWP_NOOWNERZORDER = 0x0200;
 
 	private static void leave() throws LWJGLException {
 		active = false;

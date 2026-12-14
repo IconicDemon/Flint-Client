@@ -211,7 +211,7 @@ public final class McCompat {
 	 * A texture of {@code levels} mip levels ({@code width × height} at the top), sampled as the block atlas is (nearest, with
 	 * mipmaps: sharp up close, no sparkle far away), for {@code platform/Texture.uploadMipmapped}; null where this line can't.
 	 */
-	public static net.minecraft.client.renderer.texture.AbstractTexture mipTexture(String label, int width, int height, int levels) {
+	public static com.flintclient.client.compat.AbstractTexture mipTexture(String label, int width, int height, int levels) {
 		return mipTexture(label, width, height, levels, false);
 	}
 
@@ -219,7 +219,7 @@ public final class McCompat {
 	 * {@link #mipTexture(String, int, int, int)} sampled smoothly up close when {@code smooth} (HD art, {@code CapeSampling}: linear
 	 * magnification), else as crisp squares (pixel art: nearest). Far away both are trilinear with anisotropic filtering.
 	 */
-	public static net.minecraft.client.renderer.texture.AbstractTexture mipTexture(String label, int width, int height, int levels, boolean smooth) {
+	public static com.flintclient.client.compat.AbstractTexture mipTexture(String label, int width, int height, int levels, boolean smooth) {
 		return new MipTexture(label, width, height, levels, smooth);
 	}
 
@@ -255,7 +255,7 @@ public final class McCompat {
 	}
 
 	/** A cape's texture with mip levels (Minecraft's own entity textures have none). */
-	private static final class MipTexture extends net.minecraft.client.renderer.texture.AbstractTexture {
+	private static final class MipTexture extends com.flintclient.client.compat.AbstractTexture {
 		MipTexture(String label, int width, int height, int levels, boolean smooth) {
 			var device = RenderSystem.getDevice();
 			this.texture = device.createTexture(label, GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM, width, height, 1,
@@ -948,5 +948,19 @@ public final class McCompat {
 		}
 		OwnSkin.wear(skin.id(), slim, me);
 		return true;
+	}
+
+	/**
+	 * Draws {@code n} textured columns of {@code texture} in one go when this line draws each blit on its own (one draw call
+	 * each); false when it batches blits itself (they are then drawn one by one, as before). See {@code Frame.blitColumns}.
+	 */
+	public static boolean blitColumns(Object graphics, com.flintclient.client.platform.Texture texture, float[] cols, int n, int y, int h, int texW,
+		int texH, int argb) {
+		return false;
+	}
+
+	/** Fills {@code n} rectangles in one go when this line draws each fill on its own; false when it batches fills itself. */
+	public static boolean fillRects(Object graphics, int[] r, int n) {
+		return false;
 	}
 }

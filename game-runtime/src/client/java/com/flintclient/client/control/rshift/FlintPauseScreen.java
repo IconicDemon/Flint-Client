@@ -606,12 +606,8 @@ public final class FlintPauseScreen extends KitScreen {
 		@Override
 		protected void paint(Canvas c) {
 			float rad = MenuStyle.radius();
-			// Under the pointer it lifts 2 px over a soft shadow (the hover eases with the kit's motion), and settles when pressed.
-			float lift = d(2) * hover * (1 - press);
-			float top = y - lift;
-			if (hover > 0.01F) {
-				MenuStyle.box(c, x + d(1), y + d(2), w - d(2), h, rad, Palette.withAlpha(0xFF000000, 0.28F * hover));
-			}
+			// No lift or shadow: under the pointer the button lightens toward white (the hover eases with the kit's motion).
+			float top = y;
 			if (primary) {
 				MenuStyle.button(c, x, top, w, h, true, hover, press);
 			} else {
@@ -624,7 +620,7 @@ public final class FlintPauseScreen extends KitScreen {
 			float iconSize = d(18 * k);
 			float total = iconSize + d(12 * k) + label.width(c);
 			float left = x + (w - total) / 2;
-			icon.draw(c, left + iconSize / 2, top + h / 2, iconSize, primary ? ink : Palette.lerp(ink, MenuStyle.ACCENT, hover * 0.85F));
+			icon.draw(c, left + iconSize / 2, top + h / 2, iconSize, primary ? ink : Palette.lerp(ink, MenuStyle.TEXT, hover));
 			MenuStyle.text(c, label, left + iconSize + d(12 * k), top + h / 2, ink);
 			MenuStyle.focusRing(c, x, top, w, h, rad, focus);
 		}

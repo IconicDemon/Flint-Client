@@ -620,6 +620,35 @@ public final class Canvas {
 		fillRaw(x0, y0, x1, y1, tint(argb));
 	}
 
+	/**
+	 * {@code n} rectangles ({@code r}: x0, y0, x1, y1, argb, five ints each), exactly {@link #fill} each in turn, handed to the
+	 * frame together (one draw call on 1.19.x, where every fill is otherwise its own). {@code r} is overwritten.
+	 */
+	public void fills(int[] r, int n) {
+		if (fadeDepth != 0) {
+			for (int i = 0; i < n; i++) {
+				int k = i * 5;
+				fill(r[k], r[k + 1], r[k + 2], r[k + 3], r[k + 4]);
+			}
+			return;
+		}
+		int m = 0;
+		for (int i = 0; i < n; i++) {
+			int k = i * 5;
+			int argb = tint(r[k + 4]);
+			if (r[k + 2] > r[k] && r[k + 3] > r[k + 1] && (argb >>> 24) != 0) {
+				int to = m * 5;
+				r[to] = r[k];
+				r[to + 1] = r[k + 1];
+				r[to + 2] = r[k + 2];
+				r[to + 3] = r[k + 3];
+				r[to + 4] = argb;
+				m++;
+			}
+		}
+		frame.fillRects(r, m);
+	}
+
 	private void fillRaw(int x0, int y0, int x1, int y1, int argb) {
 		if (x1 > x0 && y1 > y0 && (argb >>> 24) != 0) {
 			if (inFade(y0, y1)) {

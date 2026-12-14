@@ -5,6 +5,7 @@
  */
 package com.flintclient.client.control.platform;
 
+import com.flintclient.client.compat.ScreenBase;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.feature.tiers.TierLists;
 import com.flintclient.client.control.feature.tiers.TierLists.Named;
@@ -42,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  * Tier Tagger's player search: type a name, see that player's profile on the chosen tier list (their skin, region, points,
  * global rank and every gamemode's tier, best first, with when it was reached). Opened from Tier Tagger's page.
  */
-public final class TierSearchScreen extends Screen {
+public final class TierSearchScreen extends ScreenBase {
 	private static final Map<String, Integer> REGIONS = Map.of("NA", 0xFF6A6E, "EU", 0x6AFF6E, "SA", 0xFF9900, "AU", 0xF6B26B, "ME", 0xFFD966, "AS",
 		0xC27BA0, "AF", 0x674EA7);
 	private final @Nullable Screen parent;

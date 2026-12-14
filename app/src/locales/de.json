@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "Diese Argumente können nicht verwendet werden: {error}",
   "settings.java.checkAndSave": "Prüfen & speichern",
   "settings.java.checking": "Wird geprüft …",
+  "settings.java.cleaner.defaultNote": "Standardmäßig wird Flüssig nur genutzt, wenn dieser Computer mindestens 12 GB RAM hat und beim Spielen der eingestellte Arbeitsspeicher plus 2 GB frei sind; sonst Offiziell.",
   "settings.java.cleaner.descOfficial": "Profile mit Minecraft 1.21 geben Speicher mit G1 frei, wie Minecrafts eigener Launcher. Flüssig nutzt stattdessen Generational ZGC, das Verfahren, das Mojang für 26.x nutzt, mit viel kürzeren Pausen. Flüssig belegt dafür mehr Arbeitsspeicher: etwa 5 GB statt 2 GB bei eingestellten 4 GB. Nur Java ändert sich, nie das Spiel. Gilt ab dem nächsten Klick auf Spielen.",
   "settings.java.cleaner.descSmooth": "Profile mit Minecraft 1.21 geben Speicher mit Generational ZGC frei, dem Verfahren, das Mojang für 26.x nutzt: viel kürzere Pausen, gleichmäßigere Bilder. Dafür ist mehr Arbeitsspeicher belegt: etwa 5 GB statt 2 GB bei eingestellten 4 GB. Nur Java ändert sich, nie das Spiel. Gilt ab dem nächsten Klick auf Spielen.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 speicherbereinigung",

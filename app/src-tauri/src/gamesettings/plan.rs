@@ -547,7 +547,7 @@ impl Minecraft<'_> {
 mod tests {
     use super::*;
     use crate::gamesettings::flintfiles::{JsonFile, JsonFileOrMissing};
-    use crate::gamesettings::testkit::FIXTURE_26_3;
+    use crate::gamesettings::testkit::{FIXTURE_26_3, FIXTURE_26_4};
     use crate::gamesettings::versions::SupportLevel;
 
     fn support(version: &str) -> VersionSupport {
@@ -738,6 +738,66 @@ mod tests {
         assert!(work.writes.is_empty(), "nothing else differs");
         // Raw input exists only in 26.1/26.2, so a 26.3 source has nothing to say about it.
         assert!(skipped(&work, "controls.rawMouseInput").is_none());
+    }
+
+    /// The file vanilla 26.4 wrote at its first start (muted: master volume 0).
+    fn bench_26_4() -> String {
+        String::from_utf8(FIXTURE_26_4.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn settings_flow_between_26_3_and_26_4_and_what_only_one_has_is_skipped() {
+        // 26.3 → 26.4: the same SDL3 key names; Social Interactions is Other Players in 26.4, so it waits.
+        let source = profile("a", "26.3", &edited(&bench(), &[("fov", "0.5"), ("key_key.jump", "key.keyboard.media.play"), ("key_key.socialInteractions", "key.keyboard.k"), ("soundCategory_master", "0.0")]));
+        let target = profile("b", "26.4", &bench_26_4());
+        let work = run(&source, &target, &[SyncCategory::Video, SyncCategory::Keybinds, SyncCategory::Audio]);
+        assert!(work.plan.blocked.is_none(), "{:?}", work.plan.blocked);
+        let doc = written(&work);
+        assert_eq!(doc.get("fov"), Some("0.5"));
+        assert_eq!(doc.get("key_key.jump"), Some("key.keyboard.media.play"), "a key name both SDL3 versions know");
+        assert_eq!(skipped(&work, "keybind.key.socialInteractions").unwrap().reason, "Not in Minecraft 26.4.");
+        assert!(doc.get("key_key.socialInteractions").is_none() && doc.get("key_key.otherPlayers") == Some("key.keyboard.p"));
+        assert_eq!(doc.get("improvedFog"), Some("true"), "26.4-only lines stay");
+        assert_eq!(doc.get("preferDXGIPresent"), Some("false"));
+        assert_eq!(doc.get("version"), Some("5136"));
+        assert_eq!(work.plan.changes.len(), 2, "{:?}", work.plan.changes);
+
+        // 26.4 → 26.3: Improved fog and the renamed and new keys don't exist there.
+        let source = profile("a", "26.4", &edited(&bench_26_4(), &[("improvedFog", "false"), ("graphicsPreset", "\"custom\""), ("key_key.otherPlayers", "key.keyboard.k"), ("key_key.repeatRecipeOrTrade", "key.keyboard.y"), ("mouseSensitivity", "0.25")]));
+        let target = profile("b", "26.3", &bench());
+        let work = run(&source, &target, &[SyncCategory::Video, SyncCategory::Keybinds, SyncCategory::Controls]);
+        assert!(work.plan.blocked.is_none(), "{:?}", work.plan.blocked);
+        assert_eq!(skipped(&work, "video.improvedFog").unwrap().reason, "Not in Minecraft 26.3.");
+        assert_eq!(skipped(&work, "keybind.key.otherPlayers").unwrap().reason, "Not in Minecraft 26.3.");
+        assert_eq!(skipped(&work, "keybind.key.repeatRecipeOrTrade").unwrap().reason, "Not in Minecraft 26.3.");
+        let doc = written(&work);
+        assert_eq!(doc.get("mouseSensitivity"), Some("0.25"));
+        assert!(doc.get("improvedFog").is_none() && doc.get("key_key.otherPlayers").is_none(), "nothing 26.3 lacks is written");
+    }
+
+    #[test]
+    fn improved_fog_is_preset_managed_in_26_4() {
+        // Writing it into a 26.4 profile on a preset makes the preset Custom, or Minecraft would set it back at the start.
+        let source = profile("a", "26.4", &edited(&bench_26_4(), &[("improvedFog", "false"), ("graphicsPreset", "\"custom\"")]));
+        let target = profile("b", "26.4", &bench_26_4());
+        let work = run(&source, &target, &[SyncCategory::Video]);
+        let doc = written(&work);
+        assert_eq!(doc.get("improvedFog"), Some("false"));
+        assert_eq!(doc.get("graphicsPreset"), Some("\"custom\""));
+        assert_eq!(change(&work, "video.improvedFog").unwrap().proposed, "Off");
+    }
+
+    #[test]
+    fn a_26_4_profile_with_a_file_26_3_wrote_waits_for_minecraft_to_update_it() {
+        // 26.4's options fix 5121 renames a key (and 5117 resets the graphics API) as it loads an older file.
+        let source = profile("a", "26.4", &edited(&bench_26_4(), &[("fov", "0.5")]));
+        let upgraded = profile("b", "26.4", &bench());
+        let reason = run(&source, &upgraded, &[SyncCategory::Video]).plan.blocked.unwrap();
+        assert!(reason.contains("older Minecraft (data version 5023)"), "{reason}");
+        // And 26.3 never takes a file 26.4 wrote.
+        let newer = profile("c", "26.3", &bench_26_4());
+        let reason = run(&source, &newer, &[SyncCategory::Video]).plan.blocked.unwrap();
+        assert!(reason.contains("newer Minecraft (data version 5136) than 26.3"), "{reason}");
     }
 
     #[test]

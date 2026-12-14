@@ -131,7 +131,7 @@ public final class Ids {
 		if (location == null) {
 			return;
 		}
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(location), 1.0F,
+		Minecraft.getInstance().getSoundManager().play(com.flintclient.client.compat.ClientCompat.uiSound(SoundEvent.createVariableRangeEvent(location), 1.0F,
 			Math.max(0.05F, volume)));
 	}
 }

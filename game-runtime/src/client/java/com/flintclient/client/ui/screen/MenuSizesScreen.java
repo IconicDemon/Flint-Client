@@ -1,6 +1,7 @@
 package com.flintclient.client.ui.screen;
 
 import com.flintclient.client.FlintClient;
+import com.flintclient.client.compat.ScreenBase;
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.model.IntSetting;
@@ -36,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * corner, the one corner the menu leaves free. Each change is saved at once (control-center.json's game options); Minecraft's own
  * title screen shows the switch and the cards at the same sizes.
  */
-public final class MenuSizesScreen extends Screen {
+public final class MenuSizesScreen extends ScreenBase {
 	private static final int PANEL_W = 152;
 	private static final int PAD = 7;
 	private static final int HEADER_H = 13;

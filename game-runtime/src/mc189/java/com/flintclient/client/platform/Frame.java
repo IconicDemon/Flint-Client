@@ -602,6 +602,14 @@ public final class Frame {
 		gradient(x0, y0, x1, y1, argb, argb);
 	}
 
+	/** {@code n} rectangles ({@code r}: x0, y0, x1, y1, argb, five ints each), each a {@link #fill} (batched here already). */
+	public void fillRects(int[] r, int n) {
+		for (int i = 0; i < n; i++) {
+			int k = i * 5;
+			fill(r[k], r[k + 1], r[k + 2], r[k + 3], r[k + 4]);
+		}
+	}
+
 	/** A rectangle running from {@code top} to {@code bottom}. */
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
 		if (silent || x1 <= x0 || y1 <= y0) {
@@ -620,6 +628,14 @@ public final class Frame {
 			return;
 		}
 		quad(use(texture.glId, x, y, x + w, y + h), x, y, x + w, y + h, u / texW, v / texH, (u + sw) / texW, (v + sh) / texH, argb, argb);
+	}
+
+	/** {@code n} columns of {@code texture} (x, w, u, v, sw, sh: six floats a column), each a {@link #blit} (batched here already). */
+	public void blitColumns(Texture texture, float[] cols, int n, int y, int h, int texW, int texH, int argb) {
+		for (int i = 0; i < n; i++) {
+			int k = i * 6;
+			blit(texture, (int) cols[k], y, cols[k + 2], cols[k + 3], (int) cols[k + 1], h, (int) cols[k + 4], (int) cols[k + 5], texW, texH, argb);
+		}
 	}
 
 	/** A region of one of the game's own textures ({@code id}, UVs 0..1), for engine code here (players' faces). */

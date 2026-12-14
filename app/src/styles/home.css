@@ -62,8 +62,6 @@
     radial-gradient(ellipse 26% 40% at var(--figure-x) 50%, rgba(var(--bg-rgb), calc(0.42 + var(--dim) * 0.2)), rgba(var(--bg-rgb), 0.12) 60%, transparent 100%),
     /* Vignette: the frame closes in toward the corners. */
     radial-gradient(ellipse 72% 78% at 52% 46%, transparent 34%, rgba(0, 0, 0, calc(0.36 + var(--dim) * 0.25)) 100%),
-    /* A faint trace of the theme's accent at the launch corner. */
-    radial-gradient(ellipse 50% 42% at 0% 100%, rgba(var(--accent-rgb), 0.07), transparent 70%),
     /* Overall grade: calmer contrast so the art sits behind the interface. */
     rgba(var(--bg-rgb), calc(0.26 + var(--dim) * 0.36));
 }
@@ -108,7 +106,7 @@
   background: rgba(var(--bg-rgb), 0.42);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   transition:
     background-color var(--t-micro) var(--ease),
@@ -174,7 +172,7 @@
   background: rgba(var(--bg-rgb), 0.46);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.09);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -207,13 +205,13 @@
   background: var(--play-fill, linear-gradient(to bottom, var(--accent-hover), var(--accent) 70%));
   color: var(--accent-ink);
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: 0.01em;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 12px 30px -8px rgba(var(--accent-rgb), 0.45);
+    0 10px 24px -10px rgba(var(--accent-rgb), 0.35);
   transition:
     filter var(--t-micro) var(--ease),
     transform var(--t-micro) var(--ease),
@@ -222,11 +220,10 @@
 
 .play-btn:hover:not(:disabled) {
   filter: brightness(1.06);
-  transform: translateY(-1px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
     inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 16px 34px -8px rgba(var(--accent-rgb), 0.55);
+    0 10px 24px -10px rgba(var(--accent-rgb), 0.35);
 }
 
 .play-btn:active:not(:disabled) {
@@ -304,7 +301,7 @@
   max-width: 100%;
   min-height: 20px;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-3);
 }
 
@@ -321,7 +318,7 @@
 
 .launch-link {
   flex: none;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -333,7 +330,7 @@
 
 /* Empty state (no profile yet) */
 .launch-eyebrow {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-2);
@@ -341,7 +338,7 @@
 
 .launch-meta {
   margin-top: 10px;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
@@ -432,7 +429,7 @@
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.5);
   color: rgba(255, 255, 255, 0.92);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0.01em;
   pointer-events: none;
@@ -489,7 +486,7 @@
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.14), var(--shadow-1);
   color: var(--fg);
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
   opacity: 0;
   transform: translateY(4px) scale(0.94);
@@ -548,7 +545,7 @@
 .skin-stage .nameplate,
 .skin-shadow {
   opacity: 0;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--t-fast) var(--ease);
 }
 
 .skin-stage.is-ready .skin-host,
@@ -602,14 +599,14 @@
 .home-signin-title {
   margin: 0 0 6px;
   color: var(--fg);
-  font-size: 18px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .home-signin p {
   margin: 0 0 18px;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
@@ -621,7 +618,7 @@
 .home-signin-note {
   margin-top: 12px;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 
@@ -670,7 +667,7 @@
 
 .side-news h2 {
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   /* The label row keeps the height it had, so the Home column still fits the same cards. */
   line-height: 13px;
   font-weight: 600;
@@ -679,7 +676,7 @@
 }
 
 .side-news > header .faint {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-3);
 }
 
@@ -735,7 +732,7 @@
   width: 46px;
   height: 46px;
   flex: none;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   object-fit: cover;
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
 }
@@ -760,7 +757,7 @@
   height: 46px;
   flex: none;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: #120a05;
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
 }
@@ -838,7 +835,7 @@
 }
 
 .news-head strong {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -846,7 +843,7 @@
 
 .news-date {
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-3);
 }
 
@@ -856,7 +853,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--text-2);
   overflow-wrap: break-word;
@@ -879,7 +876,7 @@
   background: rgba(var(--bg-rgb), 0.5);
   box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.07);
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .side-friends-text {
@@ -918,7 +915,7 @@
   height: 30px;
   padding: 0 10px;
   border-radius: var(--r-pill);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--text-2);
   transition:
@@ -961,7 +958,7 @@
 .side-showcase h2 {
   flex: none;
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   /* The label row keeps the height it had, so the Home column still fits the same cards. */
   line-height: 13px;
   font-weight: 600;
@@ -974,7 +971,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--text-3);
 }
 
@@ -982,7 +979,7 @@
   position: relative;
   aspect-ratio: 3 / 1;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
   background: rgba(var(--ink-rgb), 0.05);
   transition: transform var(--t-micro) var(--ease);
 }
@@ -1015,7 +1012,7 @@
   padding: 0;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 480ms var(--ease);
+  transition: opacity 240ms var(--ease);
 }
 
 .showcase-slide.is-current {
@@ -1209,7 +1206,7 @@
     inset 0 0 0 1px rgba(var(--ink-rgb), 0.1),
     0 18px 44px -26px rgba(0, 0, 0, 0.7);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   animation: rise-in 260ms var(--ease) both;
 }
 
@@ -1229,7 +1226,7 @@
   flex: 1;
   min-width: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -1301,7 +1298,7 @@
 }
 
 .repair-steps li.is-now .repair-step-dot {
-  box-shadow: inset 0 0 0 1.5px rgb(var(--accent-rgb));
+  box-shadow: var(--ring-selected);
 }
 
 .repair-steps li.is-done .repair-step-dot {
@@ -1372,7 +1369,7 @@
   background: rgba(var(--ink-rgb), 0.07);
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 
@@ -1382,7 +1379,7 @@
 }
 
 .repair-undone {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -1400,7 +1397,7 @@
 }
 
 .repair-label {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;

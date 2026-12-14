@@ -48,6 +48,7 @@
     "LivingEntityRendererMixin",
     "MinecraftMixin",
     "FrameInputMixin",
+    "FramePacing189Mixin",
     "PacketTasks189Mixin",
     "MinecraftSessionAccessor",
     "MultiplayerScreenMixin",

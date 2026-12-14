@@ -8,6 +8,7 @@ import com.flintclient.client.ui.widget.MenuScaled;
 import com.flintclient.client.ui.widget.MenuToggle;
 import com.flintclient.client.ui.widget.NewsCard;
 import com.flintclient.client.ui.widget.RewardsCard;
+import com.flintclient.client.ui.widget.WidgetVisibility;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -88,7 +89,7 @@ public final class VanillaTitleExtras {
 		return box -> {
 			part.place(box.x(), box.y(), box.w(), box.h());
 			part.inner().drawScale(box.scale());
-			part.visible = box.shown();
+			WidgetVisibility.set(part, box.shown());
 			part.active = box.shown();
 		};
 	}

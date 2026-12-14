@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "Estes argumentos não podem ser usados: {error}",
   "settings.java.checkAndSave": "Verificar e salvar",
   "settings.java.checking": "Verificando…",
+  "settings.java.cleaner.defaultNote": "Por padrão, o Suave só é usado quando este computador tem pelo menos 12 GB de RAM e, ao iniciar, a memória definida mais 2 GB livres; caso contrário, o Oficial.",
   "settings.java.cleaner.descOfficial": "Perfis do Minecraft 1.21 liberam memória com o G1, como o launcher oficial do Minecraft. Suave usa o Generational ZGC, o método que a Mojang usa no 26.x, com pausas bem mais curtas. Suave usa mais RAM: cerca de 5 GB em vez de 2 GB com 4 GB definidos. Só o Java muda, nunca o jogo. Vale a partir da próxima vez que você clicar em Jogar.",
   "settings.java.cleaner.descSmooth": "Perfis do Minecraft 1.21 liberam memória com o Generational ZGC, o método que a Mojang usa no 26.x: pausas bem mais curtas e quadros mais estáveis. Em troca, usa mais RAM: cerca de 5 GB em vez de 2 GB com 4 GB definidos. Só o Java muda, nunca o jogo. Vale a partir da próxima vez que você clicar em Jogar.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 limpeza de memória",

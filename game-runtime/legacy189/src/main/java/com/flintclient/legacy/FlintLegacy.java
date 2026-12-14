@@ -16,9 +16,13 @@ public final class FlintLegacy implements ClientModInitializer {
 		}
 		// The Store handoff is watched off the game thread (a blocked file stat there was a 255 ms frame on 1.21.11).
 		com.flintclient.client.control.store.StoreHandoff.statInBackground();
+		// So is the pack handoff (the Flint app installing packs while the game runs).
+		com.flintclient.client.control.store.PackHandoff.statInBackground();
 		// A standby game of Instant Swap steps back in the system before it loads anything.
 		com.flintclient.client.module.social.InstantSwap.standbyStarting();
 		Flint.init(FabricLoader.getInstance().getConfigDir());
+		// Smart entity culling's switch (flint-performance.json) read now, not on the first frame that draws an entity.
+		com.flintclient.legacy.mods.Culling189.enabled();
 		// Recap (instant replay clips): the shared engine, as on every line; its encoder loads only when the buffer first starts.
 		if (com.flintclient.client.FlintFeatures.RECAP) {
 			com.flintclient.legacy.recap.Recap189.install(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir().resolve("flintclient"));

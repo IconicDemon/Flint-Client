@@ -13,6 +13,7 @@ import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.ToolMods.CustomF3;
 import com.flintclient.client.control.model.mods.ToolMods.CustomF3.F3Module;
 import com.flintclient.client.util.FlintInfo;
+import com.flintclient.client.util.FlintMath;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.time.LocalDateTime;
@@ -348,10 +349,10 @@ public final class Mc263BetterF3 {
 			Minecraft mc = Minecraft.getInstance();
 			int by = shift ? -1 : 1;
 			if (control) {
-				mc.options.simulationDistance().set(Mth.clamp(mc.options.simulationDistance().get() + by, 5, 32));
+				mc.options.simulationDistance().set(FlintMath.clamp(mc.options.simulationDistance().get() + by, 5, 32));
 				feedback.accept(Component.translatable("debug.flintf3.cycle_simulationdistance.message", mc.options.simulationDistance().get()));
 			} else {
-				mc.options.renderDistance().set(Mth.clamp(mc.options.renderDistance().get() + by, 2, 32));
+				mc.options.renderDistance().set(FlintMath.clamp(mc.options.renderDistance().get() + by, 2, 32));
 				feedback.accept(Component.translatable("debug.flintf3.cycle_renderdistance.message", mc.options.renderDistance().get()));
 			}
 			return true;

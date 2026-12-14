@@ -942,4 +942,18 @@ public final class McCompat {
 		OwnSkin.wear(skin.id(), slim, me);
 		return true;
 	}
+
+	/**
+	 * Draws {@code n} textured columns of {@code texture} in one go when this line draws each blit on its own (one draw call
+	 * each); false when it batches blits itself (they are then drawn one by one, as before). See {@code Frame.blitColumns}.
+	 */
+	public static boolean blitColumns(Object graphics, com.flintclient.client.platform.Texture texture, float[] cols, int n, int y, int h, int texW,
+		int texH, int argb) {
+		return false;
+	}
+
+	/** Fills {@code n} rectangles in one go when this line draws each fill on its own; false when it batches fills itself. */
+	public static boolean fillRects(Object graphics, int[] r, int n) {
+		return false;
+	}
 }

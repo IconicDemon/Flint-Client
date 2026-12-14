@@ -246,7 +246,7 @@ fn jar_info(game_root: &Path, jar: &Path) -> Option<JarInfo> {
 }
 
 /// The resource pack format `game_version`'s installed jar reports, as (major, minor): 26.x jars have
-/// `pack_version.resource_major` / `resource_minor` (26.3: 97.1, 26.2: 88.0, 26.1: 84.0, read from the real
+/// `pack_version.resource_major` / `resource_minor` (26.4: 104.0, 26.3: 97.1, 26.2: 88.0, 26.1: 84.0, read from the real
 /// jars); older ones `pack_version.resource` or a bare number. None when the jar isn't installed or says
 /// nothing Flint can read.
 pub fn resource_format(game_root: &Path, game_version: &str) -> Option<(u32, u32)> {
@@ -335,6 +335,7 @@ mod tests {
             ("26.1.2", 4790, "26.1"),
             ("26.2", 4903, "26.2"),
             ("26.3", 5023, "26.3"),
+            ("26.4", 5136, "26.4"),
         ] {
             install_version(&dir.0, version, data);
             let support = resolve(&dir.0, version);
@@ -343,6 +344,19 @@ mod tests {
             assert_eq!(support.data_version, Some(data));
             assert_eq!(support.family().map(|f| f.id), Some(family));
         }
+    }
+
+    #[test]
+    fn a_26_4_patch_release_isn_t_verified_until_its_jar_is_read() {
+        // 26.4.1 isn't in the tables: its settings are left alone (never guessed from its name) until its jar is checked.
+        let dir = TestDir::new();
+        install_version(&dir.0, "26.4.1", 5136);
+        let support = resolve(&dir.0, "26.4.1");
+        assert_eq!(support.level, SupportLevel::Unknown);
+        assert!(support.family().is_none());
+        // 26.4 itself, with a jar that reports another data version (a pre-release under its name): not verified either.
+        install_version(&dir.0, "26.4", 5135);
+        assert_eq!(resolve(&dir.0, "26.4").level, SupportLevel::Unverified);
     }
 
     #[test]
@@ -412,7 +426,7 @@ mod tests {
     #[test]
     fn the_resource_pack_format_comes_from_the_jar() {
         let dir = TestDir::new();
-        for (version, data, format) in [("1.19", 3105, (9, 0)), ("1.19.2", 3120, (9, 0)), ("1.21.1", 3955, (34, 0)), ("1.21.10", 4556, (69, 0)), ("1.21.11", 4671, (75, 0)), ("26.1", 4786, (84, 0)), ("26.2", 4903, (88, 0)), ("26.3", 5023, (97, 1))] {
+        for (version, data, format) in [("1.19", 3105, (9, 0)), ("1.19.2", 3120, (9, 0)), ("1.21.1", 3955, (34, 0)), ("1.21.10", 4556, (69, 0)), ("1.21.11", 4671, (75, 0)), ("26.1", 4786, (84, 0)), ("26.2", 4903, (88, 0)), ("26.3", 5023, (97, 1)), ("26.4", 5136, (104, 0))] {
             install_version(&dir.0, version, data);
             assert_eq!(resource_format(&dir.0, version), Some(format), "{version}");
         }

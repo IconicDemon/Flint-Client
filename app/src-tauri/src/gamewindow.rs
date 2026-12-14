@@ -7,7 +7,7 @@
 //! so a crash keeps the last state too.
 //!
 //! The game's window is found from outside, by its process, so it works the same on every Minecraft
-//! version (GLFW on 1.21.x and 26.1/26.2, SDL3 on 26.3, LWJGL 2 on 1.8.9) without anything in the game.
+//! version (GLFW on 1.21.x and 26.1/26.2, SDL3 on 26.3 and 26.4, LWJGL 2 on 1.8.9) without anything in the game.
 //! On Windows Flint waits for the game's window to appear and then acts, so the player never looks at an
 //! empty desktop while Minecraft loads; elsewhere Flint steps aside as soon as the game starts.
 

@@ -7,7 +7,6 @@ import com.flintclient.client.control.feature.SkinVoxels.Layer;
 import com.flintclient.client.control.feature.SkinVoxels.Mesh;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.VisualMods.Skins3d;
-import com.flintclient.client.mixin.feature.TextureManagerAccessor;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -28,8 +27,6 @@ import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.util.Util;
@@ -404,15 +401,14 @@ public final class Mc263Skins {
 		if (read != null) {
 			return read.orElse(null);
 		}
-		AbstractTexture loaded = ((TextureManagerAccessor) Minecraft.getInstance().getTextureManager()).flint$byPath().get(texture);
-		if (loaded instanceof DynamicTexture dynamic) {
-			NativeImage image = dynamic.getPixels();
-			int[] alpha = image == null ? null : alpha(image);
+		Optional<NativeImage> kept = com.flintclient.client.compat.Textures.keptPixels(texture);
+		if (kept == null) {
+			return null;
+		}
+		if (kept.isPresent()) {
+			int[] alpha = alpha(kept.get());
 			READ.put(texture, Optional.ofNullable(alpha));
 			return alpha;
-		}
-		if (loaded == null) {
-			return null;
 		}
 		// A built-in skin: read its file off the render thread, once.
 		READ.put(texture, Optional.empty());

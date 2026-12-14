@@ -6,6 +6,7 @@ import type { DisplayedCape } from "../../lib/displayedCape";
 import { useT } from "../../lib/i18n";
 import { applyTrueColor } from "../../lib/trueColor";
 import { onWindowFocus } from "../../lib/windowFocus";
+import { useStoreSelect } from "../../lib/store";
 
 export type StageMotion = "full" | "balanced" | "static";
 
@@ -117,6 +118,10 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
   // model); then the figure, its name tag and its shadow fade in together.
   const [ready, setReady] = useState(false);
   const use3d = enabled3d && !failed && !!skin;
+  // With "Keep open" the launcher stays up behind the game: the character holds still while a game runs (as the season
+  // backdrop does), so its WebGL frames never take GPU time from the game.
+  const gameRunning = useStoreSelect((s) => Object.values(s.states).some((p) => p.state === "running"));
+  const animate = active && !gameRunning;
 
   useEffect(() => {
     setFlat(null);
@@ -208,10 +213,10 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
     capeRef.current?.show(cape);
   }, [cape, use3d]);
 
-  // An animated cape plays while Home is on screen with motion on; otherwise it holds its frame.
+  // An animated cape plays while Home is on screen with motion on and no game runs; otherwise it holds its frame.
   useEffect(() => {
-    capeRef.current?.setPlaying(active && motion !== "static");
-  }, [active, motion, use3d]);
+    capeRef.current?.setPlaying(animate && motion !== "static");
+  }, [animate, motion, use3d]);
 
   // Render loop. Pointer events only record coordinates; aiming happens once per rendered frame.
   useEffect(() => {
@@ -226,7 +231,7 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
       pose(viewer.playerObject, state, 0);
       viewer.render();
     };
-    if (motion === "static" || !active) {
+    if (motion === "static" || !animate) {
       rest();
       return;
     }
@@ -357,7 +362,7 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
       window.removeEventListener("focus", start);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [motion, active, use3d]);
+  }, [motion, animate, use3d]);
 
   // The greeting belongs to a visible Home: hide it when the page is left mid-wave.
   useEffect(() => {

@@ -125,6 +125,10 @@ final class MenuStyle {
 	static int SENTENCE_TEXT = 0xFFBDBDBD;
 	static int INFO = 0xFF7A7A7A;
 	static int ROW_TEXT = 0xFFE8E8E8;
+	/** A setting's name: a step under the text's white, well over the grey. */
+	static int ROW_LABEL_TEXT = 0xFFE6E6E6;
+	/** The solid slate of the blocks outside the window (the header's date, tabs, profile and Close). */
+	static int HEADER_BLOCK = 0xFF343D4C;
 	static int ROW_RULE = 0xFF151515;
 	static int SECTION_CARD = 0xFF0D0D0D;
 	static int SECTION_EDGE = 0xFF1C1C1C;
@@ -153,7 +157,7 @@ final class MenuStyle {
 	static int TEXT = 0xFFEDEDED;
 	static int SUCCESS = 0xFF2A9328;
 	static int SUCCESS_TEXT = 0xFF34A832;
-	static int WARN = 0xFFF8FC42;
+	static int WARN = 0xFFE3B46A;
 
 	// ---------- blocks and controls (the reference's design tokens, on black) ----------
 	/** A block's 3 px ring: lighter at the top than at the bottom. */
@@ -164,7 +168,9 @@ final class MenuStyle {
 	static int BLOCK_FILL_BOTTOM = 0xFF090909;
 	static int BLOCK_HOVER_TOP = 0xFF383838;
 	/** Secondary text and idle controls: the reference's neutral grey. */
-	static int NEUTRAL = 0xFF7A7A7A;
+	static int NEUTRAL = 0xFFB8B8B8;
+	/** Hints, placeholders and why a setting is unavailable: calmer than {@link #NEUTRAL}, still readable on the blocks. */
+	static int MUTED = 0xFF999999;
 	/** A control's soft fill (5% of the text colour), on a block (10%), and an input's edge (15%). */
 	static int SOFT = 0x0DFFFFFF;
 	static int SOFT_ON_BLOCK = 0x1AFFFFFF;
@@ -346,15 +352,18 @@ final class MenuStyle {
 		int bg = BG;
 		int text = TEXT;
 		java.util.function.DoubleFunction<Integer> ink = k -> Palette.lerp(bg, text, (float) k);
-		NEUTRAL = l == MenuTheme.Look.FLINT ? 0xFF7E7E7E : ink.apply(l.light() ? 0.66 : 0.52);
+		NEUTRAL = l == MenuTheme.Look.FLINT ? 0xFFB8B8B8 : ink.apply(l.light() ? 0.66 : 0.72);
 		// Over a see-through fill the grey text keeps its bar (lightened as needed).
 		NEUTRAL = readableGrey(NEUTRAL, TEXT, BG, seeThrough, !glassColors ? BACKDROP : l.light() ? GLASS_BACKDROP_DARK : GLASS_BACKDROP,
+			glassColors && !l.light() ? GLASS_CARD_DARK : 0);
+		MUTED = l == MenuTheme.Look.FLINT ? 0xFF999999 : ink.apply(l.light() ? 0.58 : 0.60);
+		MUTED = readableGrey(MUTED, TEXT, BG, seeThrough, !glassColors ? BACKDROP : l.light() ? GLASS_BACKDROP_DARK : GLASS_BACKDROP,
 			glassColors && !l.light() ? GLASS_CARD_DARK : 0);
 		boolean light = l.light();
 		SUCCESS = 0xFF2A9328;
 		// On a light look the meanings are deepened so their words read on cream (WCAG AA).
 		SUCCESS_TEXT = light ? 0xFF145214 : 0xFF4CC94A;
-		WARN = light ? 0xFF7A5A00 : 0xFFF8FC42;
+		WARN = light ? 0xFF7A5A00 : 0xFFE3B46A;
 		RED = light ? 0xFFB8282B : 0xFFDD3538;
 		ACCENT = a;
 		ACCENT_HOVER = Palette.lerp(a, 0xFFFFFFFF, 0.12F);
@@ -397,7 +406,7 @@ final class MenuStyle {
 		CHIP = soft;
 		CHIP_HOVER = soft2;
 		CHIP_TEXT = NEUTRAL;
-		CHIP_COUNT = ink.apply(0.3);
+		CHIP_COUNT = ink.apply(0.6);
 		CHIP_SELECTED = a;
 		CHIP_SELECTED_TEXT = ON_ACCENT;
 		CHIP_SELECTED_COUNT = Palette.lerp(a, ON_ACCENT, 0.5F);
@@ -410,7 +419,7 @@ final class MenuStyle {
 		SEARCH_EDGE_HOVER = ink.apply(0.15);
 		SEARCH_FOCUS = Palette.withAlpha(a, 0.70F);
 		SEARCH_TEXT = TEXT;
-		SEARCH_HINT = NEUTRAL;
+		SEARCH_HINT = MUTED;
 		CARD = bg;
 		CARD_HOVER = HOVER_LIGHT;
 		CARD_EDGE = RING_LIGHT;
@@ -448,6 +457,8 @@ final class MenuStyle {
 		SENTENCE_TEXT = NEUTRAL;
 		INFO = NEUTRAL;
 		ROW_TEXT = TEXT;
+		ROW_LABEL_TEXT = l == MenuTheme.Look.FLINT ? 0xFFE6E6E6 : ink.apply(0.94);
+		HEADER_BLOCK = l == MenuTheme.Look.FLINT ? 0xFF343D4C : Palette.lerp(BG2, HOVER_LIGHT, 0.75F);
 		ROW_RULE = RING_LIGHT;
 		SECTION_CARD = bg;
 		SECTION_EDGE = RING_LIGHT;
@@ -463,7 +474,7 @@ final class MenuStyle {
 		PREVIEW_FRAME = bg;
 		HINT_KEY = soft2;
 		HINT_KEY_TEXT = TEXT;
-		HINT_TEXT = NEUTRAL;
+		HINT_TEXT = MUTED;
 		EMPTY_TEXT = TEXT;
 		EMPTY_NOTE = NEUTRAL;
 		BLOCK_RING_TOP = RING_LIGHT;
@@ -642,8 +653,8 @@ final class MenuStyle {
 		/** The date, time, player and profile blocks. */
 		PILL(FlintFonts.UI_BOLD, 16),
 		PILL_NOTE(FlintFonts.UI_SEMI, 14),
-		/** The open tab's name: 16, black, upper case. */
-		TAB(FlintFonts.UI_BLACK, 16),
+		/** The open tab's name: 14, bold, upper case. */
+		TAB(FlintFonts.UI_BOLD, 14),
 		/** The opener's big buttons (EDIT FLINT MODS, HUDS). */
 		HUB_BUTTON(FlintFonts.UI_HEAVY, 16),
 		/** A default button's label. */
@@ -666,16 +677,16 @@ final class MenuStyle {
 		SENTENCE(FlintFonts.UI_SEMI, 16),
 		PAGE_BUTTON(FlintFonts.UI_BOLD, 14),
 		/** A section's title. */
-		SECTION_TITLE(FlintFonts.UI_BLACK, 16),
+		SECTION_TITLE(FlintFonts.UI_BOLD, 14),
 		/** A settings page's name, in its title block. */
 		PAGE_TITLE(FlintFonts.UI_HEAVY, 20),
 		/** A row's name. */
-		ROW_LABEL(FlintFonts.UI_HEAVY, 16),
+		ROW_LABEL(FlintFonts.UI_SEMI, 14),
 		ROW_NOTE(FlintFonts.UI_SEMI, 12),
 		/** A radio button's label (medium buttons). */
 		SEGMENT(FlintFonts.UI_BOLD, 14),
 		/** A select's value and a key bind's key. */
-		VALUE(FlintFonts.UI_HEAVY, 12),
+		VALUE(FlintFonts.UI_SEMI, 13),
 		/** A slider's value box. */
 		RANGE(FlintFonts.UI_HEAVY, 12),
 		CAPTION(FlintFonts.UI, 12);
@@ -700,7 +711,7 @@ final class MenuStyle {
 			if (current == null) {
 				if (UiFont.minecraft()) {
 					int s = pixelScale();
-					current = PixelFace.fixed(designPx <= 10 ? Math.max(1, s - 1) : s);
+					current = PixelFace.fixed(designPx <= 10 ? Math.max(2, s - 1) : s);
 				} else {
 					current = ScaledFont.of(role, size * units);
 				}
@@ -1034,32 +1045,46 @@ final class MenuStyle {
 			glassBlock(c, x0, y0, pw, ph, rp, hover, active);
 			return;
 		}
-		int b = Math.max(1, c.px(d(1.25F)));
-		int edgeTop = Palette.lerp(Palette.lerp(RING_LIGHT, HOVER_LIGHT, 0.35F), Palette.lerp(HOVER_LIGHT, ACCENT, 0.35F), hover);
-		int edgeLow = Palette.lerp(RING_DARK, Palette.lerp(RING_LIGHT, ACCENT, 0.25F), hover);
-		if (active <= 0.001F && (hover <= 0.001F || hover >= 0.999F)) {
-			// At rest (not mid-hover, not pressed): one cached picture of the same pixels instead of about 21 draws a block.
-			int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
-			boolean see = seeThroughOn && seeThrough < 0.999F;
-			if (c.cachedBlock(x0, y0, pw, ph, rp, b, band, see ? Palette.lerp(edgeTop, edgeLow, 0.4F) : 0, edgeTop, edgeLow,
-				see ? Palette.withAlpha(BG2, seeThrough) : BG2, see ? Palette.withAlpha(BG, seeThrough) : BG,
-				Palette.withAlpha(TEXT, 0.035F + 0.045F * hover))) {
-				return;
-			}
-		}
+		// Flat, as the Library and Discover tiles: one fill and a 1 px edge. The pointer lightens both a little toward white
+		// (never the accent); the accent is kept for what is chosen.
+		int b = Math.max(1, com.flintclient.client.ui.kit.Kit.hairline(c));
+		int edge = Palette.lerp(RING_LIGHT, HOVER_LIGHT, hover);
+		int fill = Palette.lerp(BG2, HOVER_LIGHT, 0.22F * hover);
 		if (seeThroughOn && seeThrough < 0.999F) {
 			// Over a live game: the fill see-through (General › Menu transparency), the edge an outline so it doesn't show through.
-			c.ring(x0, y0, pw, ph, rp, b, Palette.lerp(edgeTop, edgeLow, 0.4F));
-			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.withAlpha(BG2, seeThrough),
-				Palette.withAlpha(BG, seeThrough));
+			c.ring(x0, y0, pw, ph, rp, b, edge);
+			c.roundRect(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.withAlpha(fill, seeThrough));
 		} else {
-			c.roundGradient(x0, y0, pw, ph, rp, edgeTop, edgeLow);
-			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), BG2, BG);
+			c.roundRect(x0, y0, pw, ph, rp, edge);
+			c.roundRect(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), fill);
 		}
-		// The top light: strongest at the edge, gone a third of the way down (or 40 design pixels, whichever is less).
-		int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
-		c.roundGradient(x0 + b, y0 + b, pw - 2 * b, band, Math.max(0, rp - b), Palette.withAlpha(TEXT, 0.035F + 0.045F * hover),
-			Palette.withAlpha(TEXT, 0));
+		if (active > 0.001F) {
+			c.roundRect(x0, y0, pw, ph, rp, Palette.withAlpha(ACCENT, active));
+		}
+	}
+
+	/**
+	 * A block outside the window, in the header (the date and time, the tabs, the profile, Recap, Close): always solid, in one
+	 * slate fill whatever the game behind it, with a 1 px edge; the pointer lightens it a little toward white. {@code active}
+	 * turns it the accent (the open tab). With Glass on it is a glass block like the rest.
+	 */
+	static void headerBlock(Canvas c, float x, float y, float w, float h, float radius, float hover, float active) {
+		if (glassNow()) {
+			block(c, x, y, w, h, radius, hover, active);
+			return;
+		}
+		int x0 = c.px(x);
+		int y0 = c.px(y);
+		int pw = c.px(x + w) - x0;
+		int ph = c.px(y + h) - y0;
+		int rp = c.px(radius);
+		if (active >= 0.999F) {
+			c.roundRect(x0, y0, pw, ph, rp, ACCENT);
+			return;
+		}
+		int b = Math.max(1, com.flintclient.client.ui.kit.Kit.hairline(c));
+		c.roundRect(x0, y0, pw, ph, rp, Palette.lerp(RING_LIGHT, HOVER_LIGHT, hover));
+		c.roundRect(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.lerp(HEADER_BLOCK, TEXT, 0.08F * hover));
 		if (active > 0.001F) {
 			c.roundRect(x0, y0, pw, ph, rp, Palette.withAlpha(ACCENT, active));
 		}
@@ -1206,27 +1231,46 @@ final class MenuStyle {
 		}
 	}
 
-	/** The 3 px halo a button wears under the pointer, outside its edge ({@code t}: how far it is in). */
+	/**
+	 * Was a 3 px halo outside a control's edge under the pointer; the menu's controls now answer the pointer with their own fill
+	 * only (no glow), so this draws nothing. Kept so every caller stays one line.
+	 */
 	static void halo(Canvas c, float x, float y, float w, float h, float radius, float t, int argb) {
-		if (t <= 0.01F) {
-			return;
-		}
-		int b = Math.max(1, c.px(d(3)));
-		int x0 = c.px(x);
-		int y0 = c.px(y);
-		c.ring(x0 - b, y0 - b, c.px(x + w) - x0 + 2 * b, c.px(y + h) - y0 + 2 * b, c.px(radius) + b, b, Palette.withAlpha(argb, (argb >>> 24) / 255.0F * t));
 	}
 
 	/**
-	 * Dawn's buttons: primary (the accent, white text) or secondary (the text at 5%, grey text); the pointer brings a 3 px
-	 * ring, the accent at 30% or the text at 3%.
+	 * Dawn's buttons: primary (the accent, white text) or secondary (the text at 5%, grey text); the pointer lightens the fill
+	 * (the accent toward its hover shade, the soft fill to the 10% one), with no ring around it.
 	 */
 	static void button(Canvas c, float x, float y, float w, float h, boolean primary, float hover, float press) {
 		float rad = Math.min(radius(), h / 2);
-		int fill = primary ? ACCENT : SOFT;
+		int fill = primary ? Palette.lerp(ACCENT, ACCENT_HOVER, hover) : Palette.lerp(SOFT, SOFT_ON_BLOCK, hover);
 		fill = Palette.lerp(fill, 0xFF000000, press * 0.15F);
 		box(c, x, y, w, h, rad, fill);
-		halo(c, x, y, w, h, rad, hover, primary ? Palette.withAlpha(ACCENT, 0.30F) : Palette.withAlpha(TEXT, 0.03F));
+	}
+
+	/**
+	 * Something is loading: three small skeleton blocks centred on ({@code cx}, {@code cy}) that breathe together, from full to
+	 * 55% and back over 1.6 s (still with reduced motion). {@code since}: when the wait began (milliseconds).
+	 */
+	static void skeleton(Canvas c, float cx, float cy, long since) {
+		float k = 1;
+		if (!com.flintclient.client.ui.kit.Kit.reduced()) {
+			double phase = ((com.flintclient.client.platform.Clock.millis() - since) % 1600L) / 1600.0;
+			k = 0.775F + 0.225F * (float) Math.cos(phase * 2 * Math.PI);
+		}
+		float bw = d(10);
+		float bh = d(6);
+		int ink = Palette.withAlpha(TEXT, 0.22F * k);
+		for (int i = 0; i < 3; i++) {
+			box(c, cx - d(14) + i * d(14) - bw / 2, cy - bh / 2, bw, bh, bh / 2, ink);
+		}
+	}
+
+	/** An empty state's mark: a faint disc (the text at 6%) with {@code glyph} in the grey. */
+	static void emptyMark(Canvas c, Glyph glyph, float cx, float cy, float disc, float glyphSize) {
+		box(c, cx - disc / 2, cy - disc / 2, disc, disc, disc / 2, Palette.withAlpha(TEXT, 0.06F));
+		glyph.draw(c, cx, cy, glyphSize, NEUTRAL);
 	}
 
 	/** A hairline of the reference (2 R) in whole window pixels, never under one. */

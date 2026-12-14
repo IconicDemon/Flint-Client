@@ -95,13 +95,13 @@ export function useJavaRows(): RowDef[] {
       section: "java",
       title: t("settings.java.cleaner.title"),
       // The 4 GB floor follows the description in one short sentence (perfcore::SMOOTH_MIN_HEAP_MB).
-      desc: `${t(settings.memoryCleaner === "smooth" ? "settings.java.cleaner.descSmooth" : "settings.java.cleaner.descOfficial")} ${t("settings.java.cleaner.minHeap", { gigabytes: SMOOTH_MIN_HEAP_MB / 1024 })}`,
+      desc: `${t(settings.memoryCleaner === "smooth" ? "settings.java.cleaner.descSmooth" : "settings.java.cleaner.descOfficial")} ${t("settings.java.cleaner.minHeap", { gigabytes: SMOOTH_MIN_HEAP_MB / 1024 })}${settings.memoryCleanerChosen ? "" : ` ${t("settings.java.cleaner.defaultNote")}`}`,
       keywords: "settings.java.cleaner.keywords",
       render: () => (
         <Segmented
           label={t("settings.java.cleaner.title")}
           value={settings.memoryCleaner}
-          onChange={(v) => update({ memoryCleaner: v })}
+          onChange={(v) => update({ memoryCleaner: v, memoryCleanerChosen: true })}
           options={[
             { value: "smooth", label: t("settings.java.cleaner.smooth") },
             { value: "official", label: t("settings.java.cleaner.official") },

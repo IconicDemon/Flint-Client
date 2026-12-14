@@ -49,6 +49,8 @@ skip control/rshift/TierTaggerPanel.java
 include control/hud/render/**
 include control/editor/**
 include control/platform/HookGuard.java
+# Clamping as Minecraft's Mth.clamp did it (26.4 removed it; 1.19.x's Java 17 has no Math.clamp).
+include util/FlintMath.java
 # The frame times FPS reads (each engine records them from its own frame hook).
 include perf/FrameStats.java
 # The game link to the Flint app (Music Player asks it what's playing; the account card its accounts).

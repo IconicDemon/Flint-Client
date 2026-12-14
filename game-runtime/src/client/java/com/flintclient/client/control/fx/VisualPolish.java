@@ -116,6 +116,11 @@ public final class VisualPolish {
 		return !renderScaleSupported ? 1F : auto ? AUTO.upcoming() : renderScale;
 	}
 
+	/** Whether Render quality Auto is on now (Visual Polish on, Auto chosen): only then is the frame rate to keep asked for. */
+	public static boolean autoActive() {
+		return auto;
+	}
+
 	/** Whether Visual Polish draws the world larger at all now (on, with Auto or a fixed scale); off frees the 2x target. */
 	public static boolean renderScaleWanted() {
 		return renderScaleSupported && (auto || renderScale > 1F);

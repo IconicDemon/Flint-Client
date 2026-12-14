@@ -56,13 +56,23 @@ final class Parts {
 				parent().invalidate();
 			}
 			float rad = MenuStyle.radius();
-			MenuStyle.block(c, x, y, w, h, rad, hover * (1 - on), on);
+			MenuStyle.headerBlock(c, x, y, w, h, rad, hover * (1 - on), on);
 			MenuStyle.pressed(c, x, y, w, h, rad, press * (1 - on));
 			float iconX = x + d(26) + d(12);
 			glyph.draw(c, iconX, y + h / 2, d(24), MenuStyle.TEXT);
 			if (on > 0.02F) {
 				float labelX = iconX + d(12) + d(12);
-				MenuStyle.fitted(c, label, labelX, y + h / 2, Palette.withAlpha(MenuStyle.TEXT, on), Math.max(0, x + w - d(26) - labelX));
+				if (on >= 0.999F) {
+					MenuStyle.fitted(c, label, labelX, y + h / 2, MenuStyle.TEXT, Math.max(0, x + w - d(26) - labelX));
+				} else {
+					// Growing or shrinking: the whole name, cut off by the tab's edge (never shortened to "G…" for a few frames).
+					c.pushClip(c.px(x), c.px(y), c.px(x + w - d(12)), c.px(y + h));
+					try {
+						MenuStyle.text(c, label, labelX, y + h / 2, Palette.withAlpha(MenuStyle.TEXT, on));
+					} finally {
+						c.popClip();
+					}
+				}
 			}
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}
@@ -102,7 +112,7 @@ final class Parts {
 		protected void paint(Canvas c) {
 			refresh();
 			float rad = MenuStyle.radius();
-			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
+			MenuStyle.headerBlock(c, x, y, w, h, rad, hover, 0);
 			MenuStyle.pressed(c, x, y, w, h, rad, press);
 			// Skin pixels stay sharp only at whole multiples of the 8-pixel face.
 			int avatar = Math.max(8, Math.round(c.px(d(40)) / 8.0F) * 8);
@@ -116,8 +126,8 @@ final class Parts {
 
 	/**
 	 * A square button with one icon (40 × 40, its glyph 22): Dawn's secondary button, the text at 5% with a grey glyph that
-	 * the pointer brightens; the accent while {@code active}. Close is Dawn's primary arrow: the accent at 10% inside a
-	 * 1 px accent edge, its X in the accent.
+	 * the pointer brightens; the accent while {@code active}. Close is a quiet block like the tabs, its X grey, white under
+	 * the pointer.
 	 */
 	static final class Square extends Pressable {
 		private final Glyph glyph;
@@ -152,10 +162,11 @@ final class Parts {
 			float rad = Math.min(MenuStyle.radius(), h / 2);
 			boolean lit = active != null && active.getAsBoolean();
 			if (closer) {
-				MenuStyle.box(c, x, y, w, h, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.10F + 0.08F * hover));
-				MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), MenuStyle.ACCENT);
-				MenuStyle.halo(c, x, y, w, h, rad, hover, Palette.withAlpha(MenuStyle.ACCENT, 0.30F));
-				glyph.draw(c, x + w / 2, y + h / 2, h * 0.5F, MenuStyle.ACCENT);
+				// Close is a quiet block like the tabs beside it (no accent), so it reads over any sky: its X brightens under the
+				// pointer.
+				MenuStyle.headerBlock(c, x, y, w, h, rad, hover, 0);
+				MenuStyle.pressed(c, x, y, w, h, rad, press);
+				glyph.draw(c, x + w / 2, y + h / 2, h * 0.5F, Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover));
 			} else {
 				MenuStyle.button(c, x, y, w, h, false, hover, press);
 				int mark = lit ? MenuStyle.ACCENT : Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover);
@@ -226,7 +237,7 @@ final class Parts {
 		@Override
 		protected void paint(Canvas c) {
 			float rad = MenuStyle.radius();
-			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
+			MenuStyle.headerBlock(c, x, y, w, h, rad, hover, 0);
 			MenuStyle.pressed(c, x, y, w, h, rad, press);
 			MenuStyle.icon(c, com.flintclient.client.render.Icon.RECAP, x + w / 2, y + h / 2, d(30), Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT,
 				0.55F + 0.45F * hover));
@@ -234,7 +245,7 @@ final class Parts {
 				float dot = d(9);
 				float dx = x + w - d(14) - dot / 2;
 				float dy = y + d(14) - dot / 2;
-				MenuStyle.box(c, dx, dy, dot, dot, dot / 2, 0xFFE5484D);
+				MenuStyle.box(c, dx, dy, dot, dot, dot / 2, MenuStyle.RED);
 			}
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}

@@ -2,12 +2,12 @@ package com.flintclient.client.mixin.feature;
 
 import com.flintclient.client.control.platform.Mc263Camera;
 import com.flintclient.client.control.platform.Mc263Features;
+import com.flintclient.client.util.FlintMath;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Camera;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -64,7 +64,7 @@ abstract class CameraMixin {
 			return original.call(camera, distance);
 		}
 		if (third.pitch != 0 || third.yaw != 0) {
-			setRotation(yRot + third.yaw, Mth.clamp(xRot + third.pitch, -90F, 90F));
+			setRotation(yRot + third.yaw, FlintMath.clamp(xRot + third.pitch, -90F, 90F));
 		}
 		if (third.right != 0 || third.up != 0) {
 			// The camera's left vector points left; right is its opposite.

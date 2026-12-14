@@ -3,6 +3,39 @@
 # so a shared file that changes brings its rules back here for a look. Methods 26.x added to Minecraft's own classes come
 # from the bridges in compat/ (GraphicsBridge, GuiBridge, ChatBridge, MinecraftBridge…), which Loom adds to those classes.
 
+# ---------- texture classes 26.4 dropped (compat/ has Flint's own on 26.4, Minecraft's here) ----------
+replace com.flintclient.client.compat.DynamicTexture net.minecraft.client.renderer.texture.DynamicTexture
+s-in platform/Texture.java com\.flintclient\.client\.compat\.@Nullable AbstractTexture => net.minecraft.client.renderer.texture.@Nullable AbstractTexture
+replace com.flintclient.client.compat.AbstractTexture net.minecraft.client.renderer.texture.AbstractTexture
+replace com.flintclient.client.compat.SimpleTexture net.minecraft.client.renderer.texture.SimpleTexture
+
+# ---------- client calls 26.4 changed (compat/ClientCompat on 26.x): Minecraft's own calls here, as 26.3 makes them ----------
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.dyeColor\(([\w.]+(?:\(\))?)\) => $1.getTextureDiffuseColor()
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.visit\((\w+), => $1.visit(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.uiSound\( => SimpleSoundInstance.forUI(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.submitMap\(mc\.getMapRenderer\(\), => mc.getMapRenderer().render(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.drawDeferred\(graphics\) => graphics.extractDeferredElements(0, 0, 0)
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.entityFollowsMouse\(graphics, => InventoryScreen.extractEntityInInventoryFollowsMouse(graphics,
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.registerDebugEntry\( => com.flintclient.client.mixin.feature.DebugScreenEntriesInvoker.flint\$register(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.debugStatus\((\w+), => $1.getStatus(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.setDebugStatus\((\w+), => $1.setStatus(
+s-in ** com\.flintclient\.client\.compat\.ClientCompat\.addDebugLine\((\w+), => $1.addToGroup(
+
+# ---------- GUI hooks 26.4 changed (compat/ScreenBase, TitleScreenBase, ButtonBase, Widgets on 26.x): Minecraft's own here ----------
+replace com.flintclient.client.compat.ScreenBase net.minecraft.client.gui.screens.Screen
+word ScreenBase Screen
+replace com.flintclient.client.compat.TitleScreenBase net.minecraft.client.gui.screens.TitleScreen
+word TitleScreenBase TitleScreen
+replace com.flintclient.client.compat.ButtonBase net.minecraft.client.gui.components.AbstractButton
+word ButtonBase AbstractButton
+s-in ** com\.flintclient\.client\.compat\.Widgets\.draw\((\w+),\s* => $1.extractRenderState(
+s-in ** com\.flintclient\.client\.compat\.Widgets\.drawScreen\((\w+),\s* => $1.extractRenderState(
+s-in ** com\.flintclient\.client\.compat\.Widgets\.drawBackground\((\w+),\s* => $1.extractBackground(
+s-in ui/widget/WidgetVisibility.java com\.flintclient\.client\.compat\.Widgets\.setVisible\(widget, visible\) => widget.visible = visible
+s-in ui/widget/SpriteButton.java !\(isHovered\(\) \|\| isFocused\(\)\) => !isHoveredOrFocused()
+# 26.4's list-line hook (the pointer in the graphics) has no counterpart here.
+s-in control/keys/KeyBindsSearchScreen.java (?s)\t+// Minecraft 26\.3 and before hand a list line's draw.*?\n\n(\t+public void extractContent\(GuiGraphicsExtractor graphics, int mouseX) => $1
+
 # ---------- classes 26.1 moved or renamed ----------
 replace net.minecraft.client.renderer.state.level.CameraRenderState net.minecraft.client.renderer.state.CameraRenderState
 replace net.minecraft.client.renderer.state.level.BlockOutlineRenderState net.minecraft.client.renderer.state.BlockOutlineRenderState

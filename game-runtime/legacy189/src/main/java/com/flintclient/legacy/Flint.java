@@ -160,6 +160,8 @@ public final class Flint {
 	/** Every client tick (before Minecraft handles input). */
 	/** Whether the Right Shift menu has been readied for its first opening (ModMenuScreen.warmUp, as on the other lines). */
 	private static boolean menuWarm;
+	/** Whether a world was loaded at the last tick (the season panorama follows it). */
+	private static boolean seasonInWorld;
 
 	public static void tick(Minecraft mc) {
 		if (!menuWarm && mc.screen != null) {
@@ -191,6 +193,20 @@ public final class Flint {
 		}
 		// Winter Music on the title screen and menus while the winter event is on (nothing in a world once faded out).
 		WinterMusic189.tick(mc);
+		// The season's Village panorama (65 MB of video memory) is freed while a world is played, decoded again when it is left.
+		boolean inWorldNow = mc.world != null;
+		if (inWorldNow != seasonInWorld) {
+			seasonInWorld = inWorldNow;
+			try {
+				if (inWorldNow) {
+					com.flintclient.client.season.SeasonScene.worldJoined();
+				} else {
+					com.flintclient.client.season.SeasonScene.worldLeft();
+				}
+			} catch (RuntimeException | LinkageError e) {
+				LOG.debug("Flint: the season's panorama couldn't follow the world", e);
+			}
+		}
 		// Packs and worlds put into the game's folders in a form it can't read (a .rar, a pack a folder down), made readable.
 		try {
 			GameFolders.tick(mc);

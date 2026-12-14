@@ -1,5 +1,6 @@
 package com.flintclient.client.control.platform;
 
+import com.flintclient.client.compat.GameCompat;
 import com.flintclient.client.control.feature.Features;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.feature.ServerRules;
@@ -331,9 +332,12 @@ public final class WorldMapScreen extends Screen {
 		return false;
 	}
 
-	@Override
+	// The map covers everything: no blur, no dim. Minecraft 26.3 and before hand a screen's draw the pointer and frame time,
+	// 26.4 keeps them in the graphics (GameCompat): both forms are here, without @Override, and each line calls its own.
 	public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		// The map covers everything: no blur, no dim.
+	}
+
+	public void extractBackground(GuiGraphicsExtractor graphics) {
 	}
 
 	@Override
@@ -402,7 +406,11 @@ public final class WorldMapScreen extends Screen {
 
 	// ---------- drawing ----------
 
-	@Override
+	/** Minecraft 26.4's draw: the pointer and frame time come in the graphics. */
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		this.extractRenderState(graphics, GameCompat.mouseX(graphics), GameCompat.mouseY(graphics), GameCompat.partialTick(graphics));
+	}
+
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		FlintFrame.begin(graphics);
 		Canvas c = Canvas.begin(Frame.of(graphics));
@@ -445,9 +453,11 @@ public final class WorldMapScreen extends Screen {
 			FlintFrame.end();
 		}
 		if (editor != null) {
-			// Its text boxes over its card.
+			// Its text boxes over its card (the screen's only widgets).
 			graphics.nextStratum();
-			super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			for (EditBox box : editor.boxes) {
+				GameCompat.drawWidget(box, graphics, mouseX, mouseY, partialTick);
+			}
 		}
 	}
 
@@ -1335,8 +1345,7 @@ public final class WorldMapScreen extends Screen {
 		String command = settings().text(WorldMap.TELEPORT_COMMAND).strip();
 		String first = command.startsWith("/") ? command.substring(1) : command;
 		first = first.split(" ", 2)[0];
-		return !first.isEmpty() && connection.getCommands().getRoot().getChild(first) != null
-			&& (viewingHere() || connection.getCommands().getRoot().getChild("execute") != null);
+		return !first.isEmpty() && GameCompat.hasCommand(connection, first) && (viewingHere() || GameCompat.hasCommand(connection, "execute"));
 	}
 
 	private void teleport(int x, int y, int z) {

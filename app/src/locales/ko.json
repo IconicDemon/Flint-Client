@@ -1548,6 +1548,7 @@
   "settings.java.args.unusable": "이 인수는 사용할 수 없어요: {error}",
   "settings.java.checkAndSave": "확인하고 저장",
   "settings.java.checking": "확인 중…",
+  "settings.java.cleaner.defaultNote": "기본값에서는 이 컴퓨터의 RAM이 12 GB 이상이고 시작할 때 설정한 메모리보다 2 GB 더 여유가 있을 때만 부드럽게가 쓰이며, 그렇지 않으면 공식이 쓰입니다.",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 프로필은 Minecraft 공식 런처처럼 G1로 메모리를 정리합니다. 부드럽게는 대신 Mojang이 26.x에 쓰는 Generational ZGC를 써서 멈춤이 훨씬 짧습니다. 부드럽게는 RAM을 더 씁니다(4 GB로 설정하면 약 2 GB 대신 약 5 GB). Java만 바뀌고 게임은 바뀌지 않습니다. 다음에 플레이를 누를 때부터 적용됩니다.",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 프로필은 Mojang이 26.x에 쓰는 Generational ZGC로 메모리를 정리합니다. 멈춤이 훨씬 짧고 프레임이 더 고르게 나옵니다. 대신 RAM을 더 씁니다(4 GB로 설정하면 약 2 GB 대신 약 5 GB). Java만 바뀌고 게임은 바뀌지 않습니다. 다음에 플레이를 누를 때부터 적용됩니다.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 메모리 정리 방식",

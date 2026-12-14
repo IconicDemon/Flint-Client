@@ -407,7 +407,7 @@ public final class Mc263Chat {
 
 	/** Who sent {@code content}: the player its name's hover shows, else an online player named just before ":" or ">". */
 	static @Nullable UUID sender(Component content, String plain) {
-		Optional<UUID> hovered = content.visit((style, text) -> style.getHoverEvent() instanceof HoverEvent.ShowEntity show
+		Optional<UUID> hovered = com.flintclient.client.compat.ClientCompat.visit(content, (style, text) -> style.getHoverEvent() instanceof HoverEvent.ShowEntity show
 			&& show.entity().type == com.flintclient.client.compat.McCompat.playerType() ? Optional.of(show.entity().uuid) : Optional.empty(), Style.EMPTY);
 		if (hovered.isPresent()) {
 			return hovered.get();

@@ -81,8 +81,8 @@ final class RecapPreview extends Node {
 		float sx = tx;
 		if (recording) {
 			float dot = d(9);
-			float blink = 0.55F + 0.45F * (float) Math.abs(Math.sin(Clock.millis() / 600.0));
-			MenuStyle.box(c, sx, cy - d(14) - dot / 2, dot, dot, dot / 2, Palette.withAlpha(0xFFE5484D, blink));
+			float blink = 0.775F + 0.225F * (float) Math.cos((Clock.millis() % 1600L) / 1600.0 * 2 * Math.PI);
+			MenuStyle.box(c, sx, cy - d(14) - dot / 2, dot, dot, dot / 2, Palette.withAlpha(MenuStyle.RED, blink));
 			sx += dot + d(10);
 		}
 		MenuStyle.fitted(c, state, sx, cy - d(14), MenuStyle.TEXT, room - (sx - tx));

@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "Ces arguments sont inutilisables : {error}",
   "settings.java.checkAndSave": "Vérifier et enregistrer",
   "settings.java.checking": "Vérification…",
+  "settings.java.cleaner.defaultNote": "Par défaut, Fluide n'est utilisé que si cet ordinateur a au moins 12 Go de RAM et, au lancement, la mémoire réglée plus 2 Go de libres ; sinon, Officiel.",
   "settings.java.cleaner.descOfficial": "Les profils Minecraft 1.21 libèrent la mémoire avec G1, comme le launcher officiel de Minecraft. Fluide utilise Generational ZGC, la méthode que Mojang utilise pour la 26.x, avec des pauses bien plus courtes. Fluide utilise plus de RAM : environ 5 Go au lieu de 2 Go avec 4 Go réglés. Seul Java change, jamais le jeu. S'applique au prochain clic sur Jouer.",
   "settings.java.cleaner.descSmooth": "Les profils Minecraft 1.21 libèrent la mémoire avec Generational ZGC, la méthode que Mojang utilise pour la 26.x : des pauses bien plus courtes, des images plus régulières. En échange, plus de RAM est utilisée : environ 5 Go au lieu de 2 Go avec 4 Go réglés. Seul Java change, jamais le jeu. S'applique au prochain clic sur Jouer.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 nettoyage de la mémoire",

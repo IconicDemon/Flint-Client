@@ -52,7 +52,7 @@
 .ob-stepper-text {
   display: flex;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -227,7 +227,7 @@
 .ob-link {
   align-self: flex-start;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
@@ -281,7 +281,6 @@
 
 .ob[data-step="welcome"]::before {
   background:
-    radial-gradient(ellipse 34% 30% at 50% 34%, rgba(var(--accent-rgb), 0.16), transparent 70%),
     radial-gradient(ellipse 120% 80% at 50% 40%, transparent 40%, rgba(var(--bg-rgb), 0.85));
 }
 
@@ -327,13 +326,12 @@
 .ob-welcome-legal {
   margin-top: 28px;
   color: var(--text-3);
-  font-size: 11.5px;
-  animation: welcome-fade 900ms 900ms var(--ease-out) both;
+  font-size: var(--fs-xs);
+  animation: welcome-up 280ms 80ms var(--ease-out) both;
 }
 
 .ob-start svg:last-child {
   transition: transform var(--t-fast) var(--ease-out);
-  animation: welcome-nudge 900ms 1600ms var(--ease) both;
 }
 
 .ob-start:hover:not(:disabled) svg:last-child,
@@ -390,16 +388,9 @@
   margin-bottom: 18px;
 }
 
+/* The welcome mark stands on the plain backdrop: no decorative grid behind it. */
 .ob-welcome-grid {
-  position: absolute;
-  inset: -40px -120px -24px;
-  background-image:
-    linear-gradient(rgba(var(--ink-rgb), 0.075) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(var(--ink-rgb), 0.075) 1px, transparent 1px);
-  background-size: 32px 32px;
-  background-position: center;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 0%, transparent 78%);
-  animation: welcome-fade 900ms var(--ease-out) both;
+  display: none;
 }
 
 .ob-welcome-tile {
@@ -409,16 +400,12 @@
   place-items: center;
   width: 112px;
   height: 112px;
-  border-radius: 28px;
-  background:
-    linear-gradient(160deg, rgba(var(--ink-rgb), 0.09), rgba(var(--ink-rgb), 0.015) 60%),
-    var(--surface-2);
+  border-radius: var(--r-xl);
+  background: var(--surface-2);
   box-shadow:
-    inset 0 1px 0 rgba(var(--ink-rgb), 0.12),
-    inset 0 0 0 1px rgba(var(--ink-rgb), 0.08),
-    inset 0 -10px 18px rgba(0, 0, 0, 0.28),
-    0 18px 40px rgba(0, 0, 0, 0.45);
-  animation: welcome-mark 720ms 60ms var(--ease-out) both;
+    inset 0 0 0 1px var(--line-strong),
+    var(--shadow-2);
+  animation: welcome-up 280ms var(--ease-out) both;
 }
 
 .ob-welcome-floor {
@@ -430,12 +417,12 @@
   border-radius: 50%;
   background: radial-gradient(closest-side, rgba(0, 0, 0, 0.5), transparent);
   transform: translateX(-50%);
-  animation: welcome-fade 900ms 120ms var(--ease-out) both;
+  animation: welcome-fade 280ms var(--ease-out) both;
 }
 
 .ob-welcome-title {
   font-size: clamp(36px, 3.4vw, 52px);
-  animation: welcome-up 560ms 300ms var(--ease-out) both;
+  animation: welcome-up 280ms var(--ease-out) both;
 }
 
 .ob-welcome-lede {
@@ -443,7 +430,7 @@
   color: var(--text);
   font-size: clamp(17px, 1.1vw, 20px);
   font-weight: 500;
-  animation: welcome-up 560ms 400ms var(--ease-out) both;
+  animation: welcome-up 280ms 80ms var(--ease-out) both;
 }
 
 .ob-welcome-body {
@@ -453,7 +440,7 @@
   font-size: 15px;
   line-height: 1.55;
   text-wrap: pretty;
-  animation: welcome-up 560ms 480ms var(--ease-out) both;
+  animation: welcome-up 280ms 80ms var(--ease-out) both;
 }
 
 .ob-welcome-steps {
@@ -464,7 +451,7 @@
   margin: 26px 0 0;
   padding: 0;
   list-style: none;
-  animation: welcome-up 560ms 560ms var(--ease-out) both;
+  animation: welcome-up 280ms 80ms var(--ease-out) both;
 }
 
 .ob-welcome-steps li {
@@ -477,7 +464,7 @@
   background: rgba(var(--ink-rgb), 0.04);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-welcome-steps li span {
@@ -488,7 +475,7 @@
   border-radius: 50%;
   background: var(--surface-3);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -499,7 +486,7 @@
 
 .ob-welcome .ob-start {
   margin-top: 36px;
-  animation: welcome-up 520ms 680ms var(--ease-out) both;
+  animation: welcome-up 280ms 80ms var(--ease-out) both;
 }
 
 .ob-start.btn-lg {
@@ -507,11 +494,7 @@
   min-width: 200px;
   padding: 0 24px 0 28px;
   border-radius: var(--r-pill);
-  font-size: 15.5px;
-}
-
-.ob-start:hover:not(:disabled) {
-  transform: translateY(-1px);
+  font-size: var(--fs-lg);
 }
 
 .ob-start:active:not(:disabled) {
@@ -521,7 +504,7 @@
 @keyframes welcome-up {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
 }
 
@@ -610,8 +593,6 @@
 
 .ob-ms-btn:hover {
   background: #f4f4f4;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32);
 }
 
 .ob-ms-btn:active {
@@ -621,7 +602,7 @@
 }
 
 .ob-signin-note {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-signin-progress ol {
@@ -639,7 +620,7 @@
   gap: 12px;
   height: 34px;
   color: var(--text-4);
-  font-size: 14px;
+  font-size: var(--fs-md);
   transition: color var(--t-panel) var(--ease);
 }
 
@@ -680,7 +661,7 @@
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-reveal {
@@ -707,7 +688,7 @@
   height: auto;
   margin-bottom: 10px;
   image-rendering: pixelated;
-  animation: ob-figure-in 0.4s ease both;
+  animation: ob-figure-in 240ms var(--ease-out) both;
 }
 
 @keyframes ob-figure-in {
@@ -727,7 +708,7 @@
 
 .ob-reveal-kicker {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .ob-reveal-text strong {
@@ -778,7 +759,7 @@
   padding: 14px 0 0;
   list-style: none;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -815,12 +796,11 @@
   text-align: left;
   box-shadow: inset 0 0 0 1px var(--line);
   transition:
-    transform var(--t-micro) var(--ease),
     box-shadow var(--t-micro) var(--ease);
 }
 
-.ob-version:hover:not(:disabled) {
-  transform: translateY(-2px);
+.ob-version:hover:not(:disabled):not(.is-selected) {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .ob-version:disabled {
@@ -869,7 +849,7 @@
 }
 
 .ob-version-drop {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -897,7 +877,7 @@
   align-items: center;
   gap: 8px;
   margin-top: -8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-note {
@@ -965,7 +945,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -987,12 +967,12 @@
   align-items: center;
   gap: 7px;
   margin: -6px 0 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
 .ob-assist-mode {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -1024,7 +1004,7 @@
 
 .ob-plan header .faint {
   flex: 1;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .ob-plan-group + .ob-plan-group {
@@ -1036,14 +1016,14 @@
   align-items: baseline;
   gap: 8px;
   margin: 0 0 6px 2px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-2);
 }
 
 .ob-plan-group h4 .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -1058,7 +1038,7 @@
   border-radius: var(--r-md);
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-paused {
@@ -1070,7 +1050,7 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--fs-md);
 }
 
 .ob-plan ul {
@@ -1115,7 +1095,7 @@
   width: 34px;
   height: 34px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: var(--surface-4);
   color: var(--text-3);
 }
@@ -1143,7 +1123,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .ob-mod-meta {
@@ -1162,7 +1142,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
@@ -1186,14 +1166,14 @@
   align-items: baseline;
   gap: 2px 8px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-2);
 }
 
 .ob-perf h4 .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -1220,12 +1200,12 @@
   background: rgba(var(--ink-rgb), 0.05);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .ob-perf-foot {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .ob-mod-actions {
@@ -1280,7 +1260,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .ob-vanilla {
@@ -1311,7 +1291,7 @@
 .ob-label {
   margin-bottom: 10px;
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   letter-spacing: 0;
   color: var(--text-3);
 }
@@ -1345,7 +1325,7 @@
 }
 
 .ob-row .muted {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-row-inline {
@@ -1387,14 +1367,14 @@
 
 .ob-review-head h3 {
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--text-3);
 }
 
 .ob-edit {
   color: var(--accent-text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 
@@ -1412,7 +1392,7 @@
 
 .ob-review-body .ivory {
   color: var(--fg);
-  font-size: 16px;
+  font-size: var(--fs-lg);
 }
 
 .ob-review-account,
@@ -1446,18 +1426,18 @@
   align-items: baseline;
   gap: 2px 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 
 .ob-review-list-label .faint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 
 .ob-review-count {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1481,7 +1461,7 @@
   align-items: center;
   gap: 6px;
   color: var(--warning);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 /* Done: what the profile really has */
@@ -1507,7 +1487,7 @@
 
 .ob-installed h3 .faint {
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 
@@ -1585,14 +1565,14 @@
 }
 
 .ob-stage-detail {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .ob-setup-notes {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .ob-setup-fail {
@@ -1646,7 +1626,7 @@
   border-radius: var(--r-md);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .signin-help-code,
@@ -1657,7 +1637,7 @@
   border-radius: var(--r-md);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .signin-help-code-value {
@@ -1679,7 +1659,7 @@
   border-radius: var(--r-md);
   background: var(--surface-3);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-overflow: ellipsis;
 }
 

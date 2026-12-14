@@ -1253,21 +1253,25 @@ final class Rows {
 			}
 			float room = reset.x() - MenuStyle.d(16) - labelLeft;
 			float opacity = c.opacity();
-			c.setOpacity(opacity * (1 - 0.5F * dim));
+			// Only the name dims while the row is off; why it is off stays readable (a solid muted grey, never faded).
+			float labelOpacity = opacity * (1 - 0.5F * dim);
 			if (text.isEmpty()) {
-				MenuStyle.fitted(c, label, labelLeft, cy, MenuStyle.NEUTRAL, room);
+				c.setOpacity(labelOpacity);
+				MenuStyle.fitted(c, label, labelLeft, cy, MenuStyle.ROW_LABEL_TEXT, room);
+				c.setOpacity(opacity);
 			} else {
 				// The name and the note a line apart at least, whatever size Minecraft's font is drawn at (9 pixels a line).
 				float line = 9F * MenuStyle.pixelScale() / c.scale();
 				float above = Math.max(r(14), line * 0.6F);
 				float below = Math.max(r(18), line * 0.6F);
-				MenuStyle.fitted(c, label, labelLeft, cy - above, MenuStyle.NEUTRAL, room);
+				c.setOpacity(labelOpacity);
+				MenuStyle.fitted(c, label, labelLeft, cy - above, MenuStyle.ROW_LABEL_TEXT, room);
+				c.setOpacity(opacity);
 				// Why a row is off ("Turn the border on first") is a quiet hint; a shared key is worth a warning.
 				int ink = ownWarns || own == null && conflict != null && reason == null ? MenuStyle.WARN_TEXT
-					: own != null ? MenuStyle.ACCENT : Palette.withAlpha(MenuStyle.NEUTRAL, 0.75F);
+					: own != null ? MenuStyle.ACCENT : MenuStyle.MUTED;
 				MenuStyle.fitted(c, note, labelLeft, cy + below, ink, room);
 			}
-			c.setOpacity(opacity);
 		}
 
 
@@ -1275,7 +1279,7 @@ final class Rows {
 		@Override
 		protected void paintChildren(Canvas c) {
 			float opacity = c.opacity();
-			c.setOpacity(opacity * (1 - 0.55F * Math.max(0, dim)));
+			c.setOpacity(opacity * (1 - 0.4F * Math.max(0, dim)));
 			try {
 				super.paintChildren(c);
 			} finally {
@@ -1334,10 +1338,10 @@ final class Rows {
 			MenuStyle.centered(c, tag, tagX + tagW / 2, cy, MenuStyle.DISABLED_TEXT, tagW);
 			float room = tagX - r(24) - x;
 			if (why == null) {
-				MenuStyle.fitted(c, label, x, cy, Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F), room);
+				MenuStyle.fitted(c, label, x, cy, MenuStyle.MUTED, room);
 			} else {
-				MenuStyle.fitted(c, label, x, cy - r(12), Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F), room);
-				MenuStyle.fitted(c, why, x, cy + r(16), MenuStyle.CHIP_COUNT, room);
+				MenuStyle.fitted(c, label, x, cy - r(12), MenuStyle.MUTED, room);
+				MenuStyle.fitted(c, why, x, cy + r(16), MenuStyle.MUTED, room);
 			}
 		}
 	}
@@ -1369,7 +1373,7 @@ final class Rows {
 		protected void paint(Canvas c) {
 			com.flintclient.client.ui.kit.Wrap shown = wrap();
 			float th = shown.height(c, w);
-			shown.paint(c, x, y + (h - th) / 2, w, Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F));
+			shown.paint(c, x, y + (h - th) / 2, w, MenuStyle.MUTED);
 		}
 	}
 }

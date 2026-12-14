@@ -1,5 +1,79 @@
 [
   {
+    "version": "1.0.7",
+    "date": "2026-12-13",
+    "page_url": "https://flintclient.com/releases/1.0.7/",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.7.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.7 update."
+    },
+    "title": "Minecraft 26.4, a lighter winter and a calmer feel",
+    "summary": "Flint now runs on Minecraft 26.4 with everything you know: the Right Shift menu, HUD mods, cosmetics and a new Deep Freeze wallpaper. The camera moves like plain Minecraft again, the winter theme costs far less on older PCs, Linux gets fixes for low FPS, and the launcher and menu are calmer to look at.",
+    "points": [
+      "Minecraft 26.4: the Right Shift menu, HUD mods, cosmetics, the minimap and Sound Physics all work, with a Deep Freeze wallpaper when the winter theme is off.",
+      "The camera moves exactly like plain Minecraft: Animation smoothing is off by default, zoom smoothing is shorter, and mouse look comes back right after closing the Right Shift menu.",
+      "The winter theme is much lighter on 1.21.1 and 1.19, and its menu background leaves video memory while you play.",
+      "Linux: the AppImage no longer passes its own libraries to Minecraft, and Minecraft is no longer forced onto Vulkan.",
+      "A calmer launcher and Right Shift menu: even sizes, easier-to-read text, less orange and no glows.",
+      "A smaller download, with nothing lost."
+    ],
+    "sections": [
+      {
+        "heading": "Minecraft 26.4",
+        "points": [
+          "Flint supports Minecraft 26.4: the Right Shift menu, HUD mods, cosmetics, nametags, hitboxes, Motion Blur, Colour Saturation, render quality, the minimap, fog and Sound Physics.",
+          "26.4 has its own Deep Freeze wallpaper, thumbnail and profile card, shown when the winter theme is off. Newer versions without art of their own use it too."
+        ]
+      },
+      {
+        "heading": "Feel and performance",
+        "points": [
+          "Animation smoothing is off by default, so the camera and other players move exactly like plain Minecraft. If you turned it on yourself, it stays on.",
+          "Zoom smoothing is shorter, so zoom follows your mouse more closely.",
+          "Closing the Right Shift menu gives mouse look back within 60 ms instead of after the fade.",
+          "On 1.21.x, 1.19.x and 1.8.9, borderless fullscreen covers the monitor exactly, as on 26.x.",
+          "Saving settings no longer holds up a frame, and 1.8.9 frames are paced evenly.",
+          "On 1.21.x, Java uses ZGC by default on computers with 12 GB of memory or more and enough free, for fewer pauses. A Java setting you chose yourself always wins.",
+          "Dynamic FPS no longer limits the game to 10 FPS while you're idle.",
+          "The launcher's 3D character pauses while you play."
+        ]
+      },
+      {
+        "heading": "Winter theme",
+        "points": [
+          "On 1.21.1 and 1.19, the winter menu background draws in one go: about a third less time per frame and far less memory churn.",
+          "Snow on 1.19 draws in one go.",
+          "On every version, the winter menu background is freed from video memory while you're in a world.",
+          "The launcher's winter picture stops drifting while a game runs."
+        ]
+      },
+      {
+        "heading": "Linux",
+        "points": [
+          "The AppImage no longer passes its own libraries to Minecraft, a likely cause of very low FPS.",
+          "Minecraft is no longer forced onto Vulkan on Linux.",
+          "If Minecraft crashes while drawing without a graphics card, Flint says so clearly."
+        ]
+      },
+      {
+        "heading": "Look",
+        "points": [
+          "Launcher: every control in a row is the same height, hover only changes colour, pages fade in as a whole, and no text is smaller than 11 px.",
+          "Right Shift menu: easier-to-read grey text, bigger badges, less orange, flat cards, a visible slider track, and no pulsing or glows.",
+          "News shows each release's own cover."
+        ]
+      },
+      {
+        "heading": "Download",
+        "points": [
+          "About 1 MB smaller, with every file byte for byte the same once installed."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.6",
     "date": "2026-12-05",
     "page_url": "https://flintclient.com/releases/1.0.6/",

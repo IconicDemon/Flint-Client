@@ -122,6 +122,7 @@ public final class ModuleMigrations {
 			case com.flintclient.client.control.model.mods.VisualMods.WavyCapes.ID -> wavyCapes(module, settings);
 			case com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID -> motionBlur(module, settings);
 			case VisualMods.ViewModel.ID -> viewModel(module, settings);
+			case ToolMods.Animations.ID -> animations(module, settings);
 			case com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID ->
 				com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.migrate(module, settings);
 			case com.flintclient.client.control.model.mods.UtilityMods.ShulkerPreview.ID -> {
@@ -353,11 +354,27 @@ public final class ModuleMigrations {
 	/** View Model's switches for its three groups and the shield's own height, before it became Item Customizer. */
 	private static final List<String> VIEW_MODEL_RETIRED = List.of("position", "rotation", "scale", "shieldHeight");
 	/** Animations' swing duration, now Item Customizer's Swing Speed Modifier. */
-	private static final List<String> ANIMATIONS_RETIRED = List.of("modifySwingDuration", "swingDurationMultiplier");
+	private static final List<String> ANIMATIONS_RETIRED = List.of("modifySwingDuration", "swingDurationMultiplier", "enableAnimationSmoothing");
 	/** Item Physics' item scales (Dropped Item Tweaks'), now Item Customizer's Dropped Item Size. */
 	private static final List<String> ITEM_PHYSICS_RETIRED = List.of("itemScale", "uhcOverlay", "uhcItemList");
 	/** Crosshair's Draw crosshair row (a switch that opened the old editor); the page's pad replaced it. */
 	private static final List<String> CROSSHAIR_RETIRED = List.of("drawCrosshair");
+
+	/**
+	 * Animations' smoothing before 1.0.7 ({@code enableAnimationSmoothing}, on by default): other players' arms and legs trailed
+	 * their real pose by up to a second. It is {@code animationSmoothing} now, off by default. A player who tuned it (a smoothing
+	 * amount other than the old 0.1, or legs left out) chose it, so it stays on; an untouched default turns off.
+	 */
+	private static void animations(ModuleState module, @Nullable JsonObject settings) {
+		if (has(settings, ToolMods.Animations.SMOOTHING) || !Boolean.TRUE.equals(bool(settings, "enableAnimationSmoothing"))) {
+			return;
+		}
+		Float amount = number(settings, ToolMods.Animations.SMOOTHING_SPEED.id());
+		boolean tuned = amount != null && Math.abs(amount - 0.1F) > 0.001F || Boolean.TRUE.equals(bool(settings, ToolMods.Animations.NO_LEG_SMOOTHING.id()));
+		if (tuned) {
+			module.set(ToolMods.Animations.SMOOTHING, true);
+		}
+	}
 
 	/**
 	 * View Model before Item Customizer: each group (position, rotation, scale) had a switch, off by default, and a shield its own

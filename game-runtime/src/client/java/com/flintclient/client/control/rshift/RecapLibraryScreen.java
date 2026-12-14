@@ -183,8 +183,8 @@ public final class RecapLibraryScreen extends WindowScreen {
 			float sx = tx;
 			if (recordingDot) {
 				float dot = d(8);
-				float blink = 0.55F + 0.45F * (float) Math.abs(Math.sin(Clock.millis() / 600.0));
-				MenuStyle.box(c, sx, cy + d(15) - dot / 2, dot, dot, dot / 2, Palette.withAlpha(0xFFE5484D, blink));
+				float blink = 0.775F + 0.225F * (float) Math.cos((Clock.millis() % 1600L) / 1600.0 * 2 * Math.PI);
+				MenuStyle.box(c, sx, cy + d(15) - dot / 2, dot, dot, dot / 2, Palette.withAlpha(MenuStyle.RED, blink));
 				sx += dot + d(10);
 			}
 			MenuStyle.fitted(c, status, sx, cy + d(15), MenuStyle.NEUTRAL, room - (sx - tx));

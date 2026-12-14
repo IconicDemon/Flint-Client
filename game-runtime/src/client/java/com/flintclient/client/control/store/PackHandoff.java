@@ -35,7 +35,8 @@ import org.jspecify.annotations.Nullable;
  * not JSON or of another {@code schema} gives nothing. Only a hint: what the game does with a change it checks again itself.
  *
  * <p>{@link #poll} looks at the file's modification time and size (one {@code stat}) and reads it only when either changed; the
- * line's code calls it once a second. Game thread. Pure Java (every line, 1.8.9 included).
+ * line's code calls it once a second. Game thread. Pure Java (every line, 1.8.9 included). In the game
+ * ({@link #statInBackground}) the stat and the read happen on a daemon thread and {@link #poll} only takes the latest look.
  */
 public final class PackHandoff {
 	public static final String FILE = ".flint-packs.json";
@@ -97,8 +98,80 @@ public final class PackHandoff {
 		this.handedOut = startedAt;
 	}
 
+	/** Whether new handoffs stat and read their file on a daemon thread ({@link #statInBackground}); off in unit tests. */
+	private static volatile boolean background;
+	/** The watcher's latest look at the file (null until its first one), and the one {@link #poll} last applied. */
+	private volatile @Nullable Seen seen;
+	private @Nullable Seen applied;
+	private boolean watching;
+
+	/**
+	 * One look at the file: its stamp ({@code size} -1: missing), the changes it lists (null when it gives nothing: missing, too
+	 * large or not a handoff), why it gives nothing ({@code problem}, for the log), and whether it couldn't be read just now.
+	 */
+	private record Seen(long modified, long size, @Nullable List<Change> changes, @Nullable String problem, boolean readFailed) {
+	}
+
+	/**
+	 * From the game's start: handoffs made from now on stat and read their file on a daemon thread, and {@link #poll} only takes
+	 * the latest look (a stat or read of a file an antivirus or sync client holds stalled the render thread, as with
+	 * {@link StoreHandoff}).
+	 */
+	public static void statInBackground() {
+		background = true;
+	}
+
+	/** Tests: the switch back (it is process-wide). */
+	static void statInBackground(boolean on) {
+		background = on;
+	}
+
 	/** The changes that arrived since the last call, oldest first (each once); none when the file didn't change. */
 	public List<Change> poll() {
+		if (background) {
+			if (!watching) {
+				watching = true;
+				Thread watcher = new Thread(this::watch, "Flint pack handoff");
+				watcher.setDaemon(true);
+				watcher.setPriority(Thread.MIN_PRIORITY);
+				watcher.start();
+			}
+			Seen now = seen;
+			if (now == null || now == applied) {
+				return List.of();
+			}
+			applied = now;
+			return take(now);
+		}
+		Seen now = look(file, modified, size, !checked);
+		return now == null ? List.of() : take(now);
+	}
+
+	/** The watcher: the file's stamp twice a second, read whenever it changes (or the last read failed). Never on the game thread. */
+	private void watch() {
+		long m0 = Long.MIN_VALUE;
+		long s0 = -2;
+		boolean force = true;
+		for (;;) {
+			try {
+				Seen now = look(file, m0, s0, force);
+				if (now != null) {
+					force = now.readFailed();
+					m0 = now.modified();
+					s0 = now.size();
+					seen = now;
+				}
+				Thread.sleep(500);
+			} catch (InterruptedException e) {
+				return;
+			} catch (RuntimeException e) {
+				// A stat that threw: looked at again next time.
+			}
+		}
+	}
+
+	/** One stat of {@code file}, and a read when its stamp isn't {@code m0}/{@code s0} (or {@code force}); null when unchanged. */
+	private static @Nullable Seen look(Path file, long m0, long s0, boolean force) {
 		long m;
 		long s;
 		try {
@@ -112,31 +185,39 @@ public final class PackHandoff {
 			m = -1;
 			s = -1;
 		}
-		if (checked && m == modified && s == size) {
+		if (!force && m == m0 && s == s0) {
+			return null;
+		}
+		if (s > MAX_BYTES) {
+			return new Seen(m, s, null, FILE + " is too large to be the Flint app's pack handoff; ignoring it", false);
+		}
+		if (s < 0) {
+			return new Seen(m, s, null, null, false);
+		}
+		String text;
+		try {
+			text = Files.readString(file, StandardCharsets.UTF_8);
+		} catch (IOException | RuntimeException e) {
+			// Being replaced (or briefly locked): read again next time.
+			return new Seen(m, s, null, null, true);
+		}
+		List<Change> parsed = parse(text);
+		return new Seen(m, s, parsed, parsed == null ? FILE + " isn't a pack handoff this runtime reads; ignoring it" : null, false);
+	}
+
+	/** What {@code now} brings that wasn't handed out yet. Game thread. */
+	private List<Change> take(Seen now) {
+		if (now.readFailed()) {
+			checked = false;
 			return List.of();
 		}
-		List<Change> read = List.of();
-		if (s > MAX_BYTES) {
-			warnOnce(FILE + " is too large to be the Flint app's pack handoff; ignoring it");
-		} else if (s >= 0) {
-			String text;
-			try {
-				text = Files.readString(file, StandardCharsets.UTF_8);
-			} catch (IOException | RuntimeException e) {
-				// Being replaced (or briefly locked): read again next time.
-				checked = false;
-				return List.of();
-			}
-			List<Change> parsed = parse(text);
-			if (parsed == null) {
-				warnOnce(FILE + " isn't a pack handoff this runtime reads; ignoring it");
-			} else {
-				read = parsed;
-			}
+		if (now.problem() != null) {
+			warnOnce(now.problem());
 		}
+		List<Change> read = now.changes() == null ? List.of() : now.changes();
 		checked = true;
-		modified = m;
-		size = s;
+		modified = now.modified();
+		size = now.size();
 		List<Change> fresh = new ArrayList<>();
 		long newest = handedOut;
 		for (Change change : read) {

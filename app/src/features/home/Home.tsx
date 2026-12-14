@@ -9,6 +9,8 @@ import cover102 from "../../assets/news/flint-1.0.2-cover.png";
 import cover103 from "../../assets/news/flint-1.0.3-cover.png";
 import cover104 from "../../assets/news/flint-1.0.4-cover.png";
 import cover105 from "../../assets/news/flint-1.0.5-cover.png";
+import cover106 from "../../assets/news/flint-1.0.6-cover.png";
+import cover107 from "../../assets/news/flint-1.0.7-cover.png";
 import { RELEASE_NOTES } from "../../data/releaseNotes";
 import { api, errorText, type FeedRelease, type Profile, type ProfileState } from "../../lib/api";
 import { useDisplayedCape } from "../../lib/displayedCape";
@@ -432,7 +434,7 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
  * for): a row's picture without the network. A newer release from the feed shows its cover from flintclient.com
  * (`NewsRelease.cover`); a release with neither, or one whose picture fails to load, has the sparks picture.
  */
-const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105 };
+const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105, "1.0.6": cover106, "1.0.7": cover107 };
 
 /** A news row's picture: the release's cover, whole at 16:9 (never cropped), else Flint's own sparks and mark. */
 function NewsArt({ cover }: { cover: string | null | undefined }) {

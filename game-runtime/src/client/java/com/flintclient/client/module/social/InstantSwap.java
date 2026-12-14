@@ -490,6 +490,8 @@ public final class InstantSwap {
 		busy = true;
 		Thread go = new Thread(() -> {
 			try {
+				// The new game reads the same settings files: everything saved is on disk before it starts.
+				com.flintclient.client.control.store.JsonStore.flushAll();
 				link.swapGo(world, server, window);
 				FlintLog.LOGGER.info("Flint: Instant Swap: left and handed over {} ms after the Library closed", System.currentTimeMillis() - handedAt);
 				if (sequential) {

@@ -397,7 +397,7 @@ export function SeasonBackdrop({ active }: { active: boolean }) {
   const poster = posterOnly ? poster_1080 : SOURCES[size].poster;
   return (
     <div className="wallpaper season-backdrop" aria-hidden>
-      <img src={poster} alt="" draggable={false} className={`wallpaper-img season-poster ${posterOnly && motion ? "is-drift" : ""}`} />
+      <img src={poster} alt="" draggable={false} className={`wallpaper-img season-poster ${posterOnly && motion ? "is-drift" : ""} ${posterOnly && motion && !snowRunning ? "is-paused" : ""}`} />
       {showVideo && (
         <video
           key={size}

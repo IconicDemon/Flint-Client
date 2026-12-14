@@ -35,6 +35,8 @@ abstract class MinecraftMixin {
 	private void flint$saveOnQuit(CallbackInfo callback) {
 		try {
 			com.flintclient.client.control.ControlState.saveAll();
+			// And everything the background writer still holds, before the window goes.
+			com.flintclient.client.control.store.JsonStore.flushAll();
 		} catch (RuntimeException | LinkageError e) {
 			com.flintclient.client.FlintLog.LOGGER.warn("Flint: couldn't save its settings while closing", e);
 		}

@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractButton;
+import com.flintclient.client.compat.ButtonBase;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.InputWithModifiers;
@@ -22,7 +22,7 @@ import net.minecraft.util.Util;
  * narration, tooltips and click sounds all behave like vanilla; only the drawing is Flint's. Hover,
  * focus and press states are eased with real frame time so they never snap or restart.
  */
-public abstract class FlintButton extends AbstractButton {
+public abstract class FlintButton extends ButtonBase {
 	private static final long TOOLTIP_DELAY_MILLIS = 350;
 	/** How long hover and focus take to fade in or out. */
 	protected static final float HOVER_MILLIS = 140.0F;

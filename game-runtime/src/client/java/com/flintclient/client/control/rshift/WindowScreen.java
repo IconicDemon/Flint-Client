@@ -209,7 +209,7 @@ abstract class WindowScreen extends KitScreen {
 			float shown = motion.shown();
 			setOpacity(shown);
 			setContentShift(motion.offset(MenuStyle.r(RISE), MenuStyle.r(DROP)));
-			setContentZoom(motion.zoom(0.97F, 0.985F));
+			setContentZoom(motion.zoom(1F, 0.985F));
 			if (!hostInWorld()) {
 				hostPaintMenuBackdrop(c);
 				c.frame().nextLayer();

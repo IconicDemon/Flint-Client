@@ -178,6 +178,52 @@ public class GuiGraphics implements GraphicsBridge {
 		RenderSystem.disableBlend();
 	}
 
+	/**
+	 * {@code n} rectangles ({@code r}: x0, y0, x1, y1, argb, five ints each), each exactly {@link #fill(int, int, int, int, int)},
+	 * in one buffer and one draw call.
+	 */
+	public void fillRects(int[] r, int n) {
+		if (n <= 0) {
+			return;
+		}
+		Matrix4f matrix = pose.last().pose();
+		BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+		RenderSystem.enableBlend();
+		RenderSystem.disableTexture();
+		RenderSystem.defaultBlendFunc();
+		RenderSystem.setShader(GameRenderer::getPositionColorShader);
+		buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+		for (int i = 0; i < n; i++) {
+			int k = i * 5;
+			int x0 = r[k];
+			int y0 = r[k + 1];
+			int x1 = r[k + 2];
+			int y1 = r[k + 3];
+			int color = r[k + 4];
+			if (x0 < x1) {
+				int t = x0;
+				x0 = x1;
+				x1 = t;
+			}
+			if (y0 < y1) {
+				int t = y0;
+				y0 = y1;
+				y1 = t;
+			}
+			float a = (color >>> 24) / 255.0F;
+			float cr = (color >> 16 & 0xFF) / 255.0F;
+			float g = (color >> 8 & 0xFF) / 255.0F;
+			float b = (color & 0xFF) / 255.0F;
+			buffer.vertex(matrix, x0, y1, 0).color(cr, g, b, a).endVertex();
+			buffer.vertex(matrix, x1, y1, 0).color(cr, g, b, a).endVertex();
+			buffer.vertex(matrix, x1, y0, 0).color(cr, g, b, a).endVertex();
+			buffer.vertex(matrix, x0, y0, 0).color(cr, g, b, a).endVertex();
+		}
+		BufferUploader.drawWithShader(buffer.end());
+		RenderSystem.enableTexture();
+		RenderSystem.disableBlend();
+	}
+
 	/** A box that inverts what is under it (a text cursor's selection, the crosshair), as 1.19's EditBox draws one. */
 	public void fillInverted(int x0, int y0, int x1, int y1) {
 		if (x0 < x1) {

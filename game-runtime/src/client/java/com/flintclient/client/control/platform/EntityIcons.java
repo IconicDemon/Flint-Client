@@ -16,8 +16,8 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.RenderPipelines;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
@@ -713,7 +713,7 @@ public final class EntityIcons {
 		if (atlas == null) {
 			atlasImage = new NativeImage(ATLAS_W, ATLAS_H, true);
 			atlas = new DynamicTexture(ATLAS_ID::toString, atlasImage);
-			mc.getTextureManager().register(ATLAS_ID, atlas);
+			com.flintclient.client.compat.Textures.register(ATLAS_ID, atlas);
 		}
 		if (nextSlot >= SLOTS) {
 			// Full: every icon starts over (they rebuild a couple a frame as they're drawn).

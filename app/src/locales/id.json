@@ -1548,6 +1548,7 @@
   "settings.java.args.unusable": "Argumen ini tidak bisa dipakai: {error}",
   "settings.java.checkAndSave": "Cek & simpan",
   "settings.java.checking": "Memeriksa…",
+  "settings.java.cleaner.defaultNote": "Secara bawaan, Mulus hanya dipakai jika komputer ini punya RAM minimal 12 GB dan saat mulai bermain ada memori kosong sebesar memori yang disetel ditambah 2 GB; jika tidak, Resmi.",
   "settings.java.cleaner.descOfficial": "Profil Minecraft 1.21 membebaskan memori dengan G1, seperti launcher resmi Minecraft. Mulus memakai Generational ZGC, cara yang dipakai Mojang untuk 26.x, dengan jeda jauh lebih singkat. Mulus memakai lebih banyak RAM: sekitar 5 GB, bukan 2 GB, dengan setelan 4 GB. Hanya Java yang berubah, game tidak pernah. Berlaku saat kamu menekan Main berikutnya.",
   "settings.java.cleaner.descSmooth": "Profil Minecraft 1.21 membebaskan memori dengan Generational ZGC, cara yang dipakai Mojang untuk 26.x: jeda jauh lebih singkat, frame lebih stabil. Sebagai gantinya, RAM yang terpakai lebih banyak: sekitar 5 GB, bukan 2 GB, dengan setelan 4 GB. Hanya Java yang berubah, game tidak pernah. Berlaku saat kamu menekan Main berikutnya.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 pembersih memori",

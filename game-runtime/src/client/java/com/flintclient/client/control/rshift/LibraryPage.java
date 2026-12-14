@@ -1315,14 +1315,9 @@ final class LibraryPage extends Node {
 			float cx = x + w / 2;
 			float cy = y + h / 2 - d(40);
 			float disc = d(64);
-			MenuStyle.box(c, cx - disc / 2, cy - disc / 2 - d(30), disc, disc, disc / 2, Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-			(waiting ? Glyph.HOURGLASS : Glyph.BOOK_OPEN).draw(c, cx, cy - d(30), d(26), MenuStyle.ACCENT);
-			if (waiting && !Kit.reduced()) {
-				long t = Clock.millis();
-				for (int i = 0; i < 3; i++) {
-					float a = 0.25F + 0.75F * (float) Math.max(0, Math.sin((t / 260.0) - i * 0.8));
-					SocialParts.dot(c, cx - d(14) + i * d(14), cy + d(14), d(6), Palette.withAlpha(MenuStyle.TEXT, a));
-				}
+			MenuStyle.emptyMark(c, waiting ? Glyph.HOURGLASS : Glyph.BOOK_OPEN, cx, cy - d(30), disc, d(26));
+			if (waiting) {
+				MenuStyle.skeleton(c, cx, cy + d(14), 0);
 			}
 			MenuStyle.centered(c, heading, cx, cy + d(40), MenuStyle.EMPTY_TEXT, w - d(80));
 			body.paintCentered(c, cx, cy + d(58), Math.min(w - d(120), d(640)), MenuStyle.EMPTY_NOTE);

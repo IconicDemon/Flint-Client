@@ -5,6 +5,7 @@ import w1_21_11 from "../assets/wallpapers/1_21_11.jpg";
 import w26_1_1 from "../assets/wallpapers/26_1_1.jpg";
 import w26_2 from "../assets/wallpapers/26_2.jpg";
 import w26_3 from "../assets/wallpapers/26_3.jpg";
+import w26_4 from "../assets/wallpapers/26_4.jpg";
 import t1_8_9 from "../assets/wallpapers/thumbs/1_8_9.jpg";
 import t1_21_1 from "../assets/wallpapers/thumbs/1_21_1.jpg";
 import t1_21_10 from "../assets/wallpapers/thumbs/1_21_10.jpg";
@@ -12,6 +13,7 @@ import t1_21_11 from "../assets/wallpapers/thumbs/1_21_11.jpg";
 import t26_1_1 from "../assets/wallpapers/thumbs/26_1_1.jpg";
 import t26_2 from "../assets/wallpapers/thumbs/26_2.jpg";
 import t26_3 from "../assets/wallpapers/thumbs/26_3.jpg";
+import t26_4 from "../assets/wallpapers/thumbs/26_4.jpg";
 // Portrait crops for the Profiles carousel, sized for its largest card (300×420 CSS px) at 2× density.
 import c1_8_9 from "../assets/wallpapers/cards/1_8_9.jpg";
 import c1_21_1 from "../assets/wallpapers/cards/1_21_1.jpg";
@@ -20,6 +22,7 @@ import c1_21_11 from "../assets/wallpapers/cards/1_21_11.jpg";
 import c26_1_1 from "../assets/wallpapers/cards/26_1_1.jpg";
 import c26_2 from "../assets/wallpapers/cards/26_2.jpg";
 import c26_3 from "../assets/wallpapers/cards/26_3.jpg";
+import c26_4 from "../assets/wallpapers/cards/26_4.jpg";
 import { t } from "./i18n";
 
 export type VersionMeta = {
@@ -35,6 +38,8 @@ export type VersionMeta = {
 };
 
 export const VERSIONS: VersionMeta[] = [
+  // 26.4 (Deep Freeze): also what an unlisted newer version shows.
+  { id: "26.4", java: 25, wallpaper: w26_4, thumb: t26_4, card: c26_4, fabric: true },
   { id: "26.3", java: 25, wallpaper: w26_3, thumb: t26_3, card: c26_3, fabric: true },
   { id: "26.2", java: 25, wallpaper: w26_2, thumb: t26_2, card: c26_2, fabric: true },
   { id: "26.1.2", java: 25, wallpaper: w26_2, thumb: t26_2, card: c26_2, fabric: true },
@@ -73,7 +78,7 @@ function javaFor(id: string): number {
 
 /** Wallpapers come only from the explicit mapping; anything else (and Home with no profile) uses the newest version art. */
 export const versionMeta = (id: string): VersionMeta =>
-  VERSIONS.find((v) => v.id === id) ?? { id, java: javaFor(id), wallpaper: w26_3, thumb: t26_3, card: c26_3, fabric: true };
+  VERSIONS.find((v) => v.id === id) ?? { id, java: javaFor(id), wallpaper: w26_4, thumb: t26_4, card: c26_4, fabric: true };
 
 export const loaderLabel = (loader: string) => (loader === "fabric" ? "Fabric" : "Vanilla");
 

@@ -11,8 +11,8 @@ import java.io.InputStream;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.RenderPipelines;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -378,8 +378,8 @@ public final class Mc263Bars {
 					}
 				}
 				var textures = mc().getTextureManager();
-				textures.register(grey, new DynamicTexture(grey::toString, fill));
-				textures.register(shine, new DynamicTexture(shine::toString, light));
+				com.flintclient.client.compat.Textures.register(grey, new DynamicTexture(grey::toString, fill));
+				com.flintclient.client.compat.Textures.register(shine, new DynamicTexture(shine::toString, light));
 				return true;
 			}
 		} catch (Exception e) {

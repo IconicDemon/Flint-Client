@@ -88,6 +88,22 @@ include control/fx/TargetPair.java
 # Gson: Minecraft 1.8.9 ships Gson 2.2.4; the shared code is written against a modern Gson (26.3's), built into the 1.8.9 jar
 # under Flint's own package (legacy189/build.gradle relocateGson) so it never meets Minecraft's.
 replace com.google.gson. com.flintclient.shaded.gson.
+# The GUI pipelines the shared menu draws with (compat/RenderPipelines on the other lines) are the stand-in's.
+replace com.flintclient.client.compat.RenderPipelines com.flintclient.client.mc.RenderPipelines
+# The menu's textures are the stand-in's dynamic textures, registered with its texture manager.
+replace com.flintclient.client.compat.DynamicTexture com.flintclient.client.mc.DynamicTexture
+s-in ui/screen/ScreenshotsScreen.java com\.flintclient\.client\.compat\.Textures\.register\( => minecraft.getTextureManager().register(
+# The GUI bases and calls 26.4 changed (compat/ScreenBase, TitleScreenBase, ButtonBase, Widgets on 26.x): the stand-ins draw
+# as 26.3 does, with the pointer handed in.
+replace com.flintclient.client.compat.ScreenBase com.flintclient.client.mc.Screen
+word ScreenBase Screen
+replace com.flintclient.client.compat.TitleScreenBase com.flintclient.client.mc.TitleScreen
+word TitleScreenBase TitleScreen
+replace com.flintclient.client.compat.ButtonBase com.flintclient.client.mc.AbstractButton
+word ButtonBase AbstractButton
+s-in ** com\.flintclient\.client\.compat\.Widgets\.draw\((\w+),\s* => $1.extractRenderState(
+s-in ui/widget/WidgetVisibility.java com\.flintclient\.client\.compat\.Widgets\.setVisible\(widget, visible\) => widget.visible = visible
+s-in ui/widget/WidgetVisibility.java com\.flintclient\.client\.compat\.GameCompat\.visible\(widget\) => widget.visible
 
 # Instant Swap's engine on 1.8.9 is its own (legacy/swap/SwapEngine189: LWJGL 2's window, 1.8.9's world and server joins).
 s-in module/social/InstantSwap.java "com\.flintclient\.client\.control\.platform\.Mc263SwapEngine" => "com.flintclient.legacy.swap.SwapEngine189"

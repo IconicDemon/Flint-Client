@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "Deze argumenten kunnen niet worden gebruikt: {error}",
   "settings.java.checkAndSave": "Controleren en opslaan",
   "settings.java.checking": "Controleren…",
+  "settings.java.cleaner.defaultNote": "Standaard wordt Vloeiend alleen gebruikt als deze computer minstens 12 GB RAM heeft en bij het starten het ingestelde geheugen plus 2 GB vrij is; anders Officieel.",
   "settings.java.cleaner.descOfficial": "Profielen met Minecraft 1.21 ruimen geheugen op met G1, zoals de eigen launcher van Minecraft. Vloeiend gebruikt in plaats daarvan Generational ZGC, de methode die Mojang voor 26.x gebruikt, met veel kortere pauzes. Vloeiend gebruikt meer RAM: ongeveer 5 GB in plaats van 2 GB bij 4 GB ingesteld. Alleen Java verandert, nooit het spel. Geldt vanaf de volgende keer dat je op Spelen drukt.",
   "settings.java.cleaner.descSmooth": "Profielen met Minecraft 1.21 ruimen geheugen op met Generational ZGC, de methode die Mojang voor 26.x gebruikt: veel kortere pauzes, gelijkmatigere beelden. Daar staat meer RAM-gebruik tegenover: ongeveer 5 GB in plaats van 2 GB bij 4 GB ingesteld. Alleen Java verandert, nooit het spel. Geldt vanaf de volgende keer dat je op Spelen drukt.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 geheugenopruimer",

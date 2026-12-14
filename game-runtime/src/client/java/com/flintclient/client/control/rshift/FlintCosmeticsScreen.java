@@ -637,7 +637,7 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 					error.paint(c, x + pad + d(22), errorY, w - 2 * pad - d(22), MenuStyle.WARN_TEXT);
 				}
 				float tx = x + pad + 1.5F * title.width(c) + d(14);
-				MenuStyle.text(c, total, tx, cy, Palette.withAlpha(MenuStyle.NEUTRAL, 0.7F));
+				MenuStyle.text(c, total, tx, cy, MenuStyle.MUTED);
 				if (now.stale()) {
 					MenuStyle.text(c, stale, tx + total.width(c) + d(14), cy, MenuStyle.WARN_TEXT);
 				}
@@ -668,14 +668,9 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 			float cx = x + w / 2;
 			float my = y + h / 2 - d(40);
 			float disc = d(64);
-			MenuStyle.box(c, cx - disc / 2, my - disc / 2 - d(30), disc, disc, disc / 2, Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-			(loading ? Glyph.HOURGLASS : Glyph.GEM).draw(c, cx, my - d(30), d(26), MenuStyle.ACCENT);
-			if (loading && !Kit.reduced()) {
-				long t = Clock.millis() - askedAt;
-				for (int i = 0; i < 3; i++) {
-					float a = 0.25F + 0.75F * (float) Math.max(0, Math.sin((t / 260.0) - i * 0.8));
-					SocialParts.dot(c, cx - d(14) + i * d(14), my + d(14), d(6), Palette.withAlpha(MenuStyle.TEXT, a));
-				}
+			MenuStyle.emptyMark(c, loading ? Glyph.HOURGLASS : Glyph.GEM, cx, my - d(30), disc, d(26));
+			if (loading) {
+				MenuStyle.skeleton(c, cx, my + d(14), askedAt);
 			}
 			MenuStyle.centered(c, emptyTitle, cx, my + d(40), MenuStyle.EMPTY_TEXT, w - d(80));
 			emptyBody.paintCentered(c, cx, my + d(58), Math.min(w - d(120), d(640)), MenuStyle.EMPTY_NOTE);
@@ -768,7 +763,7 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 			protected void paint(Canvas c) {
 				float cy = y + d(LABEL) / 2 - d(2);
 				MenuStyle.text(c, name, x + d(EDGE) + d(2), cy, MenuStyle.NEUTRAL);
-				MenuStyle.text(c, count, x + d(EDGE) + d(2) + name.width(c) + d(8), cy, Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F));
+				MenuStyle.text(c, count, x + d(EDGE) + d(2) + name.width(c) + d(8), cy, MenuStyle.MUTED);
 			}
 		}
 
@@ -914,9 +909,9 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 						MenuStyle.centered(c, badge, ax + d(5) + bw / 2, ay + d(13), MenuStyle.BADGE_TEXT, bw);
 					}
 				}
-				if (wearing.containsKey(slot) && worn() && !Kit.reduced()) {
-					float pulse = 0.5F + 0.5F * (float) Math.sin(Clock.millis() / 160.0);
-					MenuStyle.ring(c, ax, ay, artW, artH, rad * 0.75F, Math.max(1, c.px(d(2))), Palette.withAlpha(MenuStyle.ACCENT, 0.3F + 0.5F * pulse));
+				if (wearing.containsKey(slot) && worn()) {
+					// What you wear: a still accent ring (no pulse).
+					MenuStyle.ring(c, ax, ay, artW, artH, rad * 0.75F, Math.max(1, c.px(d(2))), Palette.withAlpha(MenuStyle.ACCENT, 0.7F));
 				}
 				// "Equipped" (or, under the pointer, what a click does) on a dark pill at the foot of the picture.
 				Label pill = on > 0.5F ? equipped : hot > 0.01F ? hint : null;

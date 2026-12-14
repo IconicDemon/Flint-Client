@@ -16,12 +16,12 @@ base {
 version = appPackage.version
 group = project.maven_group
 
-// The Minecraft version this build is for: 26.3 by default, another with -Pminecraft_version=26.2 (or 26.1.2, built once for
+// The Minecraft version this build is for: 26.4 by default, another with -Pminecraft_version=26.3 (or 26.1.2, built once for
 // every 26.1 release). The shared sources are the same for all; each version adds its own overlay of the few files that
-// differ (src/mc263, src/mc262, src/mc261). Versions other than 26.3 build in their own folder (build/mc-<version>), so
-// switching between them never mixes classes, and name their jar after the version: flint-game-runtime-<app>+26.2.jar.
+// differ (src/mc264, src/mc263, src/mc262, src/mc261). Versions other than 26.4 build in their own folder (build/mc-<version>), so
+// switching between them never mixes classes, and name their jar after the version: flint-game-runtime-<app>+26.3.jar.
 def mcVersion = project.minecraft_version
-def mainLine = mcVersion == "26.3"
+def mainLine = mcVersion == "26.4"
 def mcLine = mcVersion.startsWith("26.1") ? "26.1" : mcVersion
 def mcOverlay = "mc" + mcLine.replace(".", "")
 if (!mainLine) {

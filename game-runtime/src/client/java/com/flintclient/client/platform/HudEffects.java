@@ -130,7 +130,7 @@ public final class HudEffects {
 
 	/** A soft chime (an effect ran out) at {@code volume}. */
 	public static void chime(float volume) {
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 0.8F, volume));
+		Minecraft.getInstance().getSoundManager().play(com.flintclient.client.compat.ClientCompat.uiSound(SoundEvents.NOTE_BLOCK_CHIME.value(), 0.8F, volume));
 	}
 
 	// ---------- Status Effect Bars ----------

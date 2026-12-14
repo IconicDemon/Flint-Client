@@ -1,5 +1,6 @@
 package com.flintclient.client.mixin.feature;
 
+import com.flintclient.client.compat.GameCompat;
 import com.flintclient.client.control.platform.Mc263Features;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.client.Camera;
@@ -14,7 +15,7 @@ abstract class FogRendererMixin {
 	@ModifyReturnValue(method = "setupFog", at = @At("RETURN"))
 	private FogData flint$fog(FogData fog, Camera camera) {
 		if (Mc263Features.fogOn()) {
-			Mc263Features.fog(fog, camera.getFluidInCamera());
+			Mc263Features.fog(fog, GameCompat.fogType(camera));
 		}
 		return fog;
 	}

@@ -123,22 +123,12 @@ final class QuickTile extends Pressable {
 	@Override
 	protected void paint(Canvas c) {
 		float rad = MenuStyle.radius();
-		float lift = d(3) * hover * (1 - press);
-		float top = y - lift;
-		// A soft shadow under the lifted tile, so it reads as raised (nothing at rest).
-		if (hover > 0.01F) {
-			MenuStyle.box(c, x + d(2), y + d(3), w - d(4), h, rad, Palette.withAlpha(0xFF000000, 0.35F * hover));
-		}
+		// No lift, shadow or accent bar: the pointer lightens the tile toward white, as every block.
+		float top = y;
 		MenuStyle.block(c, x, top, w, h, rad, hover, 0);
 		MenuStyle.pressed(c, x, top, w, h, rad, press);
 		int rest = Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, 0.62F);
-		icon.drawCentred(c, x + w / 2, top + h / 2, w * ICON, Palette.lerp(rest, MenuStyle.ACCENT, hover));
-		// The accent bar along the tile's foot, growing out from the middle under the pointer.
-		if (hover > 0.01F) {
-			float bw = w * 0.34F * hover;
-			float bh = Math.max(d(3), r(6));
-			MenuStyle.box(c, x + w / 2 - bw / 2, top + h - d(9) - bh, bw, bh, bh / 2, Palette.withAlpha(MenuStyle.ACCENT, hover));
-		}
+		icon.drawCentred(c, x + w / 2, top + h / 2, w * ICON, Palette.lerp(rest, MenuStyle.TEXT, hover));
 		MenuStyle.focusRing(c, x, top, w, h, rad, focus);
 		paintName(c);
 	}

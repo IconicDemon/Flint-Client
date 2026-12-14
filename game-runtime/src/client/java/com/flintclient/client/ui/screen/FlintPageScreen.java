@@ -1,5 +1,6 @@
 package com.flintclient.client.ui.screen;
 
+import com.flintclient.client.compat.ScreenBase;
 import com.flintclient.client.platform.Frame;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
@@ -22,7 +23,7 @@ import net.minecraft.network.chat.Component;
  * Base for Flint's own pages: the menu's dark background, a back button and title in the top-left,
  * and content laid out by the subclass. Escape or Back returns to the menu exactly as it was.
  */
-public abstract class FlintPageScreen extends Screen {
+public abstract class FlintPageScreen extends ScreenBase {
 	protected static final int MARGIN = 14;
 	protected static final int HEADER_H = 13;
 

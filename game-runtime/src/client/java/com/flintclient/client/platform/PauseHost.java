@@ -238,7 +238,7 @@ public final class PauseHost {
 	/** Whether Minecraft's button {@code key} is there and can be pressed (Open to LAN: single player, not open yet). */
 	public static boolean usable(Object vanilla, String key) {
 		AbstractWidget button = find(vanilla, key);
-		return button != null && button.active && button.visible;
+		return button != null && button.active && com.flintclient.client.compat.GameCompat.visible(button);
 	}
 
 	/** Presses Minecraft's button {@code key}; false when it isn't there. */
@@ -282,7 +282,7 @@ public final class PauseHost {
 	public static List<Object> modButtons(Object vanilla) {
 		List<Object> out = new ArrayList<>();
 		for (GuiEventListener child : ((Screen) vanilla).children()) {
-			if (child instanceof AbstractButton button && button.visible && !minecrafts(button) && !foreign(button)) {
+			if (child instanceof AbstractButton button && com.flintclient.client.compat.GameCompat.visible(button) && !minecrafts(button) && !foreign(button)) {
 				out.add(button);
 			}
 		}

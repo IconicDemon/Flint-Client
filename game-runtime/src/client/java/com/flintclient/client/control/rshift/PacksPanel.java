@@ -275,8 +275,10 @@ public final class PacksPanel extends Node {
 			float cy = y + h / 2;
 			if (name == null) {
 				Glyph.FOLDER.draw(c, x + r(16), cy, r(28), MenuStyle.LABEL);
-				MenuStyle.text(c, title, x + r(44), cy, MenuStyle.ROW_TEXT);
-				MenuStyle.text(c, count, x + r(44) + title.width(c) + r(16), cy, MenuStyle.LABEL);
+				// The title cut short to the row (the count always shows after it).
+				float room = Math.max(0, w - r(44) - r(16) - count.width(c));
+				MenuStyle.fitted(c, title, x + r(44), cy, MenuStyle.ROW_TEXT, room);
+				MenuStyle.text(c, count, x + r(44) + Math.min(title.width(c), room) + r(16), cy, MenuStyle.LABEL);
 			} else {
 				MenuStyle.text(c, count, name.x() + name.width() + r(16), cy, MenuStyle.LABEL);
 			}

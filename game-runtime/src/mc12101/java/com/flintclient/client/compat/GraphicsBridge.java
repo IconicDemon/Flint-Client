@@ -169,6 +169,54 @@ public interface GraphicsBridge {
 		RenderSystem.setShaderColor(r, g, b, a);
 	}
 
+	/**
+	 * {@code n} textured columns of one texture ({@code cols}: six floats each, x, width, u, v, u width, v height, as
+	 * {@code blit} takes them; all from {@code y}, {@code h} tall), tinted: exactly what {@code n} {@link #quad}s draw, in one
+	 * buffer and one draw call (each quad is its own draw here, and a thousand of them a frame cost a slow PC its frame rate).
+	 */
+	default void blitColumns(ResourceLocation texture, float[] cols, int n, int y, int h, int textureWidth, int textureHeight, int color) {
+		if (n <= 0) {
+			return;
+		}
+		float[] shaderColor = RenderSystem.getShaderColor();
+		float r = shaderColor[0];
+		float g = shaderColor[1];
+		float b = shaderColor[2];
+		float a = shaderColor[3];
+		RenderSystem.setShaderColor(r * (color >> 16 & 0xFF) / 255.0F, g * (color >> 8 & 0xFF) / 255.0F, b * (color & 0xFF) / 255.0F,
+			a * (color >>> 24) / 255.0F);
+		RenderSystem.setShaderTexture(0, texture);
+		RenderSystem.setShader(GameRenderer::getPositionTexShader);
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		RenderSystem.disableDepthTest();
+		Matrix4f pose = self().pose().last().pose();
+		BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+		float y0 = y;
+		float y1 = y + h;
+		for (int i = 0; i < n; i++) {
+			int k = i * 6;
+			int x = (int) cols[k];
+			float x0 = x;
+			float x1 = x + (int) cols[k + 1];
+			float u = cols[k + 2];
+			float v = cols[k + 3];
+			float u0 = u / textureWidth;
+			float u1 = (u + (int) cols[k + 4]) / textureWidth;
+			float v0 = v / textureHeight;
+			float v1 = (v + (int) cols[k + 5]) / textureHeight;
+			buffer.addVertex(pose, x0, y0, 0).setUv(u0, v0);
+			buffer.addVertex(pose, x0, y1, 0).setUv(u0, v1);
+			buffer.addVertex(pose, x1, y1, 0).setUv(u1, v1);
+			buffer.addVertex(pose, x1, y0, 0).setUv(u1, v0);
+		}
+		BufferUploader.drawWithShader(buffer.buildOrThrow());
+		RenderSystem.defaultBlendFunc();
+		RenderSystem.disableBlend();
+		RenderSystem.enableDepthTest();
+		RenderSystem.setShaderColor(r, g, b, a);
+	}
+
 	default void blitSprite(RenderPipeline pipeline, ResourceLocation sprite, int x, int y, int width, int height) {
 		blitSprite(pipeline, sprite, x, y, width, height, -1);
 	}

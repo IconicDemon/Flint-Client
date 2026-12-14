@@ -183,13 +183,9 @@ final class LibraryConfirm extends Node {
 		MenuStyle.fitted(c, title, tx, iy + d(13), MenuStyle.EMPTY_TEXT, textW());
 		body.paint(c, tx, iy + d(26) + d(10), textW(), MenuStyle.SENTENCE_TEXT);
 		if (busy) {
-			// Three soft dots under the words while Minecraft gets ready to restart (still, with reduced motion).
-			long now = Kit.reduced() ? 0 : Clock.millis();
+			// Skeleton blocks under the words while Minecraft gets ready to restart (still, with reduced motion).
 			float dy = iy + d(26) + d(10) + body.height(c, textW()) + d(16);
-			for (int i = 0; i < 3; i++) {
-				float a = Kit.reduced() ? 0.6F : 0.25F + 0.75F * (float) Math.max(0, Math.sin((now / 260.0) - i * 0.8));
-				SocialParts.dot(c, tx + d(4) + i * d(14), dy, d(6), Palette.withAlpha(MenuStyle.TEXT, a));
-			}
+			MenuStyle.skeleton(c, tx + d(4) + d(14), dy, 0);
 		}
 	}
 

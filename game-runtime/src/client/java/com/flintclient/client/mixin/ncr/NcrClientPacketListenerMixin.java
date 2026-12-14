@@ -1,14 +1,11 @@
 package com.flintclient.client.mixin.ncr;
 
+import com.flintclient.client.compat.GameCompat;
 import com.flintclient.client.control.platform.Mc263ChatSafety;
-import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.multiplayer.ClientSuggestionProvider;
 import net.minecraft.network.chat.LocalChatSession;
-import net.minecraft.network.chat.SignableCommand;
 import net.minecraft.world.entity.player.ProfileKeyPair;
 import org.jspecify.annotations.Nullable;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,11 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class NcrClientPacketListenerMixin implements Mc263ChatSafety.Session {
 	@Shadow
 	private @Nullable LocalChatSession chatSession;
-	@Shadow
-	private CommandDispatcher<ClientSuggestionProvider> commands;
-	@Shadow
-	@Final
-	private ClientSuggestionProvider suggestionsProvider;
 
 	@Shadow
 	private void setKeyPair(ProfileKeyPair keyPair) {
@@ -49,7 +41,7 @@ abstract class NcrClientPacketListenerMixin implements Mc263ChatSafety.Session {
 
 	@Override
 	public boolean flint$signableArguments(String command) {
-		return !SignableCommand.of(commands.parse(command, suggestionsProvider)).arguments().isEmpty();
+		return GameCompat.signableArguments((ClientPacketListener) (Object) this, command);
 	}
 
 	@Inject(method = "handleLogin", at = @At("TAIL"))

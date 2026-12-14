@@ -4,7 +4,7 @@ import com.flintclient.client.FlintClient;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.nio.IntBuffer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -22,7 +22,7 @@ public final class Texture {
 	private @Nullable NativeImage staging;
 	private @Nullable IntBuffer stagingPixels;
 	/** A texture with mipmaps ({@link #uploadMipmapped}), its levels, and each level's staging image (null: none). */
-	private final net.minecraft.client.renderer.texture.@Nullable AbstractTexture mip;
+	private final com.flintclient.client.compat.@Nullable AbstractTexture mip;
 	private final int levels;
 	private final @Nullable NativeImage @Nullable [] mipStaging;
 	/** Each smaller level's pixels, kept between writes (an animated cape writes one every frame change). */
@@ -36,7 +36,7 @@ public final class Texture {
 		this(id, pixels, null, 1);
 	}
 
-	private Texture(Identifier id, @Nullable DynamicTexture pixels, net.minecraft.client.renderer.texture.@Nullable AbstractTexture mip, int levels) {
+	private Texture(Identifier id, @Nullable DynamicTexture pixels, com.flintclient.client.compat.@Nullable AbstractTexture mip, int levels) {
 		this.id = id;
 		this.pixels = pixels;
 		this.mip = mip;
@@ -73,10 +73,10 @@ public final class Texture {
 	public static Texture uploadMipmapped(String path, int width, int height, int[] argb, boolean smooth) {
 		int levels = mipLevels(width, height);
 		Identifier id = id(path);
-		net.minecraft.client.renderer.texture.AbstractTexture mip = null;
+		com.flintclient.client.compat.AbstractTexture mip = null;
 		if (levels > 1) {
 			try {
-				mip = com.flintclient.client.compat.McCompat.mipTexture(id.toString(), width, height, levels, smooth);
+				mip = com.flintclient.client.compat.Textures.mipTexture(id.toString(), width, height, levels, smooth);
 			} catch (RuntimeException | LinkageError e) {
 				mip = null;
 			}
@@ -84,7 +84,7 @@ public final class Texture {
 		if (mip == null) {
 			return upload(path, width, height, argb, smooth);
 		}
-		Minecraft.getInstance().getTextureManager().register(id, mip);
+		com.flintclient.client.compat.Textures.register(id, mip);
 		Texture texture = new Texture(id, null, mip, levels);
 		int[] layout = new int[width * height];
 		for (int i = 0; i < layout.length; i++) {
@@ -101,14 +101,14 @@ public final class Texture {
 	 * Null: {@code into} has no levels, or this line or GPU can't copy textures (frames are then written). Render thread.
 	 */
 	public static @Nullable Texture uploadFrame(String path, int width, int height, int[] pixels, Texture into) {
-		if (into.mip == null || !com.flintclient.client.compat.McCompat.canCopyMips(into.mip)) {
+		if (into.mip == null || !com.flintclient.client.compat.Textures.canCopyMips(into.mip)) {
 			return null;
 		}
 		Identifier id = id(path);
 		// Sampled never (only copied from); made as a cape texture is, so its levels have the same sizes.
-		net.minecraft.client.renderer.texture.AbstractTexture mip = com.flintclient.client.compat.McCompat.mipTexture(id.toString(), width,
+		com.flintclient.client.compat.AbstractTexture mip = com.flintclient.client.compat.Textures.mipTexture(id.toString(), width,
 			height, into.levels, false);
-		Minecraft.getInstance().getTextureManager().register(id, mip);
+		com.flintclient.client.compat.Textures.register(id, mip);
 		Texture texture = new Texture(id, null, mip, into.levels);
 		texture.writeLevels(pixels, width, height);
 		NativeImage[] stagings = texture.mipStaging;
@@ -129,15 +129,15 @@ public final class Texture {
 	 * uploading anything. Render thread, between frames.
 	 */
 	public void copyInto(Texture into, int width, int height) {
-		net.minecraft.client.renderer.texture.AbstractTexture from = mip;
-		net.minecraft.client.renderer.texture.AbstractTexture to = into.mip;
+		com.flintclient.client.compat.AbstractTexture from = mip;
+		com.flintclient.client.compat.AbstractTexture to = into.mip;
 		if (from == null || to == null) {
 			throw new IllegalStateException("only a frame made by uploadFrame is copied, into a mipmapped texture");
 		}
 		int w = width;
 		int h = height;
 		for (int l = 0; l < levels && l < into.levels; l++) {
-			com.flintclient.client.compat.McCompat.copyMip(from, to, l, w, h);
+			com.flintclient.client.compat.Textures.copyMip(from, to, l, w, h);
 			w = Math.max(1, w / 2);
 			h = Math.max(1, h / 2);
 		}
@@ -179,7 +179,7 @@ public final class Texture {
 	 * {@code pixels} holds more than one level ({@link #withMips}), each level as given.
 	 */
 	private void writeLevels(int[] pixels, int width, int height) {
-		net.minecraft.client.renderer.texture.AbstractTexture texture = mip;
+		com.flintclient.client.compat.AbstractTexture texture = mip;
 		NativeImage[] stagings = mipStaging;
 		if (texture == null || stagings == null) {
 			return;
@@ -218,7 +218,7 @@ public final class Texture {
 				stagings[l] = image;
 			}
 			MemoryUtil.memIntBuffer(image.getPointer(), w * h).put(0, level, prepared ? at : 0, w * h);
-			com.flintclient.client.compat.McCompat.writeMip(texture, image, l, 0, 0);
+			com.flintclient.client.compat.Textures.writeMip(texture, image, l, 0, 0);
 		}
 	}
 
@@ -307,7 +307,7 @@ public final class Texture {
 		}
 		Identifier id = id(path);
 		Pixels texture = new Pixels(id, image, smooth);
-		Minecraft.getInstance().getTextureManager().register(id, texture);
+		com.flintclient.client.compat.Textures.register(id, texture);
 		return new Texture(id, texture);
 	}
 
@@ -328,7 +328,7 @@ public final class Texture {
 		Pixels texture = new Pixels(id, image, smooth);
 		// Uploaded: only uploading it again would read the CPU copy, which nothing does.
 		texture.setPixels(new NativeImage(1, 1, false));
-		Minecraft.getInstance().getTextureManager().register(id, texture);
+		com.flintclient.client.compat.Textures.register(id, texture);
 		return new Texture(id, null);
 	}
 
@@ -362,7 +362,7 @@ public final class Texture {
 			stagingPixels = ints;
 		}
 		ints.put(0, pixels, 0, width * height);
-		com.flintclient.client.compat.McCompat.writeImage(texture, image, 0, 0);
+		com.flintclient.client.compat.Textures.writeImage(texture, image, 0, 0);
 	}
 
 	/** Minecraft's id for it, for code on this engine's side of the platform classes. */

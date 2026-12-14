@@ -13,7 +13,7 @@ import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
@@ -148,7 +148,7 @@ public final class Mc263LookMods {
 		if (texture == null) {
 			NativeImage pixels = new NativeImage(original.getWidth(), original.getHeight(), false);
 			texture = new GlintTexture(id, pixels);
-			textures.register(id, texture);
+			com.flintclient.client.compat.Textures.register(id, texture);
 			made[which] = texture;
 		}
 		NativeImage pixels = texture.getPixels();
@@ -300,7 +300,7 @@ public final class Mc263LookMods {
 			NativeImage image = new NativeImage(16, 16, false);
 			image.fillRect(0, 0, 16, 16, 0xFFFFFFFF);
 			made = new DynamicTexture(WHITE::toString, image);
-			textures.register(WHITE, made);
+			com.flintclient.client.compat.Textures.register(WHITE, made);
 			whiteTexture = made;
 		}
 		return WHITE;

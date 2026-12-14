@@ -126,7 +126,7 @@ public final class MenuBlend {
 		}
 		graphics.nextStratum();
 		for (MenuScaled extra : extras) {
-			if (extra.visible) {
+			if (com.flintclient.client.compat.GameCompat.visible(extra)) {
 				extra.paintInner(graphics, mouseX, mouseY, partialTick);
 			}
 		}
@@ -150,9 +150,9 @@ public final class MenuBlend {
 		}
 		drawingGhost = true;
 		try {
-			ghost.extractBackground(graphics, -1, -1, partialTick);
+			com.flintclient.client.compat.Widgets.drawBackground(ghost, graphics, -1, -1, partialTick);
 			graphics.nextStratum();
-			ghost.extractRenderState(graphics, -1, -1, partialTick);
+			com.flintclient.client.compat.Widgets.drawScreen(ghost, graphics, -1, -1, partialTick);
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.warn("Flint: the main menu blend stopped", e);
 			finish();

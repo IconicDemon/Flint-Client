@@ -2,7 +2,7 @@ package com.flintclient.client.platform;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -59,7 +59,7 @@ public final class AtlasImage {
 	/** Registers it as {@code flintclient:<path>} (uploading nothing more), to draw from. */
 	public Texture register(String path) {
 		Texture handle = new Texture(Texture.id(path));
-		Minecraft.getInstance().getTextureManager().register(handle.id(), texture);
+		com.flintclient.client.compat.Textures.register(handle.id(), texture);
 		return handle;
 	}
 }

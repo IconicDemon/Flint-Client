@@ -60,8 +60,8 @@ final class RewardsPage extends Node {
 	/** The same gold, deep enough to read on a light theme. */
 	private static final int GOLD_DEEP = 0xFFA87510;
 	private static final int WARN = 0xFFD9BD5C;
-	private static final long POP_MILLIS = 520;
-	private static final long RISE_MILLIS = 900;
+	private static final long POP_MILLIS = 240;
+	private static final long RISE_MILLIS = 240;
 	private static final long ENTER_MILLIS = 380;
 	private static final long ENTER_STAGGER = 40;
 	private static final long WAIT_MILLIS = 86_400_000L;
@@ -307,7 +307,8 @@ final class RewardsPage extends Node {
 			MenuStyle.ring(c, cx, headCY - ch / 2, cw, ch, MenuStyle.radius(), Math.max(1, c.px(d(2))), Palette.withAlpha(MenuStyle.ACCENT, 0.8F * pulse));
 		}
 		chipIconX = cx + u(18) + icon / 2;
-		int ip = Math.max(4, c.px(icon * (1 + 0.18F * pulse)));
+		// The chip stays its size (no pop); the ring says the merits came in.
+		int ip = Math.max(4, c.px(icon));
 		if (pulse > 0.001F) {
 			MeritIcon.drawMoving(c, c.px(chipIconX), c.px(headCY), ip, 0xFFFFFFFF);
 		} else {
@@ -451,9 +452,9 @@ final class RewardsPage extends Node {
 			return claimed;
 		}
 		if (momentAt >= 0 && momentDay - Math.max(1, shownFirstDay) + 1 == claimed) {
-			return claimed - 1 + MenuStyle.appear(momentAt + 120, 480);
+			return claimed - 1 + MenuStyle.appear(momentAt + 120, 240);
 		}
-		return claimed * (dataAt < 0 ? 0 : MenuStyle.appear(dataAt + 200, 640));
+		return claimed * (dataAt < 0 ? 0 : MenuStyle.appear(dataAt + 120, 240));
 	}
 
 	/** How full the stretch of track from day {@code link + 1} to the next is, with {@code progress} days claimed. */
@@ -511,7 +512,7 @@ final class RewardsPage extends Node {
 		float cx = tx + tw / 2;
 		boolean zoomed = pop > 0.001F;
 		if (zoomed) {
-			c.pushZoom(1 + 0.04F * pop, c.px(cx), c.px(ty + tileH / 2));
+			c.pushZoom(1, c.px(cx), c.px(ty + tileH / 2));
 		}
 		try {
 			WardrobePage.softShadow(c, tx, ty, tw, tileH, rad);
@@ -630,7 +631,8 @@ final class RewardsPage extends Node {
 			// The weekly bonus keeps its gold edge even without rewards to show.
 			MenuStyle.ring(c, tx, tileY, tw, tileH, rad, Math.max(1, c.px(d(2))), Palette.withAlpha(GOLD, 0.25F));
 		}
-		float wave = Kit.reduced() || !loading ? 0 : (float) Math.sin((Clock.millis() - openedAt) / 300.0 - i * 0.5);
+		// Every ghost tile breathes together, slowly (1.6 s), never a wave running across the row.
+		float wave = Kit.reduced() || !loading ? 0 : (float) Math.cos(((Clock.millis() - openedAt) % 1600L) / 1600.0 * 2 * Math.PI);
 		if (loading) {
 			MenuStyle.box(c, tx, tileY, tw, tileH, rad, Palette.withAlpha(MenuStyle.TEXT, 0.02F + 0.02F * wave));
 		}

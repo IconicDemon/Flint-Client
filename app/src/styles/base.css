@@ -15,7 +15,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.45;
   letter-spacing: var(--body-tracking);
   font-variant-numeric: var(--numeric);
@@ -124,7 +124,7 @@ a {
 
 .mono {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .muted {
@@ -136,7 +136,7 @@ a {
 }
 
 .eyebrow {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-3);

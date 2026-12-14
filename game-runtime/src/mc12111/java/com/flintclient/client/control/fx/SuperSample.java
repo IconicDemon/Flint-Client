@@ -37,7 +37,7 @@ public final class SuperSample {
 		// Render quality Auto: this frame's scale from the frame rate (the time since the last world frame) and the target.
 		long now = System.nanoTime();
 		var looker = Minecraft.getInstance().player; // Auto waits for a still camera to change scale
-		VisualPolish.autoFrame(now, lastBegin == 0 ? 0 : now - lastBegin, targetFps(), GpuTimer.lastNanos(),
+		VisualPolish.autoFrame(now, lastBegin == 0 ? 0 : now - lastBegin, VisualPolish.autoActive() ? targetFps() : 0, GpuTimer.lastNanos(),
 			looker == null ? Float.NaN : looker.getYRot(), looker == null ? Float.NaN : looker.getXRot());
 		lastBegin = now;
 		// The card's timing is only for Auto: no GL timer query every frame while Render quality is off.

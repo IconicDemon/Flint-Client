@@ -365,7 +365,7 @@ s integrated\.getCurrentSmoothedTickTime\(\) => integrated.getAverageTickTime()
 s (?s)\t\t\t\tTickRateManager ticks = mc\.level\.tickRateManager\(\);\n.*?\t\t\t\tline\("tick_manager_status", true, lang\("text\.flintf3\.line\.tick_manager_status\." \+ status\)\); => \t\t\t\tline("tick_manager_status", true, lang("text.flintf3.line.tick_manager_status.normal"));
 s \.thenApply\(result -> result\.orElse\(null\)\) => .thenApply(result -> result.left().orElse(null))
 
-file control/platform/sound/SoundPhysicsParams.java
+file control/platform/sound/SoundKinds.java
 # The sound types from the hanging sign on (the list's last fourteen) came in 1.19.3 to 1.20: no 1.19.2 block makes those
 # sounds, so the list stops before them (their reflectivity and occlusion settings have nothing to change there).
 s , SoundType\.HANGING_SIGN,\n(?s:.*?)SoundType\.DECORATED_POT_CRACKED\}; => };
@@ -381,9 +381,16 @@ s \bBlocks\.SHORT_GRASS\b => Blocks.GRASS
 file control/platform/Mc263SoundActivity.java
 # 1.19.2 hands its listeners no range (1.20.2): the one its engine measured earshot with, the sound's attenuation distance
 # (more for a sound louder than 1); and its engine puts the listener at the camera (SoundEngine.updateSource), not saying where.
-s public void onPlaySound\(SoundInstance sound, WeighedSoundEvents events, float range\) \{ => public void onPlaySound(SoundInstance sound, WeighedSoundEvents events) {
-s (\t+)(if \(caption == null\) \{\n\t+return;\n\t+\}\n) => $1$2$1float range = Math.max(sound.getVolume(), 1.0F) * sound.getSound().getAttenuationDistance();\n
+s public void onPlaySound\(SoundInstance sound, WeighedSoundEvents events, float range\) \{\n\t\theard\(sound, events, range\); => public void onPlaySound(SoundInstance sound, WeighedSoundEvents events) {\n\t\theard(sound, events, 0.0F);
+s (\t+)(if \(caption == null\) \{\n\t+return;\n\t+\}\n) => $1$2$1range = Math.max(sound.getVolume(), 1.0F) * sound.getSound().getAttenuationDistance();\n
 s Minecraft\.getInstance\(\)\.getSoundManager\(\)\.getListenerTransform\(\)\.position\(\) => com.flintclient.client.compat.McCompat.mainCamera().getPosition()
+
+file compat/GameCompat.java
+# 1.19.2 finds a command's signable arguments with PreviewableCommand (1.19.3 made it SignableCommand), and its widgets draw
+# with the PoseStack under Flint's GuiGraphics.
+s import net\.minecraft\.network\.chat\.SignableCommand;\n => import net.minecraft.commands.arguments.ArgumentSignatures;\nimport net.minecraft.network.chat.PreviewableCommand;\n
+s return !SignableCommand\.of\((.*)\)\.arguments\(\)\.isEmpty\(\); => return ArgumentSignatures.hasSignableArguments(PreviewableCommand.of($1));
+s widget\.render\(graphics, => widget.render(graphics.pose(),
 
 file control/platform/ambient/AmbientCompat.java
 # ProblemReporter came in 1.20.5 (the 1.21.1 rules save the entity without one already).

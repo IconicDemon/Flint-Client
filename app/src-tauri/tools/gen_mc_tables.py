@@ -38,7 +38,7 @@ import subprocess
 import sys
 from collections import OrderedDict
 
-VERSIONS = ["1.19", "1.19.2", "1.21.1", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3"]
+VERSIONS = ["1.19", "1.19.2", "1.21.1", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4"]
 DEFAULT_LOOM = os.path.expanduser("~/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft")
 
 # Enums whose serialised form options.txt stores: (classes it has lived in, oldest place last; "string"|"int";
@@ -58,6 +58,11 @@ ENUMS = [
     (["net.minecraft.sounds.SoundSource"], "string", 1),
     (["net.minecraft.world.entity.player.PlayerModelPart"], "string", 1),
 ]
+
+# Key mappings the constructor creates but a released game never reads or writes: 26.4 filters
+# key.debug.environmentAttributeOptions out of `Options.debugKeys` unless SharedConstants.DEBUG_ENABLED or
+# DevUtil.IS_RUNNING_IN_IDE (Options.lambda$new$88), so a vanilla 26.4 options.txt never has it.
+DEV_ONLY_MAPPINGS = {"key.debug.environmentAttributeOptions"}
 
 STRING = re.compile(r"//\s*String (.*)$")
 INT_PUSH = re.compile(r"\b(?:iconst_(m1|\d)|bipush\s+(-?\d+)|sipush\s+(-?\d+)|ldc(?:_w)?\s+#\d+\s+//\s*int\s+(-?\d+))\b")
@@ -529,7 +534,7 @@ def collect(loom, version):
         values = enum_values(jars, classes, kind, index)
         if values is not None:
             enums[classes[0].rsplit(".", 1)[1]] = values
-    mappings = [(m["name"], key_name_for(inputs, m["type"], m["code"], m["unknown"])) for m in opts["mappings"]]
+    mappings = [(m["name"], key_name_for(inputs, m["type"], m["code"], m["unknown"])) for m in opts["mappings"] if m["name"] not in DEV_ONLY_MAPPINGS]
     fixers = options_fixers(common)
     key_print = {k: opts["field_print"].get(f) for k, f in opts["key_field"].items()}
     return {
@@ -594,7 +599,7 @@ def main():
     report = []
 
     def reference_print(key):
-        # How the newest family that has the key builds it: 26.3 for most keys, 26.2 for one 26.3 dropped (raw
+        # How the newest family that has the key builds it: 26.4 for most keys, 26.2 for one 26.3 dropped (raw
         # input), so a key only older families have is checked between them too.
         for members in reversed(list(families.values())):
             if key in members[0]["key_print"]:

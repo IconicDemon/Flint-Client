@@ -7,7 +7,7 @@ import type { JavaOverview } from "./api";
 // What the launcher reports (src-tauri/src/javaplan.rs, version_plans): Java 25 for 26.x; Java 25 with Flint's
 // in-game menu for 1.21.x and 1.8.9 (Java 21 at least, Java 21 where Mojang has no Java 25), their own Java otherwise;
 // 1.19.x on its own Java 17 either way.
-const VERSIONS: JavaOverview["versions"] = ["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
+const VERSIONS: JavaOverview["versions"] = ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
   const own =
     version.startsWith("26.") ? { component: "java-runtime-epsilon", major: 25, minimum: 25 }
     : version === "1.8.9" ? { component: "jre-legacy", major: 8, minimum: 8 }
@@ -19,7 +19,7 @@ const VERSIONS: JavaOverview["versions"] = ["26.3", "26.2", "26.1.2", "26.1.1", 
 
 test("versions that run the same way share a row, in Flint's order", () => {
   const rows = groupVersions(VERSIONS);
-  assert.deepEqual(rows.map((r) => r.versions), [["26.3", "26.2", "26.1.2", "26.1.1", "26.1"], ["1.21.11", "1.21.10", "1.21.1"], ["1.19.2", "1.19"], ["1.8.9"]]);
+  assert.deepEqual(rows.map((r) => r.versions), [["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"], ["1.21.11", "1.21.10", "1.21.1"], ["1.19.2", "1.19"], ["1.8.9"]]);
   assert.equal(rowJava(rows[0], true), "Java 25");
   assert.equal(rowJava(rows[1], true), "Java 25 with Flint's in-game menu, otherwise Java 21");
   assert.equal(rowJava(rows[2], true), "Java 17");
@@ -35,7 +35,7 @@ test("versions that run the same way share a row, in Flint's order", () => {
 test("a custom Java says which versions it can't run, and that 1.8.9 without the menu is made for Java 8", () => {
   assert.deepEqual(customJavaWarnings(25, VERSIONS, true), ["Minecraft 1.8.9 without Flint's in-game menu is made for Java 8 and may not start on Java 25."]);
   const java21 = customJavaWarnings(21, VERSIONS, true);
-  assert.equal(java21[0], "Java 21 can't run Minecraft 26.3, 26.2, 26.1.2, 26.1.1 and 26.1, which need Java 25 or newer.");
+  assert.equal(java21[0], "Java 21 can't run Minecraft 26.4, 26.3, 26.2, 26.1.2, 26.1.1 and 26.1, which need Java 25 or newer.");
   assert.match(java21[1], /1\.8\.9 without Flint's in-game menu is made for Java 8/);
   const java17 = customJavaWarnings(17, VERSIONS, true);
   assert.equal(java17[1], "Java 17 can't run Minecraft 1.21.11, 1.21.10, 1.21.1 and 1.8.9 with Flint's in-game menu, which need Java 21 or newer.");

@@ -15,8 +15,8 @@ public final class McCompat {
 	public static final boolean ITEM_MODEL_GAPS = false;
 	/** Whether this Minecraft has an offhand (1.9 and later), and the items Armor's slots look for that 1.8.9 lacks: shields, tridents, maces. */
 	public static final boolean OFFHAND = false;
-	/** Whether Flint's even frame pacing (FramePacer) replaces this Minecraft's frame cap wait (1.21.11 and older wait on whole milliseconds). */
-	public static final boolean FRAME_PACER = false;
+	/** Whether Flint's even frame pacing replaces this Minecraft's frame cap wait (1.8.9: LWJGL 2's Display.sync, legacy FramePacer189). */
+	public static final boolean FRAME_PACER = true;
 
 	private McCompat() {
 	}

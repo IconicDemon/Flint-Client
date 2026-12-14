@@ -107,7 +107,7 @@ abstract class ExperienceOrbMixin extends Entity implements Mc263Clumps.Orb {
 	@Inject(method = "canMerge(Lnet/minecraft/world/entity/ExperienceOrb;)Z", at = @At("HEAD"), cancellable = true)
 	private void flint$canMerge(ExperienceOrb other, CallbackInfoReturnable<Boolean> callback) {
 		if (Mc263Clumps.on()) {
-			callback.setReturnValue(other.isAlive() && !this.is(other));
+			callback.setReturnValue(other.isAlive() && (Object) this != other);
 		}
 	}
 

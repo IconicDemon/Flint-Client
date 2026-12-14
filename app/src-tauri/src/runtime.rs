@@ -49,7 +49,7 @@ fn unpack(index: usize) -> Result<&'static [u8], String> {
     use sha2::Digest;
     let (_, size, sha256) = PACKED_LINES[index];
     let stream = brotli::Decompressor::new(PACKED, 64 * 1024);
-    let jar = crate::runtime_pack::unpack_part(stream, index, size)?;
+    let jar = crate::runtime_pack::unpack_part(stream, index + crate::runtime_pack::LEAD_PARTS, size)?;
     if sha2::Sha256::digest(&jar)[..] != sha256[..] {
         return Err("the jar doesn't match the one the app was built with".into());
     }
@@ -63,6 +63,7 @@ pub const FILE_NAME: &str = "flint-runtime.jar";
 /// (that jar's fabric.mod.json requires ~line on 26.x, and exactly the versions listed here on 1.21.x and 1.19.x). One
 /// 26.1 jar serves every 26.1 release. A release newer than all of them gets the newest line (see [NEWEST_LINE]).
 const SUPPORTED_VERSIONS: &[(&str, &str)] = &[
+    ("26.4", "26.4"),
     ("26.3", "26.3"),
     ("26.2", "26.2"),
     ("26.1.2", "26.1"),
@@ -77,10 +78,10 @@ const SUPPORTED_VERSIONS: &[(&str, &str)] = &[
     ("1.8.9", "1.8.9"),
 ];
 
-/// The newest line. Its jar also takes Minecraft releases Flint has no build for yet (a 26.4 added to the launcher
-/// before Flint ships a 26.4 runtime): its fabric.mod.json requires >=line, and on a version it wasn't built for the
+/// The newest line. Its jar also takes Minecraft releases Flint has no build for yet (a 26.5 added to the launcher
+/// before Flint ships a 26.5 runtime): its fabric.mod.json requires >=line, and on a version it wasn't built for the
 /// runtime switches off whatever no longer fits Minecraft instead of stopping the game.
-const NEWEST_LINE: &str = "26.3";
+const NEWEST_LINE: &str = "26.4";
 
 pub fn supports(profile: &Profile) -> bool {
     profile.loader == "fabric" && line(&profile.game_version).is_some()
@@ -340,11 +341,15 @@ mod tests {
         assert!(supports(&profile("26.2", "fabric")));
         assert!(!supports(&profile("26.3", "vanilla")));
         assert!(!supports(&profile("26.2", "quilt")));
-        // Newer releases than any line get the newest line's jar; snapshots don't.
-        assert!(supports(&profile("26.3.1", "fabric")));
         assert!(supports(&profile("26.4", "fabric")));
         assert!(!supports(&profile("26.4", "vanilla")));
+        // Newer releases than any line get the newest line's jar; snapshots and pre-releases don't.
+        assert!(supports(&profile("26.4.1", "fabric")));
+        assert!(supports(&profile("26.5", "fabric")));
         assert!(!supports(&profile("26.4-snapshot-6", "fabric")));
+        assert!(!supports(&profile("26.4.1-rc-1", "fabric")));
+        // A patch of an older line isn't newer than the newest line: not supported until it is listed.
+        assert!(!supports(&profile("26.3.1", "fabric")));
         for version in ["26.1.2", "26.1.1", "26.1"] {
             assert!(supports(&profile(version, "fabric")), "{version}");
             assert!(!supports(&profile(version, "vanilla")), "{version}");
@@ -371,6 +376,7 @@ mod tests {
 
     #[test]
     fn each_version_gets_its_own_line() {
+        assert_eq!(line("26.4"), Some("26.4"));
         assert_eq!(line("26.3"), Some("26.3"));
         assert_eq!(line("26.2"), Some("26.2"));
         assert_eq!(line("26.1.2"), Some("26.1"));
@@ -378,10 +384,13 @@ mod tests {
         assert_eq!(line("26.1"), Some("26.1"));
         assert_eq!(line("26.0"), None);
         assert_eq!(line("26.1.3"), None);
-        assert_eq!(line("26.3.1"), Some("26.3"));
-        assert_eq!(line("26.4"), Some("26.3"));
-        assert_eq!(line("27.1"), Some("26.3"));
+        assert_eq!(line("26.3.1"), None, "older than the newest line and not listed");
+        assert_eq!(line("26.4.1"), Some("26.4"), "a 26.4 patch release runs the 26.4 jar (>=26.4)");
+        assert_eq!(line("26.4.2"), Some("26.4"));
+        assert_eq!(line("26.5"), Some("26.4"));
+        assert_eq!(line("27.1"), Some("26.4"));
         assert_eq!(line("26.4-rc1"), None);
+        assert_eq!(line("26.4.1-rc-1"), None);
         assert_eq!(line(""), None);
         assert_eq!(line("1.21.11"), Some("1.21.11"));
         assert_eq!(line("1.21.10"), Some("1.21.10"));

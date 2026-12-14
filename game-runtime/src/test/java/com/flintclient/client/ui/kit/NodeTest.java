@@ -123,8 +123,22 @@ class NodeTest {
 		assertEquals(0, parent.childCount());
 	}
 
+	/** A key press: (key, scancode 0, no modifiers), and on 26.4, whose key event also says whether it repeats, not a repeat. */
 	private static KeyInput key(int key) {
-		return KeyInput.of(new KeyEvent(key, 0, 0));
+		try {
+			for (java.lang.reflect.Constructor<?> constructor : KeyEvent.class.getConstructors()) {
+				Class<?>[] types = constructor.getParameterTypes();
+				if (types.length == 3 && types[0] == int.class && types[2] == int.class) {
+					return KeyInput.of((KeyEvent) constructor.newInstance(key, 0, 0));
+				}
+				if (types.length == 4 && types[0] == int.class && types[3] == boolean.class) {
+					return KeyInput.of((KeyEvent) constructor.newInstance(key, 0, 0, false));
+				}
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
+		throw new AssertionError("no KeyEvent(key, scancode, modifiers) on this line");
 	}
 
 	@Test

@@ -1548,6 +1548,7 @@
   "settings.java.args.unusable": "Không dùng được các tham số này: {error}",
   "settings.java.checkAndSave": "Kiểm tra & lưu",
   "settings.java.checking": "Đang kiểm tra…",
+  "settings.java.cleaner.defaultNote": "Mặc định, Mượt chỉ được dùng khi máy tính này có ít nhất 12 GB RAM và lúc khởi chạy còn trống bộ nhớ đã đặt cộng thêm 2 GB; nếu không, Chính thức sẽ được dùng.",
   "settings.java.cleaner.descOfficial": "Các hồ sơ Minecraft 1.21 giải phóng bộ nhớ bằng G1, giống launcher chính thức của Minecraft. Mượt dùng Generational ZGC thay thế, cách mà Mojang dùng cho 26.x, với các lần dừng ngắn hơn nhiều. Mượt dùng nhiều RAM hơn: khoảng 5 GB thay vì 2 GB khi đặt 4 GB. Chỉ Java thay đổi, trò chơi thì không. Có hiệu lực từ lần tới bạn nhấn Chơi.",
   "settings.java.cleaner.descSmooth": "Các hồ sơ Minecraft 1.21 giải phóng bộ nhớ bằng Generational ZGC, cách mà Mojang dùng cho 26.x: các lần dừng ngắn hơn nhiều, khung hình ổn định hơn. Đổi lại, nó dùng nhiều RAM hơn: khoảng 5 GB thay vì 2 GB khi đặt 4 GB. Chỉ Java thay đổi, trò chơi thì không. Có hiệu lực từ lần tới bạn nhấn Chơi.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 dọn bộ nhớ",

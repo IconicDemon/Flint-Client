@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * <p>After the world is joined (and again after anything that drops what was made: another world, a GUI scale change), with no
  * screen open, each screen is built out of sight one small step per frame: its font sets prepared on workers (two at a time) and
  * then made one a frame, its layout, and a paint into a silent frame ({@link Frame#silent}: nothing reaches the screen) spread
- * over frames, a slice of its nodes at a time sized to a 2 ms budget, during which shapes the atlas hasn't got are rasterised on
+ * over frames, a slice of its nodes at a time sized to a 0.5 ms budget, during which shapes the atlas hasn't got are rasterised on
  * Flint's warm-up thread ({@link MaskAtlas#deferMissing}) and added a few at a time in later frames
  * ({@link MaskAtlas#adoptPrepared}); then painted again until it finds everything made. Nothing of a readied screen is kept but
  * what it made: the real opening builds its own as always, and looks exactly the same.
@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MenuRehearsal {
 	/** Render-thread time a step aims at in one frame (less when the game's own frames are already long). */
-	private static final long STEP_BUDGET_NANOS = 2_000_000L;
+	private static final long STEP_BUDGET_NANOS = 500_000L;
 	/** A frame plus a step stays under this ({@link #budget}). */
 	private static final long FRAME_CEILING_NANOS = 7_000_000L;
 	/** After a world is joined, nothing is readied before this. */

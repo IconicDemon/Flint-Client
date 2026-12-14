@@ -14,8 +14,8 @@ package com.flintclient.client.control.rshift;
  * every key and the mouse.
  */
 final class MenuClose {
-	/** The longest a closing fade may last (it takes 120 ms when frames come). */
-	static final long TIMEOUT_MILLIS = 600;
+	/** The longest a closing fade may last (it takes 60 ms when frames come): past it the mouse goes back to the game anyway. */
+	static final long TIMEOUT_MILLIS = 250;
 
 	/** What a key pressed during the fade does. */
 	enum Press {

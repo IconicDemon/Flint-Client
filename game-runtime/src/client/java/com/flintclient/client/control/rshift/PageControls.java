@@ -460,21 +460,15 @@ final class PageControls {
 			float left = trackLeft();
 			float tw = x + w - left;
 			float k = max == min ? 0 : (v - min) / (float) (max - min);
-			// A hairline track and the thumb: no fill, the thumb's place says the value.
+			// A track you can see (the text at 15%), the accent filling it up to the thumb; no glow under the pointer.
 			int line = Math.max(1, c.px(MenuStyle.d(2)));
 			int ty = c.px(cy) - line / 2;
-			c.fill(c.px(left), ty, c.px(left + tw), ty + line, Palette.withAlpha(MenuStyle.NEUTRAL, 0.20F));
+			int kxPx = c.px(left + tw * k);
+			c.fill(c.px(left), ty, c.px(left + tw), ty + line, Palette.withAlpha(MenuStyle.TEXT, 0.15F));
+			c.fill(c.px(left), ty, kxPx, ty + line, MenuStyle.ACCENT);
 			float knob = MenuStyle.d(12);
 			float kx = left + tw * k - knob / 2;
-			// Dawn's thumb glows 10 px around under the pointer, the accent at half strength fading out.
-			float glow = Math.max(hover, press);
-			if (glow > 0.01F) {
-				MenuStyle.box(c, kx - MenuStyle.d(5), cy - knob / 2 - MenuStyle.d(5), knob + MenuStyle.d(10), knob + MenuStyle.d(10), knob / 2 + MenuStyle.d(5),
-					Palette.withAlpha(MenuStyle.ACCENT, 0.18F * glow));
-				MenuStyle.box(c, kx - MenuStyle.d(2.5F), cy - knob / 2 - MenuStyle.d(2.5F), knob + MenuStyle.d(5), knob + MenuStyle.d(5), knob / 2 + MenuStyle.d(2.5F),
-					Palette.withAlpha(MenuStyle.ACCENT, 0.25F * glow));
-			}
-			MenuStyle.box(c, kx, cy - knob / 2, knob, knob, knob / 2, MenuStyle.ACCENT);
+			MenuStyle.box(c, kx, cy - knob / 2, knob, knob, knob / 2, Math.max(hover, press) > 0.01F ? Palette.lerp(MenuStyle.ACCENT, MenuStyle.ACCENT_HOVER, Math.max(hover, press)) : MenuStyle.ACCENT);
 			MenuStyle.focusRing(c, left - r(4), y, tw + r(8), h, h / 2, focus);
 		}
 	}

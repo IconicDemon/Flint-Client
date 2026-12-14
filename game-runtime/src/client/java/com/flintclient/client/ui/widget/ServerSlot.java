@@ -8,7 +8,7 @@ import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
 import java.util.function.Consumer;
 import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;

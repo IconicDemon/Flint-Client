@@ -347,7 +347,7 @@ mod tests {
         let plans = plans();
         assert_eq!(plans.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), SUPPORTED_VERSIONS);
         let of = |v: &str| plans.iter().find(|p| p.version == v).unwrap().clone();
-        for v in ["26.3", "26.2", "26.1.2", "26.1.1", "26.1"] {
+        for v in ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"] {
             let p = of(v);
             assert_eq!((p.with_menu.major, p.with_menu.minimum, p.without_menu.major), (25, 25, 25), "{v}");
             assert_eq!(p.with_menu.fallback, None);

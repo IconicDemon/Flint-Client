@@ -104,6 +104,9 @@ pub fn render_log4j(text: &str) -> String {
 /// Why the game stopped when a mod's mixin failed to apply: the known cause a named mod is behind (`summarize_with_mods`).
 const MOD_FAILED: &str = "A mod failed to load. It may not support this Minecraft version; try switching off recently added mods.";
 
+/// Graphics drawn by the CPU instead of the graphics card: a missing or broken GPU driver, on Linux most often.
+const SOFTWARE_RENDERING: &str = "Minecraft's graphics ran on the CPU instead of your graphics card, so it was very slow. Update your graphics drivers; on Linux, install your distribution's Mesa OpenGL and Vulkan drivers (or the NVIDIA driver). If you use the Flint AppImage, try the .deb package instead.";
+
 /// Known causes of failed starts, matched against the log and crash report. The first match wins.
 const KNOWN: &[(&[&str], &str)] = &[
     (
@@ -122,6 +125,13 @@ const KNOWN: &[(&[&str], &str)] = &[
     (
         &["Mixin apply failed", "MixinApplyError", "InvalidMixinException", "MixinTransformerError"],
         MOD_FAILED,
+    ),
+    // Mesa's CPU renderers (llvmpipe for OpenGL, lavapipe for Vulkan, softpipe), SwiftShader, and Mesa failing to load the
+    // GPU driver (most often because a library from elsewhere, such as an AppImage's, is in its way). Checked before the
+    // general graphics failure below, which this one explains.
+    (
+        &["llvmpipe", "lavapipe", "softpipe", "SwiftShader", "Software Rasterizer", "MESA-LOADER: failed to open"],
+        SOFTWARE_RENDERING,
     ),
     (
         &["GLFW error", "Failed to create the GLFW window", "Pixel format not accelerated", "Couldn't set pixel format", "WGL: The driver does not appear to support OpenGL", "Unable to initialise OpenGL"],
@@ -413,6 +423,28 @@ More details:
         assert!(summarize(&render_log4j(XML), None, Some(1), true).contains("Fabric found mods"));
         assert!(summarize("UnsupportedClassVersionError: x has been compiled by a more recent version of the Java Runtime", None, Some(1), true).contains("too old"));
         assert!(summarize("[Render thread/ERROR]: GLFW error 65543", None, Some(1), true).contains("graphics"));
+    }
+
+    #[test]
+    fn graphics_on_the_cpu_are_explained() {
+        let logs = [
+            "[Render thread/INFO]: Backend library: LWJGL version 3.3.3\n[Render thread/INFO]: OpenGL: llvmpipe (LLVM 17.0.6, 256 bits) GL version 4.5 (Core Profile) Mesa 24.0.5",
+            "MESA-LOADER: failed to open radeonsi: /tmp/.mount_Flint/usr/lib/libLLVM-17.so.1: version `LLVM_17' not found (search paths /usr/lib/x86_64-linux-gnu/dri)",
+            "[Render thread/INFO]: Vulkan device: lavapipe",
+            "Renderer: SwiftShader Device (Subzero)",
+            "Renderer: Software Rasterizer",
+            "Renderer: softpipe",
+        ];
+        for log in logs {
+            let message = summarize(log, None, Some(1), true);
+            assert!(message.contains("ran on the CPU") && message.contains("drivers") && message.contains(".deb"), "{log}: {message}");
+        }
+        // In a crash report too, and ahead of the general graphics failure it causes.
+        let crash = "---- Minecraft Crash Report ----\nDescription: Initializing game\n\n-- System Details --\n\tGraphics card #0 name: llvmpipe";
+        assert!(summarize("[Render thread/ERROR]: GLFW error 65543", Some(crash), Some(1), true).contains("ran on the CPU"));
+        // A real graphics card is not mistaken for it.
+        assert!(!summarize("OpenGL: AMD Radeon RX 7800 XT (radeonsi, navi32, LLVM 17.0.6) GL version 4.6", None, Some(1), true).contains("CPU"));
+        assert!(summarize("[Render thread/ERROR]: GLFW error 65543", None, Some(1), true).contains("couldn't start its graphics"));
     }
 
     #[test]

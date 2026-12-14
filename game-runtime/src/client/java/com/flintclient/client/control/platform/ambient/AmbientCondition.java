@@ -1,9 +1,9 @@
 package com.flintclient.client.control.platform.ambient;
 
+import com.flintclient.client.util.FlintMath;
 import com.google.gson.annotations.SerializedName;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,9 +67,9 @@ class AmbientCondition extends AmbientSoundProperties {
 	@Override
 	void init(AmbientEngine engine) {
 		super.init(engine);
-		volume = Mth.clamp(volume, 0.0, 1.0);
-		nightVolume = Mth.clamp(nightVolume, 0.0, 1.0);
-		dayVolume = Mth.clamp(dayVolume, 0.0, 1.0);
+		volume = FlintMath.clamp(volume, 0.0, 1.0);
+		nightVolume = FlintMath.clamp(nightVolume, 0.0, 1.0);
+		dayVolume = FlintMath.clamp(dayVolume, 0.0, 1.0);
 		if (variants != null) {
 			for (AmbientCondition variant : variants) {
 				variant.init(engine);
@@ -259,10 +259,10 @@ class AmbientCondition extends AmbientSoundProperties {
 			}
 			double volume = 1;
 			if (min != null) {
-				volume = Mth.clamp(Math.abs(value - min) / fade, 0.0, 1.0);
+				volume = FlintMath.clamp(Math.abs(value - min) / fade, 0.0, 1.0);
 			}
 			if (max != null) {
-				volume = Math.min(volume, Mth.clamp(Math.abs(value - max) / fade, 0.0, 1.0));
+				volume = Math.min(volume, FlintMath.clamp(Math.abs(value - max) / fade, 0.0, 1.0));
 			}
 			return volume;
 		}

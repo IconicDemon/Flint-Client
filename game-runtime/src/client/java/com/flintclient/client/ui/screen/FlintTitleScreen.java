@@ -1,6 +1,7 @@
 package com.flintclient.client.ui.screen;
 
 import com.flintclient.client.FlintClient;
+import com.flintclient.client.compat.TitleScreenBase;
 import com.flintclient.client.control.ControlCenter;
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.model.GameOptions;
@@ -83,7 +84,7 @@ import org.jspecify.annotations.Nullable;
  * and the account at the right, whose pill opens the account card: Flint's Minecraft accounts, switched to right here
  * ({@link AccountSwitcher}), Add account (Flint's own sign-in) and Skin layers. Toasts start below the top bar.
  */
-public final class FlintTitleScreen extends TitleScreen {
+public final class FlintTitleScreen extends TitleScreenBase {
 	private static final long ENTRANCE_MILLIS = 220;
 	/** How long the dropdown and the account card take to open, and to close (closing is quicker: it gets out of the way). */
 	private static final float OPEN_MILLIS = 180.0F;
@@ -917,7 +918,7 @@ public final class FlintTitleScreen extends TitleScreen {
 					WidgetVisibility.set(part, true);
 				}
 				try {
-					part.extractRenderState(graphics, mx, my, partialTick);
+					com.flintclient.client.compat.Widgets.draw(part, graphics, mx, my, partialTick);
 				} finally {
 					if (hidden) {
 						WidgetVisibility.set(part, false);
@@ -1315,7 +1316,7 @@ public final class FlintTitleScreen extends TitleScreen {
 					&& !shared(button)) {
 					// The account pill stays lit under the pointer while its card is open.
 					boolean live = accountOpen && button == account;
-					button.extractRenderState(graphics, live ? mouseX : mx, live ? mouseY : my, partialTick);
+					com.flintclient.client.compat.Widgets.draw(button, graphics, live ? mouseX : mx, live ? mouseY : my, partialTick);
 				}
 			}
 			if (zoomed) {
@@ -1325,8 +1326,8 @@ public final class FlintTitleScreen extends TitleScreen {
 			c.setOpacity(before);
 			if (sharedToo) {
 				for (var child : children()) {
-					if (child instanceof FlintButton button && shared(button) && button.visible) {
-						button.extractRenderState(graphics, mx, my, partialTick);
+					if (child instanceof FlintButton button && shared(button) && WidgetVisibility.get(button)) {
+						com.flintclient.client.compat.Widgets.draw(button, graphics, mx, my, partialTick);
 					}
 				}
 			}
@@ -1399,8 +1400,8 @@ public final class FlintTitleScreen extends TitleScreen {
 			c.end();
 		}
 		if (storeOpen) {
-			storeClose.extractRenderState(graphics, mouseX, mouseY, partialTick);
-			storeVisit.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			com.flintclient.client.compat.Widgets.draw(storeClose, graphics, mouseX, mouseY, partialTick);
+			com.flintclient.client.compat.Widgets.draw(storeVisit, graphics, mouseX, mouseY, partialTick);
 		}
 	}
 

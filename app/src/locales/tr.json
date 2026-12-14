@@ -1610,6 +1610,7 @@
   "settings.java.args.unusable": "Bu bağımsız değişkenler kullanılamaz: {error}",
   "settings.java.checkAndSave": "Kontrol et ve kaydet",
   "settings.java.checking": "Kontrol ediliyor…",
+  "settings.java.cleaner.defaultNote": "Varsayılan olarak Akıcı yalnızca bu bilgisayarda en az 12 GB RAM varsa ve başlatırken ayarlı bellek artı 2 GB boşsa kullanılır; aksi halde Resmi.",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 profilleri belleği, Minecraft'ın kendi başlatıcısı gibi G1 ile boşaltır. Akıcı bunun yerine Mojang'ın 26.x için kullandığı Generational ZGC'yi kullanır, duraklamalar çok daha kısadır. Akıcı daha fazla RAM kullanır: 4 GB ayarlıyken 2 GB yerine yaklaşık 5 GB. Yalnızca Java değişir, oyun asla değişmez. Bir sonraki Oyna'ya basışında geçerli olur.",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 profilleri belleği, Mojang'ın 26.x için kullandığı Generational ZGC ile boşaltır: çok daha kısa duraklamalar, daha dengeli kareler. Karşılığında daha fazla RAM kullanır: 4 GB ayarlıyken 2 GB yerine yaklaşık 5 GB. Yalnızca Java değişir, oyun asla değişmez. Bir sonraki Oyna'ya basışında geçerli olur.",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 bellek temizleyici",

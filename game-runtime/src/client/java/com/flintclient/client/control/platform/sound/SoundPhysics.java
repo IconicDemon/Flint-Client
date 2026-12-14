@@ -5,6 +5,7 @@ import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.SoundMods;
 import com.flintclient.client.control.platform.HookGuard;
+import com.flintclient.client.util.FlintMath;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -425,10 +426,10 @@ public final class SoundPhysics {
 				}
 				if (!(totalRayDistance < p.reverbAttenuationDistance)) {
 					float reflectionDelay = (float) Math.max(totalRayDistance, 0.0) * 0.12F * blockReflectivity;
-					float cross0 = 1 - Mth.clamp(Math.abs(reflectionDelay - 0), 0, 1);
-					float cross1 = 1 - Mth.clamp(Math.abs(reflectionDelay - 1), 0, 1);
-					float cross2 = 1 - Mth.clamp(Math.abs(reflectionDelay - 2), 0, 1);
-					float cross3 = Mth.clamp(reflectionDelay - 2, 0, 1);
+					float cross0 = 1 - FlintMath.clamp(Math.abs(reflectionDelay - 0), 0, 1);
+					float cross1 = 1 - FlintMath.clamp(Math.abs(reflectionDelay - 1), 0, 1);
+					float cross2 = 1 - FlintMath.clamp(Math.abs(reflectionDelay - 2), 0, 1);
+					float cross3 = FlintMath.clamp(reflectionDelay - 2, 0, 1);
 					sendGain0 += cross0 * energyTowardsPlayer * 6.4F * rcpTotalRays;
 					sendGain1 += cross1 * energyTowardsPlayer * 12.8F * rcpTotalRays;
 					sendGain2 += cross2 * energyTowardsPlayer * 12.8F * rcpTotalRays;
@@ -450,10 +451,10 @@ public final class SoundPhysics {
 		}
 		float sharedAirspace = audioDirection.sharedAirspaces() * 64 * rcpTotalRays;
 		logEnvironment(p, "Shared airspace: {} ({})", sharedAirspace, audioDirection.sharedAirspaces());
-		float sharedAirspaceWeight0 = Mth.clamp(sharedAirspace / 20, 0, 1);
-		float sharedAirspaceWeight1 = Mth.clamp(sharedAirspace / 15, 0, 1);
-		float sharedAirspaceWeight2 = Mth.clamp(sharedAirspace / 10, 0, 1);
-		float sharedAirspaceWeight3 = Mth.clamp(sharedAirspace / 10, 0, 1);
+		float sharedAirspaceWeight0 = FlintMath.clamp(sharedAirspace / 20, 0, 1);
+		float sharedAirspaceWeight1 = FlintMath.clamp(sharedAirspace / 15, 0, 1);
+		float sharedAirspaceWeight2 = FlintMath.clamp(sharedAirspace / 10, 0, 1);
+		float sharedAirspaceWeight3 = FlintMath.clamp(sharedAirspace / 10, 0, 1);
 		float occlusionCutoff = (float) Math.exp(-occlusionAccumulation * absorptionCoeff * 1.0);
 		float sendCutoff0 = occlusionCutoff * (1 - sharedAirspaceWeight0) + sharedAirspaceWeight0;
 		float sendCutoff1 = occlusionCutoff * (1 - sharedAirspaceWeight1) + sharedAirspaceWeight1;
@@ -469,10 +470,10 @@ public final class SoundPhysics {
 		if (bounceReflectivityRatio.length > 3) {
 			sendGain3 *= (float) Math.pow(bounceReflectivityRatio[3], 4.0);
 		}
-		sendGain0 = Mth.clamp(sendGain0, 0, 1);
-		sendGain1 = Mth.clamp(sendGain1, 0, 1);
-		sendGain2 = Mth.clamp(sendGain2 * 1.05F - 0.05F, 0, 1);
-		sendGain3 = Mth.clamp(sendGain3 * 1.05F - 0.05F, 0, 1);
+		sendGain0 = FlintMath.clamp(sendGain0, 0, 1);
+		sendGain1 = FlintMath.clamp(sendGain1, 0, 1);
+		sendGain2 = FlintMath.clamp(sendGain2 * 1.05F - 0.05F, 0, 1);
+		sendGain3 = FlintMath.clamp(sendGain3 * 1.05F - 0.05F, 0, 1);
 		sendGain0 *= (float) Math.pow(sendCutoff0, 0.1);
 		sendGain1 *= (float) Math.pow(sendCutoff1, 0.1);
 		sendGain2 *= (float) Math.pow(sendCutoff2, 0.1);

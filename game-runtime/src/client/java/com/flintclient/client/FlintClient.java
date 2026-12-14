@@ -20,6 +20,8 @@ public final class FlintClient implements ClientModInitializer {
 		}
 		// The Store handoff is watched off the render thread (a blocked file stat there was a 255 ms frame).
 		com.flintclient.client.control.store.StoreHandoff.statInBackground();
+		// So is the pack handoff (the Flint app installing packs while the game runs).
+		com.flintclient.client.control.store.PackHandoff.statInBackground();
 		LOGGER.info("{} loaded successfully.", NAME);
 		com.flintclient.client.thirdparty.EssentialMixins.register(true);
 		// Instant Swap's standby game steps back before it loads anything (the player's game keeps its frames).

@@ -87,7 +87,7 @@ public final class Mc263Containers {
 	private static int shulkerColor(ItemStack stack) {
 		if (stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock box) {
 			DyeColor dye = box.getColor();
-			return dye == null ? SHULKER : dye.getTextureDiffuseColor() & 0xFFFFFF;
+			return dye == null ? SHULKER : com.flintclient.client.compat.ClientCompat.dyeColor(dye) & 0xFFFFFF;
 		}
 		return -1;
 	}

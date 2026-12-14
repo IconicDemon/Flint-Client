@@ -1,11 +1,11 @@
 //! The Minecraft settings Flint shows and copies, and how each is stored in options.txt.
 //!
-//! Every entry was checked against Minecraft 26.3's `Options` (key, range, default, how it is written) and,
-//! where an older version has it, is constructed the same way in the 1.19, 1.19.2, 1.21.1, 1.21.10, 1.21.11, 26.1 and
-//! 26.2 bytecode: availability in a family comes from the generated tables (`tables.rs`), never from this file,
+//! Every entry was checked against Minecraft 26.4's `Options` (key, range, default, how it is written) and,
+//! where an older version has it, is constructed the same way in the 1.19, 1.19.2, 1.21.1, 1.21.10, 1.21.11, 26.1, 26.2
+//! and 26.3 bytecode: availability in a family comes from the generated tables (`tables.rs`), never from this file,
 //! and a key whose definition differs in a family is treated as missing there. Settings that are machine-specific or that Flint can't change safely
 //! (`resourcePacks`, `soundDevice`, `fullscreenResolution`, `lastServer`, window overrides, tutorial and
-//! onboarding flags, `version`, ...) are not listed: they are always preserved, never shown and never synced.
+//! onboarding flags, `version`, 26.4's Windows-only `preferDXGIPresent`, ...) are not listed: they are always preserved, never shown and never synced.
 
 use super::options_txt::{java_int, Codec, Val};
 use super::tables::{FamilyData, Input, FAMILIES, KEY_LABELS, MAPPING_LABELS};
@@ -335,9 +335,12 @@ static OPTIONS: &[OptionDef] = &[
     def("video.cutoutLeaves", "cutoutLeaves", Category::Video, ("See-through leaves", "Lets you see through the gaps in leaves. Turning it off improves performance."), ON_OFF, "true", InGame::ChunkRebuild),
     def("video.improvedTransparency", "improvedTransparency", Category::Video, ("Improved transparency", "An experimental way of drawing layers of translucent blocks and effects. Costs performance."),
         ON_OFF, "false", InGame::ChunkRebuild),
+    // 26.4 and newer.
+    def("video.improvedFog", "improvedFog", Category::Video, ("Improved fog", "Blends the sky into the distance fog, so the edge between the terrain and the sky shows less. Off makes the fog a solid color."),
+        ON_OFF, "true", InGame::Live),
     def("video.weatherRadius", "weatherRadius", Category::Video, ("Weather effect radius", "How far around you rain and snow are drawn."), ints(3, 10, Some("blocks"), &[]), "10", InGame::Live),
     OptionDef {
-        note: "After a start that didn't finish cleanly, Minecraft switches Vulkan back to Default.",
+        note: "On 26.2 and 26.3, after a start that didn't finish cleanly, Minecraft switches Vulkan back to Default. From 26.4 Default tries Vulkan first.",
         ..def("video.preferredGraphicsBackend", "preferredGraphicsBackend", Category::Video, ("Graphics API", "Which graphics API Minecraft draws with. Leave it on Default unless you need to change it."),
             Repr::Str { enum_name: "PreferredGraphicsApi", labels: &[("default", "Default"), ("opengl", "Prefer OpenGL"), ("vulkan", "Prefer Vulkan (experimental)")] },
             "\"default\"", InGame::Restart)
@@ -841,7 +844,8 @@ mod tests {
 
     #[test]
     fn every_option_exists_in_the_newest_family_or_is_documented_as_older_only() {
-        let newest = family("26.3");
+        let newest = family("26.4");
+        assert_eq!(FAMILIES[0].id, newest.id, "the newest family comes first");
         for s in catalogue(Some(newest)) {
             if s.bind.is_some() && s.bind != Some(Bind::Vanilla) {
                 continue;
@@ -849,9 +853,35 @@ mod tests {
             let somewhere = FAMILIES.iter().any(|f| s.available_in(f).is_ok());
             assert!(somewhere, "{} isn't in any verified family", s.key);
             if s.available_in(newest).is_err() {
-                assert_eq!(s.key, "rawMouseInput", "only raw input is missing from 26.3");
+                // Raw input left in 26.3; 26.4 renamed Social Interactions to Other Players (its options fix 5121).
+                assert!(["rawMouseInput", "key_key.socialInteractions"].contains(&s.key.as_str()), "{} is missing from 26.4", s.key);
             }
         }
+    }
+
+    #[test]
+    fn minecraft_26_4_adds_two_options_and_a_key_and_renames_one() {
+        let (old, new) = (family("26.3"), family("26.4"));
+        let fog = setting("video.improvedFog");
+        assert!(fog.available_in(new).is_ok());
+        assert_eq!(fog.available_in(old).unwrap_err(), "Not in Minecraft 26.3");
+        assert!(new.preset_managed.contains(&"improvedFog") && !old.preset_managed.contains(&"improvedFog"), "the 26.4 presets set Improved fog");
+        assert!(new.option_keys.contains(&"preferDXGIPresent"), "known to the tables, but not listed: it is Windows-only");
+        assert!(category_of_key("preferDXGIPresent").is_none());
+        let other_players = setting("keybind.key.otherPlayers");
+        assert_eq!((other_players.label.as_str(), other_players.default.as_deref()), ("Other Players", Some("key.keyboard.p")));
+        assert!(other_players.available_in(new).is_ok() && other_players.available_in(old).is_err());
+        assert!(setting("keybind.key.socialInteractions").available_in(new).is_err());
+        assert!(setting("keybind.key.socialInteractions").available_in(old).is_ok());
+        let repeat = setting("keybind.key.repeatRecipeOrTrade");
+        assert_eq!((repeat.label.as_str(), repeat.default.as_deref()), ("Repeat Recipe/Trade", Some("key.keyboard.r")));
+        assert!(repeat.available_in(new).is_ok() && repeat.available_in(old).is_err());
+        // Only debug and development builds of 26.4 have this key (Options filters it out of a released game's keys).
+        assert!(catalogue(Some(new)).iter().all(|s| s.id != "keybind.key.debug.environmentAttributeOptions"));
+        assert_eq!(new.input, Input::Sdl3);
+        assert!(same_input(old, new), "26.3 and 26.4 read key names the same way");
+        assert_eq!(new.key_names, old.key_names);
+        assert_eq!(new.options_fix_floor, 5121, "the options fix that renames Social Interactions");
     }
 
     #[test]
@@ -904,8 +934,11 @@ mod tests {
                 assert!(!f.option_keys.contains(&"graphicsPreset"), "{}", f.id);
                 continue;
             }
-            assert_eq!(f.preset_managed.len(), 17, "GraphicsPreset.apply sets 17 options in {}", f.id);
-            assert_eq!(f.preset_managed, FAMILIES[0].preset_managed, "the same options in {} as in {}", f.id, FAMILIES[0].id);
+            // 26.4 added Improved fog to the presets; before it they set the same 17 options.
+            let fog = f.option_keys.contains(&"improvedFog");
+            assert_eq!(f.preset_managed.len(), if fog { 18 } else { 17 }, "GraphicsPreset.apply sets {} options in {}", if fog { 18 } else { 17 }, f.id);
+            let newest_without: Vec<&str> = FAMILIES[0].preset_managed.iter().copied().filter(|k| fog || *k != "improvedFog").collect();
+            assert_eq!(f.preset_managed, newest_without.as_slice(), "the same options in {} as in {}", f.id, FAMILIES[0].id);
             for key in f.preset_managed {
                 assert!(keys.iter().any(|k| k == key), "{key} is preset-managed in {} but not in the registry", f.id);
             }
@@ -1172,16 +1205,29 @@ mod tests {
     }
 
     #[test]
-    fn the_bench_file_decodes_every_listed_setting() {
-        let doc = super::super::options_txt::OptionsDoc::parse(crate::gamesettings::testkit::FIXTURE_26_3).unwrap();
-        let f = family("26.3");
-        for s in catalogue(Some(f)).iter().filter(|s| s.available_in(f).is_ok() && s.bind != Some(Bind::Flint)) {
-            let raw = doc.get(&s.key).unwrap_or_else(|| panic!("{} is missing from a file 26.3 wrote", s.key));
-            let value = s.decode(raw).unwrap_or_else(|| panic!("{} = {raw} doesn't decode", s.key));
-            if s.repr == Repr::Key {
-                assert_eq!(check_key(f, raw), KeyCheck::Named);
-            } else {
-                assert!(s.accepts(f, &value), "{} = {raw}", s.key);
+    fn the_bench_files_decode_every_listed_setting() {
+        use crate::gamesettings::testkit::{FIXTURE_26_3, FIXTURE_26_4};
+        for (id, bytes) in [("26.3", FIXTURE_26_3), ("26.4", FIXTURE_26_4)] {
+            let doc = super::super::options_txt::OptionsDoc::parse(bytes).unwrap();
+            let f = family(id);
+            assert_eq!(doc.data_version(), Some(f.versions[0].1 as i64), "{id}");
+            for s in catalogue(Some(f)).iter().filter(|s| s.available_in(f).is_ok() && s.bind != Some(Bind::Flint)) {
+                let raw = doc.get(&s.key).unwrap_or_else(|| panic!("{} is missing from a file {id} wrote", s.key));
+                let value = s.decode(raw).unwrap_or_else(|| panic!("{} = {raw} doesn't decode in {id}", s.key));
+                if s.repr == Repr::Key {
+                    assert_eq!(check_key(f, raw), KeyCheck::Named, "{} in {id}", s.key);
+                } else {
+                    assert!(s.accepts(f, &value), "{} = {raw} in {id}", s.key);
+                }
+                if id == "26.4" && s.bind.is_none() && s.key != "soundCategory_master" && !f.preset_managed.contains(&s.key.as_str()) {
+                    // 26.4's file is from Minecraft's first start, so it holds its defaults (that run was muted), apart from the
+                    // options the Fancy preset set as the game started.
+                    assert_eq!(s.default.as_deref(), Some(raw), "{}'s default in {id}", s.key);
+                }
+            }
+            // And every option key the file has is one the family's tables list.
+            for key in doc.keys().filter(|k| !k.starts_with(KEY_PREFIX) && !k.starts_with("soundCategory_") && !k.starts_with("modelPart_") && *k != "version") {
+                assert!(f.option_keys.contains(&key), "{key} isn't in {id}'s tables");
             }
         }
     }

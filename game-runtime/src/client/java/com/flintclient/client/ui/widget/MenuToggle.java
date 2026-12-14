@@ -8,7 +8,7 @@ import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.Motion;
 import java.util.function.Consumer;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;

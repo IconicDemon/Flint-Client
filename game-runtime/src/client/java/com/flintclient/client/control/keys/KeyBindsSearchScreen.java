@@ -1,5 +1,6 @@
 package com.flintclient.client.control.keys;
 
+import com.flintclient.client.compat.ScreenBase;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -27,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  * a Rebind button and the key; while rebinding, the next key pressed is bound (Escape or Backspace unbinds it) and the
  * options are saved. Done returns to the Key Binds screen.
  */
-public final class KeyBindsSearchScreen extends Screen {
+public final class KeyBindsSearchScreen extends ScreenBase {
 	private static final int PAD = 8;
 	private static final int ROW_HEIGHT = 22;
 	private static final int KEY_BOX_WIDTH = 108;
@@ -201,7 +202,13 @@ public final class KeyBindsSearchScreen extends Screen {
 				this.rebind = key == null ? null : Button.builder(Component.literal("Rebind"), button -> rebinding = key).bounds(0, 0, REBIND_WIDTH, 20).build();
 			}
 
-			@Override
+			// Minecraft 26.3 and before hand a list line's draw the pointer and frame time, 26.4 keeps them in the graphics
+			// (GameCompat): both forms are here, without @Override, and each line calls its own.
+			public void extractContent(GuiGraphicsExtractor graphics, boolean hovered) {
+				extractContent(graphics, com.flintclient.client.compat.GameCompat.mouseX(graphics), com.flintclient.client.compat.GameCompat.mouseY(graphics),
+					hovered, com.flintclient.client.compat.GameCompat.partialTick(graphics));
+			}
+
 			public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
 				int left = getX();
 				int top = getY();
@@ -227,7 +234,7 @@ public final class KeyBindsSearchScreen extends Screen {
 				int rebindLeft = rebindRight - REBIND_WIDTH;
 				rebind.setX(rebindLeft);
 				rebind.setY(top + (lineHeight - 20) / 2);
-				rebind.extractRenderState(graphics, mouseX, mouseY, partialTick);
+				com.flintclient.client.compat.Widgets.draw(rebind, graphics, mouseX, mouseY, partialTick);
 				int inner = KEY_BOX_WIDTH - 8;
 				String bound = fit(font, key.getTranslatedKeyMessage().getString(), inner);
 				graphics.text(font, bound, boxLeft + 4 + Math.max(0, (inner - font.width(bound)) / 2), boxTop + (KEY_BOX_HEIGHT - 9) / 2, 0xFF5BF15B, true);

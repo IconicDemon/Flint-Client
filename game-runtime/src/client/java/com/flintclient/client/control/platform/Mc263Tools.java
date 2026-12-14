@@ -17,7 +17,6 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -194,7 +193,7 @@ public final class Mc263Tools {
 	/** Keeps Minecraft's hurt flash (the red rows of its overlay texture) in Animations' colour, or Minecraft's own. */
 	private static void flash() {
 		// Damage Tint's hurt tint holds the red rows while it's on.
-		if (Mc263DamageTint.overlay(((com.flintclient.client.mixin.feature.OverlayTextureAccessor) mc().gameRenderer.overlayTexture()).flint$texture())) {
+		if (Mc263DamageTint.overlay()) {
 			tintHeld = true;
 			return;
 		}
@@ -211,8 +210,7 @@ public final class Mc263Tools {
 			return;
 		}
 		tintHeld = false;
-		DynamicTexture texture = ((com.flintclient.client.mixin.feature.OverlayTextureAccessor) mc().gameRenderer.overlayTexture()).flint$texture();
-		NativeImage pixels = texture.getPixels();
+		NativeImage pixels = com.flintclient.client.compat.Textures.overlayPixels();
 		if (pixels == null) {
 			return;
 		}
@@ -221,7 +219,7 @@ public final class Mc263Tools {
 				pixels.setPixel(x, y, wanted);
 			}
 		}
-		texture.upload();
+		com.flintclient.client.compat.Textures.uploadOverlay();
 		flashShown = wanted;
 	}
 

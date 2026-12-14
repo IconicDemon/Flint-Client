@@ -193,6 +193,19 @@ class ModuleMigrationsTest {
 	}
 
 	@Test
+	void animationSmoothingOldDefaultTurnsOffAndTunedOnesStay() {
+		String id = com.flintclient.client.control.model.mods.ToolMods.Animations.ID;
+		var smoothing = com.flintclient.client.control.model.mods.ToolMods.Animations.SMOOTHING;
+		assertFalse(read(id, "{\"enableAnimationSmoothing\": true, \"animationSmoothingSpeed\": 0.1}").bool(smoothing), "the untouched old default turns off");
+		assertFalse(read(id, "{\"enableAnimationSmoothing\": true}").bool(smoothing));
+		assertTrue(read(id, "{\"enableAnimationSmoothing\": true, \"animationSmoothingSpeed\": 0.25}").bool(smoothing), "a tuned amount was chosen");
+		assertTrue(read(id, "{\"enableAnimationSmoothing\": true, \"disableLegSmoothing\": true}").bool(smoothing));
+		assertFalse(read(id, "{\"enableAnimationSmoothing\": false, \"animationSmoothingSpeed\": 0.25}").bool(smoothing));
+		assertTrue(read(id, "{\"animationSmoothing\": true, \"enableAnimationSmoothing\": false}").bool(smoothing), "the new key wins");
+		assertFalse(read(id, "{}").bool(smoothing));
+	}
+
+	@Test
 	void wavyCapesOldDefaultMovementBecomesRealisticAndChosenOnesStay() {
 		String id = com.flintclient.client.control.model.mods.VisualMods.WavyCapes.ID;
 		OptionSetting movement = com.flintclient.client.control.model.mods.VisualMods.WavyCapes.MOVEMENT;

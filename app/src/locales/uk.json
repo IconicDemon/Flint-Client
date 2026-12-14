@@ -1734,6 +1734,7 @@
   "settings.java.args.unusable": "Ці аргументи не можна використати: {error}",
   "settings.java.checkAndSave": "Перевірити й зберегти",
   "settings.java.checking": "Перевірка…",
+  "settings.java.cleaner.defaultNote": "Типово «Плавно» використовується, лише якщо комп'ютер має щонайменше 12 GB ОЗП і під час запуску вільна виділена пам'ять плюс 2 GB; інакше — «Офіційно».",
   "settings.java.cleaner.descOfficial": "Профілі Minecraft 1.21 звільняють пам'ять за допомогою G1, як офіційний лаунчер Minecraft. «Плавно» натомість використовує Generational ZGC — спосіб, який Mojang використовує в 26.x, з набагато коротшими паузами. «Плавно» займає більше оперативної пам'яті: близько 5 GB замість 2 GB за встановлених 4 GB. Змінюється лише Java, сама гра — ніколи. Діє з наступного натискання «Грати».",
   "settings.java.cleaner.descSmooth": "Профілі Minecraft 1.21 звільняють пам'ять за допомогою Generational ZGC — способу, який Mojang використовує в 26.x: паузи набагато коротші, кадри рівніші. Натомість зайнято більше оперативної пам'яті: близько 5 GB замість 2 GB за встановлених 4 GB. Змінюється лише Java, сама гра — ніколи. Діє з наступного натискання «Грати».",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 очищення пам'яті",

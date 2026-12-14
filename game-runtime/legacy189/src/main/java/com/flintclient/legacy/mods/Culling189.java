@@ -32,8 +32,9 @@ import net.minecraft.world.World;
  * walls on 1.8.9), is off in spectator and in third person (where the camera sits away from the player), and leaves anything
  * within {@link #NEAR} blocks alone.
  *
- * <p>Render thread only. One short visibility test per entity at most every {@link #RECHECK_MS}; the last answer is reused in
- * between, so a crowd costs a bounded number of block reads. No allocation on the hot path (a single reused {@link
+ * <p>Render thread only. One short visibility test per entity at most every {@link #RECHECK_MS} (each entity on its own phase),
+ * and at most {@link #BUDGET_NANOS} of them per frame; the last answer is reused in between, so a crowd costs a bounded number
+ * of block reads per frame. The config is read at start ({@link #enabled}, from {@code FlintLegacy}), never on a frame. No allocation on the hot path (a single reused {@link
  * BlockPos.Mutable}). Any error switches the whole feature off for the session rather than ever disturbing a frame.
  */
 public final class Culling189 {
@@ -47,6 +48,11 @@ public final class Culling189 {
 	private static final long GRACE_MS = 800L;
 	/** The visibility test runs at most this often per entity (ms); the last answer is reused in between. */
 	private static final long RECHECK_MS = 120L;
+	/** The most time sight rays may take in one frame (ns); entities due past it are checked on the next frames. */
+	private static final long BUDGET_NANOS = 300_000L;
+	/** The frame ({@code HudTiming.frame}) the budget is counted for, and the ray time spent in it (render thread). */
+	private static long budgetFrame = -1;
+	private static long budgetUsed;
 	/** Fallback eye height above the view position, used only when the view entity's own eye height can't be read (normally
 	 *  the real {@code getEyeHeight()} is used): a standing player's eye. */
 	private static final double EYE = 1.62;
@@ -166,16 +172,33 @@ public final class Culling189 {
 		long now = System.currentTimeMillis();
 		long[] st = STATE.get(entity);
 		if (st == null) {
-			// lastCheck 0 forces a fresh check on the first sight of this entity (now - 0 is far past RECHECK_MS).
+			// Never checked (lastCheck 0): checked as soon as this frame's budget allows, drawn until then.
 			st = new long[] { 0L, 0L };
 			STATE.put(entity, st);
 		}
 		// Reuse the recent answer: between checks, drawn while still inside the grace window.
-		if (now - st[0] >= 0 && now - st[0] < RECHECK_MS) {
+		if (st[0] != 0 && now - st[0] >= 0 && now - st[0] < RECHECK_MS) {
 			return now >= st[1];
 		}
-		st[0] = now;
-		if (visibleToAnyCorner(world, ox, oy, oz, box)) {
+		// A bounded amount of ray work per frame: a crowd's checks spread over the next frames instead of one long frame.
+		long frame = com.flintclient.legacy.HudTiming.frame;
+		if (frame != budgetFrame) {
+			budgetFrame = frame;
+			budgetUsed = 0;
+		}
+		if (budgetUsed >= BUDGET_NANOS) {
+			// Out of budget: checked on a later frame. Until then drawn when never checked or overdue by more than the grace
+			// (never wrongly hidden), otherwise the last answer stands, as between checks.
+			return st[0] != 0 && now - st[0] < RECHECK_MS + GRACE_MS && now >= st[1];
+		}
+		boolean firstCheck = st[0] == 0;
+		// The next check comes RECHECK_MS after this one; an entity's first check is set back by its own offset, so a crowd that
+		// came into view together rechecks spread over the interval, not all in one frame.
+		st[0] = firstCheck ? now - (System.identityHashCode(entity) & 0x7fffffff) % RECHECK_MS : now;
+		long t0 = System.nanoTime();
+		boolean visible = visibleToAnyCorner(world, ox, oy, oz, box);
+		budgetUsed += System.nanoTime() - t0;
+		if (visible) {
 			st[1] = now + GRACE_MS; // keep drawing for a moment after it was last in sight
 			return false;
 		}

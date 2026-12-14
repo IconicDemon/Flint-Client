@@ -12,11 +12,11 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
@@ -203,7 +203,7 @@ public final class Mc263Visuals {
 				NativeImage image = NativeImage.read(in);
 				shotW = image.getWidth();
 				shotH = image.getHeight();
-				Minecraft.getInstance().getTextureManager().register(SHOT, new DynamicTexture(() -> "Flint screenshot preview", image));
+				com.flintclient.client.compat.Textures.register(SHOT, new DynamicTexture(() -> "Flint screenshot preview", image));
 				loaded = true;
 				shownAt = now;
 			} catch (Exception e) {

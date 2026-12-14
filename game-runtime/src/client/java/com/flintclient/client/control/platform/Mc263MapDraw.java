@@ -8,7 +8,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
@@ -323,7 +323,7 @@ public final class Mc263MapDraw {
 			whiteMade = true;
 			NativeImage image = new NativeImage(4, 4, false);
 			image.fillRect(0, 0, 4, 4, 0xFFFFFFFF);
-			Minecraft.getInstance().getTextureManager().register(WHITE, new DynamicTexture(() -> "Flint map white", image));
+			com.flintclient.client.compat.Textures.register(WHITE, new DynamicTexture(() -> "Flint map white", image));
 		}
 	}
 

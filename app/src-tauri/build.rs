@@ -179,11 +179,12 @@ fn check_channel() {
 }
 
 /// The Minecraft lines `game-runtime/` builds a jar for (src/runtime.rs embeds one per line), each with
-/// the Minecraft version it is compiled against. 26.3 is the main build (`./gradlew build`); the other
+/// the Minecraft version it is compiled against. 26.4 is the main build (`./gradlew build`); the other
 /// 26.x lines are built with `-Pminecraft_version=<version>` (26.1's one jar, built against 26.1.2, serves
 /// every 26.1 release), and the obfuscated 1.21.x and 1.19.x lines by the `legacy` build
 /// (`./gradlew -p legacy build -Pminecraft_version=<version>`); 1.8.9 has a code base of its own (`./gradlew -p legacy189 build`).
 const RUNTIME_LINES: &[(&str, &str)] = &[
+    ("26.4", "26.4"),
     ("26.3", "26.3"),
     ("26.2", "26.2"),
     ("26.1", "26.1.2"),
@@ -198,7 +199,7 @@ const RUNTIME_LINES: &[(&str, &str)] = &[
 /// The order the jars are packed in. src/runtime.rs unpacks a line by reading the stream up to the end of its jar, so the
 /// lines players start most come first (the newest line, then 1.8.9), and the rest sit beside the lines they share most
 /// of their files with.
-const PACK_ORDER: &[&str] = &["26.3", "1.8.9", "26.2", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19"];
+const PACK_ORDER: &[&str] = &["26.4", "1.8.9", "26.3", "26.2", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19"];
 
 /// Brotli at quality 9 with a 32 MiB window ("large window" brotli, which src/runtime.rs's decoder reads): each jar's
 /// files are stored uncompressed first (`stored_jar`), so brotli sees the class files themselves and finds what a line
@@ -215,6 +216,11 @@ const PACK_ORDER: &[&str] = &["26.3", "1.8.9", "26.2", "26.1", "1.21.11", "1.21.
 /// share. Measured on the round-13 jars (108 MB of files, 44 MB of them distinct): jar after jar packed to 10.65 MB in
 /// the app (9.86 MB in the node experiment), each file once to 7.87 MB in the same experiment, and every line but the first
 /// decodes less to unpack. Quality 10 / 11 would pack that to 7.19 / 6.96 MB (FLINT_PACK_QUALITY, measurements only).
+///
+/// Since 1.0.7 the stream starts with a media part (runtime_pack::LEAD_PARTS): the sounds and JPEG/PNG images (12 MB
+/// of winter music among them), which brotli can't shrink, go first, so they no longer sit in the window between the
+/// class files the lines share. Measured on the 1.0.7 jars (68.4 MB of distinct files): 24.90 MB -> 23.77 MB, the jars
+/// byte-identical, and every line decodes the same amount as before.
 const PACK_QUALITY: i32 = 9;
 const PACK_WINDOW_BITS: i32 = 25;
 
@@ -257,6 +263,22 @@ fn file_ranges(line: &str, jar: &[u8]) -> Vec<(usize, usize)> {
         .filter_map(|i| {
             let entry = archive.by_index_raw(i).expect("a stored runtime jar entry");
             (!entry.is_dir()).then(|| (entry.data_start() as usize, entry.compressed_size() as usize))
+        })
+        .collect()
+}
+
+/// Where each already-compressed file's data (sounds, JPEG and PNG images) sits in a stored jar: the media part.
+fn media_ranges(line: &str, jar: &[u8]) -> Vec<(usize, usize)> {
+    if jar.is_empty() {
+        return Vec::new();
+    }
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(jar)).unwrap_or_else(|e| panic!("the stored {line} runtime jar can't be read: {e}"));
+    (0..archive.len())
+        .filter_map(|i| {
+            let entry = archive.by_index_raw(i).expect("a stored runtime jar entry");
+            let name = entry.name().to_ascii_lowercase();
+            let media = [".ogg", ".jpg", ".jpeg", ".png"].iter().any(|ext| name.ends_with(ext));
+            (media && !entry.is_dir()).then(|| (entry.data_start() as usize, entry.compressed_size() as usize))
         })
         .collect()
 }
@@ -304,14 +326,33 @@ fn embed_game_runtime() {
         let bytes = stored_jar(line, &bytes);
         let sha256: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         listing.push_str(&format!("    ({line:?}, {}, {sha256:?}),\n", bytes.len()));
-        // Each file's bytes go into the stream once (runtime_pack.rs): a later line copies what an earlier one holds.
-        let files = file_ranges(line, &bytes);
-        let (steps, own) = runtime_pack::split(&bytes, &files, &mut known, own_total, |data| <[u8; 32]>::from(sha2::Sha256::digest(data)));
-        own_total += own.len();
-        runtime_pack::write_part(&mut stream, &steps, &own);
         stored_jars.push(bytes);
     }
     listing.push(']');
+
+    // The media part first (runtime_pack::LEAD_PARTS): every line's already-compressed files, each once.
+    let mut media = Vec::new();
+    let mut media_files = Vec::new();
+    let mut media_seen = std::collections::HashSet::new();
+    for (index, jar) in stored_jars.iter().enumerate() {
+        for (start, len) in media_ranges(PACK_ORDER[index], jar) {
+            let data = &jar[start..start + len];
+            if len >= runtime_pack::SHARED_MIN && media_seen.insert(<[u8; 32]>::from(sha2::Sha256::digest(data))) {
+                media_files.push((media.len(), len));
+                media.extend_from_slice(data);
+            }
+        }
+    }
+    let (steps, own) = runtime_pack::split(&media, &media_files, &mut known, own_total, |data| <[u8; 32]>::from(sha2::Sha256::digest(data)));
+    own_total += own.len();
+    runtime_pack::write_part(&mut stream, &steps, &own);
+    for (index, bytes) in stored_jars.iter().enumerate() {
+        // Each file's bytes go into the stream once (runtime_pack.rs): a later line copies what an earlier one holds.
+        let files = file_ranges(PACK_ORDER[index], bytes);
+        let (steps, own) = runtime_pack::split(bytes, &files, &mut known, own_total, |data| <[u8; 32]>::from(sha2::Sha256::digest(data)));
+        own_total += own.len();
+        runtime_pack::write_part(&mut stream, &steps, &own);
+    }
     assert!(u32::try_from(own_total).is_ok(), "the packed jars' offsets fit in 32 bits");
 
     // FLINT_PACK_QUALITY: measurements only, ignored by release builds (always PACK_QUALITY).
@@ -325,7 +366,7 @@ fn embed_game_runtime() {
     assert!(unpacked == stream, "the packed runtime jars unpack to exactly what was packed");
     // And every line rebuilds to exactly its jar, the way the app unpacks it.
     for (index, jar) in stored_jars.iter().enumerate() {
-        let rebuilt = runtime_pack::unpack_part(unpacked.as_slice(), index, jar.len()).unwrap_or_else(|e| panic!("the {} runtime jar doesn't unpack: {e}", PACK_ORDER[index]));
+        let rebuilt = runtime_pack::unpack_part(unpacked.as_slice(), index + runtime_pack::LEAD_PARTS, jar.len()).unwrap_or_else(|e| panic!("the {} runtime jar doesn't unpack: {e}", PACK_ORDER[index]));
         assert!(&rebuilt == jar, "the {} runtime jar unpacks to exactly what was packed", PACK_ORDER[index]);
     }
 

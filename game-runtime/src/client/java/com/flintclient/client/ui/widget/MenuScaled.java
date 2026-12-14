@@ -54,7 +54,7 @@ public final class MenuScaled extends FlintButton {
 			if (isFocused() != inner.isFocused()) {
 				inner.setFocused(isFocused());
 			}
-			inner.extractRenderState(graphics, mx, my, partialTick);
+			com.flintclient.client.compat.Widgets.draw(inner, graphics, mx, my, partialTick);
 		} finally {
 			m.end();
 			FlintFrame.end();

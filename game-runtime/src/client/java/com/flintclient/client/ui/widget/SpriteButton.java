@@ -4,7 +4,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.resources.Identifier;
 
@@ -21,10 +21,19 @@ public final class SpriteButton extends Button {
 		this.sprite = sprite;
 	}
 
-	@Override
+	// Minecraft 26.4 draws a button with the pointer in the graphics, 26.3 and before hand it in: both hooks are here, without
+	// @Override, and each line calls its own. The picture doesn't follow the pointer.
+	protected void extractContents(GuiGraphicsExtractor graphics) {
+		paint(graphics);
+	}
+
 	public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		paint(graphics);
+	}
+
+	private void paint(GuiGraphicsExtractor graphics) {
 		String base = sprite.get();
-		String path = isActive() && !isHoveredOrFocused() ? base : base + "_hovered";
+		String path = isActive() && !(isHovered() || isFocused()) ? base : base + "_hovered";
 		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Identifier.fromNamespaceAndPath("flintclient", "no_chat_reports/" + path), getX(), getY(),
 			getWidth(), getHeight());
 	}

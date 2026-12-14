@@ -17,7 +17,8 @@ audit() { # LINE MODJAR MCJAR
   echo "$out" | grep -q "^MISS" && status=1
 }
 v=$(grep -o '"version": *"[^"]*"' ../app/package.json | head -1 | sed 's/.*"\([^"]*\)"$/\1/')
-audit 26.3 build/libs/flint-game-runtime-$v.jar $LM/minecraft-merged-deobf/26.3/minecraft-merged-deobf-26.3.jar
+audit 26.4 build/libs/flint-game-runtime-$v.jar $LM/minecraft-merged-deobf/26.4/minecraft-merged-deobf-26.4.jar
+audit 26.3 build/mc-26.3/libs/flint-game-runtime-$v+26.3.jar $LM/minecraft-merged-deobf/26.3/minecraft-merged-deobf-26.3.jar
 audit 26.2 build/mc-26.2/libs/flint-game-runtime-$v+26.2.jar $LM/minecraft-merged-deobf/26.2/minecraft-merged-deobf-26.2.jar
 audit 26.1 build/mc-26.1/libs/flint-game-runtime-$v+26.1.jar $LM/minecraft-merged-deobf/26.1.2/minecraft-merged-deobf-26.1.2.jar
 for mc in 1.21.11 1.21.10 1.21.1 1.19.2 1.19; do

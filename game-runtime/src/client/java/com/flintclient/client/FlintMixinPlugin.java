@@ -49,6 +49,10 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 		if (!FlintFeatures.RECAP && FlintFeatures.recapMixin(mixinClassName)) {
 			return false;
 		}
+		// A shared hook this Minecraft line has its own version of (26.4's mixin/v264): only that one is merged.
+		if (com.flintclient.client.compat.VersionMixins.replaced(mixinClassName)) {
+			return false;
+		}
 		// Another mod replaces what this hook works on (VulkanMod's window, say): not merged, its feature reports that mod.
 		if (ModConflicts.skip(mixinClassName)) {
 			return false;

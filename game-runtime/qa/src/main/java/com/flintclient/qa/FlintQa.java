@@ -184,7 +184,7 @@ public final class FlintQa implements ClientModInitializer {
 				for (var child : screen.children()) {
 					if (child instanceof AbstractWidget w) {
 						sb.append(" | '").append(w.getMessage().getString().replace('\n', ' ')).append("' ").append(w.getX()).append(',').append(w.getY())
-							.append(' ').append(w.getWidth()).append('x').append(w.getHeight()).append(w.visible ? "" : " hidden").append(w.active ? "" : " inactive");
+							.append(' ').append(w.getWidth()).append('x').append(w.getHeight()).append(QaGame.visible(w) ? "" : " hidden").append(w.active ? "" : " inactive");
 					}
 				}
 				log(sb.toString());
@@ -1084,7 +1084,7 @@ public final class FlintQa implements ClientModInitializer {
 		String wanted = words.toLowerCase(Locale.ROOT);
 		for (int pass = 0; pass < 2; pass++) {
 			for (var child : screen.children()) {
-				if (child instanceof AbstractWidget w && w.visible) {
+				if (child instanceof AbstractWidget w && QaGame.visible(w)) {
 					String label = w.getMessage().getString().toLowerCase(Locale.ROOT);
 					if (pass == 0 ? label.equals(wanted) : label.startsWith(wanted)) {
 						return w;

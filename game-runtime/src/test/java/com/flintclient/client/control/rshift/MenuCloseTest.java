@@ -27,7 +27,7 @@ class MenuCloseTest {
 		assertFalse(fade.overdue(10_000), "not closing: never overdue");
 		fade.begin(1_000);
 		assertTrue(fade.closing());
-		assertFalse(fade.overdue(1_000 + 120), "the usual 120 ms fade");
+		assertFalse(fade.overdue(1_000 + 60), "the usual 60 ms fade");
 		assertFalse(fade.overdue(1_000 + MenuClose.TIMEOUT_MILLIS));
 		assertTrue(fade.overdue(1_000 + MenuClose.TIMEOUT_MILLIS + 1), "no frames came: it leaves anyway");
 	}

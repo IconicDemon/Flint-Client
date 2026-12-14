@@ -5,6 +5,7 @@ import com.flintclient.client.compat.McCompat;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.ToolMods.Animations;
+import com.flintclient.client.util.FlintMath;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import java.util.HashSet;
@@ -562,7 +563,7 @@ public final class Mc263Animations {
 		if (data != null && id != null) {
 			MapRenderState render = new MapRenderState();
 			mc.getMapRenderer().extractRenderState(id, data, render);
-			mc.getMapRenderer().render(render, pose, collector, false, light);
+			com.flintclient.client.compat.ClientCompat.submitMap(mc.getMapRenderer(), render, pose, collector, false, light);
 		}
 	}
 
@@ -602,8 +603,8 @@ public final class Mc263Animations {
 		Vec3 velocity = d.lastLanternVelocity.add(d.lanternVelocity.subtract(d.lastLanternVelocity).multiply(delta, delta, delta));
 		double forwardVel = velocity.dot(forward) - velocity.y * Mth.cos(pitch) * 0.6;
 		double rightVel = velocity.dot(right);
-		float swingX = Mth.clamp((float) forwardVel * 90.0F, -90.0F, 90.0F) - player.getXRot() * 0.25F;
-		float swingZ = Mth.clamp((float) -rightVel * 90.0F, -90.0F, 90.0F);
+		float swingX = FlintMath.clamp((float) forwardVel * 90.0F, -90.0F, 90.0F) - player.getXRot() * 0.25F;
+		float swingZ = FlintMath.clamp((float) -rightVel * 90.0F, -90.0F, 90.0F);
 		Vec3 displacement = d.lanternPos.subtract(hand);
 		Vec3 acceleration = displacement.scale(-0.15);
 		if (player.tickCount != d.lanternLastTick) {
@@ -1110,8 +1111,8 @@ public final class Mc263Animations {
 			} else {
 				float invert = part == LEFT_ARM ? -1.0F : 1.0F;
 				float offset = s.decimal(Animations.HOLD_UP_CAMERA_OFFSET);
-				armTransforms(model, arm, Mth.clamp((float) (-Math.PI / 2) + model.head.xRot, -2.5F, 0.0F),
-					Mth.clamp(offset + model.head.yRot * invert, -0.2F, Math.max(0.2F, offset)), 0.1F);
+				armTransforms(model, arm, FlintMath.clamp((float) (-Math.PI / 2) + model.head.xRot, -2.5F, 0.0F),
+					FlintMath.clamp(offset + model.head.yRot * invert, -0.2F, Math.max(0.2F, offset)), 0.1F);
 			}
 		}
 	}
@@ -1733,13 +1734,13 @@ public final class Mc263Animations {
 			int offPart = left ? RIGHT_ARM : LEFT_ARM;
 			int invert = left ? -1 : 1;
 			if (part == mainPart) {
-				main.yRot = invert * Mth.clamp(-0.1F + wrapRadians(-model.head.xRot), -1.25F, 0.5F);
-				main.xRot = Mth.clamp((float) (-Math.PI / 2) + invert * wrapRadians(model.head.yRot), -2.0F, 0.0F);
+				main.yRot = invert * FlintMath.clamp(-0.1F + wrapRadians(-model.head.xRot), -1.25F, 0.5F);
+				main.xRot = FlintMath.clamp((float) (-Math.PI / 2) + invert * wrapRadians(model.head.yRot), -2.0F, 0.0F);
 				main.zRot += invert * 1.5F;
 			}
 			if (part == offPart) {
-				off.yRot = invert * Mth.clamp(0.1F + wrapRadians(-model.head.xRot), -1.05F, 0.7F);
-				off.xRot = Mth.clamp((float) (-Math.PI / 2) + invert * wrapRadians(model.head.yRot) + 0.8F, -1.05F, -0.65F);
+				off.yRot = invert * FlintMath.clamp(0.1F + wrapRadians(-model.head.xRot), -1.05F, 0.7F);
+				off.xRot = FlintMath.clamp((float) (-Math.PI / 2) + invert * wrapRadians(model.head.yRot) + 0.8F, -1.05F, -0.65F);
 				off.zRot += invert * 1.5F;
 			}
 			if (part == BODY && s.bool(Animations.BOW_LOCK)) {
@@ -1770,10 +1771,10 @@ public final class Mc263Animations {
 			ModelPart main = left ? model.leftArm : model.rightArm;
 			ModelPart off = left ? model.rightArm : model.leftArm;
 			if (part == (left ? LEFT_ARM : RIGHT_ARM)) {
-				main.xRot = Mth.clamp(wrapRadians(main.xRot), -1.75F, 0.0F);
+				main.xRot = FlintMath.clamp(wrapRadians(main.xRot), -1.75F, 0.0F);
 			}
 			if (part == (left ? RIGHT_ARM : LEFT_ARM)) {
-				off.xRot = Mth.clamp(wrapRadians(off.xRot), -1.75F, 0.0F);
+				off.xRot = FlintMath.clamp(wrapRadians(off.xRot), -1.75F, 0.0F);
 			}
 		}
 	}

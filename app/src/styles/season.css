@@ -24,7 +24,7 @@
 
 .season-backdrop .season-video {
   opacity: 0;
-  transition: opacity 700ms var(--ease, ease);
+  transition: opacity 280ms var(--ease, ease);
 }
 
 .season-backdrop .season-video.is-ready {
@@ -35,6 +35,11 @@
 .season-backdrop .season-poster.is-drift {
   will-change: transform;
   animation: season-drift 48s ease-in-out infinite alternate;
+}
+
+/* Held where it is while a game runs, Home is away or the window is out of sight (no compositor work behind a game). */
+.season-backdrop .season-poster.is-drift.is-paused {
+  animation-play-state: paused;
 }
 
 @keyframes season-drift {
@@ -211,7 +216,7 @@
   background: rgba(var(--bg-rgb), 0.55);
   color: var(--fg);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1;
   white-space: nowrap;
   pointer-events: none;
@@ -366,7 +371,7 @@
   width: min(440px, calc(100% - var(--content-left, 92px) - 32px));
   padding: 14px 16px;
   border: 1px solid rgba(232, 180, 74, 0.45);
-  border-radius: 14px;
+  border-radius: var(--r-md);
   background: rgba(var(--bg-rgb), 0.82);
   color: var(--fg);
   animation: fade-in 600ms var(--ease, ease) both;
@@ -389,13 +394,13 @@
 
 .season-card-text strong {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .season-card-text span {
   color: var(--fg-muted, rgba(255, 255, 255, 0.7));
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .season-card-close {
@@ -404,10 +409,10 @@
   width: 28px;
   height: 28px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--fg-muted, rgba(255, 255, 255, 0.7));
-  font-size: 18px;
+  font-size: var(--fs-xl);
   cursor: pointer;
 }
 
@@ -440,7 +445,7 @@
   position: relative;
   padding: 14px 26px;
   border: 1px solid rgba(var(--accent-rgb), 0.55);
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: rgba(var(--bg-rgb), 0.78);
   color: var(--fg);
   font-family: var(--font-display);

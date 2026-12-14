@@ -190,7 +190,7 @@ public final class Mc263ChatScreen {
 					if (searchFocused || !box.getValue().isEmpty()) {
 						g.fill(left, rowY + ROW_HEIGHT - 1, right, rowY + ROW_HEIGHT, searchFocused ? com.flintclient.client.render.Palette.themed(EMBER_ACCENT) : 0xFF5A5A5A);
 					}
-					box.extractRenderState(g, mouseX, mouseY, delta);
+					com.flintclient.client.compat.Widgets.draw(box, g, mouseX, mouseY, delta);
 					searchRight = right;
 				}
 			}

@@ -23,8 +23,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * getPreferredVidMode), and the windowed size it keeps and puts back (setMode). Flint only replaces the one GLFW call that makes
  * the window: with the switch on and that mode the screen's own ("Current", or the desktop's mode picked), it is an undecorated
  * window over the whole monitor at the desktop's resolution, as 26.x's own non-exclusive fullscreen (Alt+Tab is instant, Windows
- * composes the game like any window, so a screen capture gets every frame), one pixel wider than the monitor so Windows doesn't
- * promote it to exclusive presentation. Any other mode, or the switch off: Minecraft's own exclusive call, unchanged.
+ * composes the game like any window, so a screen capture gets every frame), exactly the monitor's bounds (GLFW's undecorated
+ * window is a WS_POPUP with no frame), so Windows can promote it to independent flip instead of composing each frame a refresh
+ * late; a capture still sees it. Any other mode, or the switch off: Minecraft's own exclusive call, unchanged.
  *
  * <p>The smoothing around it: the window's place (the monitor the next change picks), size (the mouse's scale) and framebuffer
  * are read back afterwards (Minecraft sets them to the picked mode before asking, and a borderless window that didn't change size

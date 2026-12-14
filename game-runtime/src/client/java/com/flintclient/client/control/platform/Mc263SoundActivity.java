@@ -68,8 +68,17 @@ public final class Mc263SoundActivity implements SoundEventListener {
 		return listening && GUARD.on() && SoundActivity.on();
 	}
 
-	@Override
+	/** A sound the game plays (Minecraft 26.3 and before, 1.21.x). */
 	public void onPlaySound(SoundInstance sound, WeighedSoundEvents events, float range) {
+		heard(sound, events, range);
+	}
+
+	/** A sound the game plays (Minecraft 26.4 adds whether the sound engine is running: the list hears it either way, as before). */
+	public void onPlaySound(SoundInstance sound, WeighedSoundEvents events, float range, boolean loaded) {
+		heard(sound, events, range);
+	}
+
+	private void heard(SoundInstance sound, WeighedSoundEvents events, float range) {
 		if (!GUARD.on() || !listening) {
 			return;
 		}

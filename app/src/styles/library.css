@@ -16,7 +16,7 @@
 
 .lib-head h1,
 .page-head h1 {
-  font-size: clamp(26px, 2vw, 32px);
+  font-size: var(--fs-page);
   margin-bottom: 4px;
 }
 
@@ -48,7 +48,7 @@
   width: 46px;
   height: 34px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   object-fit: cover;
 }
 
@@ -68,14 +68,14 @@
 }
 
 .lib-profile .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .lib-profile strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
@@ -125,7 +125,7 @@
   padding: 0 16px;
   border-radius: calc(var(--r-lg) - 4px);
   color: var(--text-3);
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
   transition: color 200ms var(--ease);
 }
@@ -187,7 +187,7 @@
 
 .drawer-kept {
   max-width: 220px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
 }
 
@@ -220,7 +220,7 @@
   top: 4px;
   bottom: 4px;
   left: 0;
-  border-radius: 11px;
+  border-radius: var(--r-md);
   background: var(--surface-4);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   pointer-events: none;
@@ -246,10 +246,10 @@
   flex: none;
   height: 38px;
   padding: 0 14px;
-  border-radius: 11px;
+  border-radius: var(--r-md);
   color: var(--text-3);
   font-weight: 500;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   transition:
     background-color var(--t-micro) var(--ease),
     color 200ms var(--ease);
@@ -312,9 +312,9 @@
   gap: 8px;
   flex: 1;
   min-width: 180px;
-  height: 40px;
+  height: 38px;
   padding: 0 6px 0 12px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--text-3);
@@ -382,7 +382,7 @@
   border-radius: var(--r-pill);
   background: var(--surface-3);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   text-transform: capitalize;
   transition:
     background-color var(--t-micro) var(--ease),
@@ -406,7 +406,7 @@
   gap: 12px;
   min-height: 34px;
   margin: 8px 0 4px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--text-3);
   flex: none;
 }
@@ -418,7 +418,7 @@
 
 .lib-clear {
   color: var(--accent-text);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .lib-stale {
@@ -491,10 +491,6 @@
 .result-grid {
   flex-direction: column;
   overflow: hidden;
-}
-
-.result-grid:hover:not(.is-skeleton) {
-  transform: translateY(-2px);
 }
 
 .result-list {
@@ -606,7 +602,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .result-desc {
@@ -615,7 +611,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   min-height: 2.8em;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   line-height: 1.4;
 }
@@ -629,7 +625,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 12px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -667,7 +663,7 @@
   border-radius: var(--r-sm);
   background: var(--success-soft);
   color: var(--success);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -701,12 +697,10 @@
 
 /* Flint's own sets (Performance mods): the accent, so they read as Flint's rather than a missing icon. */
 .project-icon.is-feature {
-  background:
-    radial-gradient(120% 90% at 30% 15%, rgba(var(--accent-rgb), 0.42), transparent 70%),
-    linear-gradient(to bottom, rgba(var(--accent-rgb), 0.22), rgba(var(--accent-rgb), 0.08));
+  background: rgba(var(--accent-rgb), 0.18);
   box-shadow:
     inset 0 0 0 1px rgba(var(--accent-rgb), 0.38),
-    0 2px 8px rgba(0, 0, 0, 0.25);
+    var(--shadow-1);
   color: var(--accent-text);
 }
 
@@ -726,10 +720,9 @@
 
 .sk {
   display: block;
-  border-radius: 6px;
-  background: linear-gradient(90deg, var(--surface-3) 0%, var(--surface-4) 50%, var(--surface-3) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  animation: sk-pulse 1.6s ease-in-out infinite;
 }
 
 .sk-icon {
@@ -765,9 +758,10 @@
   border-radius: var(--r-sm);
 }
 
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
+/* Skeletons breathe in place (no sweeping highlight). */
+@keyframes sk-pulse {
+  50% {
+    opacity: 0.55;
   }
 }
 
@@ -781,9 +775,7 @@
   margin: 6vh auto 0;
   padding: 40px 36px;
   border-radius: var(--r-xl);
-  background:
-    radial-gradient(ellipse 70% 60% at 50% 0%, var(--accent-soft), transparent 70%),
-    var(--surface-1);
+  background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--accent-line);
   text-align: center;
 }
@@ -802,7 +794,7 @@
   place-items: center;
   width: 58px;
   height: 58px;
-  border-radius: 18px;
+  border-radius: var(--r-lg);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -877,7 +869,7 @@
 }
 
 .drawer-title .faint {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .drawer-cta {
@@ -896,13 +888,13 @@
   border-radius: var(--r-md);
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 
 .drawer-note {
   padding: 10px 22px 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .drawer .tabs {
@@ -949,7 +941,7 @@
 
 .gallery figcaption {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
 }
 
@@ -958,7 +950,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -990,12 +982,12 @@
 }
 
 .version-item .faint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .version-changelog-toggle {
   align-self: flex-start;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--accent-text);
 }
 
@@ -1004,7 +996,7 @@
   grid-template-columns: 120px 1fr;
   gap: 10px 16px;
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
 }
 
 .details dt {
@@ -1030,7 +1022,7 @@
 
 /* ---------- Sanitized Modrinth markdown ---------- */
 .markdown {
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.6;
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -1038,7 +1030,7 @@
 
 .markdown.is-small {
   margin-top: 6px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .markdown h1,
@@ -1054,7 +1046,7 @@
 }
 
 .markdown h2 {
-  font-size: 17px;
+  font-size: var(--fs-xl);
 }
 
 .markdown h3,
@@ -1086,13 +1078,13 @@
   display: inline-block;
   max-width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   vertical-align: middle;
 }
 
 .markdown code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   background: var(--surface-3);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 0.9em;
@@ -1162,7 +1154,7 @@
 }
 
 .install-target .faint {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .install-note,
@@ -1173,7 +1165,7 @@
   padding: 10px 12px;
   border-radius: var(--r-md);
   background: var(--surface-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   line-height: 1.45;
 }
@@ -1207,7 +1199,7 @@
   padding: 10px 12px;
   border-radius: var(--r-md);
   background: var(--surface-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -1251,7 +1243,7 @@
 }
 
 .plan-group header .faint {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 
 .plan-group ul {
@@ -1282,7 +1274,7 @@
 }
 
 .plan-text strong {
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
@@ -1290,7 +1282,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 /* A suggested project's own Modrinth summary: why it fits, in its authors' words. */
@@ -1300,13 +1292,13 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   margin: 1px 0 2px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
 .assist-why {
   margin: -2px 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text-2);
 }
@@ -1334,7 +1326,7 @@
 
 .assist-target {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .assist-prompt {
@@ -1357,7 +1349,7 @@
   resize: none;
   border: 0;
   background: transparent;
-  font-size: 14.5px;
+  font-size: var(--fs-md);
   box-shadow: none;
 }
 
@@ -1383,7 +1375,7 @@
   align-items: flex-start;
   gap: 7px;
   margin: -4px 0 0 2px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
@@ -1396,7 +1388,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -1420,7 +1412,7 @@
 
 .modal-foot-note {
   margin-right: auto;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 @media (max-width: 1240px) {

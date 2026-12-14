@@ -96,6 +96,10 @@ s (?s)\t\treturn host == null \? null : chat\.chatType\(\)\.resolve\(host\.regis
 file mixin/ncr/NcrClientPacketListenerMixin.java
 s import net\.minecraft\.network\.chat\.PreviewableCommand;\n =>
 s return ArgumentSignatures\.hasSignableArguments\(PreviewableCommand\.of\(commands\.parse\(command, suggestionsProvider\)\)\); => return !ArgumentSignatures.collectLastChildPlainSignableComponents(commands.parse(command, suggestionsProvider).getContext()).isEmpty();
+# The same in GameCompat (1.19.2's rules made it PreviewableCommand).
+file compat/GameCompat.java
+s import net\.minecraft\.network\.chat\.PreviewableCommand;\n =>
+s return ArgumentSignatures\.hasSignableArguments\(PreviewableCommand\.of\((.*)\)\); => return !ArgumentSignatures.collectLastChildPlainSignableComponents($1.getContext()).isEmpty();
 # 1.19.0's chat screen answers nothing as it sends (the screen closes after any sent message).
 file mixin/ncr/NcrChatScreenMixin.java
 s private void flint\$lastMessage\(String message, boolean addToHistory, CallbackInfoReturnable<Boolean> callback\) => private void flint\$lastMessage(String message, boolean addToHistory, CallbackInfo callback)

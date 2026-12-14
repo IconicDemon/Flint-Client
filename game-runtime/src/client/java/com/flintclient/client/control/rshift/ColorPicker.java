@@ -312,15 +312,9 @@ final class ColorPicker extends Node {
 			readHsv(now);
 		}
 		float pw = r(PANEL_W);
-		int x0 = c.px(px);
-		int y0 = c.px(py);
-		int w0 = c.px(px + pw) - x0;
-		int h0 = c.px(py + ph) - y0;
-		for (int i = 3; i >= 1; i--) {
-			int spread = c.px(r(8 * i));
-			c.roundRect(x0 - spread, y0 - spread + c.px(r(10)), w0 + 2 * spread, h0 + 2 * spread, c.px(r(22)) + spread,
-				Palette.withAlpha(0xFF000000, 0.10F));
-		}
+		// The page behind dims evenly, and the panel casts one soft shadow (no banded glow round it).
+		c.fill(c.px(x), c.px(y), c.px(x + w), c.px(y + h), Palette.withAlpha(0xFF000000, 0.45F));
+		MenuStyle.box(c, px, py + MenuStyle.d(4), pw, ph, MenuStyle.radius(), 0x40000000);
 		MenuStyle.block(c, px, py, pw, ph, MenuStyle.radius(), 0, 0);
 		MenuStyle.text(c, title, px + r(PAD), py + r(PAD) + r(20), MenuStyle.ROW_TEXT);
 		// The colour now, beside the title.

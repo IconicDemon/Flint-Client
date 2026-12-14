@@ -66,7 +66,7 @@
   height: 34px;
   padding: 0 var(--space-3);
   border-radius: var(--r-sm);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-2);
@@ -110,10 +110,10 @@
 
 .wd-cat-count {
   min-width: 16px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-4);
+  color: var(--text-3);
   text-align: right;
 }
 
@@ -158,7 +158,7 @@
 .wd-main-head h2,
 .wd-loadout-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--fg);
@@ -173,7 +173,7 @@
   padding: 0 6px;
   border-radius: var(--r-pill);
   background: var(--surface-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
@@ -231,7 +231,7 @@
   height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--text-2);
   background: var(--surface-2);
@@ -256,15 +256,15 @@
 }
 
 .wd-tab-count {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 
 .wd-tab.is-active {
   color: var(--fg);
   background: var(--selected);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: var(--ring-selected);
 }
 
 .wd-tab.is-active svg,
@@ -316,7 +316,7 @@
   padding: 0 5px;
   border-radius: var(--r-pill);
   background: var(--accent);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: var(--accent-ink);
 }
@@ -392,7 +392,7 @@ button.wd-card:active {
 
 .wd-card.is-selected::after,
 .wd-card.is-selected:hover::after {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: var(--ring-selected);
 }
 
 .wd-card-art {
@@ -438,7 +438,7 @@ button.wd-card:active {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--surface-1) 82%, transparent);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-2);
@@ -477,11 +477,11 @@ button.wd-card:active {
   min-width: 20px;
   height: 20px;
   padding: 0 5px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--surface-1) 82%, transparent);
   box-shadow: inset 0 0 0 1px var(--line);
   backdrop-filter: blur(6px);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -515,7 +515,7 @@ button.wd-card:active {
 
 .wd-card-name {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.35;
   color: var(--fg);
@@ -529,7 +529,7 @@ button.wd-card:active {
   gap: 6px;
   min-width: 0;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   color: var(--text-3);
   text-overflow: ellipsis;
@@ -571,7 +571,7 @@ button.wd-card:active {
 .wd-outfit-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--text-3);
   text-overflow: ellipsis;
@@ -634,7 +634,7 @@ button.wd-card:active {
 }
 
 .wd-panel-title .faint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .wd-panel-art {
@@ -658,7 +658,7 @@ button.wd-card:active {
 
 .wd-note {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
 }
 
@@ -667,7 +667,7 @@ button.wd-card:active {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--r-sm);
   background: var(--surface-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-style: italic;
   color: var(--text-2);
 }
@@ -713,12 +713,12 @@ button.wd-card:active {
   display: grid;
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .wd-worn-text strong {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -732,7 +732,7 @@ button.wd-card:active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--fg);
@@ -746,7 +746,7 @@ button.wd-card:active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -761,7 +761,7 @@ button.wd-card:active {
 
 .wd-reward-req {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--fg);
 }
 
@@ -823,7 +823,7 @@ button.wd-card:active {
 }
 
 .wd-wheel-slot.is-selected {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: var(--ring-selected);
 }
 
 .wd-wheel-slot .store-art-thumb {
@@ -832,7 +832,7 @@ button.wd-card:active {
 }
 
 .wd-wheel-n {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-4);
 }
@@ -870,7 +870,7 @@ button.wd-card:active {
   justify-items: center;
   gap: var(--space-2);
   width: calc(var(--r) * 2 - var(--slot) - 24px);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   color: var(--text-3);
   text-align: center;
@@ -1038,7 +1038,7 @@ button.wd-card:active {
   display: grid;
   flex: 1 1 200px;
   gap: var(--space-1);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .wd-badge-text strong {
@@ -1070,7 +1070,7 @@ button.wd-card:active {
   border-radius: 2px;
   background: rgba(0, 0, 0, 0.45);
   font-family: "Monocraft", var(--font-body);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: #fff;
 }
 
@@ -1093,16 +1093,16 @@ button.wd-card:active {
   display: grid;
   flex: 1 1 220px;
   gap: 2px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .wd-badge-bar-text strong {
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .wd-badge-problem {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--danger);
 }
 
@@ -1200,7 +1200,7 @@ button.wd-card:active {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .wd-wheel-pick-places {

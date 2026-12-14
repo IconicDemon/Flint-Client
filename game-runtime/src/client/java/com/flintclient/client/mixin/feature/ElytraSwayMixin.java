@@ -1,6 +1,7 @@
 package com.flintclient.client.mixin.feature;
 
 import com.flintclient.client.control.platform.Mc263MoreMods;
+import com.flintclient.client.util.FlintMath;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ElytraAnimationState;
@@ -39,7 +40,7 @@ abstract class ElytraSwayMixin {
 		Vec3 move = entity.getDeltaMovement();
 		float yaw = entity.yBodyRot * Mth.DEG_TO_RAD;
 		double forward = -move.x * Mth.sin(yaw) + move.z * Mth.cos(yaw);
-		float target = (float) Mth.clamp(forward * 2.0, 0, 0.5) + (float) Mth.clamp(-move.y * 0.6, 0, 0.2);
+		float target = (float) FlintMath.clamp(forward * 2.0, 0, 0.5) + (float) FlintMath.clamp(-move.y * 0.6, 0, 0.2);
 		flint$sway += (target - flint$sway) * 0.3F;
 	}
 

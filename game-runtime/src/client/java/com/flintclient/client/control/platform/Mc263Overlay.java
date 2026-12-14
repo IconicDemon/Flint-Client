@@ -17,7 +17,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.resources.DefaultPlayerSkin;
@@ -469,7 +469,7 @@ public final class Mc263Overlay {
 			return;
 		}
 		// A soft vignette: clear in the middle, the colour gathering towards the edges and corners.
-		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, vignette(), 0, 0, 0, 0, g.guiWidth(), g.guiHeight(), VIGNETTE, VIGNETTE,
+		g.blit(RenderPipelines.GUI_TEXTURED, vignette(), 0, 0, 0, 0, g.guiWidth(), g.guiHeight(), VIGNETTE, VIGNETTE,
 			VIGNETTE, VIGNETTE, alpha << 24 | rgb);
 	}
 
@@ -491,7 +491,7 @@ public final class Mc263Overlay {
 				}
 			}
 			vignetteId = net.minecraft.resources.Identifier.fromNamespaceAndPath(com.flintclient.client.FlintClient.MOD_ID, "damage_vignette");
-			Minecraft.getInstance().getTextureManager().register(vignetteId, new Smooth("Flint damage vignette", image));
+			com.flintclient.client.compat.Textures.register(vignetteId, new Smooth("Flint damage vignette", image));
 		}
 		return vignetteId;
 	}
@@ -961,7 +961,7 @@ public final class Mc263Overlay {
 			return text;
 		}
 		net.minecraft.network.chat.MutableComponent out = Component.empty();
-		text.visit((style, piece) -> {
+		com.flintclient.client.compat.ClientCompat.visit(text, (style, piece) -> {
 			String masked = com.flintclient.client.control.feature.StreamerMode.mask(com.flintclient.client.control.feature.NameMask.apply(piece, names),
 				server, chat);
 			out.append(Component.literal(masked).withStyle(style));
@@ -978,7 +978,7 @@ public final class Mc263Overlay {
 	private static Component masked(Component name, String real, String shown) {
 		java.util.Map<String, String> names = java.util.Map.of(real, shown);
 		net.minecraft.network.chat.MutableComponent out = Component.empty();
-		name.visit((style, text) -> {
+		com.flintclient.client.compat.ClientCompat.visit(name, (style, text) -> {
 			out.append(Component.literal(com.flintclient.client.control.feature.NameMask.apply(text, names)).withStyle(style));
 			return java.util.Optional.empty();
 		}, net.minecraft.network.chat.Style.EMPTY);
@@ -1028,7 +1028,7 @@ public final class Mc263Overlay {
 			}
 			net.minecraft.network.chat.MutableComponent out = Component.empty();
 			boolean[] changed = {false};
-			line.visit((style, text) -> {
+			com.flintclient.client.compat.ClientCompat.visit(line, (style, text) -> {
 				String masked = com.flintclient.client.control.feature.NameMask.apply(text, names);
 				changed[0] |= masked != text;
 				out.append(Component.literal(masked).withStyle(style));
@@ -1061,7 +1061,7 @@ public final class Mc263Overlay {
 	}
 
 	/** A texture sampled with linear filtering and clamped at its edges (the vignette is stretched over the screen). */
-	private static final class Smooth extends net.minecraft.client.renderer.texture.DynamicTexture {
+	private static final class Smooth extends com.flintclient.client.compat.DynamicTexture {
 		Smooth(String label, com.mojang.blaze3d.platform.NativeImage image) {
 			super(() -> label, image);
 			this.sampler = com.flintclient.client.compat.McCompat.linearClampSampler();

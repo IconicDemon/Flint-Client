@@ -1,5 +1,6 @@
 package com.flintclient.client.control.platform;
 
+import com.flintclient.client.compat.GameCompat;
 import com.flintclient.client.control.feature.map.MapRegion;
 import com.flintclient.client.control.feature.map.MapShading;
 import com.flintclient.client.control.feature.map.MapWorld;
@@ -33,8 +34,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.material.LavaFluid;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.WaterFluid;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -306,15 +308,15 @@ final class Mc263MapScanner {
 
 	private static Holder<Biome> noiseBiome(ClientLevel level, int x, int y, int z) {
 		LevelChunk chunk = chunkNow;
-		int qy = Math.clamp(y, chunk.getMinY(), chunk.getMinY() + chunk.getHeight() - 1) >> 2;
+		int clampedY = Math.clamp(y, chunk.getMinY(), chunk.getMinY() + chunk.getHeight() - 1);
 		if (x >> 4 == chunk.getPos().getMinBlockX() >> 4 && z >> 4 == chunk.getPos().getMinBlockZ() >> 4) {
-			return chunk.getNoiseBiome(x >> 2, qy, z >> 2);
+			return GameCompat.biome(chunk, x, clampedY, z);
 		}
-		return level.getNoiseBiome(x >> 2, qy, z >> 2);
+		return GameCompat.biome(level, x, clampedY, z);
 	}
 
 	private static int biome(MapWorld world, LevelChunk chunk, int x, int y, int z) {
-		Holder<Biome> holder = chunk.getNoiseBiome(x >> 2, Math.clamp(y, chunk.getMinY(), chunk.getMinY() + chunk.getHeight() - 1) >> 2, z >> 2);
+		Holder<Biome> holder = GameCompat.biome(chunk, x, Math.clamp(y, chunk.getMinY(), chunk.getMinY() + chunk.getHeight() - 1), z);
 		String name = BIOME_NAMES.get(holder);
 		if (name == null) {
 			name = holder.unwrapKey().map(k -> k.identifier().toString()).orElse("");
@@ -375,8 +377,8 @@ final class Mc263MapScanner {
 			return new Info(SKIP, 0, 0, false, false);
 		}
 		FluidState fluid = state.getFluidState();
-		boolean water = !fluid.isEmpty() && (fluid.getType() == Fluids.WATER || fluid.getType() == Fluids.FLOWING_WATER);
-		boolean lava = !fluid.isEmpty() && (fluid.getType() == Fluids.LAVA || fluid.getType() == Fluids.FLOWING_LAVA);
+		boolean water = !fluid.isEmpty() && fluid.getType() instanceof WaterFluid;
+		boolean lava = !fluid.isEmpty() && fluid.getType() instanceof LavaFluid;
 		if (water && (state.getBlock() == Blocks.WATER || !state.isSolidRender() && state.getCollisionShape(EmptyBlockGetter.INSTANCE,
 			BlockPos.ZERO).isEmpty())) {
 			// Water, and what grows in it (seagrass, kelp): seen as water.

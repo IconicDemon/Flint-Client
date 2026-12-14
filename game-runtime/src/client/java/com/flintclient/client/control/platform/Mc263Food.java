@@ -7,7 +7,6 @@ import com.flintclient.client.control.feature.FoodRegen;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.HudMods.Saturation;
-import com.flintclient.client.mixin.feature.DebugScreenEntriesInvoker;
 import com.flintclient.client.mixin.feature.FoodDataAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.text.DecimalFormat;
@@ -21,7 +20,7 @@ import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryList;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.flintclient.client.compat.RenderPipelines;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -206,7 +205,7 @@ public final class Mc263Food {
 
 	/** The health eating it would give back (AppleSkin's estimate): natural regeneration, then a regeneration effect it gives. */
 	private static float healthIncrement(Player player, ItemStack stack, FoodProperties food, ModuleState state) {
-		if (!player.isHurt()) {
+		if (!(player.getHealth() > 0.0F && player.getHealth() < player.getMaxHealth())) {
 			return 0;
 		}
 		FoodData data = player.getFoodData();
@@ -601,12 +600,13 @@ public final class Mc263Food {
 	// ---------- the debug screen ----------
 
 	/**
-	 * AppleSkin's debug screen entry, registered with Minecraft as {@code flintclient:food_stats} so Minecraft's Debug Options
+	 * AppleSkin's debug screen entry, registered with Minecraft as {@code flintclient:food_stats} (26.4 keeps the entries in a
+	 * registry filled at start-up, where mixin.feature.DebugScreenEntriesInvoker adds it) so Minecraft's Debug Options
 	 * list it as AppleSkin's is listed. The module's "Food values in debug screen" and that entry's status are one switch: a
 	 * change on either side is copied to the other.
 	 */
-	static final class Debug implements DebugScreenEntry {
-		static final Identifier ID = Identifier.fromNamespaceAndPath("flintclient", "food_stats");
+	public static final class Debug implements DebugScreenEntry {
+		public static final Identifier ID = Identifier.fromNamespaceAndPath("flintclient", "food_stats");
 		private static final Identifier GROUP = Identifier.fromNamespaceAndPath("flintclient", "food_debug_info");
 		private static final DebugScreenEntryStatus[] STATUS = {DebugScreenEntryStatus.NEVER, DebugScreenEntryStatus.IN_OVERLAY,
 			DebugScreenEntryStatus.ALWAYS_ON};
@@ -623,7 +623,7 @@ public final class Mc263Food {
 			if (level == null || player == null || !GUARD.on() || !Mods.on(MODULE)) {
 				return;
 			}
-			lines.addToGroup(GROUP, "hunger: " + player.getFoodData().getFoodLevel() + ", sat: " + SATURATION.format(saturation(player)) + ", exh: "
+			com.flintclient.client.compat.ClientCompat.addDebugLine(lines, GROUP, "hunger: " + player.getFoodData().getFoodLevel() + ", sat: " + SATURATION.format(saturation(player)) + ", exh: "
 				+ EXHAUSTION.format(exhaustion(player)) + "/" + EXHAUSTION_MAX.format(FoodRegen.MAX_EXHAUSTION));
 		}
 
@@ -635,11 +635,11 @@ public final class Mc263Food {
 			}
 			if (!registered) {
 				registered = true;
-				DebugScreenEntriesInvoker.flint$register(ID, new Debug());
+				com.flintclient.client.compat.ClientCompat.registerDebugEntry(ID, new Debug());
 				list.rebuildCurrentList();
 			}
 			int flint = state.option(Saturation.DEBUG);
-			DebugScreenEntryStatus vanilla = list.getStatus(ID);
+			DebugScreenEntryStatus vanilla = com.flintclient.client.compat.ClientCompat.debugStatus(list, ID);
 			if (lastFlint < 0 || flint == lastFlint && vanilla != lastVanilla) {
 				// At start-up (Minecraft's file is the one that is always saved) and after a change in Debug Options: Flint follows.
 				int index = java.util.Arrays.asList(STATUS).indexOf(vanilla);
@@ -647,10 +647,10 @@ public final class Mc263Food {
 					ControlState.saveAll();
 				}
 			} else if (flint != lastFlint && STATUS[flint] != vanilla) {
-				list.setStatus(ID, STATUS[flint]);
+				com.flintclient.client.compat.ClientCompat.setDebugStatus(list, ID, STATUS[flint]);
 			}
 			lastFlint = state.option(Saturation.DEBUG);
-			lastVanilla = list.getStatus(ID);
+			lastVanilla = com.flintclient.client.compat.ClientCompat.debugStatus(list, ID);
 		}
 	}
 }

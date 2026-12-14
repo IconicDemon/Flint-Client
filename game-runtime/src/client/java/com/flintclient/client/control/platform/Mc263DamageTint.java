@@ -7,7 +7,6 @@ import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.PlayerMods.DamageTint;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -43,7 +42,7 @@ public final class Mc263DamageTint {
 	 * Each client tick, from Animations' overlay upkeep: true while the tint owns the overlay texture's red rows (Animations then
 	 * leaves them alone, and writes its own again once this lets go).
 	 */
-	public static boolean overlay(DynamicTexture texture) {
+	public static boolean overlay() {
 		if (!wanted()) {
 			owns = false;
 			written = Long.MIN_VALUE;
@@ -59,7 +58,7 @@ public final class Mc263DamageTint {
 			DamageKinds.watch();
 			long look = HurtTints.look(s);
 			if (look != written || !owns) {
-				NativeImage pixels = texture.getPixels();
+				NativeImage pixels = com.flintclient.client.compat.Textures.overlayPixels();
 				if (pixels == null) {
 					return false;
 				}
@@ -68,7 +67,7 @@ public final class Mc263DamageTint {
 						pixels.setPixel(x, y, HurtTints.pixel(s, y, x));
 					}
 				}
-				texture.upload();
+				com.flintclient.client.compat.Textures.uploadOverlay();
 				written = look;
 			}
 			owns = true;

@@ -1,6 +1,7 @@
 package com.flintclient.client.control.platform;
 
 import com.flintclient.client.FlintLog;
+import com.flintclient.client.compat.GameCompat;
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.mixin.feature.ContainerBoundsAccessor;
@@ -46,15 +47,9 @@ public final class Mc263Watermark {
 				return;
 			}
 			Watermark.clear();
-			Minecraft client = Minecraft.getInstance();
-			int windowW = client.getWindow().getScreenWidth();
-			int windowH = client.getWindow().getScreenHeight();
-			if (windowW > 0 && windowH > 0) {
-				Watermark.pointer((int) (client.mouseHandler.xpos() * screen.width / windowW),
-					(int) (client.mouseHandler.ypos() * screen.height / windowH));
-			}
+			Watermark.pointer(GameCompat.mouseX(graphics), GameCompat.mouseY(graphics));
 			for (GuiEventListener child : screen.children()) {
-				if (child instanceof AbstractWidget widget && widget.visible) {
+				if (child instanceof AbstractWidget widget && GameCompat.visible(widget)) {
 					Watermark.avoid(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight());
 				}
 			}

@@ -60,7 +60,7 @@
 }
 
 .store-head-text .muted {
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .store-head-actions {
@@ -80,7 +80,7 @@
   border-radius: var(--r-pill);
   background: var(--warning-soft);
   box-shadow: inset 0 0 0 1px rgba(var(--warning-rgb), 0.3);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--warning);
   white-space: nowrap;
@@ -129,7 +129,7 @@
 }
 
 .store-merit-unit {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -234,7 +234,7 @@
   border-radius: var(--r-pill);
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-line);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent-text);
   white-space: nowrap;
@@ -377,7 +377,7 @@
   border: 0;
   outline: 0;
   background: none;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--fg);
 }
 
@@ -406,7 +406,7 @@
   padding: 9px 12px;
   border-radius: var(--r-md);
   background: var(--danger-soft);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--danger);
 }
@@ -435,7 +435,7 @@
 }
 
 .store-group-note {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .store-group + .store-group {
@@ -444,7 +444,7 @@
 
 .store-group-title {
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-3);
@@ -496,7 +496,7 @@ button.store-tile:active:not([aria-disabled="true"]) {
 /* What the slot wears: an amber edge, and "Wearing". */
 .store-tile.is-worn,
 .store-tile.is-worn:hover:not([aria-disabled="true"]) {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: var(--ring-selected);
 }
 
 .store-tile:focus-visible {
@@ -579,7 +579,7 @@ button.store-tile:active:not([aria-disabled="true"]) {
 
 .store-tile-name {
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.3;
   color: var(--fg);
@@ -589,7 +589,7 @@ button.store-tile:active:not([aria-disabled="true"]) {
 
 .store-tile-meta {
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -611,7 +611,7 @@ button.store-tile:active:not([aria-disabled="true"]) {
   max-width: 100%;
   height: 22px;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -658,7 +658,7 @@ button.store-tile:active:not([aria-disabled="true"]) {
   border-radius: var(--r-pill);
   background: rgba(var(--bg-rgb), 0.78);
   box-shadow: inset 0 0 0 1px var(--line-strong);
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -757,7 +757,7 @@ button.store-tile-art {
   min-height: 30px;
   height: auto;
   padding: 5px 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.2;
   white-space: normal;
   text-align: center;
@@ -795,10 +795,6 @@ button.store-tile-art {
 /* An HD poster has more texels than the tile shows: averaged down (smooth), never every n-th texel (owner round 8). */
 .store-art-cape.is-hd {
   image-rendering: auto;
-}
-
-button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
-  transform: translateY(-2px);
 }
 
 .store-art-cape:has(.store-art-frames.is-ready) {
@@ -958,7 +954,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 }
 
 .store-pager-count {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
@@ -974,7 +970,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   height: 30px;
   padding: 0 8px;
   border-radius: var(--r-sm);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -1040,14 +1036,14 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   gap: var(--space-1) var(--space-4);
   padding: var(--space-3) var(--space-1);
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
 .store-row-head {
   padding: 0 var(--space-1) var(--space-2);
   border-top: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0;
   color: var(--text-3);
@@ -1099,7 +1095,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .store-order-gift {
@@ -1276,7 +1272,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-hero-body {
   max-width: 480px;
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.6;
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -1294,7 +1290,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 
@@ -1305,7 +1301,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   gap: var(--space-2);
   max-width: 480px;
   margin-top: var(--space-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--text-3);
 }
@@ -1323,7 +1319,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
   margin: 0 0 var(--space-2);
   padding: 0;
   list-style: none;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--text);
 }
 
@@ -1382,13 +1378,13 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 .store-stage-ghost > .sk:first-child {
   width: 20%;
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: var(--r-sm);
 }
 
 .store-stage-ghost > .sk:last-child {
   width: 30%;
   height: 44%;
-  border-radius: 14px;
+  border-radius: var(--r-md);
 }
 
 .store-tile.is-skeleton {
@@ -1473,7 +1469,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-support-head p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 
@@ -1512,7 +1508,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-support-code {
   margin-right: auto;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.04em;
 }
 
@@ -1528,7 +1524,7 @@ button.store-tile:hover:not([aria-disabled="true"]) .store-art-cape {
 
 .store-support-note {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 

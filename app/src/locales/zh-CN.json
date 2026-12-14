@@ -1548,6 +1548,7 @@
   "settings.java.args.unusable": "这些参数无法使用：{error}",
   "settings.java.checkAndSave": "检查并保存",
   "settings.java.checking": "检查中…",
+  "settings.java.cleaner.defaultNote": "默认情况下，仅当这台电脑至少有 12 GB 内存、且启动时空闲内存不少于设置值加 2 GB 时才使用“流畅”；否则使用“官方”。",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 配置文件与 Minecraft 官方启动器一样使用 G1 回收内存。“流畅”改用 Mojang 在 26.x 中使用的 Generational ZGC，停顿短得多。“流畅”会占用更多内存：设为 4 GB 时约 5 GB，而不是 2 GB。只改变 Java，从不改变游戏。下次点击“开始游戏”时生效。",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 配置文件使用 Generational ZGC 回收内存，也就是 Mojang 在 26.x 中使用的方式：停顿短得多，帧率更平稳。代价是占用更多内存：设为 4 GB 时约 5 GB，而不是 2 GB。只改变 Java，从不改变游戏。下次点击“开始游戏”时生效。",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 内存回收方式",

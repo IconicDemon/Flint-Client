@@ -646,7 +646,7 @@ public final class QaSweep {
 			return out;
 		}
 		for (var child : screen.children()) {
-			if (child instanceof AbstractWidget w && w.visible && w.active) {
+			if (child instanceof AbstractWidget w && QaGame.visible(w) && w.active) {
 				String label = w.getMessage().getString().replace('\n', ' ').strip();
 				if (label.isEmpty() || out.contains(label)) {
 					continue;
@@ -676,7 +676,7 @@ public final class QaSweep {
 			throw new IllegalStateException("no screen to press '" + label + "' on");
 		}
 		for (var child : screen.children()) {
-			if (child instanceof AbstractWidget w && w.visible && w.getMessage().getString().replace('\n', ' ').strip().equals(label)) {
+			if (child instanceof AbstractWidget w && QaGame.visible(w) && w.getMessage().getString().replace('\n', ' ').strip().equals(label)) {
 				double k = menuToGui(mc, screen);
 				double[] at = centre.apply(w);
 				clicker.click(screen, at[0] * k, at[1] * k);
@@ -688,7 +688,7 @@ public final class QaSweep {
 		if (colon > 0) {
 			String stem = label.substring(0, colon + 2);
 			for (var child : screen.children()) {
-				if (child instanceof AbstractWidget w && w.visible && w.getMessage().getString().replace('\n', ' ').strip().startsWith(stem)) {
+				if (child instanceof AbstractWidget w && QaGame.visible(w) && w.getMessage().getString().replace('\n', ' ').strip().startsWith(stem)) {
 					double k = menuToGui(mc, screen);
 					double[] at = centre.apply(w);
 					clicker.click(screen, at[0] * k, at[1] * k);

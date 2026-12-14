@@ -86,7 +86,7 @@ public final class PlayerMods {
 		public static final FloatSetting PER_STEP = new FloatSetting("zoomPerStep", "Zoom per step",
 			"The zoom multiplier applied per scroll step; 1.5× means each step zooms in 50% more", 1.5F, 1.1F, 2, 0.1F, "×");
 		public static final IntSetting SCROLL_SMOOTHNESS = new IntSetting("scrollZoomSmoothness", "Scroll zoom smoothness",
-			"How smooth, and how long, a scroll zoom takes; 0% is instant", 70, 0, 100, 1, "%");
+			"How smooth, and how long, a scroll zoom takes; 0% is instant", 25, 0, 100, 1, "%");
 		public static final BoolSetting RETAIN = new BoolSetting("retainZoomSteps", "Remember zoom steps",
 			"Keep the scroll zoom amount between zooming in and out", false);
 		public static final OptionSetting SPYGLASS = new OptionSetting("spyglassBehaviour", "Spyglass zoom behavior",

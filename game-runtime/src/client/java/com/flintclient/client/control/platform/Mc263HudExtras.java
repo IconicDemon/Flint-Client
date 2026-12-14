@@ -19,7 +19,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.flintclient.client.compat.DynamicTexture;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -409,7 +409,7 @@ public final class Mc263HudExtras {
 		}
 		int max = stack.getMaxDamage();
 		if ((max - stack.getDamageValue()) * 100 < max * s.integer(ItemInfo.ALERT_AT)) {
-			mc().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.6F, s.integer(ItemInfo.ALERT_VOLUME) / 100.0F));
+			mc().getSoundManager().play(com.flintclient.client.compat.ClientCompat.uiSound(SoundEvents.NOTE_BLOCK_BELL.value(), 1.6F, s.integer(ItemInfo.ALERT_VOLUME) / 100.0F));
 		}
 	}
 
@@ -471,7 +471,7 @@ public final class Mc263HudExtras {
 			// the head follows a gentle share of your pitch.
 			float pitch = head ? Math.clamp(player.getXRot(), -90, 90) * 0.16F : 0;
 			float mouseY = cy + 40 * (float) Math.tan(pitch / 20.0F);
-			InventoryScreen.extractEntityInInventoryFollowsMouse(graphics, x0, y0, x1, y1, size, 0.0625F, cx - 26, mouseY, player);
+			com.flintclient.client.compat.ClientCompat.entityFollowsMouse(graphics, x0, y0, x1, y1, size, 0.0625F, cx - 26, mouseY, player);
 			return true;
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
@@ -576,7 +576,7 @@ public final class Mc263HudExtras {
 			if (image != null) {
 				String path = "pack_icon/" + Integer.toHexString(pack.getId().hashCode()) + "_" + ICONS.size();
 				Identifier made = Identifier.fromNamespaceAndPath("flintclient", path);
-				mc().getTextureManager().register(made, new DynamicTexture(made::toString, image));
+				com.flintclient.client.compat.Textures.register(made, new DynamicTexture(made::toString, image));
 				id = made;
 			}
 		} catch (Exception e) {

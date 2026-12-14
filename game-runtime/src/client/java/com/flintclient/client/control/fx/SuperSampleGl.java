@@ -276,11 +276,13 @@ public final class SuperSampleGl {
 	private static boolean refreshAsked;
 	private static @Nullable Method primaryMonitor;
 	private static @Nullable Method videoMode;
+	private static @Nullable Method modeRefresh;
 
 	/**
 	 * The primary monitor's refresh rate (asked again every 5 s; 0 if unknown). An unknown rate (no monitor, as on a hidden
 	 * desktop) also waits the 5 s: asked every frame, the GLFW lookup by name walked every mod jar each time (Fabric's class
-	 * loader searches the mods before handing an LWJGL class to its parent), about 0.15 ms a frame on 26.3 with 7 mods.
+	 * loader searches the mods before handing an LWJGL class to its parent), about 0.15 ms a frame on 26.3 with 7 mods. The three
+	 * methods are looked up once; only Render quality Auto asks (see each line's {@code SuperSample.targetFps}).
 	 */
 	public static int refreshRate() {
 		long now = System.nanoTime();
@@ -300,7 +302,15 @@ public final class SuperSampleGl {
 				}
 				long monitor = (long) primary.invoke(null);
 				Object mode = monitor == 0 ? null : modeOf.invoke(null, monitor);
-				refresh = mode == null ? 0 : (int) mode.getClass().getMethod("refreshRate").invoke(mode);
+				if (mode == null) {
+					refresh = 0;
+				} else {
+					Method rate = modeRefresh;
+					if (rate == null) {
+						rate = modeRefresh = mode.getClass().getMethod("refreshRate");
+					}
+					refresh = (int) rate.invoke(mode);
+				}
 			} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 				refresh = 0;
 			}

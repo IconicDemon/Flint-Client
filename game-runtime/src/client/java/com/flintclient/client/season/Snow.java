@@ -21,6 +21,8 @@ final class Snow {
 	private static final int[] SIZE = {1, 2, 3};
 	private static final int[] INK = {0x66FFFFFF, 0xA8F4F8FF, 0xE6FFFFFF};
 	private static final long T0 = System.nanoTime();
+	/** The flakes of one paint as rectangles (x0, y0, x1, y1, ink), kept between frames. */
+	private static final int[] RECTS = new int[MAX * 5];
 
 	static {
 		long seed = 0x5EA50FL;
@@ -87,7 +89,14 @@ final class Snow {
 			if (alpha < 1.0F) {
 				ink = Math.round((ink >>> 24) * alpha) << 24 | ink & 0xFFFFFF;
 			}
-			c.fill(x, y, x + size, y + size, ink);
+			int k = i * 5;
+			RECTS[k] = x;
+			RECTS[k + 1] = y;
+			RECTS[k + 2] = x + size;
+			RECTS[k + 3] = y + size;
+			RECTS[k + 4] = ink;
 		}
+		// All the flakes in one call: one draw on the lines that would otherwise draw each fill on its own (1.19.x).
+		c.fills(RECTS, n);
 	}
 }

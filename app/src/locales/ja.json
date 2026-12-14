@@ -1548,6 +1548,7 @@
   "settings.java.args.unusable": "これらの引数は使用できません：{error}",
   "settings.java.checkAndSave": "確認して保存",
   "settings.java.checking": "確認中…",
+  "settings.java.cleaner.defaultNote": "既定では、このコンピューターの RAM が 12 GB 以上あり、起動時に設定メモリ + 2 GB の空きがある場合にのみスムーズが使われます。それ以外は公式です。",
   "settings.java.cleaner.descOfficial": "Minecraft 1.21 のプロファイルは、Minecraft 公式ランチャーと同じく G1 でメモリを解放します。スムーズは代わりに Mojang が 26.x で使う Generational ZGC を使い、停止がずっと短くなります。スムーズは使用する RAM が増えます（4 GB 設定で約 2 GB ではなく約 5 GB）。変わるのは Java だけで、ゲームは変わりません。次にプレイを押したときから有効です。",
   "settings.java.cleaner.descSmooth": "Minecraft 1.21 のプロファイルは、Mojang が 26.x で使う Generational ZGC でメモリを解放します。停止がずっと短く、フレームが安定します。そのぶん使用する RAM は増えます（4 GB 設定で約 2 GB ではなく約 5 GB）。変わるのは Java だけで、ゲームは変わりません。次にプレイを押したときから有効です。",
   "settings.java.cleaner.keywords": "garbage collector gc zgc g1 generational pause pauses stutter memory cleaner java 1.21 メモリの解放方式",

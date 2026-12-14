@@ -439,7 +439,7 @@ public final class ModMenuScreen extends KitScreen {
 			float shown = motion.shown();
 			setOpacity(shown);
 			setContentShift(motion.offset(MenuStyle.r(RISE), MenuStyle.r(DROP)));
-			setContentZoom(motion.zoom(0.97F, 0.985F));
+			setContentZoom(motion.zoom(1F, 0.985F));
 			live = hostInWorld() && MenuHost.livePreview();
 			frosted = false;
 			glassy = false;

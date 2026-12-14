@@ -61,6 +61,8 @@ public final class ControlState {
 
 	/** Reads both files from {@code configDir} (a line whose loader names its own config folder calls this). */
 	public static void init(Path configDir) {
+		// Saves from in-game keys and screens are written off the render thread from here on (flushed on quit).
+		com.flintclient.client.control.store.JsonStore.writeInBackground();
 		long began = StartupTrace.begin();
 		Read read = takeAhead(configDir);
 		if (read == null) {

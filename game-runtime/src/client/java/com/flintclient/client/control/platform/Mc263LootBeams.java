@@ -514,7 +514,7 @@ public final class Mc263LootBeams {
 			if (!s.bool(LootBeams.TOOLTIP_CROUCH) || player.isCrouching()) {
 				graphics.setTooltipForNextFrame(mc.font, stack, x, y);
 				// Minecraft draws a deferred tooltip only for screens: drawn here, on the HUD, now.
-				graphics.extractDeferredElements(0, 0, 0);
+				com.flintclient.client.compat.ClientCompat.drawDeferred(graphics);
 				return;
 			}
 			List<Component> lines = new ArrayList<>(2);
@@ -523,7 +523,7 @@ public final class Mc263LootBeams {
 				lines.add(colored(Component.literal(RARITY[Math.clamp(loot.ordinal, 0, 3)]), loot.rgb));
 			}
 			graphics.setTooltipForNextFrame(mc.font, lines, stack.getTooltipImage(), x, y);
-			graphics.extractDeferredElements(0, 0, 0);
+			com.flintclient.client.compat.ClientCompat.drawDeferred(graphics);
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 		}

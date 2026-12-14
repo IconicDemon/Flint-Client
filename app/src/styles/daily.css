@@ -64,8 +64,7 @@
 
 .fd-pips i.is-today {
   background: transparent;
-  box-shadow: inset 0 0 0 2px var(--accent);
-  animation: fd-breathe 1.6s var(--ease) infinite;
+  box-shadow: var(--ring-selected);
 }
 
 .fd-chip-text {
@@ -77,14 +76,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .fd-chip-text > span {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   white-space: nowrap;
 }
 
@@ -138,7 +137,7 @@
 }
 
 .fd-head-text strong {
-  font-size: 18px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -148,7 +147,7 @@
   align-items: center;
   gap: 5px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .fd-head-text span svg {
@@ -182,7 +181,7 @@
 }
 
 .fd-day-name {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -239,7 +238,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 7%, transparent);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -293,7 +292,7 @@
   border-radius: 999px;
   background: var(--accent-fill);
   color: var(--accent-ink);
-  font-size: 9px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -368,7 +367,7 @@
 
 .fd-track > span {
   background: var(--accent-fill);
-  transition: width 480ms var(--ease);
+  transition: width 300ms var(--ease);
 }
 
 .fd-track i {
@@ -401,13 +400,13 @@
 }
 
 .fd-status strong {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .fd-status span {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .fd-status.is-done > svg {
@@ -430,8 +429,6 @@
   height: 9px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
-  animation: fd-breathe 1.6s var(--ease) infinite;
 }
 
 .fd-history {
@@ -445,7 +442,7 @@
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   cursor: pointer;
 }

@@ -173,7 +173,8 @@ public final class JsonStore {
 
 	/**
 	 * Writes the file if something changed and writing is allowed. Returns true when the file on disk now
-	 * matches memory (including when there was nothing to write).
+	 * matches memory (including when there was nothing to write). With {@link #writeInBackground} on (the game), the
+	 * text is taken here and written by the writer thread a moment later; true then means it is on its way.
 	 */
 	public boolean save() {
 		load();
@@ -185,7 +186,12 @@ public final class JsonStore {
 		}
 		root.addProperty(SCHEMA_KEY, schema);
 		try {
-			writeAtomically(file, GSON.toJson(root) + "\n");
+			String text = GSON.toJson(root) + "\n";
+			if (background) {
+				Writer.submit(file, text);
+			} else {
+				writeAtomically(file, text);
+			}
 		} catch (IOException | RuntimeException e) {
 			LOGGER.warn("Couldn't save {}", file, e);
 			return false;
@@ -198,12 +204,147 @@ public final class JsonStore {
 		return true;
 	}
 
+	/**
+	 * Deletes the file, together with any write of it still waiting (which would otherwise bring it back). Memory is left
+	 * as it is.
+	 */
+	public void deleteFile() throws IOException {
+		synchronized (Writer.IO) {
+			Writer.cancel(file);
+			Files.deleteIfExists(file);
+		}
+	}
+
+	/**
+	 * From now on {@link #save} hands the file's text to one background writer instead of writing on the calling thread
+	 * (the render thread, where a write that has to wait out an antivirus scan stalled a frame for up to ~0.7 s). The writer
+	 * waits half a second so a burst of changes is one write (the newest text of each file wins), keeps the
+	 * temporary file and atomic move, and everything still waiting is written at once by {@link #flushAll} (on quit, by a
+	 * shutdown hook, before another game takes over) and before any store reads a file that is still waiting.
+	 */
+	public static void writeInBackground() {
+		Writer.start();
+	}
+
+	/** Writes every file still waiting for the background writer, now, on this thread. A no-op when nothing is. */
+	public static void flushAll() {
+		Writer.flush(null);
+	}
+
+	private static volatile boolean background;
+
+	/** The one background writer ({@link #writeInBackground}). */
+	private static final class Writer {
+		static final long DELAY_MS = 500;
+		/** Held while any file is written, so the writer and a flush never write the same file at once (or out of order). */
+		static final Object IO = new Object();
+		/** Guards {@link #PENDING} and {@link #due}; taken inside {@link #IO}, never the other way round. */
+		private static final Object QUEUE = new Object();
+		private static final java.util.Map<Path, String> PENDING = new java.util.LinkedHashMap<>();
+		private static long due;
+
+		static void start() {
+			synchronized (QUEUE) {
+				if (background) {
+					return;
+				}
+				Thread thread = new Thread(Writer::run, "Flint settings writer");
+				thread.setDaemon(true);
+				thread.setPriority(Thread.MIN_PRIORITY + 1);
+				thread.start();
+				try {
+					Runtime.getRuntime().addShutdownHook(new Thread(JsonStore::flushAll, "Flint settings flush"));
+				} catch (IllegalStateException | SecurityException e) {
+					// Already shutting down: saves stay on the calling thread.
+					return;
+				}
+				background = true;
+			}
+		}
+
+		static void submit(Path file, String text) {
+			synchronized (QUEUE) {
+				if (PENDING.isEmpty()) {
+					due = System.nanoTime() + DELAY_MS * 1_000_000L;
+				}
+				PENDING.put(file, text);
+				QUEUE.notifyAll();
+			}
+		}
+
+		static void cancel(Path file) {
+			synchronized (QUEUE) {
+				PENDING.remove(file);
+			}
+		}
+
+		static boolean waiting(Path file) {
+			synchronized (QUEUE) {
+				return PENDING.containsKey(file);
+			}
+		}
+
+		/** Writes what is waiting ({@code only} that file when not null) on this thread. */
+		static void flush(@Nullable Path only) {
+			synchronized (IO) {
+				java.util.Map<Path, String> batch;
+				synchronized (QUEUE) {
+					if (PENDING.isEmpty()) {
+						return;
+					}
+					if (only != null) {
+						String text = PENDING.remove(only);
+						if (text == null) {
+							return;
+						}
+						batch = java.util.Collections.singletonMap(only, text);
+					} else {
+						batch = new java.util.LinkedHashMap<>(PENDING);
+						PENDING.clear();
+					}
+				}
+				for (java.util.Map.Entry<Path, String> entry : batch.entrySet()) {
+					try {
+						writeAtomically(entry.getKey(), entry.getValue());
+					} catch (IOException | RuntimeException e) {
+						LOGGER.warn("Couldn't save {}", entry.getKey(), e);
+					}
+				}
+			}
+		}
+
+		private static void run() {
+			while (true) {
+				try {
+					synchronized (QUEUE) {
+						while (PENDING.isEmpty()) {
+							QUEUE.wait();
+						}
+						long wait;
+						while (!PENDING.isEmpty() && (wait = due - System.nanoTime()) > 0) {
+							QUEUE.wait(Math.max(1L, wait / 1_000_000L));
+						}
+					}
+					flush(null);
+				} catch (InterruptedException e) {
+					// A daemon: keep going until the game ends (the shutdown hook writes what is left).
+				} catch (RuntimeException | Error e) {
+					LOGGER.warn("Flint's settings writer hit a problem", e);
+				}
+			}
+		}
+	}
+
 	/** Reads the file once. */
 	private void load() {
 		if (loaded) {
 			return;
 		}
 		loaded = true;
+		if (background && Writer.waiting(file)) {
+			// Another store (or this one before) still has this file on its way: read what was saved, not what was there.
+			Writer.flush(file);
+		}
 		root = fresh();
 		if (!Files.exists(file)) {
 			state = State.MISSING;

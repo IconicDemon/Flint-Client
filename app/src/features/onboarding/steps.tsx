@@ -38,8 +38,8 @@ export type Answers = {
 
 export const DEFAULT_ANSWERS: Answers = {
   accountUuid: null,
-  version: "26.3",
-  profileName: defaultProfileName("26.3"),
+  version: "26.4",
+  profileName: defaultProfileName("26.4"),
   nameTouched: false,
   assistPrompt: "",
   assistMode: null,

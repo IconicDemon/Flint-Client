@@ -85,6 +85,12 @@ export type Settings = {
    * (src-tauri/src/perfcore.rs MemoryCleaner); nothing in the game changes.
    */
   memoryCleaner: MemoryCleaner;
+  /**
+   * The player picked the memory cleaner themselves (1.0.7). Without it the launch takes the default: Smooth where the computer
+   * has the memory for it (12 GB, the heap plus 2 GB free), otherwise Official (perfcore::cleaner_for_launch), and the
+   * setting shows Smooth.
+   */
+  memoryCleanerChosen?: boolean;
   /** New Fabric profiles start with Flint's performance mods. */
   performanceMods: boolean;
   /** Flint Performance Core picks Java settings per Minecraft version and runs the in-game runtime's optimization modules; off uses Flint 0.4.0's Java flags and turns those modules off. */
@@ -289,7 +295,10 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   s.friendsInSidebar = s.friendsInSidebar === true;
   if (!isLanguageSetting(s.language)) s.language = "system";
   s.jvmArgs = typeof s.jvmArgs === "string" ? s.jvmArgs : "";
-  if (s.memoryCleaner !== "smooth" && s.memoryCleaner !== "official") s.memoryCleaner = DEFAULT_MEMORY_CLEANER;
+  // The file stores the cleaner even when the player never touched it: only a picked one counts as theirs.
+  s.memoryCleanerChosen = s.memoryCleanerChosen === true;
+  if (!s.memoryCleanerChosen) s.memoryCleaner = "smooth";
+  else if (s.memoryCleaner !== "smooth" && s.memoryCleaner !== "official") s.memoryCleaner = DEFAULT_MEMORY_CLEANER;
   // Retired: the on/off minimize switch (now gameStartBehavior) and the AI gateway address.
   delete (s as Record<string, unknown>).minimizeOnLaunch;
   delete (s as Record<string, unknown>).aiGatewayUrl;

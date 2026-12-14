@@ -47,10 +47,15 @@ pub mod testkit {
     /// options.txt as Minecraft 26.3 wrote it on a test profile (no personal data; `lastServer` is empty).
     pub const FIXTURE_26_3: &[u8] = include_bytes!("testdata/options-26.3.txt");
 
+    /// options.txt as vanilla Minecraft 26.4 wrote it at its first start in a throwaway game folder (no personal data;
+    /// `lastServer` is empty). That run was hidden and muted: its file was seeded with `soundCategory_master:0.0` (and
+    /// `version:5136`, so no data fixer ran) before the start; every other line is Minecraft's own default.
+    pub const FIXTURE_26_4: &[u8] = include_bytes!("testdata/options-26.4.txt");
+
     /// A minimal client jar for `version` under `game_root/versions/`, whose version.json reports
     /// `data_version` and the resource pack format the way Minecraft's own jars do (the real values, read
-    /// from the 1.19.x, 1.21.x and 26.1–26.3 jars: 1.19 and 1.19.2 9, 1.21.1 34, 1.21.10 69.0, 1.21.11 75.0, 26.1.x 84.0,
-    /// 26.2 88.0, 26.3 97.1).
+    /// from the 1.19.x, 1.21.x and 26.1–26.4 jars: 1.19 and 1.19.2 9, 1.21.1 34, 1.21.10 69.0, 1.21.11 75.0, 26.1.x 84.0,
+    /// 26.2 88.0, 26.3 97.1, 26.4 104.0).
     pub fn install_version(game_root: &Path, version: &str, data_version: u32) {
         use std::io::Write;
         let dir = game_root.join("versions").join(version);
@@ -65,6 +70,7 @@ pub mod testkit {
             4786 | 4788 | 4790 => serde_json::json!({ "resource_major": 84, "resource_minor": 0, "data_major": 101, "data_minor": 1 }),
             4903 => serde_json::json!({ "resource_major": 88, "resource_minor": 0, "data_major": 107, "data_minor": 1 }),
             5023 => serde_json::json!({ "resource_major": 97, "resource_minor": 1, "data_major": 121, "data_minor": 0 }),
+            5136 => serde_json::json!({ "resource_major": 104, "resource_minor": 0, "data_major": 129, "data_minor": 0 }),
             _ => serde_json::Value::Null,
         };
         let json = serde_json::json!({ "id": version, "name": version, "world_version": data_version, "pack_version": pack, "java_version": 25, "stable": true });

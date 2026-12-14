@@ -5,13 +5,13 @@ import com.flintclient.client.ui.kit.Kit;
 
 /**
  * Opening and closing: in over 220 ms (a fade and a small rise) on a long ease-out (quintic: most of the way in the first
- * 80 ms, then a soft settle, so it feels instant yet calm), out over 120 ms (a fade and a slight drop) on a cubic ease-out;
+ * 80 ms, then a soft settle, so it feels instant yet calm), out over 60 ms (a fade and a slight drop) on a cubic ease-out, short because the screen holds the mouse until it has gone;
  * both start moving at once. With Flint's Animations off (or reduced motion followed) it is instant. A close can be turned round half-way and carries on from how it looks.
  * Pure arithmetic, no allocation.
  */
 final class MenuMotion {
 	private static final float OPEN_SECONDS = 0.22F;
-	private static final float CLOSE_SECONDS = 0.12F;
+	private static final float CLOSE_SECONDS = 0.06F;
 
 	/** 0 closed … 1 open, linear in time. */
 	private float t;

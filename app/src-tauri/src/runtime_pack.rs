@@ -8,7 +8,8 @@
 //! apart (26.3 and 1.21.x, 1.8.9 and 1.19) carried their own copy. Here each file's bytes are in the stream once: a
 //! line's part lists where its jar copies a file an earlier part (or itself) already holds, and carries only the rest.
 //!
-//! Stream (before brotli), one part per line in pack order:
+//! Stream (before brotli), the media part (LEAD_PARTS: the jars' sounds and images, each once), then one part per line in
+//! pack order, every part laid out the same:
 //! - `u32` LE: the number of steps,
 //! - the steps, each three `u32` LE: `literal`, `from`, `copied`: the jar's next `literal` bytes come from this part's
 //!   own bytes (in order), then `copied` bytes from `from`, an offset into the parts' own bytes so far (every part's own
@@ -18,6 +19,11 @@
 use std::io::Read;
 
 // The packing half (SHARED_MIN, write_part, split) is build.rs's; the app only unpacks.
+
+/// Parts before the first line's: the media part (build.rs: the jars' sounds and images, each once, which the lines'
+/// parts copy). Line `n` in pack order is part `n + LEAD_PARTS`.
+pub const LEAD_PARTS: usize = 1;
+
 /// Files smaller than this are left in place: a step costs 12 bytes, and brotli finds short repeats nearby anyway.
 #[cfg_attr(not(test), allow(dead_code))]
 pub const SHARED_MIN: usize = 64;

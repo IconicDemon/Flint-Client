@@ -264,7 +264,7 @@ function syncOverview() {
 const argentumOn = new Set<string>();
 /** Profiles with Resource pack features on (content/packfeatures.rs pack_features). */
 const packFeaturesOn = new Set<string>();
-const JAVA_PLAN =["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
+const JAVA_PLAN =["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
   const own = version.startsWith("26.") ? { component: "java-runtime-epsilon", major: 25, minimum: 25 } : version === "1.8.9" ? { component: "jre-legacy", major: 8, minimum: 8 } : version.startsWith("1.19") ? { component: "java-runtime-gamma", major: 17, minimum: 17 } : { component: "java-runtime-delta", major: 21, minimum: 21 };
   const withMenu = version.startsWith("26.") || version.startsWith("1.19") ? own : { component: "java-runtime-epsilon", major: 25, minimum: 21, fallback: 21 };
   return { version, withMenu, withoutMenu: own };
@@ -360,7 +360,7 @@ async function skinData(): Promise<string | null> {
 }
 
 const catalog = {
-  versions: ["26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((id, i) => ({
+  versions: ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((id, i) => ({
     id,
     available: true,
     fabric: true,
@@ -370,12 +370,13 @@ const catalog = {
   offline: false,
 };
 
-const SAMPLE_MODS = [
-  ["AANobbMI", "sodium", "Sodium", "Modern rendering engine with big FPS gains."],
-  ["gvQqBUqZ", "lithium", "Lithium", "General-purpose game logic optimization."],
-  ["1bokaNcj", "xaeros-minimap", "Xaero's Minimap", "A minimap that keeps the vanilla look."],
-  ["YL57xq9U", "iris", "Iris Shaders", "Shader pack support built for Sodium."],
-  ["w7ThoJFB", "zoomify", "Zoomify", "A configurable zoom key."],
+/** Sample Modrinth results; the fifth field is the project's real Modrinth icon, so previews show logos like the real Library. */
+const SAMPLE_MODS: [string, string, string, string, string?][] = [
+  ["AANobbMI", "sodium", "Sodium", "Modern rendering engine with big FPS gains.", "https://cdn.modrinth.com/data/AANobbMI/295862f4724dc3f78df3447ad6072b2dcd3ef0c9_96.webp"],
+  ["gvQqBUqZ", "lithium", "Lithium", "General-purpose game logic optimization.", "https://cdn.modrinth.com/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp"],
+  ["1bokaNcj", "xaeros-minimap", "Xaero's Minimap", "A minimap that keeps the vanilla look.", "https://cdn.modrinth.com/data/1bokaNcj/354080f65407e49f486fcf9c4580e82c45ae63b8_96.webp"],
+  ["YL57xq9U", "iris", "Iris Shaders", "Shader pack support built for Sodium.", "https://cdn.modrinth.com/data/YL57xq9U/18d0e7f076d3d6ed5bedd472b853909aac5da202_96.webp"],
+  ["w7ThoJFB", "zoomify", "Zoomify", "A configurable zoom key.", "https://cdn.modrinth.com/data/w7ThoJFB/e2de67a0bfb9e8aa2347982ab3ec5463f26cca31_96.webp"],
 ];
 
 async function install(id: string) {
@@ -1052,7 +1053,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       const q = p.query.toLowerCase();
       const hits = pool
         .filter(([, , title]) => !q || title.toLowerCase().includes(q))
-        .map(([projectId, slug, title, description], i) => ({ projectId, slug, title, description, iconUrl: p.kind === "modpack" ? MOCK_PACK_ICON : null, author: "dev", downloads: 9_000_000 - i * 1_200_000, follows: 30_000 - i * 3000, categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
+        .map(([projectId, slug, title, description, icon], i) => ({ projectId, slug, title, description, iconUrl: p.kind === "modpack" ? MOCK_PACK_ICON : p.kind === "mod" ? (icon ?? null) : null, author: "dev", downloads: 9_000_000 - i * 1_200_000, follows: 30_000 - i * 3000, categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
       return { hits, offset: p.offset, limit: p.limit, total: hits.length, stale: false, staging: true, rateLimit: { limit: 300, remaining: 297, resetIn: 42 } };
     }
     case "curseforge_search":
