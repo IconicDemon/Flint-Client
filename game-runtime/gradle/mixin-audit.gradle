@@ -12,28 +12,42 @@ def asmJars = configurations.detachedConfiguration(dependencies.create("org.ow2.
 def javaExe = new File(System.getProperty("java.home"), "bin/java" + (System.getProperty("os.name").toLowerCase().contains("win") ? ".exe" : "")).absolutePath
 def stamp = layout.buildDirectory.file("mixin-audit/result.txt")
 
-// The Minecraft jar in the jar's names: 26.x is unobfuscated (Mojang's names), 1.21.x/1.19.x run on intermediary, 1.8.9 on
-// Ornithe's calamus intermediary.
-def mcJar = providers.provider {
-	def found = null
-	def pick = { String dir, String prefix ->
+// The Minecraft jars in the jar's names: 26.x is unobfuscated (Mojang's names), 1.21.x/1.19.x run on intermediary, 1.8.9 on
+// Ornithe's calamus intermediary. The 26.x and 1.21.x/1.19.x builds split client and common code (splitEnvironmentSourceSets),
+// so Loom keeps their Minecraft as two jars (common + clientonly), and the audit reads both. A fresh build machine has only
+// those; a merged jar, left in older caches, is the fallback. The newest matching file wins, so the pick doesn't depend on the
+// order the file system lists folders in.
+def mcJars = providers.provider {
+	def newest = { String dir, String prefix ->
 		def base = new File(loomMaven, dir)
+		def found = null
 		if (base.isDirectory()) {
 			base.eachFileRecurse { f ->
-				if (found == null && f.name.endsWith(".jar") && f.name.startsWith(prefix) && !f.name.contains("sources")) {
+				if (f.isFile() && f.name.endsWith(".jar") && f.name.startsWith(prefix) && !f.name.contains("sources")
+						&& (found == null || f.lastModified() > found.lastModified())) {
 					found = f
 				}
 			}
 		}
+		found
 	}
+	def pair = { String kind, String version ->
+		def common = newest("minecraft-common-" + kind, "minecraft-common-" + kind + "-" + version)
+		def client = newest("minecraft-clientonly-" + kind, "minecraft-clientonly-" + kind + "-" + version)
+		if (common != null && client != null) return [common, client]
+		def merged = newest("minecraft-merged-" + kind, "minecraft-merged-" + kind + "-" + version)
+		merged != null ? [merged] : []
+	}
+	def jars
 	if (auditLine.startsWith("26.")) {
-		pick("minecraft-merged-deobf/" + auditLine, "minecraft-merged-deobf-" + auditLine + ".jar")
+		jars = pair("deobf", auditLine + ".jar")
 	} else if (auditLine == "1.8.9") {
-		pick("minecraft-merged-calamus-gen2-intermediary-v2-intermediary", "minecraft-merged-calamus-gen2-intermediary-v2-intermediary-1.8.9-")
+		def merged = newest("minecraft-merged-calamus-gen2-intermediary-v2-intermediary", "minecraft-merged-calamus-gen2-intermediary-v2-intermediary-1.8.9-")
+		jars = merged != null ? [merged] : []
 	} else {
-		pick("minecraft-merged-intermediary", "minecraft-merged-intermediary-" + auditLine + "-")
+		jars = pair("intermediary", auditLine + "-")
 	}
-	found?.absolutePath ?: ""
+	jars.collect { it.absolutePath }
 }
 
 def audit = tasks.register("mixinAudit", Exec) {
@@ -44,7 +58,7 @@ def audit = tasks.register("mixinAudit", Exec) {
 	inputs.file(jarFile)
 	inputs.file(new File(auditRoot, "allowlist.txt"))
 	inputs.file(new File(auditRoot, "MixinAudit.java"))
-	inputs.property("mc", mcJar)
+	inputs.property("mc", mcJars.map { it.join(File.pathSeparator) })
 	outputs.file(stamp)
 	def asmPath = asmJars.elements.map { it.collect { e -> e.asFile.absolutePath }.join(File.pathSeparator) }
 	def script = new File(auditRoot, "MixinAudit.java").absolutePath
@@ -52,13 +66,13 @@ def audit = tasks.register("mixinAudit", Exec) {
 	def line = auditLine
 	def out = stamp
 	doFirst {
-		def mc = mcJar.get()
+		def mc = mcJars.get()
 		if (mc.isEmpty()) {
 			throw new GradleException("mixinAudit: no Minecraft ${line} jar in Loom's cache (${loomMaven})")
 		}
 		out.get().asFile.parentFile.mkdirs()
 		standardOutput = new FileOutputStream(out.get().asFile)
-		commandLine javaExe, "-cp", asmPath.get(), script, "--line", line, "--allow", allow, jarFile.get().asFile.absolutePath, mc
+		commandLine([javaExe, "-cp", asmPath.get(), script, "--line", line, "--allow", allow, jarFile.get().asFile.absolutePath] + mc)
 	}
 	ignoreExitValue = true
 	doLast {

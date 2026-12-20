@@ -472,11 +472,13 @@ mod tests {
         }
         assert!(embedded("1.7.10").is_empty(), "not a runtime line");
         // The jars' entries are stored uncompressed and several lines share most of their files, so together they pack to
-        // well under a fifth (one jar alone, as CI builds, to about a third).
+        // well under a fifth. One jar alone, as CI builds, packs to about 61% (26.4's in 1.0.8: its music and pictures are
+        // compressed already); with its entries left deflated it wouldn't shrink at all, so under three quarters still
+        // shows they are stored.
         let total: usize = PACKED_LINES.iter().map(|(_, size, _)| size).sum();
         let built = PACKED_LINES.iter().filter(|(_, size, _)| *size > 0).count();
         assert!(built < 3 || PACKED.len() * 5 < total, "the jars are packed together");
-        assert!(built == 0 || PACKED.len() * 2 < total, "the jars are stored, so the stream compresses them");
+        assert!(built == 0 || PACKED.len() * 4 < total * 3, "the jars are stored, so the stream compresses them");
     }
 
     #[test]

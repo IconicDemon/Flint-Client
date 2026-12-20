@@ -16,7 +16,9 @@
 use serde_json::Value;
 use std::path::Path;
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const PREFS_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const HIGH_PERFORMANCE: &str = "GpuPreference=2;";
 /// The settings key; absent means the platform default (on for Windows and Linux, off elsewhere).
 pub const SETTING: &str = "fastGpu";
@@ -32,11 +34,13 @@ fn chosen(settings: &Value) -> bool {
 }
 
 /// Flint's record of the preferences it wrote: one value per exe path, under the product's own key (staging keeps its own).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn owned_key() -> String {
     format!(r"Software\{}\GpuPreferences", crate::channel::DATA_FOLDER)
 }
 
 /// The per-user registry, as much of it as this needs (a map in tests).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub trait Registry {
     fn get(&self, key: &str, name: &str) -> Option<String>;
     fn set(&mut self, key: &str, name: &str, value: &str) -> std::io::Result<()>;
@@ -45,6 +49,7 @@ pub trait Registry {
 }
 
 /// The exes next to the launched Java (`javaw.exe` and `java.exe`), as Windows names them: backslashes throughout.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn java_exes(java: &Path) -> Vec<String> {
     let Some(dir) = java.parent() else { return Vec::new() };
     ["javaw.exe", "java.exe"].iter().map(|exe| dir.join(exe).to_string_lossy().replace('/', "\\")).collect()
@@ -54,6 +59,7 @@ pub fn java_exes(java: &Path) -> Vec<String> {
 /// gone (or all of them when the setting is off) is taken back, if it still says what Flint wrote; then, when on, each exe
 /// of this Java without a preference gets "High performance". A value the player set (or changed) is left alone and stops
 /// counting as Flint's. Returns the exes newly set.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn apply(reg: &mut dyn Registry, owned_key: &str, java: &Path, on: bool, exists: impl Fn(&Path) -> bool) -> Vec<String> {
     for name in reg.names(owned_key) {
         if on && exists(Path::new(&name)) {

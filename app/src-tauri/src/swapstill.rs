@@ -70,6 +70,7 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// A PNG as top-down BGRA rows with full alpha (what a 32-bit DIB holds), or None when it can't be decoded.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn png_bgra(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());

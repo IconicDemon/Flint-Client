@@ -33,16 +33,19 @@ pub const TEST_JAR: &[u8] = b"Flint's test stand-in for the Minecraft 1.8.9 clie
 
 /// Whether a jar with this SHA-1 is Mojang's 1.8.9 client (or, in tests, `TEST_JAR`).
 pub fn known_jar(sha1: &str) -> bool {
-    if sha1.eq_ignore_ascii_case(MOJANG_JAR_SHA1) {
-        return true;
-    }
-    #[cfg(test)]
-    {
-        use sha1::{Digest, Sha1};
-        if sha1 == hex::encode(Sha1::digest(TEST_JAR)) {
-            return true;
-        }
-    }
+    sha1.eq_ignore_ascii_case(MOJANG_JAR_SHA1) || is_test_jar(sha1)
+}
+
+/// Whether this SHA-1 is `TEST_JAR`'s.
+#[cfg(test)]
+fn is_test_jar(sha1: &str) -> bool {
+    use sha1::{Digest, Sha1};
+    sha1 == hex::encode(Sha1::digest(TEST_JAR))
+}
+
+/// Release builds have no stand-in jar.
+#[cfg(not(test))]
+fn is_test_jar(_sha1: &str) -> bool {
     false
 }
 

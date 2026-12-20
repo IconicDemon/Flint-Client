@@ -312,6 +312,7 @@ pub fn plan(saved: Option<Saved>, maximize_by_default: bool) -> Place {
 
 /// A saved window kept on `work` (a monitor's work area: left, top, right, bottom): never larger than it, and moved
 /// inside it when any part would be off it.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn clamp(x: i32, y: i32, w: i32, h: i32, work: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     let (left, top, right, bottom) = work;
     let w = w.min(right - left).max(1);
@@ -324,6 +325,7 @@ pub fn read_saved(game_dir: &Path) -> Option<Saved> {
 }
 
 /// Writes the state through a temporary file, so a crash mid-write never leaves half a file.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn write_saved(game_dir: &Path, saved: &Saved) {
     if let Ok(text) = serde_json::to_vec(saved) {
         let path = game_dir.join(STATE_FILE);

@@ -297,6 +297,7 @@ pub async fn go(app: &AppHandle, profile: &str, handover: Value) -> CmdResult<Va
 }
 
 /// The process creation flags of the restarted game: no console, normal priority (the player is waiting for it).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const URGENT_FLAGS: u32 = 0x0800_0000;
 
 /// A copy of the mods folder without the mods waiting to be removed (hard links where the disk allows, else copies), for the
