@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatDuration, quotaLabel, type Quota } from "../../lib/aiQuota";
+import { formatDuration, quotaCount, quotaNow, quotaReset, type Quota } from "../../lib/aiQuota";
 import { api, errorText, type LibraryHit, type PlanItem, type Profile } from "../../lib/api";
 import { QuotaExhausted, suggestMods, takeAiDraft, type AssistItem, type AssistResult, type AssistStage } from "../../lib/assist";
-import { goalLabel, markMissing, selectPlan } from "../../lib/assistPlan";
+import { goalLabel, markMissing, sameJobPairs, selectPlan } from "../../lib/assistPlan";
 import { bytes, list } from "../../lib/format";
 import { formatLocale, useT, type MessageKey, type Translate } from "../../lib/i18n";
 import { liveInstall } from "../../lib/livePacks";
+import { useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
 import { useStoreSelect } from "../../lib/store";
 import { loaderLabel } from "../../lib/versions";
@@ -15,18 +16,16 @@ import { FlintMark } from "../../ui/FlintMark";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/overlays";
 import { ProjectIcon } from "./InstallDialog";
+import { SourceTag } from "./SourceTag";
 
 /**
  * What players can type without knowing a mod's name. English on purpose: a click puts the example
  * in the request, and Flint's smart search (the answer whenever Flint AI isn't) only reads English.
  */
-const EXAMPLES = [
-  "The best FPS mods and some useful PvP mods",
-  "Lower fire, a smaller shield and no pumpkin blur",
-  "A mod that lets me zoom with a key",
-  "My laptop is weak and Minecraft needs to run smoother",
-  "Something that makes inventory management easier",
-];
+const EXAMPLES = ["Best PvP mods", "FPS boost for a low-end PC", "Shaders that keep FPS", "A replay mod", "Lower fire and a smaller shield"];
+
+/** How often a quota is read again when the window comes back to the front (a sleeping computer stops the countdown). */
+const QUOTA_STALE_MS = 60_000;
 
 type Availability = "checking" | "ready" | "offline" | "off";
 
@@ -69,13 +68,28 @@ export default function FlintAI({
 }) {
   const t = useT();
   const { configured, running } = useStoreSelect((s) => ({ configured: s.info.gatewayConfigured, running: s.states[profile.id]?.state === "running" }));
+  // Flint's own mods (Zoom, Minimap…) are in the game when its runtime is: Fabric with the in-game menu on.
+  const builtins = useSettings().settings.inGameMenu !== false && profile.loader === "fabric";
   const toast = useToast();
   const [availability, setAvailability] = useState<Availability>(configured ? "checking" : "off");
   const [quota, setQuota] = useState<Quota | null>(null);
   /** performance.now() when `quota.resetInMs` was measured, so the countdown never depends on the system clock. */
   const quotaAt = useRef(0);
+  /** Date.now() at the same read: when the wall clock moved on much more than the monotonic one, the computer slept. */
+  const quotaWall = useRef(0);
+  /** When the count was last asked for again, so a failing read is retried at most once a minute. */
+  const quotaAsked = useRef(0);
   const [, setTick] = useState(0);
-  const [prompt, setPrompt] = useState(() => takeAiDraft() ?? "");
+  /** Whether the request was handed over by Repair (a failed start): installed mods that clash are named with the answer. */
+  const fromRepair = useRef(false);
+  const [prompt, setPrompt] = useState(() => {
+    const draft = takeAiDraft();
+    fromRepair.current = draft !== null;
+    return draft ?? "";
+  });
+  const [sameJob, setSameJob] = useState<[string, string][]>([]);
+  /** An FPS wish on 1.8.9 where the Argentum renderer can be turned on and is off: the answer points to its switch. */
+  const [argentumHint, setArgentumHint] = useState(false);
   const [stage, setStage] = useState<AssistStage | null>(null);
   const [done, setDone] = useState<AssistStage[]>([]);
   const [result, setResult] = useState<AssistResult | null>(null);
@@ -86,6 +100,13 @@ export default function FlintAI({
   const [active, setActive] = useState(true);
   const [alternatives, setAlternatives] = useState<LibraryHit[] | null>(null);
   const requestRef = useRef<string | null>(null);
+  /** The profile's installed mods (slug and name), read once, so Flint AI adds no second mod for a job one already does. */
+  const installedRef = useRef<Promise<{ slug: string; title: string }[]> | null>(null);
+  const installedMods = () =>
+    (installedRef.current ??= api
+      .content(profile.id)
+      .then((c) => c.mods.filter((m) => m.slug).map((m) => ({ slug: m.slug!, title: m.title })))
+      .catch(() => []));
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLElement>(null);
   const busy = stage !== null;
@@ -102,9 +123,18 @@ export default function FlintAI({
   const applyQuota = useCallback((q: Quota | null | undefined) => {
     if (!q) return;
     quotaAt.current = performance.now();
+    quotaWall.current = Date.now();
     setQuota(q);
     setExhausted(q.remaining <= 0);
   }, []);
+  const refreshQuota = useCallback((force = false) => {
+    if (!force && quotaAsked.current > 0 && performance.now() - quotaAsked.current < QUOTA_STALE_MS) return;
+    quotaAsked.current = performance.now();
+    void api
+      .aiQuota()
+      .then(applyQuota)
+      .catch(() => {});
+  }, [applyQuota]);
 
   // Availability is a health check only (no sign-in). The allowance is read once the panel is open,
   // which is the player's own action; it needs the Minecraft sign-in the gateway verifies.
@@ -130,21 +160,35 @@ export default function FlintAI({
     };
   }, [configured, applyQuota]);
 
-  const msLeft = quota?.resetInMs != null ? Math.max(0, quota.resetInMs - (performance.now() - quotaAt.current)) : null;
-  // A countdown is shown only when the allowance is used up: tick once a minute while visible.
+  // The allowance now: the server's count, its countdown advanced on a monotonic clock, and every search back once the
+  // 12-hour window has ended (the server confirms it on the next read).
+  const now = quota ? quotaNow(quota, performance.now() - quotaAt.current) : null;
+  const msLeft = now?.msLeft ?? null;
+  const outOfSearches = exhausted && !now?.due;
+  // A countdown shows from the first search of a window: tick while it runs and the window is in front.
   useEffect(() => {
-    if (!exhausted || !active) return;
-    const id = window.setInterval(() => setTick((n) => n + 1), 30_000);
+    if (quota?.resetInMs == null || !active) return;
+    const id = window.setInterval(() => {
+      // The computer slept (the monotonic countdown stood still while the wall clock moved on): read the count again.
+      const slept = Date.now() - quotaWall.current - (performance.now() - quotaAt.current) > QUOTA_STALE_MS;
+      // The window ended but the last read didn't confirm it (offline, or an older gateway answering late): ask again,
+      // at most once a minute (refreshQuota's throttle), until it does.
+      const due = quota !== null && quotaNow(quota, performance.now() - quotaAt.current).due;
+      if (slept || due) refreshQuota();
+      setTick((n) => n + 1);
+    }, 30_000);
     return () => window.clearInterval(id);
-  }, [exhausted, active]);
+  }, [quota, active, refreshQuota]);
+  // The window ended: ask the server, which has given every search back.
   useEffect(() => {
-    if (exhausted && msLeft === 0) {
-      void api
-        .aiQuota()
-        .then(applyQuota)
-        .catch(() => {});
-    }
-  }, [exhausted, msLeft, applyQuota]);
+    if (now?.due) refreshQuota(true);
+  }, [now?.due, refreshQuota]);
+  // Back in front after a while (the computer may have slept, which stops the countdown): read it again.
+  useEffect(() => {
+    const since = Math.max(performance.now() - quotaAt.current, Date.now() - quotaWall.current);
+    if (active && availability === "ready" && quota && since > QUOTA_STALE_MS) refreshQuota();
+    // Only on coming back to the front, not on every quota change.
+  }, [active]);
 
   // `t` is listed so the "Needs …" notes markMissing writes follow a language change.
   const items = useMemo<AssistItem[]>(() => markMissing(result?.plan.items ?? []), [result, t]);
@@ -154,7 +198,7 @@ export default function FlintAI({
   // While the game runs, packs go into it at once (lib/livePacks.ts); mods need a restart.
   const live = liveInstall(running, chosen);
   // Out of searches: the panel keeps working with Flint's free smart search until the reset.
-  const useAi = availability === "ready" && !exhausted;
+  const useAi = availability === "ready" && !outOfSearches;
 
   const run = async (opts: { smart?: boolean } = {}) => {
     const text = prompt.trim();
@@ -168,11 +212,14 @@ export default function FlintAI({
     setDone([]);
     setStage(ai ? "connecting" : "matching");
     try {
+      const installed = await installedMods();
       const r = await suggestMods({ profileId: profile.id }, text, {
         aiEnabled: ai,
         requestId,
         loader: profile.loader,
         gameVersion: profile.gameVersion,
+        builtins,
+        installed: installed.map((m) => m.slug),
         onStage: (next) => {
           if (requestRef.current !== requestId) return;
           setStage((cur) => {
@@ -183,8 +230,23 @@ export default function FlintAI({
       });
       if (requestRef.current !== requestId) return;
       applyQuota(r.quota);
-      setResult(r);
-      setPicked(Object.fromEntries(r.plan.items.filter((i) => i.source !== "dependency").map((i) => [i.projectId, i.source !== "optional"])));
+      // Installed mods that do the same job, for a failed start Repair handed over (local: read from the installed list).
+      const titleOf = (slug: string) => installed.find((m) => m.slug === slug)?.title ?? slug;
+      setSameJob(fromRepair.current ? sameJobPairs(installed.map((m) => m.slug)).map(([a, b]) => [titleOf(a), titleOf(b)]) : []);
+      // On 1.8.9 the real FPS gain is Flint's Argentum renderer (Windows, a switch on the profile's page), not a mod pick.
+      setArgentumHint(false);
+      if (profile.gameVersion === "1.8.9" && r.categories.some((c) => c === "performance" || c === "lowEnd")) {
+        void api
+          .enhancedRendering(profile.id)
+          .then((e) => {
+            if (requestRef.current === requestId) setArgentumHint(e.available && !e.on);
+          })
+          .catch(() => {});
+      }
+      // Installed mods that already do a job asked for are named as the player sees them.
+      setResult({ ...r, alreadyHave: r.alreadyHave.map((slug) => installed.find((m) => m.slug === slug)?.title ?? slug) });
+      // Optional extras and mods that repeat one of Flint's own are offered, not ticked.
+      setPicked(Object.fromEntries((r.plan.items as AssistItem[]).filter((i) => i.source !== "dependency").map((i) => [i.projectId, i.source !== "optional" && !i.builtIn])));
       if (r.groups.length) sound.play("success");
       if (!r.groups.length) void findAlternatives(text, r.searchKind);
     } catch (e) {
@@ -270,9 +332,15 @@ export default function FlintAI({
     }
   };
 
-  const target = `${profile.name} · Minecraft ${profile.gameVersion} · ${loaderLabel(profile.loader)}`;
+  // "Survival · Minecraft 26.2 · Fabric"; a profile named after its version isn't named twice.
+  const version = `Minecraft ${profile.gameVersion}`;
+  const named = profile.name.trim() && profile.name.trim() !== version && profile.name.trim() !== profile.gameVersion;
+  const target = [named ? profile.name : null, version, loaderLabel(profile.loader)].filter(Boolean).join(" · ");
   const groups = result?.groups.filter((g) => g.items.some((i) => i.status !== "not-needed")) ?? [];
   const unmatched = result?.plan.unmatched?.length ?? 0;
+  // Every request refused for one reason ("Shader packs need Iris, which isn't made for Minecraft 1.8.9."): that reason, not a count.
+  const refusals = [...new Set((result?.plan.unmatched ?? []).map((u) => u.message).filter(Boolean))];
+  const refusal = refusals.length === 1 && !/^No (matching|project)/.test(refusals[0]) ? refusals[0] : null;
   let index = 0;
 
   return (
@@ -283,32 +351,32 @@ export default function FlintAI({
           <h2>Flint AI</h2>
           <p className="faint">{t("ai.panel.intro", { profile: profile.name })}</p>
         </div>
-        {quota && useAi && <span className={`fa-quota ${quota.remaining === 0 ? "is-empty" : ""}`}>{quotaLabel(quota, msLeft)}</span>}
+        {now && availability === "ready" && <QuotaMeter quota={now} msLeft={msLeft} />}
         <IconButton icon="x" label={t("ai.panel.close")} onClick={onClose} />
       </header>
 
-      {exhausted && quota ? (
+      {outOfSearches && now ? (
         <div className="fa-exhausted" role="status">
-          <FlintMark size={40} />
-          <h3>{t("ai.exhausted.title", { count: quota.limit })}</h3>
-          <p className="muted">
-            {msLeft
-              ? t.rich("ai.exhausted.resetsAt", {
-                  duration: <strong>{formatDuration(msLeft)}</strong>,
-                  time: new Date(Date.now() + msLeft).toLocaleTimeString(formatLocale(), {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  }),
-                })
-              : t("ai.exhausted.resetsSoon")}{" "}
-            {t("ai.exhausted.libraryFree")}
+          <Icon name="clock" size={16} />
+          <p>
+            <strong>{t("ai.exhausted.title", { count: now.limit })}</strong>{" "}
+            <span className="muted">
+              {msLeft
+                ? t.rich("ai.exhausted.resetsAt", {
+                    duration: <strong>{formatDuration(msLeft)}</strong>,
+                    time: new Date(Date.now() + msLeft).toLocaleTimeString(formatLocale(), {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    }),
+                  })
+                : t("ai.exhausted.resetsSoon")}{" "}
+              {t("ai.exhausted.libraryFree")}
+            </span>
           </p>
           {onBrowse && (
-            <div className="fa-row">
-              <Button variant="secondary" icon="search" onClick={() => onBrowse(prompt.trim())}>
-                {t("ai.exhausted.browse")}
-              </Button>
-            </div>
+            <Button size="sm" variant="ghost" icon="search" onClick={() => onBrowse(prompt.trim())}>
+              {t("ai.exhausted.browse")}
+            </Button>
           )}
         </div>
       ) : null}
@@ -320,7 +388,7 @@ export default function FlintAI({
             maxLength={600}
             value={prompt}
             disabled={busy}
-            placeholder={t(exhausted ? "ai.ask.placeholderSmart" : "ai.ask.placeholder")}
+            placeholder={t(outOfSearches ? "ai.ask.placeholderSmart" : "ai.ask.placeholder")}
             aria-label={t("ai.ask.label")}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
@@ -335,7 +403,7 @@ export default function FlintAI({
               {t("ai.ask.stop")}
             </Button>
           ) : (
-            <Button variant="primary" icon="sparkle" disabled={prompt.trim().length < 2} onClick={() => void run()}>
+            <Button variant="primary" icon="search" disabled={prompt.trim().length < 2} onClick={() => void run()}>
               {t(useAi ? "ai.ask.submit" : "common.search")}
             </Button>
           )}
@@ -351,7 +419,7 @@ export default function FlintAI({
         )}
         <p className="fa-meta faint">
           <span>{t("ai.ask.forTarget", { target })}</span>
-          {exhausted && <span>{t("ai.ask.smartOnly")}</span>}
+          {outOfSearches && <span>{t("ai.ask.smartOnly")}</span>}
           {availability === "offline" && <span className="fa-warn">{t("ai.ask.offline")}</span>}
           {availability === "off" && <span>{t("ai.ask.off")}</span>}
         </p>
@@ -390,12 +458,26 @@ export default function FlintAI({
                 result.lookup ? "" : result.goals.length ? t("ai.results.understood", { goals: result.goals.join(", ") }) : "",
                 result.note ?? "",
                 result.needsFabric.length ? t("ai.results.needsFabric", { goals: result.needsFabric.join(", "), profile: profile.name }) : "",
-                unmatched ? t("ai.results.unmatched", { count: unmatched, version: profile.gameVersion }) : "",
+                result.alreadyHave.length ? t("ai.results.alreadyHave", { mods: list(result.alreadyHave) }) : "",
+                result.otherVersion ? t("ai.results.otherVersion", { asked: result.otherVersion, version: profile.gameVersion }) : "",
+                argentumHint ? t("ai.results.enhanced", { name: t("workspace.argentum.chip") }) : "",
+                ...sameJob.map(([a, b]) => t("ai.results.sameJob", { a, b })),
+                unmatched ? (refusal ?? t("ai.results.unmatched", { count: unmatched, version: profile.gameVersion })) : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
             </span>
           </p>
+
+          {builtins && result.builtIns.length > 0 && (
+            <div className="fa-builtin" role="note">
+              <FlintMark size={22} />
+              <p>
+                <strong>{t("ai.builtin.title")}</strong>
+                <span>{t("ai.builtin.body", { features: list(result.builtIns) })}</span>
+              </p>
+            </div>
+          )}
 
           {result.lookup && (
             <p className={`fa-lookup ${result.lookup.identified ? "" : "is-unsure"}`} role="status">
@@ -405,7 +487,7 @@ export default function FlintAI({
             </p>
           )}
 
-          {groups.length === 0 ? (
+          {groups.length === 0 && (result.builtIns.length > 0 || result.alreadyHave.length > 0) ? null : groups.length === 0 ? (
             <div className="fa-empty">
               <h3>{t("ai.empty.title")}</h3>
               <p className="muted">{t("ai.empty.body", { version: profile.gameVersion, loader: loaderLabel(profile.loader) })}</p>
@@ -561,12 +643,14 @@ function ResultCard({
           )}
           {item.author && <span className="faint">{t("library.card.by", { author: item.author })}</span>}
           <span className="fa-kind">{kindLabel(t, item)}</span>
+          <SourceTag projectId={item.projectId} />
         </span>
         {compact && item.requiredBy && (
           <span className="fa-needed faint">{t("ai.card.neededBy", { titles: item.requiredByAll?.length ? item.requiredByAll.join(", ") : item.requiredBy })}</span>
         )}
         {!compact && item.description && <span className="fa-desc">{item.description}</span>}
         {!compact && item.match && <span className="fa-match">{item.match}</span>}
+        {item.builtIn && <span className="fa-same">{t("ai.card.builtIn", { feature: item.builtIn })}</span>}
         <span className={`fa-compat ${blocked ? "is-bad" : ""}`}>
           {blocked ? (
             <>
@@ -592,5 +676,24 @@ function ResultCard({
         <Checkbox checked={checked} disabled={locked} onChange={onToggle ?? (() => {})} label={t("library.plan.include", { title: item.title })} />
       ) : null}
     </li>
+  );
+}
+
+/** Searches left in this 12-hour window, as three marks, with the countdown once a search is used. */
+function QuotaMeter({ quota, msLeft }: { quota: Quota; msLeft: number | null }) {
+  const t = useT();
+  const reset = quotaReset(msLeft);
+  return (
+    <div className={`fa-quota ${quota.remaining === 0 ? "is-empty" : ""}`} title={t("ai.quota.hint", { limit: quota.limit })} role="status">
+      <span className="fa-quota-marks" aria-hidden>
+        {Array.from({ length: Math.min(quota.limit, 10) }, (_, i) => (
+          <i key={i} className={i < quota.remaining ? "is-on" : ""} />
+        ))}
+      </span>
+      <span className="fa-quota-text">
+        <strong>{quotaCount(quota)}</strong>
+        {reset && <span>{reset}</span>}
+      </span>
+    </div>
   );
 }

@@ -845,6 +845,18 @@ public final class HudEditor {
 	/** How leaving happens: at once, or (the HUD page) after its closing fade; it is handed the step that leaves. */
 	private java.util.function.Consumer<Runnable> exit = Runnable::run;
 
+	/** The lowest point (UI units) of what a page draws over the editor: its first-open hint goes below it, or isn't shown. */
+	private float hintFloor;
+
+	/** See {@link #hintFloor}: the HUD page's tiles and their names end at {@code y} (0: nothing to keep clear of). */
+	public void keepHintBelow(float y) {
+		hintFloor = y;
+	}
+
+	float hintFloor() {
+		return hintFloor;
+	}
+
 	public void exitWith(java.util.function.Consumer<Runnable> how) {
 		exit = how;
 	}

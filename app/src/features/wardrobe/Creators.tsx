@@ -11,9 +11,12 @@ import { ItemArt } from "./ItemArt";
 
 const accentStyle = (accent: string | null | undefined): CSSProperties | undefined => (accent && /^#[0-9a-f]{6}$/i.test(accent) ? ({ "--creator": accent } as CSSProperties) : undefined);
 
+/** A creator's avatar; their initial when they have none or it can't load (a changed or deleted picture), never a broken one. */
 function Avatar({ creator, size }: { creator: StoreCreator; size: number }) {
-  return creator.avatarUrl ? (
-    <img className="fc-cr-avatar" src={creator.avatarUrl} alt="" width={size} height={size} loading="lazy" draggable={false} />
+  const [broken, setBroken] = useState<string | null>(null);
+  const url = creator.avatarUrl;
+  return url && broken !== url ? (
+    <img className="fc-cr-avatar" src={url} alt="" width={size} height={size} loading="lazy" draggable={false} onError={() => setBroken(url)} />
   ) : (
     <span className="fc-cr-avatar is-empty" style={{ width: size, height: size }}>
       {creator.displayName.slice(0, 1).toUpperCase()}

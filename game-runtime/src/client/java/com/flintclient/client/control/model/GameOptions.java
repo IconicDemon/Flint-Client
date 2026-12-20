@@ -43,18 +43,28 @@ public final class GameOptions {
 		"Lets Discord or OBS get the GPU before Minecraft while it runs in a window or borderless fullscreen, for a steadier stream — at the cost of some of "
 			+ "Minecraft's own frame rate while they capture. Off keeps your game at full speed. For smooth streams, use VSync or "
 			+ "Unlimited FPS instead of a 60-120 cap", false);
+	/** macOS: whether Native full screen (Borderless fullscreen's switch there) is on by default; false: classic exclusive. */
+	public static final boolean MAC_NATIVE_FULL_SCREEN_DEFAULT = true;
 	/**
 	 * Borderless fullscreen: Fullscreen (F11, Video Settings) is a borderless window over the whole monitor instead of exclusive
 	 * fullscreen. Measured on 26.3: Windows' window capture (Discord's "share an application") got 1 frame in 12 s of exclusive
 	 * fullscreen and every frame of borderless. On 26.x this is Minecraft's own Exclusive Fullscreen switch, kept in step both
 	 * ways (control/platform/FullscreenSync); on 1.21.x and 1.8.9 Flint makes the window (FullscreenModeMixin, BorderlessWindow189).
 	 * Only at the screen's own resolution: a Fullscreen Resolution the player picks in Video Settings is real exclusive fullscreen
-	 * at that mode on every line (control/platform/FullscreenMode), so the display switches to it.
+	 * at that mode on every line (control/platform/FullscreenMode), so the display switches to it. On macOS the same switch is
+	 * named Native full screen: on, the window's full-screen Space (MacFullscreen; SDL's own on 26.3+); off, Minecraft's classic
+	 * exclusive fullscreen, which switched the owner's M2 from its 1470 × 956 Retina desktop to 1920 × 1200.
 	 */
-	public static final BoolSetting BORDERLESS_FULLSCREEN = new BoolSetting("borderlessFullscreen", "Borderless fullscreen",
-		"Fullscreen (F11) as a borderless window at your screen's own resolution: smooth Discord or OBS screen sharing and instant "
-			+ "Alt+Tab. Exclusive fullscreen only when you pick another Fullscreen Resolution in Video Settings (keep it at Current). "
-			+ "Off: exclusive fullscreen", true);
+	public static final BoolSetting BORDERLESS_FULLSCREEN = macOs()
+		? new BoolSetting("borderlessFullscreen", "Native full screen",
+			"Fullscreen (F11) as macOS full screen, as the window's green button gives: your screen's own resolution, Retina sharp, "
+				+ "Command-Tab and Mission Control as for any app. Off: Minecraft's classic exclusive fullscreen, which switches the display "
+				+ "to another resolution. A Fullscreen Resolution you pick in Video Settings is always exclusive (keep it at Current)",
+			MAC_NATIVE_FULL_SCREEN_DEFAULT)
+		: new BoolSetting("borderlessFullscreen", "Borderless fullscreen",
+			"Fullscreen (F11) as a borderless window at your screen's own resolution: smooth Discord or OBS screen sharing and instant "
+				+ "Alt+Tab. Exclusive fullscreen only when you pick another Fullscreen Resolution in Video Settings (keep it at Current). "
+				+ "Off: exclusive fullscreen", true);
 
 	/**
 	 * Quick loading screen: Mojang's loading screen (start-up, pack and language changes) fades out in 0.15 s once loading is
@@ -112,6 +122,13 @@ public final class GameOptions {
 	 */
 	public static final BoolSetting STORE_CAPES = new BoolSetting("storeCapes", "Flint Store capes",
 		"Capes equipped in the Flint Store, on you and other Flint players. Off: Minecraft's capes only, and the Store isn't asked", true);
+
+	/**
+	 * Other players' Flint Store cosmetics (capes, their elytra designs and 3D cosmetics): off, only yours are drawn and the Store
+	 * isn't asked about anyone else, for more FPS where many players wear them (a weak PC, a crowded lobby).
+	 */
+	public static final BoolSetting OTHERS_COSMETICS = new BoolSetting("othersCosmetics", "Other players' cosmetics",
+		"Capes and 3D cosmetics other Flint players equipped. Off: only yours are drawn, for more FPS in crowded places", true);
 
 	/**
 	 * A Flint Store cape on the elytra (control/platform/Mc263CapeElytra): a player who wears one and an elytra has wings made of
@@ -175,7 +192,8 @@ public final class GameOptions {
 	public static final List<SettingDescriptor<?>> ALL = List.of(NO_HOTBAR_LOOPING, MINIMAL_BOBBING, CLOCK_24H, LEAVE_KEY, LEAVE_CONFIRM, MOD_KEYS,
 		INACTIVE_FPS, LIMIT_UNFOCUSED, LIMIT_IDLE, IDLE_MINUTES, IDLE_SECONDS, SMOOTH_SHARING, BORDERLESS_FULLSCREEN, HUD_SCALE_STEP, MENU_SCALE, MENU_SIZE, MENU_TRANSPARENCY, MENU_BLUR, MENU_SOUND,
 		FLINT_BADGE, SHARE_PRESENCE, STORE_CAPES, VANILLA_MAIN_MENU, VANILLA_PAUSE, WATERMARK, FRIEND_NOTICES, FRIEND_MESSAGE_NOTICES, CAPE_ELYTRA, MENU_SIZE_LOGO, MENU_SIZE_BUTTONS, MENU_SIZE_VERSION,
-		MENU_SIZE_REWARDS, MENU_SIZE_NEWS, MENU_SIZE_SWITCH, MENU_SIZE_TOP_RIGHT, MENU_SIZE_DISCORD, MENU_SIZE_SHOWCASE, QUICK_LOADING_SCREEN, MENU_GLASS);
+		MENU_SIZE_REWARDS, MENU_SIZE_NEWS, MENU_SIZE_SWITCH, MENU_SIZE_TOP_RIGHT, MENU_SIZE_DISCORD, MENU_SIZE_SHOWCASE, QUICK_LOADING_SCREEN, MENU_GLASS,
+		OTHERS_COSMETICS);
 
 	/** A main-menu part's size: 50 % to 200 % in steps of 10, 100 % (its design size) by default. */
 	private static IntSetting menuSize(String id, String label) {
@@ -183,6 +201,11 @@ public final class GameOptions {
 	}
 
 	private GameOptions() {
+	}
+
+	private static boolean macOs() {
+		String os = System.getProperty("os.name", "");
+		return os.startsWith("Mac") || os.startsWith("Darwin");
 	}
 
 	/** Why {@code setting} does nothing with the options as they are ({@code bool} reads one), or null. */

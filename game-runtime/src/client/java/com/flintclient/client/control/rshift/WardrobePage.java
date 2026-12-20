@@ -4799,12 +4799,33 @@ final class WardrobePage extends Node {
 			MenuStyle.fitted(c, kind, x + in, ty + pitch / 2, Palette.withAlpha(MenuStyle.NEUTRAL, 0.9F), tw);
 			ty += pitch + d(6);
 			List<TextLine> lines = note.lines(c, tw);
-			int fit = (int) Math.max(0, Math.min(Math.min(2, lines.size()), (bottom - ty) / pitch));
+			int fit = (int) Math.max(0, Math.min(Math.min(4, lines.size()), (bottom - ty) / pitch));
 			for (int i = 0; i < fit; i++) {
 				TextLine line = lines.get(i);
-				c.text(line, c.px(x + in), c.baselineFor(line, c.px(ty + pitch * i + pitch / 2)), MenuStyle.SENTENCE_TEXT);
+				int baseline = c.baselineFor(line, c.px(ty + pitch * i + pitch / 2));
+				if (i == fit - 1 && fit < lines.size()) {
+					// On a small window the words run out of room: the last line that fits carries the rest, cut with an
+					// ellipsis, never mid-sentence with no sign that more was there.
+					if (tailFrom != line || tailCount != lines.size()) {
+						StringBuilder rest = new StringBuilder(line.text());
+						for (int j = i + 1; j < lines.size(); j++) {
+							rest.append(' ').append(lines.get(j).text());
+						}
+						tail = new TextLine(line.face(), rest.toString());
+						tailFrom = line;
+						tailCount = lines.size();
+					}
+					c.text(Objects.requireNonNull(tail), c.px(x + in), baseline, MenuStyle.SENTENCE_TEXT, Math.max(1, c.px(tw)));
+				} else {
+					c.text(line, c.px(x + in), baseline, MenuStyle.SENTENCE_TEXT);
+				}
 			}
 		}
+
+		/** The note's last shown line when the rest doesn't fit, rebuilt only when the wrapping changes. */
+		private @Nullable TextLine tail;
+		private @Nullable TextLine tailFrom;
+		private int tailCount;
 
 		/** The angle a kind's item shows best from: its back three-quarter for what's worn on the back, else its front three-quarter. */
 		private static float startYaw(@Nullable String kind) {

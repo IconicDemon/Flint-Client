@@ -127,6 +127,18 @@ public final class Mc263StoreCapes {
 		}
 
 		@Override
+		public int @org.jspecify.annotations.Nullable [] prepareStill(int[] argb, int width, int height) {
+			// On the loader thread: the poster's layout change and mipmap levels (a 1024 x 512 poster: 0.5 M pixels converted and
+			// halved), so a player coming into view costs the render thread a copy and an upload.
+			return Texture.prepareMipmapped(argb, width, height);
+		}
+
+		@Override
+		public Texture uploadPrepared(String name, int width, int height, int[] prepared, boolean smooth) {
+			return Texture.uploadMipmappedPrepared(name, width, height, prepared, smooth);
+		}
+
+		@Override
 		public int[] prepare(int[] frame, int width, int height) {
 			// The mipmap levels made once on the loader thread: a frame change (an opponent's animated cape in a fight, ~9 a
 			// second) no longer halves ~128k pixels on the render thread (measured: 1.2-2.7 ms each, up to 90 ms).
@@ -231,7 +243,9 @@ public final class Mc263StoreCapes {
 				// Yours first, even before a world (the title screen fetches it ahead).
 				WANTED.add(self);
 			}
-			if (player != null && level != null) {
+			// "Other players' cosmetics" off: you alone, and nobody else is looked up.
+			boolean others = ControlState.settings().gameBool(GameOptions.OTHERS_COSMETICS);
+			if (player != null && level != null && others) {
 				NEAR.clear();
 				for (AbstractClientPlayer other : level.players()) {
 					if (other != player) {
@@ -254,7 +268,7 @@ public final class Mc263StoreCapes {
 			ids.tick(now);
 			service = handoff(service, self);
 			service.alias(ALIASES);
-			service.update(now, ControlState.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
+			service.update(now, ControlState.settings().gameBool(GameOptions.STORE_CAPES), others, WANTED, self);
 			// A player who left (or took the cape off) goes from both maps: BY_SKIN would otherwise keep every skin ever seen.
 			SKINS.entrySet().removeIf(e -> {
 				if (capes != null && capes.wears(e.getKey())) {

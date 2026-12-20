@@ -37,12 +37,32 @@ public final class CombatTracker {
 	private int kills;
 	private long hurtAt = Long.MIN_VALUE;
 	private float hurtYaw;
+	private @org.jspecify.annotations.Nullable Listener listener;
+
+	/** Hears the same events as they come (Fight Review's log): your swing, your confirmed hit, your hurt, your kill. */
+	public interface Listener {
+		void swing(int target, long now);
+
+		void landed(int target, boolean player, long now);
+
+		void hurt(long now);
+
+		void killed(int target, long now);
+	}
+
+	/** {@code l} hears every event from now on (one listener; null: none). */
+	public void listen(@org.jspecify.annotations.Nullable Listener l) {
+		listener = l;
+	}
 
 	/** You attacked entity {@code target} at {@code distance} blocks. */
 	public void swing(int target, double distance, long now) {
 		swingTarget = target;
 		swingDistance = distance;
 		swingAt = now;
+		if (listener != null) {
+			listener.swing(target, now);
+		}
 	}
 
 	/**
@@ -66,6 +86,9 @@ public final class CombatTracker {
 		lastHitTarget = target;
 		lastHitPlayer = player;
 		hitMarkerAt = now;
+		if (listener != null) {
+			listener.landed(target, player, now);
+		}
 	}
 
 	/** You were hurt; {@code yaw} is the direction relative to where you face (the server's hurt direction), or NaN. */
@@ -73,6 +96,9 @@ public final class CombatTracker {
 		combo = 0;
 		hurtAt = now;
 		hurtYaw = yaw;
+		if (listener != null) {
+			listener.hurt(now);
+		}
 	}
 
 	/** The server announced entity {@code target}'s death. Returns whether it counts as your kill. */
@@ -82,6 +108,9 @@ public final class CombatTracker {
 			killWasPlayer = lastHitPlayer;
 			kills++;
 			lastHitTarget = Integer.MIN_VALUE;
+			if (listener != null) {
+				listener.killed(target, now);
+			}
 			return true;
 		}
 		return false;

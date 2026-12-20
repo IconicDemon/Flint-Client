@@ -140,17 +140,19 @@ public final class MusicMods {
 
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Music Player", "Your music on the HUD, with its controls")
 			.keywords("music", "spotify", "apple music", "media", "song", "now playing").icon(IconId.GAUGE).category(Category.UTILITY)
-			.section("Theme", THEME, ISLAND, OPEN_FOR, EQUALIZER)
-			.section("Show", SHOW, MUSIC_ONLY)
-			.section("On the card", ALBUM_ART, ARTIST, APP, BUTTONS, TIMES, PROGRESS, SCROLL)
-			.section("Size", WIDTH, ART_SIZE, BAR_THICKNESS, CORNER_RADIUS)
-			.section("Colors", ACCENT, PROGRESS_COLOR, TEXT, TITLE_COLOR, ARTIST_COLOR, TIME_COLOR)
-			.section("Animation", MOTION, DIM_PAUSED)
-			.section("Keys", PLAY_PAUSE_KEY, NEXT_KEY, PREVIOUS_KEY, FORWARD_KEY, BACK_KEY, SEEK_STEP)
+			// 1.0.8: what most players change is open (the player, what the card shows, its look, the three keys); the island
+			// themes' options and the fine detail fold (the Right Shift page, rshift/catalog.json, groups them the same way).
+			.section("Player", THEME, SHOW, MUSIC_ONLY)
+			.section("On the card", ALBUM_ART, ARTIST, PROGRESS, TIMES, BUTTONS)
+			.section("Look", WIDTH, ACCENT, PROGRESS_COLOR, DIM_PAUSED)
+			.section("Keys", PLAY_PAUSE_KEY, NEXT_KEY, PREVIOUS_KEY)
+			.advanced("Island themes", ISLAND, OPEN_FOR, EQUALIZER)
+			.advanced("Advanced", APP, SCROLL, ART_SIZE, BAR_THICKNESS, CORNER_RADIUS, MOTION, TEXT, TITLE_COLOR, ARTIST_COLOR, TIME_COLOR,
+				FORWARD_KEY, BACK_KEY, SEEK_STEP)
 			.hud(HudPlacement.of(Anchor.TOP_LEFT, 4, 104))
-			.note("Shows what Windows' own media controls show: Spotify, Apple Music, a browser or any other app that plays. Flint doesn't "
-				+ "connect to a music service; it reads your computer's media controls and presses their buttons. Needs Windows and Minecraft "
-				+ "started from the Flint app. With chat open, click the buttons, or the bar to move in the song.")
+			.note("Shows what your computer's media controls are playing: Spotify, Apple Music, a browser or any other app. Flint doesn't "
+				+ "connect to a music service. Needs Windows and Minecraft started from the Flint app. With chat open, click the buttons, "
+				+ "or the bar to move in the song.")
 			.build();
 
 		private MusicPlayer() {
@@ -253,13 +255,21 @@ public final class MusicMods {
 	 */
 	public static final class WinterMusic {
 		public static final String ID = "winter_music";
-		/** The tracks' names, in order (the Track slider shows them). */
-		public static final String[] TRACK_NAMES = {"Silent Night", "What Child Is This", "Gymnopédie No. 1", "O Christmas Tree",
-			"The First Nowell"};
-		/** The music's credits (the piano samples are CC BY 3.0), shown under the settings (the Track row's tooltip). */
-		public static final String CREDIT_PIANO = "Piano: Salamander Grand Piano by Alexander Holm (CC BY 3.0)";
-		public static final String CREDIT_GYMNOPEDIE = "Gymnopédie No. 1: Robin Alciatore / Musopen (public domain)";
-		public static final String CREDITS = "Music credits:\n" + CREDIT_PIANO + "\n" + CREDIT_GYMNOPEDIE;
+		/**
+		 * The tracks' names, in order (the Track slider shows them). 1.0.8: five real recordings, all public domain (Musopen);
+		 * the four piano renders made from MIDI before are gone (sounds/winter/credits.md has the sources and licences).
+		 */
+		public static final String[] TRACK_NAMES = {"Haydn: Adagio", "Chopin: Nocturne", "Satie: Gymnopédie No. 1", "Borodin: Notturno",
+			"Brahms: Allegretto"};
+		/** Who plays each track, in the tracks' order: Musopen asks for the performers to be named beside their recordings. */
+		public static final String[] CREDIT_LINES = {
+			"Haydn, \"Lark\" Quartet, II: Musopen String Quartet (public domain)",
+			"Chopin, Nocturne Op. 9 No. 2: Frank Lévy / Musopen (public domain)",
+			"Satie, Gymnopédie No. 1: Robin Alciatore / Musopen (public domain)",
+			"Borodin, Notturno: Musopen String Quartet (public domain)",
+			"Brahms, Symphony No. 3, III: Musopen Symphony (public domain)"};
+		/** The music's credits, shown under the settings (the Volume and Track rows' tooltips). */
+		public static final String CREDITS = "Music credits:\n" + String.join("\n", CREDIT_LINES);
 		public static final IntSetting VOLUME = new IntSetting("volume", "Volume", "Times Minecraft's Master and Music volume\n\n" + CREDITS, 33, 0,
 			100, 1, "%");
 		public static final IntSetting TRACK = named(new IntSetting("track", "Track", "Your favourite, or all five in turn\n\n" + CREDITS, 0, 0,
@@ -269,7 +279,8 @@ public final class MusicMods {
 			.keywords("winter", "music", "christmas", "title screen", "menu music", "snow", "season").icon(IconId.GAUGE)
 			.category(Category.UTILITY).needs(ModuleDescriptor.Requirement.SEASON).onByDefault().section("General", VOLUME, TRACK)
 			.note("Plays during Flint's winter event on the title screen and menus, in place of Minecraft's menu music, and fades out "
-				+ "when you join a world. Minecraft's Music volume at 0 keeps it silent. " + CREDIT_PIANO + ". " + CREDIT_GYMNOPEDIE + ".").build();
+				+ "when you join a world. Minecraft's Music volume at 0 keeps it silent. Five recordings by Musopen's musicians, all in the "
+				+ "public domain.").build();
 
 		private static IntSetting named(IntSetting setting) {
 			setting.named(0, "All (shuffle)");

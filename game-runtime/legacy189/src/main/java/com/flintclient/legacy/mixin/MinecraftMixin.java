@@ -34,11 +34,16 @@ public abstract class MinecraftMixin {
 	 */
 	@org.spongepowered.asm.mixin.injection.ModifyVariable(method = "openScreen", at = @At("HEAD"), argsOnly = true)
 	private net.minecraft.client.gui.screen.Screen flint$chosenTitle(net.minecraft.client.gui.screen.Screen screen) {
+		net.minecraft.client.gui.screen.Screen shown;
 		try {
-			return com.flintclient.legacy.ui.TitleChoice.screenFor(screen, world == null);
+			shown = com.flintclient.legacy.ui.TitleChoice.screenFor(screen, world == null);
 		} catch (RuntimeException | LinkageError e) {
-			return screen;
+			shown = screen;
 		}
+		// What the hitch recorder's lines say was on screen.
+		com.flintclient.client.perf.HitchRecorder.context(shown == null ? (world != null ? "in a world" : "no screen")
+			: shown.getClass().getSimpleName() + (world != null ? " over a world" : ""));
+		return shown;
 	}
 
 	/**

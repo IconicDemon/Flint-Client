@@ -29,7 +29,7 @@ export const THEME_NAMES: Record<ThemeId, MessageKey> = {
 export const FONT_TEXT: Record<FontId, { name: MessageKey; note: MessageKey }> = {
   default: { name: "appearance.fonts.default.name", note: "appearance.fonts.default.note" },
   minecraft: { name: "appearance.fonts.minecraft.name", note: "appearance.fonts.minecraft.note" },
-  gothic: { name: "appearance.fonts.gothic.name", note: "appearance.fonts.gothic.note" },
+  sora: { name: "appearance.fonts.sora.name", note: "appearance.fonts.sora.note" },
 };
 
 export const EFFECT_TEXT: Record<EffectsLevel, { name: MessageKey; note: MessageKey }> = {

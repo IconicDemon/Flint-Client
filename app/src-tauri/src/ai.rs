@@ -706,6 +706,59 @@ mod tests {
         }
     }
 
+    /// One quota read as `ai_quota` makes it (QA driver below): the checked quota, or what the app would report.
+    async fn qa_quota(http: &reqwest::Client, gateway: &str, session: &str) -> Value {
+        let response = authorize(with_access(http.get(format!("{gateway}/v1/quota"))), session).send().await.unwrap();
+        let (status, body) = read_reply(response).await;
+        let body = body.unwrap_or(Value::Null);
+        match classify(status, &body) {
+            Reply::Success => validate_quota(&body).unwrap_or_else(|| json!("AI_INVALID")),
+            Reply::Fail(error) => json!(error),
+            other => json!(format!("{other:?}")),
+        }
+    }
+
+    /// One search as `ai_suggest` sends it (QA driver below): its first goal's projects and the quota, or the app's error.
+    async fn qa_search(http: &reqwest::Client, gateway: &str, session: &str, n: u32) -> Value {
+        let request = json!({ "requestId": format!("qa-gateway-{}-{n}", now_secs()), "prompt": "fps boost for a low end pc", "gameVersion": "1.21.11", "loader": "fabric", "installed": [] });
+        let response = authorize(with_access(http.post(format!("{gateway}/v1/intents"))), session).json(&request).send().await.unwrap();
+        let (status, body) = read_reply(response).await;
+        let body = body.unwrap_or(Value::Null);
+        match classify(status, &body) {
+            Reply::Success => validate_intents(&body).map(|i| json!({ "projects": i["goals"][0]["projects"], "quota": i["quota"] })).unwrap_or_else(|| json!("AI_INVALID")),
+            Reply::Fail(error) => json!(error),
+            other => json!(format!("{other:?}")),
+        }
+    }
+
+    /// Dev-only: the app's gateway client (headers, reply reading, `classify`, `validate_quota`, `validate_intents`) against a
+    /// gateway on this computer (`wrangler dev`, never a deployed one). FLINT_QA_GATEWAY is its address, FLINT_QA_SESSION a
+    /// session token it accepts. Reads the quota, searches until the allowance is spent and one more, reads it again, and
+    /// prints one `QA-AI` line per step.
+    #[tokio::test]
+    #[ignore = "QA driver: needs a local gateway (wrangler dev); run by hand"]
+    async fn qa_gateway_client() {
+        let env = |key: &str| std::env::var(key).unwrap_or_default();
+        let (gateway, session) = (env("FLINT_QA_GATEWAY"), env("FLINT_QA_SESSION"));
+        assert!(gateway.starts_with("http://127.0.0.1:"), "a gateway on this computer only");
+        let http = crate::core::test_client();
+        println!("QA-AI quota-before {}", qa_quota(&http, &gateway, &session).await);
+        for n in 1..=4 {
+            println!("QA-AI search-{n} {}", qa_search(&http, &gateway, &session, n).await);
+        }
+        println!("QA-AI quota-after {}", qa_quota(&http, &gateway, &session).await);
+    }
+
+    #[test]
+    fn a_partly_used_allowance_keeps_its_countdown() {
+        // The gateway starts the 12 h window at the first search (before 1.0.8 only at the last one), so 2 of 3 left
+        // comes with a reset time, which the app counts down and then reads again.
+        let q = validate_quota(&json!({ "limit": 3, "remaining": 2, "resetInMs": 41_040_000 })).unwrap();
+        assert_eq!(q, json!({ "limit": 3, "remaining": 2, "resetInMs": 41_040_000u64 }));
+        // And a full allowance that was never used has none.
+        assert_eq!(validate_quota(&json!({ "limit": 3, "remaining": 3, "resetInMs": null })).unwrap()["resetInMs"], Value::Null);
+    }
+
     #[test]
     fn goals_carry_a_kind_and_answers_carry_quota_and_replay() {
         let mut body = answer(json!([

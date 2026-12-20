@@ -163,18 +163,30 @@
 
 .settings-group {
   max-width: 860px;
-  margin-bottom: 30px;
+  margin-bottom: 36px;
   /* Picking another section eases its rows in rather than swapping them in place. */
   animation: page-in var(--t-panel) var(--ease-out) backwards;
 }
 
 .settings-group h2 {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   font-family: var(--font-display);
   font-size: var(--fs-xl);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
   color: var(--text);
+}
+
+/* A long section in a few cards, each under a quiet heading (Settings → General: When you play, Discord, About). */
+.settings-run + .settings-run {
+  margin-top: 22px;
+}
+
+.settings-subhead {
+  margin: 0 0 8px 2px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 
 .settings-rows {
@@ -189,7 +201,7 @@
   justify-content: space-between;
   gap: 24px;
   min-height: 66px;
-  padding: 14px 18px;
+  padding: 16px 20px;
 }
 
 .settings-row + .settings-row {
@@ -199,13 +211,13 @@
 .settings-row.is-block {
   flex-direction: column;
   align-items: stretch;
-  gap: 12px;
+  gap: 14px;
 }
 
 .settings-row-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -215,8 +227,13 @@
 }
 
 .settings-row-text .muted {
+  /* A comfortable line length: long explanations wrap instead of running the width of a wide window. */
+  max-width: 72ch;
   font-size: var(--fs-sm);
+  line-height: 1.5;
   overflow-wrap: anywhere;
+  /* No lone last word ("...while Friends / is hidden."). */
+  text-wrap-style: pretty;
 }
 
 /* Settings → Minecraft → Flint FPS mods: the mods a new profile starts with, dimmed while the switch is off. */
@@ -402,6 +419,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* A text field and its buttons on one line (Custom Java, Extra Java arguments, Link creator code, a creator code in the
+   Store): the buttons stand as tall as the field, so the pair reads as one control instead of a small button beside a tall box. */
+.row-inline > .field ~ .btn {
+  height: 40px;
 }
 
 .settings-none {

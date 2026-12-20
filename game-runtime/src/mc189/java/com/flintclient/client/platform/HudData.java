@@ -52,7 +52,7 @@ public final class HudData {
 	public static final int UNKNOWN_LATENCY = -1;
 	public static final int TEAM_MAX = 24;
 
-	private static final CpsCounter CPS = new CpsCounter();
+	private static final CpsCounter CPS = new CpsCounter().shared();
 	private static final KeyBinding[] KEYS = new KeyBinding[7];
 	private static final int[] KEY_CODES = new int[7];
 	private static final Object[] KEY_TOKENS = new Object[7];
@@ -122,6 +122,11 @@ public final class HudData {
 	public static boolean pausing() {
 		Minecraft mc = mc();
 		return mc.isPaused() || mc.screen != null && mc.screen.shouldPauseGame();
+	}
+
+	/** Whether the game's window is the one in front (Lag Source judges frame times only then). */
+	public static boolean windowActive() {
+		return org.lwjgl.opengl.Display.isActive();
 	}
 
 	public static boolean debugOverlayOpen() {
@@ -439,8 +444,9 @@ public final class HudData {
 		return n;
 	}
 
+	/** Team Tracker's compass: each teammate's bearing and colour, nearest first (TeamTracker, 1.8.9). */
 	public static int teamBearings(float[] bearings, int[] colors) {
-		return 0;
+		return Flint.ready() ? Flint.modules().teamTracker.bearings(bearings, colors) : 0;
 	}
 
 	// ---------- the keystrokes ----------

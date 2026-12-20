@@ -94,6 +94,8 @@ public final class ExternalButtons {
 		} finally {
 			probing = false;
 		}
+		// What is left off Flint's menu and why, for the log (the compat sweep compares it with Minecraft's own title screen).
+		List<String> left = new ArrayList<>();
 		try {
 			Map<String, Integer> seen = new HashMap<>();
 			for (GuiEventListener child : probe.children()) {
@@ -103,10 +105,14 @@ public final class ExternalButtons {
 				ModContainer mod = owner(widget);
 				// Owner round 6 (167): a known mod's control with its real icon only, never an icon-less placeholder box.
 				if (mod == null || SKIPPED.contains(mod.getMetadata().getId())) {
+					if (mod == null) {
+						left.add("'" + clean(widget.getMessage().getString()) + "' (no mod owns it)");
+					}
 					continue;
 				}
 				Icon icon = icon(mod);
 				if (icon == null) {
+					left.add("'" + clean(widget.getMessage().getString()) + "' (" + mod.getMetadata().getId() + ": no icon)");
 					continue;
 				}
 				String name = clean(mod.getMetadata().getName());
@@ -116,10 +122,15 @@ public final class ExternalButtons {
 				// Two buttons of one mod keep apart by their own words.
 				int n = seen.merge(name, 1, Integer::sum);
 				String shown = n == 1 ? name : name + " (" + clean(widget.getMessage().getString()) + ")";
-				out.add(new Entry(shown, icon, widget));
 				if (out.size() >= MAX) {
-					break;
+					left.add("'" + clean(widget.getMessage().getString()) + "' (" + mod.getMetadata().getId() + ": more than " + MAX + ")");
+					continue;
 				}
+				out.add(new Entry(shown, icon, widget));
+			}
+			if (!out.isEmpty() || !left.isEmpty()) {
+				FlintClient.LOGGER.info("Flint: other mods' title-screen buttons on Flint's main menu: {}{}", out.stream().map(Entry::name).toList(),
+					left.isEmpty() ? "" : "; left off: " + left);
 			}
 		} catch (RuntimeException | LinkageError e) {
 			warn("reading the buttons other mods put on Minecraft's title screen", e);

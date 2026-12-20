@@ -11,6 +11,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.living.player.RemoteClientPlayerEntity;
 import net.minecraft.client.network.PlayerInfo;
 import net.minecraft.entity.living.ArmorStandEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.integrated.IntegratedServer;
 import net.minecraft.server.world.ServerWorld;
@@ -51,6 +53,44 @@ public final class QaBots {
 		mc.world.forceEntity(entityId, bot);
 		BOTS.put(id, entityId);
 		return name + " " + id + " " + mode + " at " + x + " " + mc.player.y + " " + z;
+	}
+
+	private static RemoteClientPlayerEntity bot(String uuid) {
+		Minecraft mc = Minecraft.getInstance();
+		Integer entityId = BOTS.get(UUID.fromString(uuid));
+		return mc.world == null || entityId == null || !(mc.world.getEntity(entityId) instanceof RemoteClientPlayerEntity p) ? null : p;
+	}
+
+	/** {@code pose UUID stand|crouch YAW}: the bot stands or sneaks, its body and head facing YAW degrees. */
+	public static String pose(String uuid, String pose, int yaw) {
+		RemoteClientPlayerEntity bot = bot(uuid);
+		if (bot == null) {
+			return "no bot " + uuid;
+		}
+		bot.setSneaking(pose.equals("crouch"));
+		bot.yaw = yaw;
+		bot.lastYaw = yaw;
+		bot.bodyYaw = yaw;
+		bot.lastBodyYaw = yaw;
+		bot.headYaw = yaw;
+		bot.lastHeadYaw = yaw;
+		return "bot " + uuid + " " + pose + " facing " + yaw;
+	}
+
+	/** {@code wear UUID head|chest diamond_helmet|diamond_chestplate|none}: what the bot wears there. */
+	public static String wear(String uuid, String slot, String item) {
+		RemoteClientPlayerEntity bot = bot(uuid);
+		if (bot == null) {
+			return "no bot " + uuid;
+		}
+		ItemStack stack = switch (item) {
+			case "diamond_helmet" -> new ItemStack(Items.DIAMOND_HELMET);
+			case "diamond_chestplate" -> new ItemStack(Items.DIAMOND_CHESTPLATE);
+			default -> null;
+		};
+		// Equipment slots: 0 the held item, 1 boots, 2 leggings, 3 chestplate, 4 helmet.
+		bot.setEquipment(slot.equals("head") ? 4 : 3, stack);
+		return "bot " + uuid + " wears " + item + " on " + slot;
 	}
 
 	public static String clear() {
@@ -111,6 +151,25 @@ public final class QaBots {
 		Class<?> descriptor = Class.forName("com.flintclient.client.control.model.SettingDescriptor");
 		Object changed = settings.getClass().getMethod("setGame", descriptor, Object.class).invoke(settings, option, Boolean.valueOf(on.equals("on")));
 		return "Flint icon on nametags " + on + " (changed: " + changed + ")";
+	}
+
+	/**
+	 * {@code uuid} as a Flint player wearing the mark {@code tag} ("default", "staff", "owner", ... as the Store names them), the
+	 * way Flint's presence service reports one; {@code none}: not on Flint. For the roles and badges tours.
+	 */
+	public static String mark(String uuid, String tag) throws ReflectiveOperationException {
+		UUID id = UUID.fromString(uuid);
+		Class<?> players = Class.forName("com.flintclient.client.control.feature.FlintPlayers");
+		if (tag.equals("none")) {
+			players.getMethod("remove", UUID.class).invoke(null, id);
+			return id + " not on Flint";
+		}
+		Object mark = players.getMethod("named", String.class).invoke(null, tag);
+		if (mark == null) {
+			return "no mark " + tag;
+		}
+		players.getMethod("set", UUID.class, mark.getClass()).invoke(null, id, mark);
+		return id + " wears " + mark;
 	}
 
 	/** Which players Flint knows to be on Flint now, with their marks (FlintPlayers). */

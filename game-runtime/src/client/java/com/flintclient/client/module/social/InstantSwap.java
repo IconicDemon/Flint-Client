@@ -789,7 +789,7 @@ public final class InstantSwap {
 			}
 		}, "Flint instant swap");
 		thread.setDaemon(true);
-		thread.setPriority(Thread.MIN_PRIORITY);
+		thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		thread.start();
 	}
 

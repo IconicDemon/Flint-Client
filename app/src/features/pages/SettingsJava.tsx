@@ -95,7 +95,7 @@ export function useJavaRows(): RowDef[] {
       section: "java",
       title: t("settings.java.cleaner.title"),
       // The 4 GB floor follows the description in one short sentence (perfcore::SMOOTH_MIN_HEAP_MB).
-      desc: `${t(settings.memoryCleaner === "smooth" ? "settings.java.cleaner.descSmooth" : "settings.java.cleaner.descOfficial")} ${t("settings.java.cleaner.minHeap", { gigabytes: SMOOTH_MIN_HEAP_MB / 1024 })}${settings.memoryCleanerChosen ? "" : ` ${t("settings.java.cleaner.defaultNote")}`}`,
+      desc: `${t(settings.memoryCleaner === "smooth" ? "settings.java.cleaner.descSmooth" : "settings.java.cleaner.descOfficial")} ${t("settings.java.cleaner.minHeap", { gigabytes: SMOOTH_MIN_HEAP_MB / 1024 })}`,
       keywords: "settings.java.cleaner.keywords",
       render: () => (
         <Segmented

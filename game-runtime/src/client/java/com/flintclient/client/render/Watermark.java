@@ -15,7 +15,7 @@ package com.flintclient.client.render;
  * left and {@link #POINTER_UP} up), so a tooltip there is never under it, on the lines that draw tooltips before it too
  * (1.8.9, 1.21.1, 1.19.x).
  *
- * <p>In the font setting's font ({@link UiFont}): Flint's typeface (Nunito Sans Black and Bold, or the gothic face), or
+ * <p>In the font setting's font ({@link UiFont}): Flint's typeface (Nunito Sans Black and Bold), or
  * Minecraft's at the whole pixel scale nearest those capitals, its FLINT bold the way Minecraft draws bold (each letter twice,
  * one font pixel apart). No shadow. Drawn in window pixels ({@link Canvas}), so it is crisp at every GUI scale, 1.5, 2.5 and
  * 3.5 included. Render thread; nothing is allocated per frame (the words are remade only when the window's height changes).

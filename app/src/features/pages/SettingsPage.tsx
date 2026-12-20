@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, isOffline, OFFLINE_NAME, releaseLabel, subscribe, type Account, type DiscordStatus } from "../../lib/api";
 import { dashedUuid } from "../../lib/format";
-import { DEFAULT_SETTINGS, EFFECTS, useSettings } from "../../lib/settings";
+import { DEFAULT_SETTINGS, EFFECTS, GAME_WINDOW_SIZES, useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
 import { useStore } from "../../lib/store";
 import { Badge, Button, IconButton, Segmented, Slider, Switch, TextField } from "../../ui/controls";
@@ -12,7 +12,7 @@ import { requestConnectionsFocus, useConnectedAccountsRows, useCreatorLinkRows }
 import { LanguagePicker } from "./LanguageSettings";
 import { useSyncRows } from "./SettingsSync";
 import { AccentPicker, EFFECT_TEXT, FontPicker, ThemePicker } from "../../ui/AppearancePickers";
-import { Modal, useToast } from "../../ui/overlays";
+import { Dropdown, Modal, useToast } from "../../ui/overlays";
 import { Avatar } from "../onboarding/steps";
 import { PERFORMANCE_SET } from "../onboarding/plan";
 import { checkForUpdates, useUpdates } from "../../lib/updater";
@@ -46,7 +46,18 @@ let seasonAtStart: boolean | null = null;
  * One setting. `keywords` is a message of extra search words; search matches them in the interface
  * language and in English, so "ram" or "fps" still finds its row in any language.
  */
-export type RowDef = { section: SectionId; title: string; desc?: string; keywords?: MessageKey | MessageKey[]; render: () => ReactNode; block?: boolean; status?: ReactNode };
+export type RowDef = { section: SectionId; title: string; desc?: string; keywords?: MessageKey | MessageKey[]; render: () => ReactNode; block?: boolean; status?: ReactNode; group?: MessageKey };
+
+/** A section's rows cut where `group` changes: each run is its own card, under a small heading when it has one. */
+function runsOf(rows: RowDef[]): { group?: MessageKey; rows: RowDef[] }[] {
+  const runs: { group?: MessageKey; rows: RowDef[] }[] = [];
+  for (const r of rows) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === r.group) last.rows.push(r);
+    else runs.push({ group: r.group, rows: [r] });
+  }
+  return runs;
+}
 
 const english = translator("en", {});
 
@@ -124,20 +135,23 @@ export default function SettingsPage({ initialSection }: { initialSection?: stri
         {groups.map((g) => (
           <section key={g.id} className="settings-group">
             <h2>{t(g.label)}</h2>
-            <div className="settings-rows">
-              {visible
-                .filter((r) => r.section === g.id)
-                .map((r) => (
-                  <div key={r.title} className={`settings-row ${r.block ? "is-block" : ""}`}>
-                    <div className="settings-row-text">
-                      <strong>{r.title}</strong>
-                      {r.desc && <span className="muted">{r.desc}</span>}
-                      {r.status}
+            {runsOf(visible.filter((r) => r.section === g.id)).map((run) => (
+              <div key={run.rows[0].title} className="settings-run">
+                {run.group && <h3 className="settings-subhead">{t(run.group)}</h3>}
+                <div className="settings-rows">
+                  {run.rows.map((r) => (
+                    <div key={r.title} className={`settings-row ${r.block ? "is-block" : ""}`}>
+                      <div className="settings-row-text">
+                        <strong>{r.title}</strong>
+                        {r.desc && <span className="muted">{r.desc}</span>}
+                        {r.status}
+                      </div>
+                      <div className="settings-row-control">{r.render()}</div>
                     </div>
-                    <div className="settings-row-control">{r.render()}</div>
-                  </div>
-                ))}
-            </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </section>
         ))}
       </div>
@@ -226,8 +240,28 @@ function useRows(): RowDef[] {
         render: () => <Switch label={t("settings.general.flintAssist.title")} checked={settings.flintAssist} onChange={(v) => update({ flintAssist: v })} />,
       },
       {
+        // The sidebar's optional pages in one row; each switch keeps its own name (read aloud) and explanation (on hover).
+        section: "general",
+        title: t("settings.general.sidebar.title"),
+        desc: t("settings.general.sidebar.desc"),
+        keywords: ["settings.general.importInSidebar.keywords", "settings.general.friendsInSidebar.keywords"],
+        render: () => (
+          <div className="sidebar-toggles">
+            <span className="sidebar-toggle" title={t("settings.general.importInSidebar.desc")}>
+              <span aria-hidden>{t("settings.general.sidebar.import")}</span>
+              <Switch label={t("settings.general.importInSidebar.title")} checked={settings.importInSidebar} onChange={(v) => update({ importInSidebar: v })} />
+            </span>
+            <span className="sidebar-toggle" title={t("settings.general.friendsInSidebar.desc")}>
+              <span aria-hidden>{t("settings.general.sidebar.friends")}</span>
+              <Switch label={t("settings.general.friendsInSidebar.title")} checked={settings.friendsInSidebar} onChange={(v) => update({ friendsInSidebar: v })} />
+            </span>
+          </div>
+        ),
+      },
+      {
         section: "general",
         title: t("settings.general.gameStart.title"),
+        group: "settings.groups.playing",
         desc: t(
           settings.gameStartBehavior === "tray"
             ? "settings.general.gameStart.descTray"
@@ -254,34 +288,39 @@ function useRows(): RowDef[] {
             {
               section: "general" as const,
               title: t("settings.general.maximized.title"),
+              group: "settings.groups.playing" as const,
               desc: t("settings.general.maximized.desc"),
               keywords: "settings.general.maximized.keywords" as const,
-              render: () => <Switch label={t("settings.general.maximized.title")} checked={settings.gameMaximized} onChange={(v) => update({ gameMaximized: v })} />,
+              render: () => (
+                <Switch
+                  label={t("settings.general.maximized.title")}
+                  checked={settings.gameMaximized && settings.gameWindowSize === "auto"}
+                  disabled={settings.gameWindowSize !== "auto"}
+                  onChange={(v) => update({ gameMaximized: v })}
+                />
+              ),
             },
           ]
         : []),
       {
-        // The sidebar's optional pages in one row; each switch keeps its own name (read aloud) and explanation (on hover).
         section: "general",
-        title: t("settings.general.sidebar.title"),
-        desc: t("settings.general.sidebar.desc"),
-        keywords: ["settings.general.importInSidebar.keywords", "settings.general.friendsInSidebar.keywords"],
+        title: t("settings.general.windowSize.title"),
+        group: "settings.groups.playing",
+        desc: t("settings.general.windowSize.desc"),
+        keywords: "settings.general.windowSize.keywords",
         render: () => (
-          <div className="sidebar-toggles">
-            <span className="sidebar-toggle" title={t("settings.general.importInSidebar.desc")}>
-              <span aria-hidden>{t("settings.general.sidebar.import")}</span>
-              <Switch label={t("settings.general.importInSidebar.title")} checked={settings.importInSidebar} onChange={(v) => update({ importInSidebar: v })} />
-            </span>
-            <span className="sidebar-toggle" title={t("settings.general.friendsInSidebar.desc")}>
-              <span aria-hidden>{t("settings.general.sidebar.friends")}</span>
-              <Switch label={t("settings.general.friendsInSidebar.title")} checked={settings.friendsInSidebar} onChange={(v) => update({ friendsInSidebar: v })} />
-            </span>
-          </div>
+          <Dropdown
+            label={t("settings.general.windowSize.title")}
+            value={settings.gameWindowSize}
+            onChange={(v) => update({ gameWindowSize: v })}
+            options={GAME_WINDOW_SIZES.map((v) => ({ value: v, label: v === "auto" ? t("settings.general.windowSize.auto") : v.replace("x", " × ") }))}
+          />
         ),
       },
       {
         section: "general",
         title: t("settings.general.discord.title"),
+        group: "settings.groups.discord",
         desc: discordNote ? `${t("settings.general.discord.desc")} ${t(discordNote)}` : t("settings.general.discord.desc"),
         keywords: "settings.general.discord.keywords",
         render: () => <Switch label={t("settings.general.discord.title")} checked={settings.discordPresence} onChange={(v) => update({ discordPresence: v })} />,
@@ -289,6 +328,7 @@ function useRows(): RowDef[] {
       {
         section: "general",
         title: t("settings.general.discordDetails.title"),
+        group: "settings.groups.discord",
         desc: t("settings.general.discordDetails.desc"),
         keywords: "settings.general.discordDetails.keywords",
         render: () => (
@@ -298,6 +338,7 @@ function useRows(): RowDef[] {
       {
         section: "general",
         title: t("settings.general.about.title"),
+        group: "settings.groups.about",
         desc: t("settings.general.about.desc", { version: releaseLabel(store.info), platform: store.info.platform, arch: store.info.arch }),
         keywords: "settings.general.about.keywords",
         render: () => <AboutVersion version={store.info.version} />,
@@ -336,7 +377,7 @@ function useRows(): RowDef[] {
               render: () => (
                 <Switch
                   label={t("settings.minecraft.fastGpu.title")}
-                  checked={settings.fastGpu ?? store.info.platform === "windows"}
+                  checked={settings.fastGpu ?? (store.info.platform === "windows" || store.info.platform === "linux")}
                   onChange={(v) => update({ fastGpu: v })}
                 />
               ),
@@ -387,6 +428,7 @@ function useRows(): RowDef[] {
       {
         section: "appearance",
         title: t("settings.appearance.animations.title"),
+        group: "settings.groups.motion",
         desc: t("settings.appearance.animations.desc"),
         keywords: "settings.appearance.animations.keywords",
         render: () => <Switch label={t("settings.appearance.animations.title")} checked={settings.animations} onChange={(v) => update({ animations: v })} />,
@@ -394,6 +436,7 @@ function useRows(): RowDef[] {
       {
         section: "appearance",
         title: t("settings.appearance.parallax.title"),
+        group: "settings.groups.motion",
         desc: t("settings.appearance.parallax.desc"),
         keywords: "settings.appearance.parallax.keywords",
         render: () => <Switch label={t("settings.appearance.parallax.title")} checked={settings.parallax} onChange={(v) => update({ parallax: v })} />,
@@ -401,6 +444,7 @@ function useRows(): RowDef[] {
       {
         section: "appearance",
         title: t("settings.appearance.wallpaperDim.title"),
+        group: "settings.groups.motion",
         desc: t("settings.appearance.wallpaperDim.desc"),
         keywords: "settings.appearance.wallpaperDim.keywords",
         render: () => (
@@ -418,6 +462,7 @@ function useRows(): RowDef[] {
       {
         section: "appearance",
         title: t("settings.appearance.effects.title"),
+        group: "settings.groups.motion",
         desc: t(EFFECT_TEXT[settings.effects].note),
         keywords: "settings.appearance.effects.keywords",
         render: () => (
@@ -473,7 +518,19 @@ function useRows(): RowDef[] {
       },
       {
         section: "storage",
+        title: t("settings.rows.storage.dataFolder.title"),
+        desc: store.info.dataDir,
+        keywords: "settings.rows.storage.dataFolder.keywords",
+        render: () => (
+          <Button size="sm" icon="folder" onClick={() => void api.revealFolder("data").catch((e) => toast({ tone: "danger", title: t("settings.folder.openFailed"), body: errorText(e) }))}>
+            {t("settings.folder.open")}
+          </Button>
+        ),
+      },
+      {
+        section: "storage",
         title: t("settings.rows.storage.clearCache.title"),
+        group: "settings.groups.cleanup",
         desc: t("settings.rows.storage.clearCache.desc"),
         keywords: "settings.rows.storage.clearCache.keywords",
         render: () => <CleanupButton kind="cache" />,
@@ -481,6 +538,7 @@ function useRows(): RowDef[] {
       {
         section: "storage",
         title: t("settings.rows.storage.temporary.title"),
+        group: "settings.groups.cleanup",
         desc: t("settings.rows.storage.temporary.desc"),
         keywords: "settings.rows.storage.temporary.keywords",
         render: () => <CleanupButton kind="temporary" />,
@@ -488,6 +546,7 @@ function useRows(): RowDef[] {
       {
         section: "storage",
         title: t("settings.rows.storage.unusedGame.title"),
+        group: "settings.groups.cleanup",
         desc: t("settings.rows.storage.unusedGame.desc"),
         keywords: "settings.rows.storage.unusedGame.keywords",
         render: () => <CleanupButton kind="unusedGame" />,
@@ -495,6 +554,7 @@ function useRows(): RowDef[] {
       {
         section: "storage",
         title: t("settings.rows.storage.rollback.title"),
+        group: "settings.groups.cleanup",
         desc: t("settings.rows.storage.rollback.desc"),
         keywords: "settings.rows.storage.rollback.keywords",
         render: () => <CleanupButton kind="rollback" />,
@@ -502,6 +562,7 @@ function useRows(): RowDef[] {
       {
         section: "storage",
         title: t("settings.rows.storage.downloads.title"),
+        group: "settings.groups.downloads",
         desc: t("settings.rows.storage.downloads.desc"),
         keywords: "settings.rows.storage.downloads.keywords",
         render: () => (
@@ -525,6 +586,7 @@ function useRows(): RowDef[] {
       {
         section: "storage",
         title: t("settings.rows.storage.installs.title"),
+        group: "settings.groups.downloads",
         desc: t("settings.rows.storage.installs.desc"),
         keywords: "settings.rows.storage.installs.keywords",
         status: settings.maxInstalls !== installsAtStart && <span className="faint settings-hint">{t("settings.rows.storage.installs.restart", { count: settings.maxInstalls })}</span>,
@@ -535,17 +597,6 @@ function useRows(): RowDef[] {
             onChange={(v) => update({ maxInstalls: Number(v) })}
             options={(["1", "2", "3", "4"] as const).map((n) => ({ value: n, label: n }))}
           />
-        ),
-      },
-      {
-        section: "storage",
-        title: t("settings.rows.storage.dataFolder.title"),
-        desc: store.info.dataDir,
-        keywords: "settings.rows.storage.dataFolder.keywords",
-        render: () => (
-          <Button size="sm" icon="folder" onClick={() => void api.revealFolder("data").catch((e) => toast({ tone: "danger", title: t("settings.folder.openFailed"), body: errorText(e) }))}>
-            {t("settings.folder.open")}
-          </Button>
         ),
       },
       {

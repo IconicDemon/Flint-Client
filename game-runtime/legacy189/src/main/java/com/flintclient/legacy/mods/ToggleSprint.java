@@ -21,8 +21,12 @@ public final class ToggleSprint extends HudBackend {
 		super("toggle_sneak_sprint", "togglesprint");
 	}
 
+	/** Whether the last tick ran with the module on (presses from before it was on don't count). */
+	private boolean ticking;
+
 	@Override
 	protected void onDisable() {
+		ticking = false;
 		Features.MOVEMENT.reset();
 		flyBoost(false, 1);
 	}
@@ -59,11 +63,26 @@ public final class ToggleSprint extends HudBackend {
 		// Keys pressed while a screen is open don't toggle (Minecraft hands them to the screen), and neither does one held
 		// through a screen closing (Shift from shift-clicks in the inventory): the keys' real state, screen or not, so a
 		// press counts only when it starts in the game.
-		Features.MOVEMENT.tick(held(mc.options.sprintKey), held(mc.options.sneakKey), s.bool(PlayerMods.ToggleSprint.SPRINT),
-			s.bool(PlayerMods.ToggleSprint.SNEAK), mc.screen == null);
+		// A quick tap can start and end between two ticks: Minecraft counts every press made in the game (nothing of its own
+		// reads these two keys' presses, only whether they're held), so none is missed.
+		boolean fresh = !ticking;
+		ticking = true;
+		boolean sprintTapped = pressed(mc.options.sprintKey) && !fresh;
+		boolean sneakTapped = pressed(mc.options.sneakKey) && !fresh;
+		Features.MOVEMENT.tick(held(mc.options.sprintKey), held(mc.options.sneakKey), sprintTapped, sneakTapped,
+			s.bool(PlayerMods.ToggleSprint.SPRINT), s.bool(PlayerMods.ToggleSprint.SNEAK), mc.screen == null);
 		LocalClientPlayerEntity player = mc.player;
 		flyBoost(player != null && s.bool(PlayerMods.ToggleSprint.FLY_BOOST) && player.abilities.flying && player.isSprinting(),
 			s.decimal(PlayerMods.ToggleSprint.FLY_BOOST_AMOUNT));
+	}
+
+	/** Whether {@code key} was pressed since this was last asked (its presses are used up). */
+	private static boolean pressed(KeyBinding key) {
+		boolean any = false;
+		while (key != null && key.consumeClick()) {
+			any = true;
+		}
+		return any;
 	}
 
 	/**

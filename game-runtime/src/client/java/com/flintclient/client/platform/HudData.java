@@ -101,6 +101,11 @@ public final class HudData {
 		return Mc263HudData.pausing();
 	}
 
+	/** Whether the game's window is the one in front (Lag Source judges frame times only then). */
+	public static boolean windowActive() {
+		return Minecraft.getInstance().isWindowActive();
+	}
+
 	/** Whether the F3 debug overlay is open. */
 	public static boolean debugOverlayOpen() {
 		return Mc263HudData.debugOverlayOpen();

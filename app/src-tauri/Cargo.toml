@@ -1,6 +1,6 @@
 [package]
 name = "flint-app"
-version = "1.0.7"
+version = "1.0.8"
 description = "The Flint Client desktop application"
 authors = ["Flint Client"]
 license = "GPL-3.0-only"
@@ -31,7 +31,7 @@ tauri-plugin-opener = "2"
 # The same reqwest as the updater's (0.13), so the app carries one HTTP client instead of two. Its TLS is the one it had
 # on 0.12, given whole (core.rs `tls_config`: rustls with ring and the webpki roots, HTTP/1.1); `query` and `form`
 # are features of their own since 0.13.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "stream", "multipart", "query", "form"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json", "stream", "multipart", "query", "form"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
@@ -75,6 +75,9 @@ webpki-roots = "1"
 image-webp = "0.2"
 png = "0.18"
 md-5 = "0.10"
+# Mojang serves each Java runtime file also as an LZMA copy, about a quarter smaller on the whole runtime (game.rs
+# `fetch_packed`): a small pure-Rust decoder, so no C library comes in.
+lzma-rs = { version = "0.3", default-features = false }
 
 [profile.release]
 codegen-units = 1

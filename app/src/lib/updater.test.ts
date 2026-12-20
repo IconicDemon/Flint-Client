@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { canInstallNow, checkForUpdates, classifyFailure, friendlyError, installAndRestart, progressLabel, releaseName, retryStep, updateState } from "./updater.ts";
+import { canInstallNow, checkForUpdates, classifyFailure, friendlyError, installAndRestart, keepsFailure, progressLabel, releaseName, retryStep, startStep, updateState } from "./updater.ts";
 
 const appRoot = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, appRoot), "utf8");
@@ -130,4 +130,17 @@ test("Retry never repeats a failure that can't fix itself: the full installer, t
   assert.equal(retryStep(["signature"], false, false), "website");
   assert.equal(retryStep(["noBuild"], false, true), "website");
   assert.equal(retryStep([], false, true), "again");
+});
+
+test("a quiet check never turns a failed update back into the same failing download (no six-hourly loop)", () => {
+  const failed = { phase: "error", message: "", during: "download", version: "1.0.8", next: "installer" } as const;
+  // The same version found again by the six-hourly check: the failure and its next step stay on show.
+  assert.equal(keepsFailure(failed, "1.0.8", false), true);
+  // A newer version, a check the player asked for, or a failed check (nothing downloaded yet) show "available" as before.
+  assert.equal(keepsFailure(failed, "1.0.9", false), false);
+  assert.equal(keepsFailure(failed, "1.0.8", true), false);
+  assert.equal(keepsFailure({ ...failed, during: "check" }, "1.0.8", false), false);
+  assert.equal(keepsFailure({ phase: "idle" }, "1.0.8", false), false);
+  // With no failure of this version, the Update button downloads the update itself.
+  assert.equal(startStep(), "again");
 });

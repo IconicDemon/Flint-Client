@@ -421,6 +421,8 @@ pub async fn profiles_create(
     let _guard = state.file_lock.lock().await;
     let mut file = load_profiles(&state);
     let performance = (loader == "fabric" && performance_mods_enabled(&state)).then(|| "pending".to_owned());
+    // A computer with little memory: the new profile's own heap leaves the system room (never an existing profile's).
+    let light_heap = tokio::task::spawn_blocking(|| light_heap_mb(memory())).await.unwrap_or(None);
     let mut profile = Profile {
         id: random_hex(6),
         name,
@@ -432,12 +434,15 @@ pub async fn profiles_create(
         installed: false,
         modpack: None,
         performance,
-        memory_mb: None,
+        memory_mb: light_heap,
         ..Profile::default()
     };
     crate::profilefolder::assign(&state, &file, &mut profile);
     std::fs::create_dir_all(state.paths.profile_dir(&profile.id).join("mods"))
         .map_err(err("Could not create the profile folder"))?;
+    // The game's first start reads it once (game-runtime perf/LightPreset): on a weak computer the new profile starts with
+    // light settings. Best effort: without it the profile simply starts with Minecraft's and Flint's defaults.
+    let _ = std::fs::write(state.paths.profile_dir(&profile.id).join(NEW_PROFILE_MARKER), format!("{}\n", profile.created_at));
     file.profiles.push(profile.clone());
     if select || file.selected.is_none() {
         file.selected = Some(profile.id.clone());
@@ -572,7 +577,8 @@ pub async fn profiles_duplicate(state: State<'_, AppState>, id: String, name: St
 }
 
 /// Removes a profile from Flint. Its folder (worlds, mods, settings) is only deleted when
-/// `delete_files` is set, which the interface asks for separately and explicitly.
+/// `delete_files` is set, which the interface asks for separately and explicitly, and then it goes to the
+/// Recycle Bin or Trash (`trash.rs`), so its worlds can still be brought back.
 #[tauri::command]
 pub async fn profiles_delete(state: State<'_, AppState>, id: String, delete_files: bool) -> CmdResult<Value> {
     find_profile(&state, &id)?;
@@ -589,6 +595,12 @@ pub async fn profiles_delete(state: State<'_, AppState>, id: String, delete_file
     }
     let _guard = state.file_lock.lock().await;
     let dir = state.paths.profile_dir(&id);
+    // Its folder (worlds included) goes to the Recycle Bin or Trash, never straight off the disk, so it can be brought back;
+    // first, so a folder that can't go there leaves the profile as it was.
+    let trashed = delete_files && dir.starts_with(state.paths.root.join("profiles")) && dir.exists();
+    if trashed {
+        crate::trash::to_trash(&dir).map_err(|e| format!("Nothing was removed: the profile's folder couldn't be moved to the Recycle Bin ({e})."))?;
+    }
     let mut file = load_profiles(&state);
     // Its own picture goes with it (the folder may be kept; the picture is Flint's, not the game's).
     if let Some(gone) = file.profiles.iter().find(|p| p.id == id) {
@@ -599,15 +611,8 @@ pub async fn profiles_delete(state: State<'_, AppState>, id: String, delete_file
         file.selected = file.profiles.first().map(|p| p.id.clone());
     }
     save_profiles(&state, &file)?;
-    let kept = if delete_files {
-        if dir.starts_with(state.paths.root.join("profiles")) && dir.exists() {
-            std::fs::remove_dir_all(&dir).map_err(err("The profile was removed, but its folder couldn't be deleted"))?;
-        }
-        None
-    } else {
-        Some(dir.display().to_string())
-    };
-    Ok(json!({ "keptFolder": kept }))
+    let kept = if delete_files { None } else { Some(dir.display().to_string()) };
+    Ok(json!({ "keptFolder": kept, "trashed": trashed }))
 }
 
 /// This computer's memory in MB: what is installed (the "8 GB" on the box) and what the system can use
@@ -648,6 +653,19 @@ pub fn memory_limits(memory: Option<Memory>) -> MemoryLimits {
     }
     .min(max_mb);
     MemoryLimits { total_mb: Some(installed_mb), max_mb, recommended_mb, warn_mb: Some(steps(usable_mb * 3 / 5).max(1024)) }
+}
+
+/// The file a new profile's folder gets (`profiles_create` only, never an existing, imported or duplicated profile): the game's
+/// first start in it decides from the computer's memory, processors and graphics card whether the profile starts with light
+/// settings (game-runtime `perf/LightPreset`), then marks it done.
+pub const NEW_PROFILE_MARKER: &str = "flint-new-profile";
+
+/// A new profile's own heap on a computer with 4 GB or less installed: 2 GB, so Windows and the graphics driver keep room
+/// (Flint's default there, three quarters of what the system can use, left the computer paging, which freezes the game for
+/// seconds). None elsewhere: the launcher-wide default.
+pub fn light_heap_mb(memory: Option<Memory>) -> Option<u64> {
+    let m = memory?;
+    (m.installed_mb <= 4608).then(|| 2048.min(memory_limits(Some(m)).max_mb))
 }
 
 /// Largest heap Flint will hand Minecraft on this computer (see [`memory_limits`]).
@@ -715,12 +733,13 @@ pub async fn diagnostics_summary(app: &AppHandle, state: &AppState) -> String {
     lines.push(format!("Extra Java arguments: {}", if extra.is_empty() { "none" } else { extra }));
     let on = |key: &str, default: bool| if settings[key].as_bool().unwrap_or(default) { "on" } else { "off" };
     lines.push(format!(
-        "Settings: in-game menu {}, Automatic Optimization {}, Auto Sync {}, performance mods {}, open the game maximized {}, when the game starts: {}",
+        "Settings: in-game menu {}, Automatic Optimization {}, Auto Sync {}, performance mods {}, open the game maximized {}, game window size {}, when the game starts: {}",
         on("inGameMenu", true),
         on("automaticOptimization", true),
         on("autoSync", true),
         on("performanceMods", true),
         on("gameMaximized", true),
+        settings["gameWindowSize"].as_str().unwrap_or("auto"),
         settings["gameStartBehavior"].as_str().unwrap_or("minimize")
     ));
     lines.push(format!(
@@ -787,55 +806,6 @@ pub fn memory() -> Option<Memory> {
         .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal")).and_then(|l| l.split_whitespace().nth(1)).and_then(|kb| kb.parse::<u64>().ok()))
         .filter(|kb| *kb > 0)?;
     Some(Memory { installed_mb: kb / 1024, usable_mb: kb / 1024 })
-}
-
-/// Physical memory free for a new program right now, in MB (what the system could hand out without swapping).
-#[cfg(windows)]
-pub fn available_memory_mb() -> Option<u64> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    // SAFETY: the call only writes into the value handed to it, sized as the API requires.
-    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 || status.ullTotalPhys == 0 {
-        return None;
-    }
-    Some(status.ullAvailPhys / (1024 * 1024))
-}
-
-/// macOS: free, inactive, speculative and purgeable pages (`vm_stat`), which the system hands out before it compresses or swaps.
-#[cfg(target_os = "macos")]
-pub fn available_memory_mb() -> Option<u64> {
-    let out = std::process::Command::new("/usr/bin/vm_stat").output().ok()?;
-    vm_stat_available_mb(&String::from_utf8_lossy(&out.stdout))
-}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn vm_stat_available_mb(text: &str) -> Option<u64> {
-    let page: u64 = text.lines().next()?.split("page size of ").nth(1)?.split_whitespace().next()?.parse().ok()?;
-    let pages = |name: &str| {
-        text.lines()
-            .find_map(|l| l.strip_prefix(name))
-            .and_then(|rest| rest.trim_start_matches(':').trim().trim_end_matches('.').parse::<u64>().ok())
-            .unwrap_or(0)
-    };
-    let total = pages("Pages free") + pages("Pages inactive") + pages("Pages speculative") + pages("Pages purgeable");
-    (total > 0).then(|| total * page / (1024 * 1024))
-}
-
-/// Linux: `MemAvailable` from /proc/meminfo.
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn available_memory_mb() -> Option<u64> {
-    meminfo_available_mb(&std::fs::read_to_string("/proc/meminfo").ok()?)
-}
-
-#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
-pub(crate) fn meminfo_available_mb(text: &str) -> Option<u64> {
-    text.lines().find_map(|l| l.strip_prefix("MemAvailable:")).and_then(|rest| rest.split_whitespace().next()).and_then(|kb| kb.parse::<u64>().ok()).map(|kb| kb / 1024)
-}
-
-/// This computer's memory as a launch starts: installed RAM and what is free now.
-pub fn memory_now() -> crate::perfcore::MemoryNow {
-    crate::perfcore::MemoryNow { total_mb: memory().map(|m| m.installed_mb), free_mb: available_memory_mb() }
 }
 
 /// Reads the version string and major version from `java -version` output
@@ -1269,18 +1239,6 @@ pub fn app_data_root(app: &AppHandle) -> std::path::PathBuf {
 mod tests {
     use super::*;
 
-    #[test]
-    fn free_memory_is_read_on_linux_and_macos() {
-        let meminfo = "MemTotal:       16303428 kB\nMemFree:         1023456 kB\nMemAvailable:    9437184 kB\nBuffers:          123 kB\n";
-        assert_eq!(meminfo_available_mb(meminfo), Some(9216));
-        assert_eq!(meminfo_available_mb("MemTotal: 1 kB\n"), None, "an old kernel without MemAvailable");
-        let vm_stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:                               10000.\nPages active:                            500000.\nPages inactive:                          120000.\nPages speculative:                         2000.\nPages throttled:                              0.\nPages wired down:                         90000.\nPages purgeable:                           4000.\n";
-        assert_eq!(vm_stat_available_mb(vm_stat), Some((10000 + 120000 + 2000 + 4000) * 16384 / (1024 * 1024)));
-        assert_eq!(vm_stat_available_mb("nonsense"), None);
-        // This computer's own reading works.
-        assert!(available_memory_mb().is_some_and(|mb| mb > 0));
-    }
-
     /// Live (network): Flint's own skin lookup against Mojang, timed. `cargo test -- --ignored skin_lookup_live`;
     /// FLINT_SKIN_TEST_UUID picks the player (default: Notch).
     #[tokio::test]
@@ -1485,6 +1443,15 @@ mod tests {
         // The scaled default is only a fallback; a chosen memory still wins.
         let profile = Profile { memory_mb: Some(2048), ..Profile::default() };
         assert_eq!(launch_memory_mb(&profile, None, recommended_default_mb(300, &big), big.max_mb), 2048, "the player's choice is honoured over the scaled default");
+    }
+
+    #[test]
+    fn a_new_profile_on_a_small_computer_gets_a_light_heap() {
+        let m = |installed_mb, usable_mb| Some(Memory { installed_mb, usable_mb });
+        assert_eq!(light_heap_mb(m(4096, 3950)), Some(2048));
+        assert_eq!(light_heap_mb(m(3072, 2950)), Some(2048.min(memory_limits(m(3072, 2950)).max_mb)));
+        assert_eq!(light_heap_mb(m(8192, 8000)), None, "8 GB: the default");
+        assert_eq!(light_heap_mb(None), None);
     }
 
     #[test]

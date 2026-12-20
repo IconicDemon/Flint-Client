@@ -14,6 +14,13 @@ public final class FlintFeatures {
 	 */
 	public static final boolean RECAP = false;
 
+	/**
+	 * Fight Review (the card after a fight) and Fight Progress (your last 10 fights against the 10 before), 1.0.8's fight tools.
+	 * Hidden in 1.0.8 until the owner asks for them (owner, 12-17): no card, no page, no search result, and no fight is kept.
+	 * Lag Source stays. While off, a saved layout's settings for them are kept as they are in the file (not read, not removed).
+	 */
+	public static final boolean FIGHT_TOOLS = false;
+
 	private FlintFeatures() {
 	}
 

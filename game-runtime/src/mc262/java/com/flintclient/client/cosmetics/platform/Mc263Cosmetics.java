@@ -83,6 +83,17 @@ public final class Mc263Cosmetics {
 		}
 
 		@Override
+		public int @Nullable [] prepareModel(int[] argb, int width, int height) {
+			// HD art on the loader thread: the layout and mipmap levels uploadModelPrepared copies.
+			return Texture.prepareMipmapped(argb, width, height);
+		}
+
+		@Override
+		public Texture uploadModelPrepared(String name, int width, int height, int[] prepared) {
+			return Texture.uploadMipmappedPrepared(name, width, height, prepared, true);
+		}
+
+		@Override
 		public void release(Texture texture) {
 			texture.release();
 		}
@@ -162,7 +173,7 @@ public final class Mc263Cosmetics {
 			gather();
 			boolean on = ControlState.settings().gameBool(GameOptions.STORE_CAPES);
 			wearDev(s);
-			s.update(System.nanoTime(), on, IN_VIEW);
+			s.update(System.nanoTime(), on, ControlState.settings().gameBool(GameOptions.OTHERS_COSMETICS), IN_VIEW);
 			long now = System.nanoTime();
 			WORN.values().removeIf(w -> now - w.lastSeen > 10_000_000_000L);
 		} catch (RuntimeException | LinkageError e) {
@@ -180,7 +191,8 @@ public final class Mc263Cosmetics {
 		if (self != null) {
 			IN_VIEW.add(self);
 		}
-		if (player != null && level != null) {
+		// "Other players' cosmetics" off: you alone.
+		if (player != null && level != null && ControlState.settings().gameBool(GameOptions.OTHERS_COSMETICS)) {
 			NEAR.clear();
 			for (AbstractClientPlayer other : level.players()) {
 				if (other != player) {
@@ -330,6 +342,7 @@ public final class Mc263Cosmetics {
 			w.ownView = self && mc.options.getCameraType() == CameraType.FIRST_PERSON && dolls == 0;
 			w.helmet = !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty();
 			w.elytra = player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.ELYTRA);
+			w.chestArmour = !w.elytra && chestArmour(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST));
 			w.emote = !emoting ? null : self ? Mc263Emotes.playing() : remote;
 			w.emoteSeconds = !emoting ? 0 : self ? Mc263Emotes.seconds() : REMOTE_SECONDS[0];
 			w.emoteWeight = !emoting ? 0 : self ? Mc263Emotes.weight() : (float) REMOTE_SECONDS[1];
@@ -359,6 +372,30 @@ public final class Mc263Cosmetics {
 		}
 		return 2;
 	}
+
+	/**
+	 * How far up (blocks) the name over {@code player}'s head moves so the headwear they show never covers it
+	 * ({@link com.flintclient.client.cosmetics.CosmeticModel#nameLift}), or 0: none, a helmet on (the headwear gives way to it),
+	 * invisible, a spectator (no layers drawn), or cosmetics off. Render thread.
+	 */
+	public static float nameLift(Player player) {
+		ModelCosmetics<Texture> s = service;
+		if (s == null || !GUARD.on() || player.isInvisible() || player.isSpectator()
+			|| !player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).isEmpty()) {
+			return 0;
+		}
+		try {
+			Loaded<Texture>[] worn = s.worn(player.getUUID());
+			Loaded<Texture> hat = worn == null ? null : worn[HEADWEAR];
+			com.flintclient.client.cosmetics.CosmeticModel m = hat == null || !hat.drawable() ? null : hat.model;
+			return m == null ? 0 : m.nameLift() * player.getScale();
+		} catch (RuntimeException e) {
+			failed(e);
+			return 0;
+		}
+	}
+
+	private static final int HEADWEAR = java.util.Arrays.asList(CosmeticKind.WORN).indexOf(CosmeticKind.HEADWEAR);
 
 	/** Your id (null before a world). */
 	static @Nullable UUID selfId() {
@@ -528,6 +565,12 @@ public final class Mc263Cosmetics {
 
 	public static void dollEnd() {
 		dolls = Math.max(0, dolls - 1);
+	}
+
+	/** A chestplate (Minecraft draws armour on the body and the arms for it): not an elytra, nor anything else worn on the chest. */
+	static boolean chestArmour(net.minecraft.world.item.ItemStack chest) {
+		net.minecraft.world.item.equipment.Equippable e = chest.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+		return e != null && e.slot() == net.minecraft.world.entity.EquipmentSlot.CHEST && e.assetId().isPresent();
 	}
 
 	/** Whether the cape of the player {@code state} draws is hidden by the wings they wear. */

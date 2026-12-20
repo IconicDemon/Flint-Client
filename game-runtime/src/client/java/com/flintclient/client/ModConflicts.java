@@ -19,6 +19,8 @@ public final class ModConflicts {
 	public static final String OPENGL = "opengl";
 	/** Flint's GUI Scale mod (the half steps 0.5, 1.5, 2.5, 3.5). */
 	public static final String GUI_SCALE = "gui_scale";
+	/** Flint's built-in No Chat Reports (Mc263ChatSafety). */
+	public static final String NO_CHAT_REPORTS = "no_chat_reports";
 
 	/**
 	 * {@code modId}: the other mod's Fabric id; {@code mixins}: Flint mixin classes (simple names) not merged when it is loaded;
@@ -42,6 +44,18 @@ public final class ModConflicts {
 			new String[] {BORDERLESS, "VulkanMod runs fullscreen itself (its Windowed Fullscreen option)"},
 			new String[] {RECAP, "Recap records OpenGL frames; VulkanMod draws with Vulkan"},
 			new String[] {OPENGL, "Needs OpenGL; VulkanMod draws with Vulkan"})),
+		// No Chat Reports, the mod: Flint's built-in No Chat Reports is the same feature on the same Minecraft code. With both,
+		// Flint's chat screen hook took the method the mod overwrites (Mixin skipped the mod's: "Method overwrite conflict ...
+		// Skipping method", QA 1.21.11 sweep, 8:40 AM). The player's mod runs as it does without Flint: none of Flint's own copy
+		// is merged and Flint's module stays off (Mc263ChatSafety).
+		new Conflict("nochatreports", "No Chat Reports",
+			Set.of("NcrChatListenerMixin", "NcrChatScreenMixin", "NcrChatSessionUpdateMixin", "NcrClientCommonPacketListenerMixin",
+				"NcrClientPacketListenerMixin", "NcrConnectScreenMixin", "NcrGuiMessageTagMixin", "NcrJoinMultiplayerScreenMixin",
+				"NcrLenientJsonParserMixin", "NcrLoginDisconnectMixin", "NcrMinecraftMixin", "NcrOnlineServerEntryMixin",
+				"NcrOptionsMixin", "NcrOptionsSubScreenMixin", "NcrPlayerEntryMixin", "NcrRealmsConnectMixin", "NcrRealmsScreenMixin",
+				"NcrRowHelperMixin", "NcrServerDataMixin", "NcrServerPacketListenerMixin", "NcrServerboundChatPacketMixin",
+				"NcrServerboundCommandSignedMixin", "NcrStatusListenerMixin", "NcrToastManagerMixin", "NcrUserApiServiceMixin"),
+			false, List.<String[]>of(new String[] {NO_CHAT_REPORTS, "The No Chat Reports mod you added does this; Flint's own copy is off"})),
 		// Better GUI Scale (1.21.11) sets the GUI scale itself, with the same hooks as Flint's GUI Scale mod (Window.setGuiScale, the
 		// GUI projection): two of them would fight over the GUI size, so Flint's mod steps aside and says it has the half steps too.
 		// Flint's menus follow that mod's fraction (thirdparty/mixin/BetterGuiScale*); none of Flint's hooks are left out.
@@ -83,8 +97,8 @@ public final class ModConflicts {
 
 	/** Why Flint's module {@code moduleId} is off because another mod took over what it needs, or null. */
 	public static @Nullable String moduleHandledBy(String moduleId) {
-		if (GUI_SCALE.equals(moduleId)) {
-			return handledBy(GUI_SCALE);
+		if (GUI_SCALE.equals(moduleId) || NO_CHAT_REPORTS.equals(moduleId)) {
+			return handledBy(moduleId);
 		}
 		return OPENGL_MODULES.contains(moduleId) && !openGl() ? handledBy(OPENGL) : null;
 	}

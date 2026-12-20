@@ -200,6 +200,15 @@ public final class DiscordCard extends FlintButton {
 			first.setLength(0);
 			first.append(next);
 		}
+		// No lone last word ("Preview: Discord Member / Cape" on a large window): the first line's last word moves down while the
+		// second line still clears the arrow.
+		if (i == words.length - 1 && i >= 2) {
+			summary2.set(words[i - 1] + " " + words[i]);
+			if (c.width(summary2) <= maxPx - c.px(6.5F)) {
+				summary.set(String.join(" ", java.util.Arrays.copyOfRange(words, 0, i - 1)));
+				return;
+			}
+		}
 		summary.set(first.toString());
 		summary2.set(i < words.length ? String.join(" ", java.util.Arrays.copyOfRange(words, i, words.length)) : "");
 	}

@@ -12,11 +12,11 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * each applies only when its mod is loaded, and a mixin that no longer finds its target in a newer release of that mod is
  * simply skipped (the config isn't required and requires no injection), so the other mod always keeps working.
  *
- * <p>Walksy Lib ({@code walksylib}): its "&lt;mod&gt; &lt;version&gt; is out" toast is not shown (the update stays listed in
- * Walksy Lib's own panel, where it is installed), and on Flint's main menu its other toasts start below the menu's top bar.
+ * <p>Walksy Lib ({@code walksylib}): on Flint's main menu its toasts start below the menu's top bar (everywhere else, and
+ * every toast it shows, exactly as Walksy Lib has them).
  *
- * <p>Dynamic FPS ({@code dynamic_fps}): a visible game set to "no limit" while unfocused or hovered draws as when focused
- * ({@link com.flintclient.client.perf.DynamicFpsVisible}).
+ * <p>Nothing here changes what another mod does or what its settings mean: every mod behaves as it does on plain Fabric
+ * (owner, 1.0.8). Dynamic FPS's "no limit" read as "as when focused" and the hidden Walksy Lib update toast were removed for that.
  * <p>Essential ({@code essential}, from its {@code essential-container} jar): a player's Flint items come first; Essential's item
  * in the same slot isn't drawn on them ({@code EssentialCosmeticsMixin}, in its own config added once Essential's classes are
  * there: {@link EssentialMixins}).
@@ -40,13 +40,6 @@ public final class ThirdPartyMixinPlugin implements IMixinConfigPlugin {
 		}
 		if (mixinClassName.contains(".Walksy")) {
 			return FabricLoader.getInstance().isModLoaded("walksylib");
-		}
-		if (mixinClassName.contains(".DynamicFps")) {
-			// Every line, 26.1 (Dynamic FPS 3.11.7) too. For "no limit" with VSync off both hooks hand Dynamic FPS the very
-			// values it uses without them (260 and false), so its state, VSync and frame limit never change; a focused game
-			// only reads targetFrameRate once a frame (checkForRender) and never enableVsync. The 26.1 slowdown that gated
-			// them on 11-27 (706dde04) was the PC's load: those QA games were focused on their hidden desktop.
-			return FabricLoader.getInstance().isModLoaded("dynamic_fps");
 		}
 		if (mixinClassName.contains(".BetterGuiScale")) {
 			// Better GUI Scale (1.21.11): Flint reads its exact fraction and has it draw Flint screens straight to the window.

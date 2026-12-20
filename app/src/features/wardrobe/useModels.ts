@@ -87,6 +87,7 @@ function previewModel(uuid: string, item: StoreItem): Promise<PreviewModel | nul
         anchor,
         mirror: m.attach?.side === "left",
         hidesCape: !!m.hidesCape,
+        gloves: kindOf(item.kind) === "gloves",
         pet,
         animation,
       };

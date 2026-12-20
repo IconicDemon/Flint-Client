@@ -28,6 +28,18 @@ public final class CpsCounter {
 		if (size[button] < CAPACITY) {
 			size[button]++;
 		}
+		if (button == LEFT && this == shared) {
+			// Fight Review's click pace (the same clock: monotonic milliseconds).
+			com.flintclient.client.control.feature.fight.FightLog.SHARED.click(nowMillis);
+		}
+	}
+
+	private static @org.jspecify.annotations.Nullable CpsCounter shared;
+
+	/** Marks this counter as the game's own (the one the platform feeds), whose left clicks Fight Review also hears. */
+	public CpsCounter shared() {
+		shared = this;
+		return this;
 	}
 
 	/**

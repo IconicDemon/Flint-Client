@@ -9,11 +9,12 @@ package com.flintclient.client.control.fx;
  * Motion Blur's two modes and the rules every Minecraft line shares, free of Minecraft classes (unit tested).
  *
  * <ul>
- * <li><b>Smooth</b> (the default): the trail Lunar Client, AFKZ Motion Blur and most PvP clients draw. Each frame keeps a share
+ * <li><b>Smooth</b> (the default): the trail AFKZ Motion Blur and most PvP clients draw. Each frame keeps a share
  * of the last blended frame and adds the new one on top, in linear light. AFKZ keeps a fixed share per frame (its default
  * keeps 0.675), so its trail shortens as the frame rate rises; here the share follows the time the frame took
- * ({@link #smoothKept}): the trail fades with a time constant ({@link #trailSeconds}), at the default strength AFKZ's default as
- * it looks at 144 FPS, so it looks the same at 60 and 240 FPS (at 240 FPS it is simply made of more frames, smoother still).</li>
+ * ({@link #smoothKept}): the trail fades with a time constant ({@link #trailSeconds}), at 50% AFKZ's default as it looks at
+ * 144 FPS, so it looks the same at 60 and 240 FPS (at 240 FPS it is simply made of more frames, smoother still). The default
+ * strength ({@link #DEFAULT_STRENGTH}) is lighter.</li>
  * <li><b>Natural</b>: Natural Motion Blur's velocity blur ({@link NmbTiming}), each pixel blurred along its own motion. It needs
  * Minecraft's depth buffer as the world drew it; a shader pack draws the world through its own buffers, so with one on, Natural
  * blurs as Smooth instead ({@link #effectiveMode}) rather than smearing blocks the depth buffer no longer describes.</li>
@@ -28,8 +29,14 @@ public final class BlurRules {
 	public static final int SMOOTH = 0;
 	public static final int NATURAL = 1;
 
-	/** The default strength (percent): AFKZ Motion Blur's default look in Smooth, Natural Motion Blur's 1.00 in Natural. */
-	public static final int DEFAULT_STRENGTH = 50;
+	/**
+	 * The default strength (percent): a light trail, the one PvP clients ship by default. Their blend keeps about half of the
+	 * last frame under each new one, measured frame by frame while turning (0.5 a frame, the trail settling in 3 to 4 frames);
+	 * at 144 FPS, where most players play, that is a mean age of one frame (6.9 ms), and 35% here keeps 0.48 at 144 FPS (6.4 ms),
+	 * the same at every frame rate. AFKZ Motion Blur's default look is 50% (twice as long); Natural is 0.7 (Natural Motion
+	 * Blur's 1.00 is 50%). A strength a player saved stays as it is.
+	 */
+	public static final int DEFAULT_STRENGTH = 35;
 	/** The most of the trail one frame keeps (at the strongest setting and a very high frame rate). */
 	static final double MAX_KEPT = 0.995;
 	/** Smooth's time constant at 100% (seconds): a long, heavy trail. */
@@ -68,6 +75,144 @@ public final class BlurRules {
 		}
 		double t = seconds > 0 ? Math.min(seconds, NmbTiming.MAX_GAP_SECONDS) : 1 / 60.0;
 		return (float) Math.min(MAX_KEPT, Math.exp(-t / tau));
+	}
+
+	/**
+	 * {@link #smoothKept} for a frame drawn with the in-between fill ({@link #fillSpan}), so that Smooth's blur is as long at every
+	 * frame rate as the trail alone was at 144 FPS (its tuned look; at 50%, AFKZ's default). How long a blur looks goes by the
+	 * mean age of what it shows: the trail alone at 144 FPS shows frames h·k/(1 − k) old on average (h = 1/144 s, k its share
+	 * kept), which is h / (e^(h/τ) − 1); the fill spreads each frame over its share of the frame time, half of that on average;
+	 * the trail keeps whatever share makes up the rest, k = a / (a + t) for a mean age a and frames t apart. Same limits as
+	 * {@link #smoothKept}.
+	 */
+	public static float smoothKeptFilled(int percent, float seconds) {
+		double age = tunedAge(percent);
+		if (!(age > 0)) {
+			return 0;
+		}
+		double t = seconds > 0 ? Math.min(seconds, NmbTiming.MAX_GAP_SECONDS) : 1 / 60.0;
+		double trail = age - fillSpan(percent, seconds) * t / 2;
+		if (!(trail > 0)) {
+			return 0;
+		}
+		return (float) Math.min(MAX_KEPT, trail / (trail + t));
+	}
+
+	/** The mean age of what the trail alone shows at 144 FPS (seconds): h·k/(1 − k) = h / (e^(h/τ) − 1), h = 1/144 s. */
+	static double tunedAge(int percent) {
+		double tau = trailSeconds(percent);
+		if (!(tau > 0)) {
+			return 0;
+		}
+		double h = 1 / 144.0;
+		return h / Math.expm1(h / tau);
+	}
+
+	/**
+	 * Smooth's in-between fill: the share of this frame's camera turn the new frame is spread across, behind where things are
+	 * now (the accumulate shaders). A trail of whole frames shows separate copies once the view turns faster than the frame rate
+	 * follows (a copy every 3° of a 180°-a-second turn at 60 FPS); spread over the turn its frame covered, each frame joins the
+	 * last into one even trail. The whole frame while the blur's length allows ({@link #smoothKeptFilled} keeps it as long as the
+	 * tuned look), less where the blur is shorter than half a frame (a low strength at a low frame rate: there the trail keeps
+	 * nothing and the spread alone is the blur, as long as the tuned look). 0 for an unknown or stalled frame
+	 * ({@link NmbTiming#MAX_GAP_SECONDS}) or Smooth off.
+	 */
+	public static float fillSpan(int percent, float seconds) {
+		double age = tunedAge(percent);
+		if (!(age > 0) || !(seconds > 0) || seconds > NmbTiming.MAX_GAP_SECONDS) {
+			return 0;
+		}
+		return (float) Math.min(1, 2 * age / seconds);
+	}
+
+	/**
+	 * Whether Smooth's trail starts over with this frame, which is then shown as it is: no trail yet, or a frame that keeps
+	 * nothing of the trail and has no in-between fill either. Where the trail keeps nothing because the blur is shorter than
+	 * half a frame ({@link #smoothKeptFilled} is 0: under about 78 FPS at 35%), the fill alone is the blur and is still drawn.
+	 */
+	public static boolean startsOver(boolean trailValid, float kept, boolean fill) {
+		return !trailValid || !(kept > 0) && !fill;
+	}
+
+	/**
+	 * The matrix Smooth's in-between fill reads each pixel's motion with, for the lines without double-precision matrices (1.8.9):
+	 * from this frame's clip space to the last frame's, {@code prevProjection · prevView · T(camera move) · view⁻¹ · projection⁻¹},
+	 * worked out in doubles (the camera's move is a hair's difference of two large numbers far away). All matrices are
+	 * column-major, as OpenGL takes them; {@code (dx, dy, dz)} is the camera's position now minus then. False, and {@code out}
+	 * untouched, if this frame's view or projection can't be inverted. Render thread only (shared scratch); allocation free.
+	 */
+	public static boolean reprojection(float[] out, float[] prevProjection, float[] prevView, double dx, double dy, double dz, float[] view,
+		float[] projection) {
+		if (!invert(view, REPRO_A) || !invert(projection, REPRO_B)) {
+			return false;
+		}
+		multiply(REPRO_A, REPRO_B, REPRO_C);
+		for (int c = 0; c < 4; c++) {
+			// T(d) · m: each column's x, y and z gain d times its w.
+			double w = REPRO_C[c * 4 + 3];
+			REPRO_C[c * 4] += dx * w;
+			REPRO_C[c * 4 + 1] += dy * w;
+			REPRO_C[c * 4 + 2] += dz * w;
+		}
+		copy(prevView, REPRO_M);
+		multiply(REPRO_M, REPRO_C, REPRO_A);
+		copy(prevProjection, REPRO_M);
+		multiply(REPRO_M, REPRO_A, REPRO_B);
+		for (int i = 0; i < 16; i++) {
+			out[i] = (float) REPRO_B[i];
+		}
+		return true;
+	}
+
+	private static final double[] REPRO_A = new double[16];
+	private static final double[] REPRO_B = new double[16];
+	private static final double[] REPRO_C = new double[16];
+	private static final double[] REPRO_M = new double[16];
+
+	private static void copy(float[] from, double[] to) {
+		for (int i = 0; i < 16; i++) {
+			to[i] = from[i];
+		}
+	}
+
+	/** {@code out = a · b}, column-major; {@code out} is neither. */
+	private static void multiply(double[] a, double[] b, double[] out) {
+		for (int c = 0; c < 4; c++) {
+			for (int r = 0; r < 4; r++) {
+				out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+			}
+		}
+	}
+
+	/** {@code m}'s inverse into {@code inv} (by cofactors, in doubles); false if {@code m} is singular or not finite. */
+	private static boolean invert(float[] f, double[] inv) {
+		double[] m = REPRO_M;
+		copy(f, m);
+		inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+		inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+		inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+		inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+		inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+		inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+		inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+		inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+		inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+		inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+		inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+		inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+		inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+		inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+		inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+		inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+		double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+		if (det == 0 || !Double.isFinite(det)) {
+			return false;
+		}
+		double scale = 1 / det;
+		for (int i = 0; i < 16; i++) {
+			inv[i] *= scale;
+		}
+		return true;
 	}
 
 	/** Natural's velocity strength at {@code percent}: Natural Motion Blur's 0–2, 50% its default 1.00. */

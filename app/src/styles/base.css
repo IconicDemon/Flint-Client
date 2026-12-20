@@ -40,6 +40,9 @@ h4 {
 
 p {
   margin: 0;
+  /* No lone last word ("...Click to wear / it."): the browser evens out a paragraph's last lines. The style alone, so a
+     paragraph inside a no-wrap row still never wraps. */
+  text-wrap-style: pretty;
 }
 
 button,

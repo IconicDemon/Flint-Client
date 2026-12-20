@@ -93,23 +93,10 @@ class UiFontTest {
 	}
 
 	@Test
-	void gothicIsOneOfFlintsOwnFacesNotMinecrafts() {
-		UiFont.setFamily(UiFont.Family.GOTHIC);
-		assertTrue(UiFont.gothic(), "the gothic face is on");
-		assertEquals(false, UiFont.minecraft(), "it is not Minecraft's font");
-		// Outside any scope the gothic face follows the Flint road (OFF), not the pixel road, so FlintFonts/ScaledFont pick the gothic file.
-		assertEquals(PixelFace.OFF, PixelFace.everywhere(), "Flint's faces as themselves (gothic chosen in FlintFonts)");
-		assertSame(FlintFonts.LABEL, PixelFace.shown(FlintFonts.LABEL), "the face stays a Flint face, not a PixelFace");
-	}
-
-	@Test
 	void eachFaceIsCountedSoLayoutsAreMadeAgain() {
 		UiFont.setFamily(UiFont.Family.DEFAULT);
 		int atDefault = UiFont.version();
-		UiFont.setFamily(UiFont.Family.GOTHIC);
-		assertNotEquals(atDefault, UiFont.version(), "default to gothic re-lays out");
-		int atGothic = UiFont.version();
 		UiFont.setFamily(UiFont.Family.MINECRAFT);
-		assertNotEquals(atGothic, UiFont.version(), "gothic to Minecraft re-lays out");
+		assertNotEquals(atDefault, UiFont.version(), "default to Minecraft re-lays out");
 	}
 }

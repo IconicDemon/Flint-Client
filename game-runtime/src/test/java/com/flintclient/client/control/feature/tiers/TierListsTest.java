@@ -59,6 +59,24 @@ class TierListsTest {
 		assertEquals(32, TierLists.kept(flood).size(), "an odd answer can't fill memory");
 	}
 
+	@Test
+	void answersAreReadByHandNotByFillingRecords() {
+		// Minecraft 1.19.x's Gson (2.8.9) can't fill records: a player's rankings and a search's profile are read by hand.
+		Map<String, Ranking> read = TierLists.rankingsOf(com.google.gson.JsonParser.parseString(
+			"{\"sword\":{\"tier\":3,\"pos\":1,\"peak_tier\":2,\"peak_pos\":0,\"attained\":1792525381,\"retired\":false},"
+				+ "\"uhc\":{\"tier\":1,\"pos\":1,\"peak_tier\":null,\"attained\":1797271692,\"retired\":true},\"pot\":null}"));
+		assertEquals(Map.of("sword", new Ranking(3, 1, 2, 0, 1792525381L, false), "uhc", new Ranking(1, 1, null, null, 1797271692L, true)), read);
+		assertEquals(null, TierLists.rankingsOf(com.google.gson.JsonNull.INSTANCE));
+		org.junit.jupiter.api.Assertions.assertThrows(com.google.gson.JsonParseException.class,
+			() -> TierLists.rankingsOf(com.google.gson.JsonParser.parseString("[1,2]")));
+		org.junit.jupiter.api.Assertions.assertThrows(com.google.gson.JsonParseException.class,
+			() -> TierLists.rankingsOf(com.google.gson.JsonParser.parseString("{\"sword\":{\"tier\":\"x\"}}")));
+		TierLists.Profile p = TierLists.profileOf(com.google.gson.JsonParser.parseString("{\"uuid\":\"3f415016f6ee48e7a45a5767563e4f3f\","
+			+ "\"name\":\"Someone\",\"rankings\":{\"sword\":{\"tier\":2,\"pos\":0}},\"region\":\"EU\",\"points\":30,\"overall\":12}"));
+		assertEquals(new TierLists.Profile("3f415016f6ee48e7a45a5767563e4f3f", "Someone", Map.of("sword", HT2), "EU", 30, 12), p);
+		assertEquals(null, TierLists.profileOf(com.google.gson.JsonParser.parseString("{\"name\":\"Someone\",\"rankings\":{}}")));
+	}
+
 	/** Feeds a body to {@code body} in chunks, as the HTTP client does. */
 	private static java.util.concurrent.CompletableFuture<String> feed(TierLists.CappedBody body, String... chunks) {
 		boolean[] cancelled = {false};

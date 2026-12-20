@@ -1,6 +1,24 @@
 import { api, errorText, subscribe, type AiQuota, type ModPlan, type ModTarget, type PlanItem, type ResolveRequest } from "./api";
 import { quotaFromError } from "./aiQuota";
-import { LEFTOVER_LABEL, discoverLookup, goalLabel, groupPlan, groupReasons, lookupRequests, parseIntents, planRequests, tagItems, type AiIntents, type DisplayGroup, type Kind, type LookupPlan } from "./assistPlan";
+import {
+  LEFTOVER_LABEL,
+  askedVersion,
+  discoverLookup,
+  goalLabel,
+  groupPlan,
+  groupReasons,
+  dropUnavailableAlternatives,
+  keepFirstAvailable,
+  lookupRequests,
+  markBuiltins,
+  parseIntents,
+  planRequests,
+  tagItems,
+  type AiIntents,
+  type DisplayGroup,
+  type Kind,
+  type LookupPlan,
+} from "./assistPlan";
 import { t, type MessageKey } from "./i18n";
 
 /**
@@ -41,8 +59,11 @@ export class QuotaExhausted extends Error {
   }
 }
 
-/** `goal`: the display group's title (English, see `goalLabel`); `match`: what a lookup candidate matched. */
-export type AssistItem = PlanItem & { goal?: string | null; match?: string | null };
+/**
+ * `goal`: the display group's title (English, see `goalLabel`); `match`: what a lookup candidate matched;
+ * `builtIn`: the Flint mod this pick repeats (offered unticked).
+ */
+export type AssistItem = PlanItem & { goal?: string | null; match?: string | null; builtIn?: string | null };
 
 export type AssistResult = {
   plan: ModPlan & { items: AssistItem[] };
@@ -63,6 +84,14 @@ export type AssistResult = {
   lookup?: { identified: boolean; features: string[]; nameHint: string | null } | null;
   /** The kind of content the request was mostly about, for plain Library alternatives when nothing fit. */
   searchKind: Kind;
+  /** Flint's own mods the request asked for (Zoom, Minimap…), which need nothing installed. */
+  builtIns: string[];
+  /** Installed mods that already do a job asked for (JourneyMap for "minimap"), by slug: nothing else is added for it. */
+  alreadyHave: string[];
+  /** The Minecraft version the request names when it isn't the profile's ("for 1.8.9" on a 26.2 profile). */
+  otherVersion: string | null;
+  /** The kinds of wish understood (`Category`: "performance", "pvp"…), for hints that depend on them. */
+  categories: string[];
 };
 
 export type AssistStage = "connecting" | "thinking" | "matching";
@@ -85,7 +114,18 @@ const REASONS: Record<string, MessageKey> = {
 export async function suggestMods(
   target: ModTarget,
   prompt: string,
-  opts: { aiEnabled: boolean; requestId: string; onStage?: (stage: AssistStage) => void; loader?: string; fallbackReason?: string; gameVersion?: string },
+  opts: {
+    aiEnabled: boolean;
+    requestId: string;
+    onStage?: (stage: AssistStage) => void;
+    loader?: string;
+    fallbackReason?: string;
+    gameVersion?: string;
+    /** Flint's runtime (its in-game menu and own mods) runs in this profile: mods that repeat them aren't ticked. */
+    builtins?: boolean;
+    /** Slugs of the mods installed in the profile: one mod per job (`keepOnePerJob`). */
+    installed?: readonly string[];
+  },
 ): Promise<AssistResult> {
   let intents: AiIntents | null = null;
   let reason: string | undefined;
@@ -124,11 +164,19 @@ export async function suggestMods(
     reason = opts.fallbackReason ?? t(REASONS.AI_NOT_CONFIGURED);
   }
 
-  const { goals, requests: planned, needsFabric, lookup } = planRequests(prompt, intents, opts.loader ?? "fabric");
+  const { goals, wished, requests: planned, needsFabric, lookup, builtIns, alreadyHave } = planRequests(prompt, intents, opts.loader ?? "fabric", {
+    builtins: opts.builtins,
+    installed: opts.installed,
+    gameVersion: "gameVersion" in target ? target.gameVersion : opts.gameVersion,
+  });
   const mode = intents ? "ai" : "fallback";
   const gameVersion = "gameVersion" in target ? target.gameVersion : (opts.gameVersion ?? "");
-  // "More from your request" is a search for leftover words, not something Flint understood.
-  const labels = [...new Set(goals.filter((g) => g.label !== LEFTOVER_LABEL).map((g) => g.label))].map(goalLabel);
+  const categories = [...new Set(wished.map((g) => g.category))];
+  const asked = askedVersion(prompt);
+  const otherVersion = asked && gameVersion && asked !== gameVersion ? asked : null;
+  // "More from your request" is a search for leftover words, and "Mods that do the same" is
+  // Flint's own offer next to a built-in: neither is something Flint understood.
+  const labels = [...new Set(wished.filter((g) => g.label !== LEFTOVER_LABEL && g.role !== "alternative").map((g) => g.label))].map(goalLabel);
   const wishes = needsFabric.map(goalLabel);
   const searchKind: Kind = lookup?.kind ?? goals.find((g) => g.role !== "leftover")?.kind ?? "mod";
   if (lookup) opts.onStage?.("matching");
@@ -138,17 +186,25 @@ export async function suggestMods(
   if (!requests.length) {
     const plan = { items: [], unmatched: [], blockers: [], gameVersion, loader: "fabric" };
     const empty = t(lookup ? "ai.results.lookupNothing" : "ai.results.nothing");
-    return { plan, groups: [], mode, reason, goals: labels, quota: intents?.quota, needsFabric: wishes, lookup: lookupInfo, searchKind, note: intents?.note ?? (needsFabric.length ? null : empty) };
+    // Everything asked for is already in Flint: that is the answer, not "nothing found".
+    const note = intents?.note ?? (needsFabric.length || builtIns.length || alreadyHave.length ? null : empty);
+    return { plan, groups: [], mode, reason, goals: labels, quota: intents?.quota, needsFabric: wishes, lookup: lookupInfo, searchKind, note, builtIns, alreadyHave, otherVersion, categories };
   }
   opts.onStage?.("matching");
   const plan = await api.resolveMods(
     target,
     requests.map(({ project, query, source, reason, kind }) => ({ project, query, source, reason, kind })),
   );
-  const items: AssistItem[] = tagItems(plan.items, requests, plan.matches);
+  const fallbacks = new Set(requests.filter((r) => r.fallback && r.project).map((r) => r.project!));
+  let items: AssistItem[] = keepFirstAvailable(tagItems(plan.items, requests, plan.matches), fallbacks);
+  if (opts.builtins) {
+    // Picks for "Mods that do the same" carry their Flint mod; a search that found one is marked here.
+    const offered = new Map(requests.filter((r) => r.builtIn && r.project).map((r) => [r.project!, r.builtIn!]));
+    items = dropUnavailableAlternatives(markBuiltins(items, prompt, gameVersion).map((i) => (offered.has(i.slug) || offered.has(i.projectId) ? { ...i, builtIn: offered.get(i.slug) ?? offered.get(i.projectId) } : i)));
+  }
   const why = groupReasons(goals);
   const groups = groupPlan(items).map((g) => ({ ...g, why: g.kind === "goal" ? (why.get(g.title) ?? null) : null }));
-  return { plan: { ...plan, items }, groups, mode, note: intents?.note, reason, goals: labels, model: intents?.model, quota: intents?.quota, needsFabric: wishes, lookup: lookupInfo, searchKind };
+  return { plan: { ...plan, items }, groups, mode, note: intents?.note, reason, goals: labels, model: intents?.model, quota: intents?.quota, needsFabric: wishes, lookup: lookupInfo, searchKind, builtIns, alreadyHave, otherVersion, categories };
 }
 
 /** Targeted discovery for a described project: version-filtered Library searches for each feature (free, no AI). */

@@ -130,7 +130,7 @@ public final class Backdrop {
 		decoding = future;
 		Thread worker = new Thread(() -> future.complete(decode()), "Flint menu artwork");
 		worker.setDaemon(true);
-		worker.setPriority(Thread.MIN_PRIORITY);
+		worker.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		worker.start();
 	}
 

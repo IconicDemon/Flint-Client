@@ -169,6 +169,20 @@ public final class FlintPauseScreen extends KitScreen {
 		if (!framed) {
 			motion.open();
 		}
+		// Essential's own pause menu (Host, Social, Wardrobe, Pictures, Settings), as on Minecraft's pause menu.
+		com.flintclient.client.thirdparty.EssentialMenus.attach(this);
+	}
+
+	@Override
+	protected void resized() {
+		super.resized();
+		com.flintclient.client.thirdparty.EssentialMenus.relayout(this);
+	}
+
+	@Override
+	protected void hidden() {
+		com.flintclient.client.thirdparty.EssentialMenus.detach(this);
+		super.hidden();
 	}
 
 	@Override
@@ -259,6 +273,8 @@ public final class FlintPauseScreen extends KitScreen {
 		private final List<IconTile> icons = new ArrayList<>();
 		private final List<SmallChip> chips = new ArrayList<>();
 		private float chipsWidth = -1;
+		/** The chips' height: the design's 34, or twice their words' capitals where Minecraft's whole-pixel font stands taller (a small window). */
+		private float chipH = -1;
 
 		Page() {
 			boolean server = PauseHost.onServer();
@@ -299,6 +315,10 @@ public final class FlintPauseScreen extends KitScreen {
 			}
 			if (usable(PauseHost.STATS)) {
 				chips.add(add(new SmallChip(vanillaWords(PauseHost.STATS, "Statistics"), () -> vanillaPress(PauseHost.STATS))));
+			}
+			// Host with friends: the player's own world opened to friends over the internet (single player only).
+			if (!server && hostable()) {
+				chips.add(add(new SmallChip("Host with friends", () -> open(new FlintHostScreen(FlintPauseScreen.this))).live(FlintPauseScreen::hostWords)));
 			}
 			// Newer Minecraft keeps Open to LAN (and the world's rules) behind World Options.
 			if (usable(PauseHost.WORLD) && !usable(PauseHost.LAN)) {
@@ -408,6 +428,27 @@ public final class FlintPauseScreen extends KitScreen {
 				by += g(BUTTON_H) + g(GAP);
 			}
 			placeGuests(cx - bw / 2, cx + bw / 2);
+			placeEssentialAnchors();
+		}
+
+		/**
+		 * Essential lays its pause menu out against Minecraft's Back to Game and Save and Quit buttons (thirdparty/EssentialMenus):
+		 * with Essential in the game, invisible stand-ins of those go over this column's first and last button (GUI units), and
+		 * Essential's menu is laid out again whenever they move. Without Essential nothing.
+		 */
+		private void placeEssentialAnchors() {
+			if (buttons.isEmpty()) {
+				return;
+			}
+			float k = uiScale() * (float) hostScaledWidth() / Math.max(1, hostWindowWidth());
+			Big first = buttons.get(0);
+			Big last = buttons.get(buttons.size() - 1);
+			float[] boxes = {first.x() * k, first.y() * k, first.width() * k, first.height() * k,
+				last.x() * k, last.y() * k, last.width() * k, last.height() * k};
+			String[] keys = {com.flintclient.client.thirdparty.EssentialMenus.BACK_TO_GAME, com.flintclient.client.thirdparty.EssentialMenus.LEAVE};
+			if (FlintPauseScreen.this.hostSetEssentialAnchors(keys, boxes)) {
+				com.flintclient.client.thirdparty.EssentialMenus.relayout(FlintPauseScreen.this);
+			}
 		}
 
 		private final List<Object> guests = new ArrayList<>();
@@ -527,17 +568,18 @@ public final class FlintPauseScreen extends KitScreen {
 		private float layoutChips() {
 			float left = x + d(EDGE);
 			float right = x + w - d(EDGE);
-			float rowY = y + h - d(EDGE) - d(SmallChip.H);
+			float ch = chipH > 0 ? chipH : d(SmallChip.H);
+			float rowY = y + h - d(EDGE) - ch;
 			float at = right;
 			boolean rowEmpty = true;
 			for (int i = chips.size() - 1; i >= 0; i--) {
 				SmallChip chip = chips.get(i);
 				float cw = Math.min(chip.measured > 0 ? chip.measured : d(130), right - left);
 				if (!rowEmpty && at - cw < left) {
-					rowY -= d(SmallChip.H) + d(8);
+					rowY -= ch + d(8);
 					at = right;
 				}
-				chip.setBounds(at - cw, rowY, cw, d(SmallChip.H));
+				chip.setBounds(at - cw, rowY, cw, ch);
 				at -= cw + d(10);
 				rowEmpty = false;
 			}
@@ -550,15 +592,21 @@ public final class FlintPauseScreen extends KitScreen {
 			// the font or the size changes them).
 			float total = 0;
 			for (SmallChip chip : chips) {
+				chip.refresh();
 				chip.measured = chip.label.width(c) + d(18) * 2;
 				total += chip.measured;
 			}
+			// Minecraft's font only comes in whole pixels: on a small window its words stood almost as tall as the 34 chip, so
+			// the chip grows to keep half a capital of room above and below them (the design's size wherever that is enough).
+			float cap = chips.isEmpty() ? 0 : chips.get(0).label.line().capHeightPx(c.unitScale()) / Math.max(0.01F, c.unitScale());
+			float wantH = Math.max(d(SmallChip.H), cap * 2.0F);
 			float widest = 0;
 			for (Big button : buttons) {
 				widest = Math.max(widest, button.needed(c));
 			}
-			if (Math.abs(total - chipsWidth) > 0.01F || Math.abs(widest - buttonW) > 0.01F) {
+			if (Math.abs(total - chipsWidth) > 0.01F || Math.abs(widest - buttonW) > 0.01F || Math.abs(wantH - chipH) > 0.01F) {
 				chipsWidth = total;
+				chipH = wantH;
 				buttonW = widest;
 				layout();
 			}
@@ -626,16 +674,55 @@ public final class FlintPauseScreen extends KitScreen {
 		}
 	}
 
+	/** Whether this world can be hosted for friends (the player's own single-player world). */
+	private static boolean hostable() {
+		try {
+			return com.flintclient.client.platform.WorldHost.canHost();
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
+	}
+
+	/** The Host with friends chip's words: "Hosting" with the number of friends in while the world is hosted. */
+	private static String hostWords() {
+		com.flintclient.client.host.HostSession s = com.flintclient.client.host.HostSession.get();
+		boolean on = (s.phase() == com.flintclient.client.host.HostSession.Phase.LIVE || s.phase() == com.flintclient.client.host.HostSession.Phase.OPENING)
+			&& s.forThisWorld();
+		if (!on) {
+			return "Host with friends";
+		}
+		int n = s.guests().size();
+		return n == 0 ? "Hosting" : "Hosting · " + n + (n == 1 ? " friend" : " friends");
+	}
+
 	/** One of the small chips at the bottom right (Advancements, Statistics, Open to LAN, Minecraft Folder). */
 	private static final class SmallChip extends Pressable {
 		static final float H = 34;
 		final Label label;
 		float measured;
+		private java.util.function.@Nullable Supplier<String> live;
 
 		SmallChip(String text, Runnable action) {
 			super(action);
 			this.label = new Label(Type.CHIP, text);
 			name(text);
+		}
+
+		/** Words that follow a state (Host with friends: "Hosting · 2 friends"), read each frame. */
+		SmallChip live(java.util.function.Supplier<String> words) {
+			this.live = words;
+			return this;
+		}
+
+		/** Before measuring: the live words, if any. */
+		void refresh() {
+			if (live != null) {
+				try {
+					label.set(live.get());
+				} catch (RuntimeException | LinkageError e) {
+					live = null;
+				}
+			}
 		}
 
 		@Override

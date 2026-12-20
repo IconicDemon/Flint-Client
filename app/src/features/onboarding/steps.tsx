@@ -415,6 +415,12 @@ export function VersionStep({ answers, set, setCanContinue }: StepProps) {
 
 // ---------------- Mods ----------------
 
+/** A mod's Modrinth icon, or the cube when it has none or it can't load (offline): never a broken picture. */
+function ModIcon({ src }: { src?: string | null }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return src && broken !== src ? <img src={src} alt="" loading="lazy" onError={() => setBroken(src)} /> : <Icon name="cube" size={16} />;
+}
+
 /** One plan row. `included` says whether it installs as things stand; `parentOn` whether an extra's mod is included. */
 function ModRow({
   item,
@@ -476,7 +482,9 @@ function ModRow({
   return (
     <li className={`ob-mod ${blocked ? "is-blocked" : ""} ${dependency ? "is-dep" : ""} ${!included && !blocked ? "is-off" : ""}`}>
       <Checkbox checked={checked} disabled={locked} onChange={onToggle} label={t("onboarding.mods.row.include", { mod: item.title })} />
-      <span className="ob-mod-icon">{item.iconUrl ? <img src={item.iconUrl} alt="" loading="lazy" /> : <Icon name="cube" size={16} />}</span>
+      <span className="ob-mod-icon">
+        <ModIcon src={item.iconUrl} />
+      </span>
       <div className="ob-mod-text">
         <strong>{item.title}</strong>
         <span className="muted" title={note ?? undefined}>
@@ -587,7 +595,9 @@ export function ModPicker({ open, onClose, gameVersion, title, onPick }: { open:
                 onClose();
               }}
             >
-              <span className="ob-mod-icon">{hit.iconUrl ? <img src={hit.iconUrl} alt="" /> : <Icon name="cube" size={16} />}</span>
+              <span className="ob-mod-icon">
+                <ModIcon src={hit.iconUrl} />
+              </span>
               <span className="picker-text">
                 <strong>{hit.title}</strong>
                 <span className="muted">

@@ -95,6 +95,60 @@ public final class Texture {
 	}
 
 	/**
+	 * {@code argb} ({@code width × height}) in {@link #WRITE_LAYOUT} with its mipmap levels ({@link #withMips}), ready for
+	 * {@link #uploadMipmappedPrepared}; null when the texture would have no levels (it is then uploaded from the argb). Pure; made
+	 * on a loader thread, so the render thread only copies and uploads.
+	 */
+	public static int @Nullable [] prepareMipmapped(int[] argb, int width, int height) {
+		if (mipLevels(width, height) <= 1) {
+			return null;
+		}
+		int[] layout = new int[width * height];
+		for (int i = 0; i < layout.length; i++) {
+			layout[i] = WRITE_LAYOUT.from(argb[i]);
+		}
+		return withMips(layout, width, height);
+	}
+
+	/**
+	 * {@link #uploadMipmapped(String, int, int, int[], boolean)} from {@link #prepareMipmapped}'s pixels: the same texture, with
+	 * no per-pixel work here.
+	 */
+	public static Texture uploadMipmappedPrepared(String path, int width, int height, int[] prepared, boolean smooth) {
+		int levels = mipLevels(width, height);
+		Identifier id = id(path);
+		com.flintclient.client.compat.AbstractTexture mip = null;
+		if (levels > 1) {
+			try {
+				mip = com.flintclient.client.compat.Textures.mipTexture(id.toString(), width, height, levels, smooth);
+			} catch (RuntimeException | LinkageError e) {
+				mip = null;
+			}
+		}
+		if (mip == null) {
+			// no mipmapped texture on this line or GPU: the plain upload, from the top level turned back into argb
+			int[] argb = new int[width * height];
+			for (int i = 0; i < argb.length; i++) {
+				argb[i] = toArgb(prepared[i]);
+			}
+			return upload(path, width, height, argb, smooth);
+		}
+		com.flintclient.client.compat.Textures.register(id, mip);
+		Texture texture = new Texture(id, null, mip, levels);
+		texture.writeLevels(prepared, width, height);
+		return texture;
+	}
+
+	/** {@link #WRITE_LAYOUT}'s pixel back in {@code 0xAARRGGBB}. */
+	static int toArgb(int layout) {
+		if (WRITE_LAYOUT == com.flintclient.client.control.feature.CapeFrames.Layout.ARGB) {
+			return layout;
+		}
+		return java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN
+			? layout & 0xFF00FF00 | layout >>> 16 & 0xFF | (layout & 0xFF) << 16 : layout >>> 8 | layout << 24;
+	}
+
+	/**
 	 * An animated cape's frame kept on the GPU, to be copied into {@code into} ({@link #copyInto}): {@code pixels}
 	 * ({@link #WRITE_LAYOUT}, the frame alone or with its levels from {@link #withMips}), {@code width × height}, with as many
 	 * levels as {@code into}, each exactly what {@link #writeTopLeft} would write there. Uploaded once, keeping no staging copy.

@@ -26,6 +26,8 @@ public final class General extends Module {
 	public final Setting.Bool modKeys = bind(new Setting.Bool(Slot.game(GameOptions.MOD_KEYS), GameOptions.MOD_KEYS));
 	/** Capes equipped in the Flint Store (StoreCapes189): the same switch as on every line. */
 	public final Setting.Bool storeCapes = bind(new Setting.Bool(Slot.game(GameOptions.STORE_CAPES), GameOptions.STORE_CAPES));
+	/** Other players' Store capes and 3D cosmetics (StoreCapes189, Cosmetics189): the same switch as on every line. */
+	public final Setting.Bool othersCosmetics = bind(new Setting.Bool(Slot.game(GameOptions.OTHERS_COSMETICS), GameOptions.OTHERS_COSMETICS));
 	/** Minecraft's own title screen instead of Flint's main menu (the menu's switch sets the same value), as on every line. */
 	public final Setting.Bool vanillaMainMenu = bind(new Setting.Bool(Slot.game(GameOptions.VANILLA_MAIN_MENU), GameOptions.VANILLA_MAIN_MENU));
 	/** Minecraft's own pause menu instead of Flint's pause screen (the pause screen's switch sets the same value), as on every line. */

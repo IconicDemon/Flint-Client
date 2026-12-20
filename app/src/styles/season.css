@@ -15,41 +15,7 @@
   --snow-cap: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23f2f6fc' d='M4 0h4v1H4zM2 1h8v1H2zM12 1h3v1h-3zM1 2h15v1H1zM0 3h16v2H0z'/%3E%3Cpath fill='%23c9d6e6' d='M0 5h16v1H0z'/%3E%3C/svg%3E");
 }
 
-/* ---------- Home: the Village video ---------- */
-
-.season-backdrop .season-poster,
-.season-backdrop .season-video {
-  object-position: 50% 50%;
-}
-
-.season-backdrop .season-video {
-  opacity: 0;
-  transition: opacity 280ms var(--ease, ease);
-}
-
-.season-backdrop .season-video.is-ready {
-  opacity: 1;
-}
-
-/* The still, when this machine can't play the video: a very slow drift on its own GPU layer, no layout. */
-.season-backdrop .season-poster.is-drift {
-  will-change: transform;
-  animation: season-drift 48s ease-in-out infinite alternate;
-}
-
-/* Held where it is while a game runs, Home is away or the window is out of sight (no compositor work behind a game). */
-.season-backdrop .season-poster.is-drift.is-paused {
-  animation-play-state: paused;
-}
-
-@keyframes season-drift {
-  from {
-    transform: scale(1.04) translate3d(-0.8%, 0, 0);
-  }
-  to {
-    transform: scale(1.08) translate3d(0.8%, -0.6%, 0);
-  }
-}
+/* ---------- Home: the Village video (a LoopWallpaper, styled in home.css) ---------- */
 
 /* A gentle extra scrim over the bright snow so Home's text stays readable. */
 .season-backdrop .season-shade::after {

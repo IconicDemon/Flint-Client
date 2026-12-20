@@ -779,6 +779,8 @@ final class PageControls {
 	/** A text button, optionally with an icon before its text; {@code active} (when given) shows it ember. */
 	static final class TextButton extends Pressable {
 		static final float H = 72;
+		/** Between the icon and the words: at 12 "⟲Reset Settings" read as one word; 18 matches the pause menu's buttons. */
+		private static final float ICON_GAP = 18;
 		private final Label label;
 		private final @Nullable Glyph icon;
 		private Look look;
@@ -812,7 +814,7 @@ final class PageControls {
 		@Override
 		public float prefWidth() {
 			Canvas c = measure();
-			return label.width(c) + 2 * r(27) + (icon != null ? r(30) + r(12) : 0);
+			return label.width(c) + 2 * r(27) + (icon != null ? r(30) + r(ICON_GAP) : 0);
 		}
 
 		@Override
@@ -835,11 +837,11 @@ final class PageControls {
 				MenuStyle.halo(c, x, y, w, h, rad, hover, Palette.lerp(Palette.withAlpha(MenuStyle.TEXT, 0.03F), Palette.withAlpha(MenuStyle.ACCENT, 0.30F), on));
 				ink = Palette.lerp(Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover * 0.6F), MenuStyle.TEXT, on);
 			}
-			float total = label.width(c) + (icon != null ? r(30) + r(12) : 0);
+			float total = label.width(c) + (icon != null ? r(30) + r(ICON_GAP) : 0);
 			float left = x + (w - total) / 2;
 			if (icon != null) {
 				icon.draw(c, left + r(15), y + h / 2, MenuStyle.d(14), ink);
-				left += r(30) + r(12);
+				left += r(30) + r(ICON_GAP);
 			}
 			MenuStyle.text(c, label, left, y + h / 2, ink);
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);

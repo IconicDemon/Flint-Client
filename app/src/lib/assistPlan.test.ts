@@ -6,12 +6,16 @@ import {
   PERFORMANCE_CAP,
   aiGoals,
   applyExclusions,
+  askedVersion,
   buildRequests,
   groupPlan,
   groupReasons,
   dropAlternatives,
+  dropUnavailableAlternatives,
   isGenericSearch,
   groupTitle,
+  keepOnePerJob,
+  sameJobPairs,
   markMissing,
   mergeGoals,
   parseIntents,
@@ -306,6 +310,59 @@ test("interchangeable mods: the first named is kept across goals", () => {
   assert.deepEqual(goals.map((g) => g.projects), [["journeymap"], ["jei", "appleskin"]], "an emptied goal is dropped");
 });
 
+test("one mod per job: a mod may do two jobs, installed mods count, named ones always stay", () => {
+  const goal = (projects: string[], role?: "named") => ({ category: "minimap" as Category, label: "Maps", projects, searches: [], from: "ai" as const, ...(role ? { role } : {}) });
+  // Xaero's Minimap and World Map do different jobs; JourneyMap does both, so it goes with neither.
+  assert.deepEqual(keepOnePerJob([goal(["xaeros-minimap", "xaeros-world-map", "journeymap"])]).goals[0].projects, ["xaeros-minimap", "xaeros-world-map"]);
+  assert.deepEqual(keepOnePerJob([goal(["journeymap", "xaeros-world-map", "voxelmap-updated"])]).goals[0].projects, ["journeymap"]);
+  // Installed JourneyMap: no other minimap, and the player hears why.
+  const installed = keepOnePerJob([goal(["xaeros-minimap"]), { ...goal(["replaymod", "flashback"]), category: "replay" }], ["journeymap", "sodium"]);
+  assert.deepEqual(installed.goals.map((g) => g.projects), [["replaymod"]]);
+  assert.deepEqual(installed.alreadyHave, ["journeymap"]);
+  // The player named both maps: both stay.
+  assert.deepEqual(keepOnePerJob([goal(["journeymap", "xaeros-minimap"], "named")], ["voxelmap-updated"]).goals[0].projects, ["journeymap", "xaeros-minimap"]);
+  // Renderer replacements are never suggested, unless asked for by name; and they never join Sodium.
+  const perf = (projects: string[]) => [{ category: "performance" as Category, label: "FPS", projects, searches: [], from: "ai" as const }];
+  assert.deepEqual(keepOnePerJob(perf(["sodium", "vulkanmod", "lithium"]), [], "more fps").goals[0].projects, ["sodium", "lithium"]);
+  assert.deepEqual(keepOnePerJob(perf(["vulkanmod", "lithium"]), [], "vulkan mod please").goals[0].projects, ["vulkanmod", "lithium"]);
+  assert.deepEqual(keepOnePerJob(perf(["sodium"]), ["vulkanmod"], "more fps").alreadyHave, ["vulkanmod"]);
+  // Through the planner: the smart search for "minimap" adds nothing when a minimap is installed.
+  const planned = planRequests("minimap", null, "fabric", { installed: ["journeymap"] });
+  assert.equal(planned.requests.length, 0);
+  assert.deepEqual(planned.alreadyHave, ["journeymap"]);
+});
+
+test("PvP on 1.8.9: Flint's own mods are named, the 1.8.9 PvP packs are the picks, and PvP is still understood", () => {
+  const legacy = planRequests("best PvP mods for 1.8.9", null, "fabric", { builtins: true, gameVersion: "1.8.9" });
+  assert.deepEqual(legacy.wished.map((g) => g.label).filter((l, i, all) => all.indexOf(l) === i), ["PvP"]);
+  assert.ok(legacy.builtIns.includes("Keystrokes") && legacy.builtIns.includes("Toggle Sneak/Sprint"), legacy.builtIns.join());
+  const packs = legacy.requests.filter((r) => r.kind === "resourcepack").map((r) => r.project);
+  assert.deepEqual(packs.filter((p) => p !== "low-fire-pack"), ["short-pvp-swords", "low-on-fire"]);
+  // On other versions a PvP request stays mods only.
+  const modern = planRequests("best PvP mods", null, "fabric", { builtins: true, gameVersion: "1.21.11" });
+  assert.ok(modern.requests.every((r) => r.kind === "mod"), JSON.stringify(modern.requests));
+});
+
+test("installed mods that do the same job are paired for Repair's hand-off, one pair per job", () => {
+  assert.deepEqual(sameJobPairs(["journeymap", "sodium", "xaeros-minimap", "lithium", "vulkanmod"]), [["xaeros-minimap", "journeymap"], ["sodium", "vulkanmod"]]);
+  assert.deepEqual(sameJobPairs(["xaeros-minimap", "xaeros-world-map", "sodium", "iris"]), [], "different jobs, and Sodium with Iris is the usual pair");
+});
+
+test("shader packs without a build for the newest versions have a fallback asked for with them", () => {
+  const { requests } = planRequests("shaders for 26.4", null, "fabric", { builtins: true, gameVersion: "26.4" });
+  const asked = requests.map((r) => `${r.project}${r.fallback ? "?" : ""}`);
+  assert.deepEqual(asked, ["complementary-reimagined", "makeup-ultra-fast-shaders", "miniature-shader?", "bsl-shaders", "complementary-unbound?"]);
+  assert.ok(requests.every((r) => r.kind === "shader"));
+});
+
+test("the Minecraft version a request names is read, so results for another version can say so", () => {
+  assert.equal(askedVersion("best PvP mods for 1.8.9"), "1.8.9");
+  assert.equal(askedVersion("fps boost for 1.21.11 low end pc"), "1.21.11");
+  assert.equal(askedVersion("shaders for 26.4"), "26.4");
+  assert.equal(askedVersion("minimap"), null);
+  assert.equal(askedVersion("4.5 GB of RAM and 2.5x zoom"), null);
+});
+
 test("resource-pack wishes become resource-pack requests in their own group", () => {
   const intents = parseIntents({
     goals: [
@@ -381,4 +438,30 @@ test("a lookup needs a forgotten-name cue, and fire/shield tweaks are packs unle
   assert.ok(forgot.lookup, "a real forgotten-name request stays a lookup");
   const askedMod = sanitizeAiGoals("a mod that lowers fire", { ...live, goals: [{ ...live.goals[0], lookup: false }] });
   assert.equal(askedMod.goals[0].kind, "mod", "the player asked for a mod");
+});
+
+test("FPS on 1.8.9 asks for Flint's 1.8.9 performance set, not mods with no Ornithe build", () => {
+  const legacy = planRequests("fps boost for a low end pc", null, "fabric", { builtins: true, gameVersion: "1.8.9" });
+  assert.deepEqual(legacy.requests.map((r) => r.project), ["legacydynamicfps"]);
+  assert.deepEqual([...new Set(legacy.wished.map((g) => g.label))], ["Performance", "Low-end PC"], "both wishes are still understood");
+  const modern = planRequests("fps boost for a low end pc", null, "fabric", { builtins: true, gameVersion: "1.21.11" });
+  assert.ok(modern.requests.some((r) => r.project === "sodium") && !modern.requests.some((r) => r.project === "ksyxis"));
+  // A mod the player names stays, even on 1.8.9 (the resolver says it has no build there).
+  const named = planRequests("install sodium", null, "fabric", { gameVersion: "1.8.9" });
+  assert.ok(named.requests.some((r) => r.project === "sodium"), JSON.stringify(named.requests));
+});
+
+test("a replay request asks for the replay mod and Freecam, not a loose camera search", () => {
+  const { requests } = planRequests("replay mod", null, "fabric", { builtins: true, gameVersion: "1.21.11" });
+  assert.deepEqual(requests.map((r) => r.project ?? `search:${r.query}`), ["replaymod", "flashback", "search:freecam"]);
+});
+
+test("Flint's offer of a mod that repeats a built-in is left out when that mod has no build here", () => {
+  const item = (slug: string, status: string, source: string, builtIn: string | null) => ({ projectId: slug, slug, title: slug, status, source, builtIn });
+  const items = [item("zoomify", "unavailable", "user", "Zoom"), item("xaeros-minimap", "ok", "user", "Minimap"), item("sodium", "unavailable", "user", null), item("fabric-api", "unavailable", "dependency", "x")];
+  assert.deepEqual(dropUnavailableAlternatives(items).map((i) => i.slug), ["xaeros-minimap", "sodium", "fabric-api"]);
+  // One that clashes with the profile goes too, with what only it needed (Zoomify's Cloth Config on 1.19).
+  const dep = (slug: string, by: string[]) => ({ ...item(slug, "ok", "dependency", null), requiredBy: by[0], requiredByAll: by });
+  const clash = [item("zoomify", "conflict", "user", "Zoom"), dep("cloth-config", ["zoomify"]), dep("fabric-api", ["zoomify", "sodium"]), item("sodium", "ok", "user", null)];
+  assert.deepEqual(dropUnavailableAlternatives(clash).map((i) => i.slug), ["fabric-api", "sodium"]);
 });

@@ -89,6 +89,11 @@ public abstract class CustomChat189Mixin implements Chat.Lines {
 
 	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
 	private void flint$hidden(int ticks, CallbackInfo ci) {
+		// Under the Right Shift HUD page chat stays hidden: its buttons and tiles sit where chat runs on a small window.
+		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen) {
+			ci.cancel();
+			return;
+		}
 		Chat chat = flint$chat();
 		if (chat != null && chat.hideOnHud(isChatFocused())) {
 			ci.cancel();

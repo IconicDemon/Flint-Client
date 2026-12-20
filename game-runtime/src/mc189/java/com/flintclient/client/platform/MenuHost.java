@@ -130,9 +130,10 @@ public final class MenuHost {
 	public static void applyGameplayBlur(ControlSettings saved) {
 	}
 
-	/** No mod 1.8.9 runs has a panel under its settings. */
+	/** Tier Tagger's panel under its settings (fetch every tier again); no other mod 1.8.9 runs has one. */
 	public static @Nullable Node extraPanel(String moduleId) {
-		return null;
+		return moduleId.equals(com.flintclient.client.control.model.mods.PlayerMods.TierTagger.ID)
+			? new com.flintclient.client.control.rshift.TierTaggerPanel() : null;
 	}
 
 	/** The menu key's saved name ({@code key.keyboard.right.shift}), or "" when unbound. */

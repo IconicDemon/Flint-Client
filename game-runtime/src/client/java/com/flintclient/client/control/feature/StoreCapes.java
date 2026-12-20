@@ -173,6 +173,21 @@ public final class StoreCapes<T> {
 			return frame;
 		}
 
+		/**
+		 * On the loader thread, once per still cape (its poster, {@code width × height} {@code argb} pixels): what
+		 * {@link #uploadPrepared} is later given, so the game's thread only copies and uploads (the layout change and the mipmap
+		 * levels of a 1024 × 512 poster took the render thread several milliseconds per cape when players came into view).
+		 * Null (the default): this engine uploads from the pixels themselves ({@link #upload}).
+		 */
+		default int @Nullable [] prepareStill(int[] argb, int width, int height) {
+			return null;
+		}
+
+		/** A texture from {@link #prepareStill}'s pixels, as {@link #upload(String, int, int, int[], boolean)} makes from the argb. */
+		default T uploadPrepared(String name, int width, int height, int[] prepared, boolean smooth) {
+			throw new UnsupportedOperationException("no prepared stills on this engine");
+		}
+
 		/** The layout {@link #write} takes: frames are kept in it, so showing one is a copy. */
 		default CapeFrames.Layout frameLayout() {
 			return CapeFrames.Layout.ARGB;
@@ -264,6 +279,10 @@ public final class StoreCapes<T> {
 		final int keptScale;
 		int state;
 		CapePng.@Nullable Image image;
+		/** {@link #image} as {@link Textures#prepareStill} made it on the loader thread, or null (then uploaded from the image). */
+		int @Nullable [] prepared;
+		/** {@link #wings} of {@link #image}, read on the loader thread; null: read at the upload. */
+		@Nullable Boolean imageWings;
 		@Nullable T texture;
 		/** Whether {@link #texture} draws anything where an elytra takes its texture from (see {@link #hasWings}). */
 		boolean wings;
@@ -362,9 +381,10 @@ public final class StoreCapes<T> {
 	private record Answer(List<UUID> asked, Lookup lookup, int serial) {
 	}
 
-	private record Result(String key, CapePng.@Nullable Image image, boolean refused, String reason, boolean smooth) {
+	private record Result(String key, CapePng.@Nullable Image image, boolean refused, String reason, boolean smooth, int @Nullable [] prepared,
+			@Nullable Boolean wings) {
 		Result(String key, CapePng.@Nullable Image image, boolean refused, String reason) {
-			this(key, image, refused, reason, false);
+			this(key, image, refused, reason, false, null, null);
 		}
 	}
 
@@ -472,7 +492,7 @@ public final class StoreCapes<T> {
 		return Executors.newSingleThreadExecutor(r -> {
 			Thread thread = new Thread(r, "Flint Store capes");
 			thread.setDaemon(true);
-			thread.setPriority(Thread.MIN_PRIORITY);
+			thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 			return thread;
 		});
 	}
@@ -812,8 +832,27 @@ public final class StoreCapes<T> {
 	 * its full strips, everyone else's the Store's smaller preview when it has one.
 	 */
 	public void update(long now, boolean on, List<UUID> players, @Nullable UUID self) {
+		update(now, on, true, players, self);
+	}
+
+	/**
+	 * {@link #update(long, boolean, List, UUID)}; {@code others} false ("Other players' cosmetics" off): only the players listed
+	 * (the caller lists just you) keep a cape, everyone else's goes now, not when they would be forgotten, and their textures are
+	 * released as unused.
+	 */
+	public void update(long now, boolean on, boolean others, List<UUID> players, @Nullable UUID self) {
 		this.now = now;
 		take(now);
+		if (!others && on) {
+			Iterator<Map.Entry<UUID, Entry<T>>> it = entries.entrySet().iterator();
+			while (it.hasNext()) {
+				Map.Entry<UUID, Entry<T>> me = it.next();
+				if (!players.contains(me.getKey())) {
+					visibleDirty |= me.getValue().cape != null;
+					it.remove();
+				}
+			}
+		}
 		if (!on) {
 			if (enabled) {
 				clear();
@@ -903,7 +942,11 @@ public final class StoreCapes<T> {
 		for (; done < budget && !ready.isEmpty(); done++) {
 			Loaded<T> l = ready.poll();
 			CapePng.Image image = l.image;
+			int[] prepared = l.prepared;
+			Boolean imageWings = l.imageWings;
 			l.image = null;
+			l.prepared = null;
+			l.imageWings = null;
 			if (l.state != READY || image == null || assets.get(l.key) != l) {
 				continue;
 			}
@@ -912,12 +955,15 @@ public final class StoreCapes<T> {
 					// A pick's picture (decoded elsewhere): decided here, once.
 					l.smooth = CapeSampling.smooth(image.argb(), image.width(), image.height());
 					l.samplingKnown = true;
+					prepared = null;
+					imageWings = null;
 					if (l.smooth) {
 						image = new CapePng.Image(image.width(), image.height(), CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000));
 					}
 				}
-				l.texture = textures.upload("store-capes/" + l.key, image.width(), image.height(), image.argb(), l.smooth);
-				l.wings = hasWings(image.width(), image.height(), image.argb());
+				l.texture = prepared != null ? textures.uploadPrepared("store-capes/" + l.key, image.width(), image.height(), prepared, l.smooth)
+					: textures.upload("store-capes/" + l.key, image.width(), image.height(), image.argb(), l.smooth);
+				l.wings = imageWings != null ? imageWings : hasWings(image.width(), image.height(), image.argb());
 				l.state = UPLOADED;
 				visibleDirty = true;
 				// An animated cape's frames are asked for the moment its poster is up.
@@ -1148,6 +1194,8 @@ public final class StoreCapes<T> {
 			}
 			if (r.image() != null) {
 				l.image = r.image();
+				l.prepared = r.prepared();
+				l.imageWings = r.wings();
 				l.smooth = r.smooth();
 				l.samplingKnown = true;
 				l.state = READY;
@@ -1307,6 +1355,8 @@ public final class StoreCapes<T> {
 	private void fail(Loaded<T> l, long now, boolean refused, String reason) {
 		l.state = FAILED;
 		l.image = null;
+		l.prepared = null;
+		l.imageWings = null;
 		// A player kept on their previous cape while this one loaded gets no Flint cape now (Minecraft's, as before).
 		visibleDirty = true;
 		if (refused) {
@@ -1745,6 +1795,9 @@ public final class StoreCapes<T> {
 			image = new CapePng.Image(image.width(), image.height(), CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000));
 		}
 		l.image = image;
+		// made from this picture at the upload (a download's loader-side preparation is not for it)
+		l.prepared = null;
+		l.imageWings = null;
 		l.state = READY;
 		l.lastUsed = now;
 		ready.remove(l);
@@ -2091,7 +2144,10 @@ public final class StoreCapes<T> {
 			if (smooth) {
 				fitted = new CapePng.Image(fitted.width(), fitted.height(), CapeSampling.bleed(fitted.argb(), fitted.width(), fitted.height(), 0xFF000000));
 			}
-			return new Result(key, fitted, false, "", smooth);
+			// Off the game's thread: the texture's own layout and mipmap levels, and whether it has elytra art.
+			int[] prepared = textures.prepareStill(fitted.argb(), fitted.width(), fitted.height());
+			boolean wings = hasWings(fitted.width(), fitted.height(), fitted.argb());
+			return new Result(key, fitted, false, "", smooth, prepared, wings);
 		} catch (Exception e) {
 			Failure failure = failure(e);
 			return new Result(key, null, failure.refused(), failure.reason());

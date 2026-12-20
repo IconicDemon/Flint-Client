@@ -121,14 +121,19 @@ public final class MapMods {
 			"Held: the map grows in the middle of the screen (north up when square), as Xaero's", "key.keyboard.z");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Minimap", "A map of what's around you, as you move")
 			.keywords("map", "radar", "minimap", "xaero", "navigation", "caves").icon(IconId.COMPASS).category(Category.WORLD)
-			.section("Map", SHAPE, SIZE, ROTATE, ZOOM, OPACITY, LIGHTING, CHUNK_GRID, SLIME_CHUNKS)
-			.section("Frame", FRAME, FRAME_COLOR, COMPASS, NORTH_COLOR, ARROW_SCALE, ARROW_COLOR, ARROW_CUSTOM, ARROW_OPACITY, HIDE_WITH_F3)
-			.section("Cave Mode", CAVE_MODE, CAVE_DEPTH, CAVE_ZOOM, CAVE_KEY, LAYER, LAYER_UP_KEY, LAYER_DOWN_KEY)
-			.section("Entity Radar", RADAR, PLAYERS, PLAYER_HEADS, PLAYER_COLOR, HOSTILE, HOSTILE_ICONS, HOSTILE_COLOR, PASSIVE, PASSIVE_ICONS,
-				PASSIVE_COLOR, ITEMS, ITEM_COLOR, OTHERS, OTHER_COLOR, NAMES, ICON_SCALE, DOT_SIZE, HEIGHT_FADE, HEIGHT_RANGE)
-			.section("Waypoints", WAYPOINTS, WAYPOINT_NAMES, WAYPOINT_SCALE, EDGE_WAYPOINTS)
-			.section("Information", COORDINATES, BIOME, FACING, OTHER_DIMENSION, TIME, INFO_BACKGROUND)
+			// 1.0.8: what players use is open (size, zoom, shape, rotation, the text under it, waypoints, entities, the keys); the
+			// frame and arrow detail, cave mode and each entity group's look fold. Every setting keeps its id, so a saved file keeps
+			// every choice.
+			.section("Map", SHAPE, SIZE, ZOOM, ROTATE, LIGHTING)
+			.section("Information", COORDINATES, COMPASS, BIOME, FACING, OTHER_DIMENSION, TIME)
+			.section("Waypoints", WAYPOINTS, WAYPOINT_NAMES, EDGE_WAYPOINTS)
+			.section("Entities", RADAR, PLAYERS, HOSTILE, PASSIVE, ITEMS, NAMES)
 			.section("Key Settings", ZOOM_IN_KEY, ZOOM_OUT_KEY, ENLARGE_KEY)
+			.advanced("Look", FRAME, FRAME_COLOR, NORTH_COLOR, OPACITY, ARROW_SCALE, ARROW_COLOR, ARROW_CUSTOM, ARROW_OPACITY, INFO_BACKGROUND,
+				WAYPOINT_SCALE, CHUNK_GRID, SLIME_CHUNKS, HIDE_WITH_F3)
+			.advanced("Cave Mode", CAVE_MODE, CAVE_DEPTH, CAVE_ZOOM, CAVE_KEY, LAYER, LAYER_UP_KEY, LAYER_DOWN_KEY)
+			.advanced("Entity Details", PLAYER_HEADS, PLAYER_COLOR, HOSTILE_ICONS, HOSTILE_COLOR, PASSIVE_ICONS, PASSIVE_COLOR, ITEM_COLOR, OTHERS,
+				OTHER_COLOR, ICON_SCALE, DOT_SIZE, HEIGHT_FADE, HEIGHT_RANGE)
 			.hud(HudPlacement.of(Anchor.TOP_RIGHT, 4, 24)).needs(Requirement.WORLD)
 			.note("Built from the chunks Minecraft has loaded around you, a few at a time, and kept on this computer per world or "
 				+ "server (flint/maps in the game folder), so places you've been show again when you come back. The terrain's look is "
@@ -176,10 +181,13 @@ public final class MapMods {
 			"tp @s {x} {y} {z}", 64);
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "World Map", "A full-screen map of everywhere you've been")
 			.keywords("map", "world map", "xaero", "explore", "navigation").icon(IconId.COMPASS).category(Category.WORLD)
+			// 1.0.8: the key, what the map shows and how it opens first; teleporting next; the terrain's look (tuned, shared with
+			// the minimap) folds. Every setting keeps its id.
 			.section("Key Settings", OPEN_KEY)
-			.section("Map Look", COLORS, SHADING, HEIGHT_TINT, SEE_WATER, PLANTS, GLASS)
-			.section("View", LAYER, PLAYERS, MOBS, WAYPOINTS, WAYPOINT_NAMES, GRID, REMEMBER, SCROLL_ZOOM_TO_MOUSE)
-			.section("Waypoints", TELEPORT, TELEPORT_COMMAND)
+			.section("Show", PLAYERS, MOBS, WAYPOINTS, WAYPOINT_NAMES, GRID)
+			.section("View", LAYER, REMEMBER, SCROLL_ZOOM_TO_MOUSE)
+			.section("Teleport", TELEPORT, TELEPORT_COMMAND)
+			.advanced("Map Look", COLORS, SHADING, HEIGHT_TINT, SEE_WATER, PLANTS, GLASS)
 			.needs(Requirement.WORLD)
 			.note("Press the key to open it: drag to move, scroll to zoom, right-click a place to make a waypoint there or teleport, and "
 				+ "right-click a waypoint to edit, share or delete it. It shows what you've explored with Flint on, per world or server "

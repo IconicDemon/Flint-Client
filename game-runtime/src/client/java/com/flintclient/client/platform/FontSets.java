@@ -31,9 +31,9 @@ public final class FontSets {
 			return load(resources, file);
 		}
 
-		/** The face behind this one in its font set, or null for none (Nunito and the gothic face lean on Inter for the few glyphs they lack). */
+		/** The face behind this one in its font set, or null for none (Nunito leans on Inter for the few glyphs it lacks). */
 		public @Nullable GlyphProvider loadFallback(ResourceManager resources) throws IOException {
-			return file.startsWith("nunitosans") || file.startsWith("grenzegotisch") ? load(resources, FALLBACK) : null;
+			return file.startsWith("nunitosans") ? load(resources, FALLBACK) : null;
 		}
 
 		private GlyphProvider load(ResourceManager resources, String path) throws IOException {

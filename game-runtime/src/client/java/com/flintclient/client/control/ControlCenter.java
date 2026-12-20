@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ControlCenter {
 	private static final ControlPlatform PLATFORM = new Mc263ControlPlatform(ControlCenter::keys);
-	private static final CpsCounter CPS = new CpsCounter();
+	private static final CpsCounter CPS = new CpsCounter().shared();
 	private static final HookGuard KEYBINDS = new HookGuard("keybinds", ControlCenter::turnedOff);
 	private static final HookGuard HUD = new HookGuard("hud", ControlCenter::turnedOff);
 	private static final HookGuard EFFECTS = new HookGuard("effects", ControlCenter::turnedOff);
@@ -187,6 +187,10 @@ public final class ControlCenter {
 		try {
 			boolean open = takeClicks(mappings.controlCenter(), OPEN_KEY_HELD);
 			boolean editor = takeClicks(mappings.hudEditor(), EDITOR_KEY_HELD);
+			// Axiom's Editor key is Right Shift too: where Axiom's Editor opens, the press is Axiom's, as without Flint.
+			if (open && com.flintclient.client.thirdparty.AxiomEditorKey.takes(mappings.controlCenter())) {
+				open = false;
+			}
 			if (open) {
 				requestOpen();
 			} else if (editor) {

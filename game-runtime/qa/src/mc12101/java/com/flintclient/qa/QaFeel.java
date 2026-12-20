@@ -56,6 +56,24 @@ public final class QaFeel {
 			sens, mc.options.smoothCamera, dYaw, dPitch, wantYaw, wantPitch, same ? "SAME" : "DIFFERENT");
 	}
 
+	/**
+	 * {@code call com.flintclient.qa.QaFeel.tap sneak} (or {@code sprint}): a press as short as a quick tap, counted by Minecraft
+	 * as its keyboard handler counts one, the key never seen held at a tick; {@code toggles} then says what Toggle Sneak/Sprint
+	 * holds.
+	 */
+	public static String tap(String which) {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.client.KeyMapping key = "sprint".equals(which) ? mc.options.keySprint : mc.options.keyShift;
+		net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.getKey(key.saveString()));
+		return "feel tap " + which;
+	}
+
+	public static String toggles() throws Exception {
+		// Flint's own classes through reflection, as everywhere in QA.
+		Object m = Class.forName("com.flintclient.client.control.feature.Features").getField("MOVEMENT").get(null);
+		return "feel toggles sprint=" + m.getClass().getMethod("holdSprint").invoke(m) + " sneak=" + m.getClass().getMethod("holdSneak").invoke(m);
+	}
+
 	public static String walkStart() {
 		Minecraft mc = Minecraft.getInstance();
 		mc.options.keyUp.setDown(true);

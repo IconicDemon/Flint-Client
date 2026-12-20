@@ -9,6 +9,7 @@ import { setLanguage, useT } from "./lib/i18n";
 import { StoreProvider } from "./lib/store";
 import { ToastProvider } from "./ui/overlays";
 import { PerfArea, perfMark } from "./lib/perf";
+import { markStartup } from "./lib/startupReport";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
@@ -34,6 +35,7 @@ const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement)
 if (import.meta.env.PROD) window.addEventListener("contextmenu", (e) => e.preventDefault());
 
 perfMark("script");
+markStartup("script");
 
 async function boot() {
   await initBridge();
@@ -45,6 +47,7 @@ async function boot() {
     withTimeout(api.onboardingGet(), "Onboarding state"),
   ]);
   perfMark("bootData");
+  markStartup("bootData");
   const settings = normalizeSettings(rawSettings);
   applyAppearance(settings, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   // The first screen appears in the player's language, never English first.

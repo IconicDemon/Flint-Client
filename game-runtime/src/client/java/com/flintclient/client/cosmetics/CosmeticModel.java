@@ -66,6 +66,23 @@ public final class CosmeticModel {
 	volatile float @org.jspecify.annotations.Nullable [] petSeat;
 	/** Bounds of every vertex in blocks (min x, y, z, max x, y, z), for culling and the preview's framing. */
 	public final float[] bounds;
+
+	/**
+	 * Model pixels over the top of the head that headwear may reach before the name over the head moves up: Minecraft's own gap
+	 * between the head and the name's background is about 3.4 px standing and 2.5 crouching.
+	 */
+	public static final float NAME_CLEARANCE = 2.5F;
+
+	/**
+	 * How far up the name over a player's head moves when they wear this model as headwear, in blocks for a player of scale 1
+	 * (the player model is drawn at 15/16): how far its top reaches past {@link #NAME_CLEARANCE} over the head's top, else 0.
+	 * So a tall hat never covers the name. From the model as made (its rest pose).
+	 */
+	public float nameLift() {
+		// bounds are blocks from the anchor's pivot, y down; the head's pivot is the neck, 8 px under the head's top.
+		float above = -bounds[1] * 16 - 8;
+		return Math.max(0, above - NAME_CLEARANCE) * 0.9375F / 16;
+	}
 	/**
 	 * Solid boxes ({@link #markSolidBoxes}): 1 at the first of six quads in a row that close a convex box whose every face is
 	 * fully opaque, else 0; null when there are none (or the texture is blended). Seen from outside such a box, its faces
@@ -680,7 +697,9 @@ public final class CosmeticModel {
 		float py = 0;
 		float pz = 0;
 		if (turned) {
-			float[] cp = c.pivot() != null ? c.pivot() : new float[] {0, 0, 0};
+			// Bedrock: a cube without a pivot turns about its own centre (it turned about the model's origin, so such a cube flew off).
+			float[] cp = c.pivot() != null ? c.pivot()
+				: new float[] {c.origin()[0] + c.size()[0] / 2, c.origin()[1] + c.size()[1] / 2, c.origin()[2] + c.size()[2] / 2};
 			px = cp[0];
 			py = 24 - cp[1];
 			pz = cp[2];

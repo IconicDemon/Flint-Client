@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { Markdown } from "../../lib/markdown";
 import { useStoreSelect } from "../../lib/store";
-import { canInstallNow, downloadUpdate, installAndRestart, megabytes, progressLabel, releaseName, retryUpdate, useUpdates, WEBSITE } from "../../lib/updater";
+import { canInstallNow, installAndRestart, megabytes, progressLabel, releaseName, retryUpdate, startUpdate, useUpdates, WEBSITE } from "../../lib/updater";
 import { Button, Progress, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { FlintMark } from "../../ui/Logo";
@@ -70,7 +70,7 @@ export function UpdateButton() {
   const share = update.phase === "downloading" && update.total ? Math.min(1, update.received / update.total) : null;
   const start = () => {
     setAuto(true);
-    void downloadUpdate();
+    startUpdate();
   };
 
   return (

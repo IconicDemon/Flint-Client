@@ -39,7 +39,7 @@ public final class MapWorld {
 	private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Flint map files");
 		t.setDaemon(true);
-		t.setPriority(Thread.MIN_PRIORITY);
+		t.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return t;
 	});
 	private static final Set<MapWorld> OPEN = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());

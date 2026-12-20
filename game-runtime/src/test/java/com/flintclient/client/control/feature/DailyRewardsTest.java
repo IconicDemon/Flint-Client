@@ -59,7 +59,7 @@ class DailyRewardsTest {
 		return CompletableFuture.completedFuture(new ProfileShareClient.Reply(name.equals("join") ? 204 : 200, answer));
 	};
 	private final PresenceClient presenceClient = new PresenceClient(SERVICES, transport);
-	private final FlintPresence presence = new FlintPresence(presenceClient);
+	private final FlintPresence presence = new FlintPresence(presenceClient, 0, now -> true);
 	private final DailyRewards rewards = new DailyRewards(new RewardsClient(presenceClient), presence);
 
 	@AfterEach
@@ -250,7 +250,7 @@ class DailyRewardsTest {
 			? new ProfileShareClient.Reply(200, "{\"ok\":true,\"challenge\":\"6f1c2e0a-8f4b-4d55-9a7e-2b3c4d5e6f70\",\"server_id\":\"0123456789abcdef0123456789abcdef01234567\"}")
 			: new ProfileShareClient.Reply(403, ""));
 		PresenceClient client = new PresenceClient(SERVICES, refusing);
-		FlintPresence p = new FlintPresence(client);
+		FlintPresence p = new FlintPresence(client, 0, now -> true);
 		DailyRewards r = new DailyRewards(new RewardsClient(client), p);
 		p.tick(0, account, true, false, List.of());
 		p.tick(1, account, true, false, List.of());

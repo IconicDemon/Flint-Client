@@ -226,8 +226,8 @@ pub enum MemoryCleaner {
     Smooth,
 }
 
-/// What a missing or unknown `memoryCleaner` value reads as. A player who never picked a cleaner gets [cleaner_for_launch]'s
-/// default instead (Smooth where the computer allows it).
+/// What a missing or unknown `memoryCleaner` value reads as, and what a player who never picked a cleaner gets
+/// ([cleaner_for_launch]).
 pub const DEFAULT_MEMORY_CLEANER: MemoryCleaner = MemoryCleaner::Official;
 
 /// The smallest heap (`-Xmx`, MB) Smooth runs with: 4 GB, the size it was measured at (QA, 1.21.x: no allocation stalls, no
@@ -258,57 +258,37 @@ impl MemoryCleaner {
     }
 }
 
-/// The default cleaner (the player never picked one) uses Smooth only on a computer with at least this much memory (MB): 12 GB,
-/// as the system reports it (firmware and integrated graphics keep part of it, so a 12 GB computer can report 11.2 GB or so).
-pub const DEFAULT_SMOOTH_MIN_RAM_MB: u64 = 11 * 1024;
-/// …and only when this much more than the heap (MB) is free as the game starts: ZGC keeps more memory in use than G1, and the
-/// one long stall measured with it (a 1.1 s frame, QA 1.21.11) came with 1.5 GB free.
-pub const DEFAULT_SMOOTH_FREE_MARGIN_MB: u64 = 2048;
-
 /// The player's own Memory cleaner choice from settings.json (`memoryCleaner`, marked as picked by `memoryCleanerChosen`), or
 /// None while they never picked one (Flint's settings file stores the default too, so the value alone doesn't tell).
 pub fn chosen_cleaner(settings: &Value) -> Option<MemoryCleaner> {
     (settings["memoryCleanerChosen"].as_bool() == Some(true)).then(|| MemoryCleaner::from_setting(settings["memoryCleaner"].as_str()))
 }
 
-/// This computer's memory as a launch starts (MB; None where it couldn't be read).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct MemoryNow {
-    pub total_mb: Option<u64>,
-    pub free_mb: Option<u64>,
-}
-
 /// The cleaner a launch runs with, and why in a few words for the launch log. The player's own choice goes through
-/// [MemoryCleaner::for_launch] as always. The default is Smooth (Generational ZGC) only when every one holds: Minecraft 1.21.x,
-/// a Java known to be 21 or newer, a heap of at least [SMOOTH_MIN_HEAP_MB], [DEFAULT_SMOOTH_MIN_RAM_MB] of memory, and the heap
-/// plus [DEFAULT_SMOOTH_FREE_MARGIN_MB] free; otherwise Official (G1), as before. 26.x has Mojang's own settings and older
-/// versions run Java 17 or 8, so this changes nothing there.
-pub fn cleaner_for_launch(chosen: Option<MemoryCleaner>, game_version: &str, java: Option<u64>, heap_mb: u64, memory: MemoryNow) -> (MemoryCleaner, String) {
+/// [MemoryCleaner::for_launch] as always; a player who never picked one gets Official (G1), on every computer.
+///
+/// 1.0.7 made Smooth (Generational ZGC) the default on 1.21.x where the computer had the memory for it (12 GB, a 4 GB heap and
+/// 2 GB more free), and players then reported random freezes of a second or more. Measured for 1.0.8 (QA 1.21.11 with Sodium,
+/// 2 GB heap, ZGC and G1 alternated twice on the same build, 6.5 minutes each, bots in animated capes, new ground every minute,
+/// on a busy shared PC): G1 with [gc_args] never went over 66 ms a frame (1 frame over 50 ms in 26 minutes of play) and never
+/// stalled; ZGC reached 110 ms (6 frames over 50 ms), stalled allocating 103 times (up to 122 ms, once on the render thread)
+/// and kept the whole 2048 MB committed against G1's 1280-1344 MB. ZGC's 1% lows were better (81-117 FPS against G1's 70-88, at
+/// about 155 FPS, from G1's short young pauses), but a stall grows with a fuller heap or a busier computer (1.0.7's own QA saw
+/// a 1.1 s frame with ZGC and 1.5 GB free) and its extra memory is what pushes an ordinary PC into paging. G1 is the safe
+/// default for every PC, so 1.21.x is back on it, as up to 1.0.6; Smooth stays the player's choice in Settings.
+/// 26.x has Mojang's own settings and older versions run Java 17 or 8, so this changes nothing there.
+pub fn cleaner_for_launch(chosen: Option<MemoryCleaner>, game_version: &str, java: Option<u64>, heap_mb: u64) -> (MemoryCleaner, String) {
     let name = |c: MemoryCleaner| if c == MemoryCleaner::Smooth { "ZGC" } else { "G1" };
     if let Some(choice) = chosen {
         let cleaner = choice.for_launch(game_version, java, heap_mb);
         let why = if cleaner == choice { "the player's choice" } else { "the player's choice of ZGC needs 1.21.x, Java 21+ and 4 GB set" };
         return (cleaner, format!("{} ({why})", name(cleaner)));
     }
-    let official = |why: String| (MemoryCleaner::Official, format!("G1 (default: {why})"));
     if !is_line_121(game_version) {
         // 26.x runs Mojang's own set (`recommended_jvm`), older versions Flint's G1 set.
         return (MemoryCleaner::Official, "the version's own (not Minecraft 1.21.x)".into());
     }
-    let Some(major) = java.filter(|major| *major >= 21) else {
-        return official(format!("Java {}", java.map_or("unknown".into(), |m| m.to_string())));
-    };
-    if heap_mb < SMOOTH_MIN_HEAP_MB {
-        return official(format!("{heap_mb} MB set, ZGC needs {SMOOTH_MIN_HEAP_MB}"));
-    }
-    let Some(total) = memory.total_mb.filter(|mb| *mb >= DEFAULT_SMOOTH_MIN_RAM_MB) else {
-        return official(format!("{} MB of RAM, ZGC needs 12 GB", memory.total_mb.map_or("unknown".into(), |m| m.to_string())));
-    };
-    let need = heap_mb + DEFAULT_SMOOTH_FREE_MARGIN_MB;
-    let Some(free) = memory.free_mb.filter(|mb| *mb >= need) else {
-        return official(format!("{} MB free, ZGC needs {need}", memory.free_mb.map_or("unknown".into(), |m| m.to_string())));
-    };
-    (MemoryCleaner::Smooth, format!("ZGC (default: Java {major}, {heap_mb} MB set, {total} MB RAM, {free} MB free)"))
+    (MemoryCleaner::Official, "G1 (default)".into())
 }
 
 fn is_line_121(game_version: &str) -> bool {
@@ -380,7 +360,7 @@ pub fn runtime_config(profile: &Profile, tuning: &LaunchTuning, hardware: &Hardw
 /// The launcher's themes (Settings › Appearance, `app/src/lib/settings.tsx` THEMES), as the in-game runtime names them too.
 pub const THEMES: [&str; 6] = ["ember", "icecream", "moss", "bloodstone", "dusk", "aurora"];
 /// The fonts the app and the game share (`app/src/lib/settings.tsx` FONTS). A pick in either place must be one of these.
-pub const FONTS: [&str; 3] = ["default", "minecraft", "gothic"];
+pub const FONTS: [&str; 3] = ["default", "minecraft", "sora"];
 
 /// The theme the app's settings choose, as the app reads it (lib/settings.tsx THEME_ALIASES): one of [THEMES]; Obsidian,
 /// remade as Ice Cream, and the older names that read as it (`mono`, `slate`, `frost`) → Ice Cream; else Ember (the default).
@@ -392,20 +372,20 @@ pub fn ui_theme(settings: &Value) -> &'static str {
 }
 
 /// The font the app's settings choose (Settings › Appearance › Font, lib/settings.tsx FONTS), as the app reads it:
-/// `minecraft`, `gothic` or `default` (Flint's own). A settings file from before fontVersion 2 named Minecraft's `pixel`.
-/// The value name `gothic` and the shared asset `assets/flintclient/font/grenzegotisch.ttf` are the UiFont contract the
-/// in-game runtime reads.
+/// `minecraft`, `sora` or `default` (Flint's own). A settings file from before fontVersion 2 named Minecraft's `pixel`.
+/// Gothic (1.0.5 to 1.0.7) was retired in 1.0.8 and reads as `default`, as the app reads it. The game keeps the value with
+/// its menu theme but draws its own screens in Minecraft's font whatever it is.
 pub fn ui_font(settings: &Value) -> &'static str {
     // A player who never picked a font keeps Flint's in-game look of 1.0.4 and earlier: Minecraft's font in the menus.
     if settings["fontChosen"].as_bool() != Some(true) {
         return "minecraft";
     }
     let font = settings["font"].as_str().unwrap_or_default();
-    // Gothic arrived with fontVersion 2; before it, only `pixel` meant Minecraft's font and everything else was Flint's own.
+    // fontVersion 2 came with 1.0.5; before it, only `pixel` meant Minecraft's font and everything else was Flint's own.
     if settings["fontVersion"].as_i64() == Some(2) {
         match font {
             "minecraft" => "minecraft",
-            "gothic" => "gothic",
+            "sora" => "sora",
             _ => "default",
         }
     } else if font == "pixel" {
@@ -992,45 +972,26 @@ pub fn too_old_messages(mods: &[ModJar], loader: &str) -> Vec<String> {
 /// Dynamic FPS's settings file in a profile (`config/`).
 const DYNAMIC_FPS_CONFIG: &str = "dynamic_fps.json";
 
-/// The settings Flint gives Dynamic FPS (part of the performance set) in a profile that has none of its own. Dynamic FPS on its
-/// own holds a window that is visible but not focused at 1 FPS with its sound at a quarter, and one the pointer is over at 60
-/// FPS, and switches VSync off in both; so a game recorded or streamed while another window has focus (OBS, Discord or chat on
-/// a second screen, an overlay that takes focus for a moment) drops to a crawl in the recording and hitches when focus flickers.
-/// Flint never limits a visible game unless the player asks (Settings: Limit when unfocused): hovered and unfocused are "no
-/// limit" at full volume, and Flint's runtime reads that as "exactly as focused" (the player's own frame limit and VSync,
-/// `DynamicFpsVisibleMixin`). Idle is off (`timeout` 0): Dynamic FPS's own default drops a game left untouched for 5 minutes
-/// on a laptop's battery to 10 FPS, which a player watching a fight, a stream or a replay sees as the game breaking.
-/// Minimised (nothing on screen) and on battery otherwise stay Dynamic FPS's own. The file holds only what differs from its
-/// defaults, as Dynamic FPS writes it itself.
-fn dynamic_fps_defaults() -> Value {
-    let visible = json!({ "frame_rate_target": -1, "volume_multipliers": {} });
-    json!({ "idle": { "timeout": 0 }, "states": { "hovered": visible.clone(), "unfocused": visible } })
-}
-
-/// What earlier Flints wrote: before 1.0.5 an unfocused window at 60 FPS, then (1.0.5, 1.0.6) a visible window unlimited
-/// with idle left on. Replaced by [dynamic_fps_defaults] as long as the file is still exactly one of these, i.e. the player
-/// never changed a Dynamic FPS setting (its screen writes every change it saves).
-fn dynamic_fps_old_defaults() -> [Value; 2] {
+/// Every settings file Flint ever wrote for Dynamic FPS on its own (the player never chose them): before 1.0.5 an unfocused
+/// window at 60 FPS; 1.0.5 and 1.0.6 a visible window unlimited; 1.0.7 the same with idle off. Since 1.0.8 Flint writes none:
+/// every mod starts with its own defaults unless the player chose otherwise (owner, 1.0.8), as on plain Fabric or any other
+/// launcher. Dynamic FPS writes the file itself whenever the player saves a change in its screen, so a file still exactly one
+/// of these was never the player's.
+pub(crate) fn dynamic_fps_flint_presets() -> [Value; 3] {
     let visible = json!({ "frame_rate_target": -1, "volume_multipliers": {} });
     [
         json!({ "states": { "unfocused": { "frame_rate_target": 60, "volume_multipliers": {} } } }),
-        json!({ "states": { "hovered": visible.clone(), "unfocused": visible } }),
+        json!({ "states": { "hovered": visible.clone(), "unfocused": visible.clone() } }),
+        json!({ "idle": { "timeout": 0 }, "states": { "hovered": visible.clone(), "unfocused": visible } }),
     ]
 }
 
-/// Before a launch: gives Dynamic FPS [dynamic_fps_defaults] when it is in `game_dir`'s mods and has no settings file yet, or
-/// still has the ones an earlier Flint wrote (a choice made in its own screen, which writes the file, is never touched).
-/// Whether it wrote them.
-pub fn ensure_dynamic_fps_defaults(game_dir: &Path, mods: &[ModJar]) -> bool {
+/// Before a launch: gives Dynamic FPS its own defaults back where an earlier Flint wrote its settings file and the player never
+/// changed it (the file goes; Dynamic FPS runs on its built-in defaults and writes the file again only when the player saves
+/// a change). A file the player's choices are in is never touched. Whether it removed one.
+pub fn restore_dynamic_fps_own_defaults(game_dir: &Path) -> bool {
     let path = game_dir.join("config").join(DYNAMIC_FPS_CONFIG);
-    if !mods.iter().any(|m| m.ids().any(|id| id == "dynamic_fps")) {
-        return false;
-    }
-    if path.exists() && read_json_opt::<Value>(&path).is_none_or(|old| !dynamic_fps_old_defaults().contains(&old)) {
-        return false;
-    }
-    let Ok(bytes) = serde_json::to_vec_pretty(&dynamic_fps_defaults()) else { return false };
-    std::fs::create_dir_all(game_dir.join("config")).is_ok() && write_atomic(&path, &bytes).is_ok()
+    read_json_opt::<Value>(&path).is_some_and(|written| dynamic_fps_flint_presets().contains(&written)) && std::fs::remove_file(&path).is_ok()
 }
 
 /// Writes a minimal mod jar containing `mod_json` as its `fabric.mod.json`, for tests.
@@ -1196,13 +1157,14 @@ mod tests {
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "pixel" })), "minecraft", "the older name, as the app reads it");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "minecraft" })), "default", "before fontVersion 2 only pixel was Minecraft's");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "comic", "fontVersion": 2 })), "default");
-        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic", "fontVersion": 2 })), "gothic", "the Gothic setting reaches the game");
-        assert_eq!(ui_font(&json!({ "font": "gothic", "fontVersion": 2 })), "minecraft", "Gothic not picked yet keeps Minecraft's font");
-        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic" })), "default", "Gothic is a fontVersion-2 setting only");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora", "fontVersion": 2 })), "sora", "the Sora setting reaches the game");
+        assert_eq!(ui_font(&json!({ "font": "sora", "fontVersion": 2 })), "minecraft", "Sora not picked yet keeps Minecraft's font");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora" })), "default", "Sora is a fontVersion-2 setting only");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic", "fontVersion": 2 })), "default", "Gothic (retired in 1.0.8) falls back to Flint's own");
         let config = with_ui_theme(json!({}), &json!({ "theme": "moss", "font": "minecraft", "fontVersion": 2 }));
         assert_eq!(config["ui"], json!({ "theme": "moss", "font": "minecraft" }));
-        let gothic = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "gothic", "fontVersion": 2 }));
-        assert_eq!(gothic["ui"], json!({ "theme": "dusk", "font": "gothic" }));
+        let sora = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "sora", "fontVersion": 2 }));
+        assert_eq!(sora["ui"], json!({ "theme": "dusk", "font": "sora" }));
     }
 
     #[test]
@@ -1349,49 +1311,27 @@ mod tests {
     }
 
     #[test]
-    fn the_default_cleaner_is_zgc_on_1_21_only_where_the_memory_allows() {
+    fn the_default_cleaner_is_g1_on_every_computer_and_a_choice_is_kept() {
         use MemoryCleaner::{Official, Smooth};
-        let mem = |total: u64, free: u64| MemoryNow { total_mb: Some(total), free_mb: Some(free) };
-        let roomy = mem(16384, 12000);
-        let default = |version: &str, java: Option<u64>, heap: u64, memory: MemoryNow| cleaner_for_launch(None, version, java, heap, memory).0;
-        // Every condition holds: ZGC on each 1.21.x line.
-        for version in ["1.21.1", "1.21.10", "1.21.11"] {
-            assert_eq!(default(version, Some(21), 4096, roomy), Smooth, "{version}");
+        let default = |version: &str, java: Option<u64>, heap: u64| cleaner_for_launch(None, version, java, heap).0;
+        // Never picked: G1 on every line, whatever the heap (1.0.7's ZGC default stalled the render thread, QA 1.21.11).
+        for version in ["1.21.1", "1.21.10", "1.21.11", "26.4", "26.3", "26.1.2", "1.19.2", "1.19", "1.8.9", "1.20.6"] {
+            for heap in [2048, 4096, 8192] {
+                assert_eq!(default(version, Some(21), heap), Official, "{version} {heap}");
+            }
         }
-        // Other lines are untouched: 26.x has Mojang's own set, 1.19.x and 1.8.9 keep G1.
-        for (version, java) in [("26.4", Some(25)), ("26.3", Some(25)), ("26.1.2", Some(25)), ("1.19.2", Some(17)), ("1.19", Some(17)), ("1.8.9", Some(8)), ("1.20.6", Some(21))] {
-            assert_eq!(default(version, java, 8192, roomy), Official, "{version}");
-        }
-        // Java: 21 or newer, and known.
-        assert_eq!(default("1.21.11", Some(20), 4096, roomy), Official);
-        assert_eq!(default("1.21.11", Some(17), 4096, roomy), Official);
-        assert_eq!(default("1.21.11", None, 4096, roomy), Official, "a Java whose version couldn't be read");
-        assert_eq!(default("1.21.11", Some(25), 4096, roomy), Smooth);
-        // Heap: at least 4 GB.
-        assert_eq!(default("1.21.11", Some(21), 4095, roomy), Official);
-        assert_eq!(default("1.21.11", Some(21), 4096, roomy), Smooth);
-        // RAM: a 12 GB computer (reported as 11 GB or more).
-        assert_eq!(default("1.21.11", Some(21), 4096, mem(11 * 1024 - 1, 9000)), Official);
-        assert_eq!(default("1.21.11", Some(21), 4096, mem(11 * 1024, 9000)), Smooth);
-        assert_eq!(default("1.21.11", Some(21), 4096, mem(8192, 6500)), Official, "an 8 GB computer");
-        assert_eq!(default("1.21.11", Some(21), 4096, MemoryNow { total_mb: None, free_mb: Some(9000) }), Official);
-        // Free: the heap plus 2 GB.
-        assert_eq!(default("1.21.11", Some(21), 4096, mem(16384, 6143)), Official);
-        assert_eq!(default("1.21.11", Some(21), 4096, mem(16384, 6144)), Smooth);
-        assert_eq!(default("1.21.11", Some(21), 8192, mem(32768, 10239)), Official);
-        assert_eq!(default("1.21.11", Some(21), 8192, mem(32768, 10240)), Smooth);
-        assert_eq!(default("1.21.11", Some(21), 4096, MemoryNow { total_mb: Some(16384), free_mb: None }), Official, "free memory unknown");
-        // The player's own choice is kept, whatever the memory.
-        assert_eq!(cleaner_for_launch(Some(Official), "1.21.11", Some(21), 4096, roomy).0, Official);
-        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(21), 4096, mem(8192, 1000)).0, Smooth, "Smooth chosen: as before");
-        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(21), 2048, roomy).0, Official, "…still with 4 GB set");
-        assert_eq!(cleaner_for_launch(Some(Smooth), "1.19.2", Some(17), 4096, roomy).0, Official);
+        assert_eq!(default("1.21.11", Some(25), 16384), Official);
+        // The player's own choice is kept.
+        assert_eq!(cleaner_for_launch(Some(Official), "1.21.11", Some(21), 4096).0, Official);
+        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(21), 4096).0, Smooth, "Smooth chosen: as before");
+        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(21), 2048).0, Official, "…still with 4 GB set");
+        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(20), 4096).0, Official, "…and Java 21");
+        assert_eq!(cleaner_for_launch(Some(Smooth), "1.19.2", Some(17), 4096).0, Official);
         // The launch log says which and why.
-        let (_, note) = cleaner_for_launch(None, "1.21.11", Some(21), 4096, roomy);
-        assert!(note.starts_with("ZGC (default") && note.contains("12000 MB free"), "{note}");
-        let (_, note) = cleaner_for_launch(None, "1.21.11", Some(21), 4096, mem(16384, 5000));
-        assert!(note.starts_with("G1 (default") && note.contains("5000 MB free, ZGC needs 6144"), "{note}");
-        assert_eq!(cleaner_for_launch(Some(Official), "1.21.11", Some(21), 4096, roomy).1, "G1 (the player's choice)");
+        assert_eq!(cleaner_for_launch(None, "1.21.11", Some(21), 4096).1, "G1 (default)");
+        assert_eq!(cleaner_for_launch(None, "26.4", Some(25), 4096).1, "the version's own (not Minecraft 1.21.x)");
+        assert_eq!(cleaner_for_launch(Some(Official), "1.21.11", Some(21), 4096).1, "G1 (the player's choice)");
+        assert_eq!(cleaner_for_launch(Some(Smooth), "1.21.11", Some(21), 4096).1, "ZGC (the player's choice)");
     }
 
     #[test]
@@ -1405,39 +1345,29 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_fps_keeps_a_visible_game_unlimited_unless_the_player_chose_otherwise() {
+    fn dynamic_fps_starts_with_its_own_defaults_and_keeps_the_players_choices() {
         let dir = TestDir::new();
-        let mods = dir.0.join("mods");
         let config = dir.0.join("config").join(DYNAMIC_FPS_CONFIG);
-        // Without Dynamic FPS nothing is written.
-        test_jar(&mods, "sodium.jar", r#"{"id":"sodium","version":"0.9.2"}"#);
-        assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
+        // No file: nothing is written (Dynamic FPS runs on its own defaults).
+        assert!(!restore_dynamic_fps_own_defaults(&dir.0));
         assert!(!config.exists());
-        // With it and no settings: a visible window (hovered or unfocused) is not limited, at full volume; nothing else differs
-        // from its defaults (minimised still draws nothing).
-        test_jar(&mods, "dynamic-fps.jar", r#"{"id":"dynamic_fps","version":"3.11.10+minecraft-26.3.0"}"#);
-        assert!(ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
-        let written: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        // What every earlier Flint wrote, never changed since (pretty, as Flint wrote it, or compact): removed, so Dynamic FPS
+        // is back on its own defaults (hovered 60 FPS, unfocused 1 FPS, idle and battery rules), as in any other launcher.
         let visible = json!({ "frame_rate_target": -1, "volume_multipliers": {} });
-        // Idle is off: no drop to 10 FPS after 5 minutes untouched on battery.
-        assert_eq!(written, json!({ "idle": { "timeout": 0 }, "states": { "hovered": visible, "unfocused": visible } }));
-        assert!(written["states"].get("invisible").is_none());
-        assert!(written["idle"].get("condition").is_none(), "a condition name an older Dynamic FPS may not know is never written");
-        // Written once: the next launch leaves it as it is.
-        assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
-        // What Flint wrote before, never changed since, is brought up to date: unfocused at 60 FPS (before 1.0.5), and the
-        // 1.0.5 and 1.0.6 file (visible unlimited, idle left on), as Flint wrote it (pretty) or compact.
         let v106 = serde_json::to_vec_pretty(&json!({ "states": { "hovered": visible, "unfocused": visible } })).unwrap();
+        let v107 = serde_json::to_vec_pretty(&json!({ "idle": { "timeout": 0 }, "states": { "hovered": visible, "unfocused": visible } })).unwrap();
         for old in [
             &br#"{"states":{"unfocused":{"frame_rate_target":60,"volume_multipliers":{}}}}"#[..],
             &v106[..],
+            &v107[..],
             br#"{"states":{"unfocused":{"frame_rate_target":-1,"volume_multipliers":{}},"hovered":{"volume_multipliers":{},"frame_rate_target":-1}}}"#,
         ] {
             std::fs::write(&config, old).unwrap();
-            assert!(ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
-            assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(&config).unwrap()).unwrap(), written);
+            assert!(restore_dynamic_fps_own_defaults(&dir.0));
+            assert!(!config.exists());
         }
-        // The player's own settings (Dynamic FPS writes the file when they change one) are never touched, idle included.
+        // The player's own settings (Dynamic FPS writes the file when they change one) are never touched.
         for own in [
             &br#"{"states":{"unfocused":{"frame_rate_target":1}}}"#[..],
             br#"{"states":{"unfocused":{"frame_rate_target":60}}}"#,
@@ -1446,7 +1376,7 @@ mod tests {
             b"not json",
         ] {
             std::fs::write(&config, own).unwrap();
-            assert!(!ensure_dynamic_fps_defaults(&dir.0, &scan_mods(&mods)));
+            assert!(!restore_dynamic_fps_own_defaults(&dir.0));
             assert_eq!(std::fs::read(&config).unwrap(), own);
         }
     }

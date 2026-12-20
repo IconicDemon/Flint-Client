@@ -141,7 +141,7 @@ public final class PackFixer {
 			ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, r -> {
 				Thread thread = new Thread(r, "Flint pack fixer");
 				thread.setDaemon(true);
-				thread.setPriority(Thread.MIN_PRIORITY);
+				thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 				return thread;
 			});
 			executor.setRemoveOnCancelPolicy(true);

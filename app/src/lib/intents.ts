@@ -45,7 +45,7 @@ export const GOALS: Goal[] = [
   { id: "zoom", label: "Zoom", labelKey: "ai.goal.zoom", category: "hud", pattern: /\bzoom\w*/i, projects: ["zoomify"] },
   { id: "lights", label: "Dynamic lights", labelKey: "ai.goal.dynamicLights", category: "visual", pattern: /\b(dynamic light\w*|torch light\w*|hand ?held light)\b/i, projects: ["lambdynamiclights"] },
   { id: "building", label: "Building", labelKey: "ai.goal.building", category: "building", pattern: /\b(build\w*|creative|world ?edit|schematics?|litematica)\b/i, projects: ["worldedit", "litematica"], searches: ["building tools"] },
-  { id: "replay", label: "Replay & cinematics", labelKey: "ai.goal.replay", category: "replay", pattern: /\b(replays?|record\w*|cinematic\w*|camera|videos?|youtube|content creat\w*|screenshots?)\b/i, projects: ["replaymod"], searches: ["freecam", "cinematic camera"] },
+  { id: "replay", label: "Replay & cinematics", labelKey: "ai.goal.replay", category: "replay", pattern: /\b(replays?|record\w*|cinematic\w*|camera|videos?|youtube|content creat\w*|screenshots?)\b/i, projects: ["replaymod"], searches: ["freecam"] },
   { id: "recipes", label: "Recipes", labelKey: "ai.goal.recipes", category: "qol", pattern: /\b(recipes?|item list|jei|rei|emi)\b/i, projects: ["emi"] },
   { id: "voice", label: "Voice chat", labelKey: "ai.goal.voiceChat", category: "other", pattern: /\b(voice|proximity)\b/i, projects: ["simple-voice-chat"] },
   { id: "exploration", label: "Exploration", labelKey: "ai.goal.exploration", category: "exploration", pattern: /\b(explor\w*|adventur\w*|structures?|biomes?|compass\w*)\b/i, projects: ["xaeros-world-map", "natures-compass", "explorers-compass"] },

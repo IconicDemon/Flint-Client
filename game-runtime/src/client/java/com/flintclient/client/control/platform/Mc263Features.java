@@ -302,6 +302,7 @@ public final class Mc263Features {
 	private static void tickMovement() {
 		Minecraft mc = mc();
 		if (!Mods.on(SPRINT)) {
+			movementTicking = false;
 			Features.MOVEMENT.tick(false, false, false, false);
 			flyBoost(mc.player, false, 1);
 			return;
@@ -312,13 +313,31 @@ public final class Mc263Features {
 			return;
 		}
 		ModuleState sprint = Mods.state(SPRINT);
+		// A quick tap can start and end between two ticks: Minecraft counts every press of a key while playing (nothing of its
+		// own reads these two keys' presses, only whether they're held), so none is missed. Presses from before the module was
+		// on don't count.
+		boolean fresh = !movementTicking;
+		movementTicking = true;
+		boolean sprintTapped = pressed(mc.options.keySprint) && !fresh;
+		boolean sneakTapped = pressed(mc.options.keyShift) && !fresh;
 		// Only presses made while playing count (typing in chat never toggles anything, and a key held through a screen
 		// closing isn't a tap).
 		Features.MOVEMENT.tick(Mc263ControlPlatform.physicallyDown(mc.options.keySprint), Mc263ControlPlatform.physicallyDown(mc.options.keyShift),
-			sprint.bool(PlayerMods.ToggleSprint.SPRINT), sprint.bool(PlayerMods.ToggleSprint.SNEAK), gameplay());
+			sprintTapped, sneakTapped, sprint.bool(PlayerMods.ToggleSprint.SPRINT), sprint.bool(PlayerMods.ToggleSprint.SNEAK), gameplay());
 		LocalPlayer player = mc.player;
 		flyBoost(player, sprint.bool(PlayerMods.ToggleSprint.FLY_BOOST) && player.getAbilities().flying && player.isSprinting(),
 			sprint.decimal(PlayerMods.ToggleSprint.FLY_BOOST_AMOUNT));
+	}
+
+	private static boolean movementTicking;
+
+	/** Whether {@code key} was pressed since this was last asked (its presses are used up). */
+	private static boolean pressed(net.minecraft.client.KeyMapping key) {
+		boolean any = false;
+		while (key.consumeClick()) {
+			any = true;
+		}
+		return any;
 	}
 
 	/** Toggle Sprint's Fly boost: the flying speed times the amount while {@code boost}, Minecraft's own (or the server's) again after. */

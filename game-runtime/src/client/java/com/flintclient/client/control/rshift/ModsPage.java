@@ -239,6 +239,14 @@ final class ModsPage extends Node {
 		} else if (com.flintclient.client.control.model.mods.ClipMods.Recap.ID.equals(id)) {
 			// Recap: the recorder now, the buffer filling, and what a clip comes to, kept in view while its settings scroll.
 			page.pin(new RecapPreview());
+		} else if (com.flintclient.client.control.model.mods.TrainingMods.FightProgress.ID.equals(id)) {
+			// Fight Progress: your last fights against the ones before, what moved and what to work on.
+			page.pin(new FightProgressPanel());
+		} else if (com.flintclient.client.control.model.mods.TrainingMods.FightReview.ID.equals(id) && works(mod)) {
+			// Fight Review and Lag Source only show after a fight or a hitch: their card, live, while the settings change.
+			page.pin(new TrainingPreview(id, 236));
+		} else if (com.flintclient.client.control.model.mods.TrainingMods.LagSource.ID.equals(id) && works(mod)) {
+			page.pin(new TrainingPreview(id, 112));
 		}
 		pageAt = Clock.millis();
 		setGridShown(false);
@@ -335,7 +343,8 @@ final class ModsPage extends Node {
 			searchLook = MenuStyle.version();
 			searchFace = face;
 			search.look(new TextField.Look(face, MenuStyle.SEARCH, MenuStyle.SEARCH_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS,
-				MenuStyle.radius(), d(16), d(16), d(16), MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT));
+				// The lens a little larger (and its gap smaller, so the words stay put): at 16 it read as a dot beside the placeholder.
+				MenuStyle.radius(), d(16), d(20), d(12), MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT));
 		}
 		float gridY = y + d(ROW) + below;
 		scroll.flatBar(MenuStyle.SCROLL_THUMB, d(6), d(80));
@@ -616,7 +625,8 @@ final class ModsPage extends Node {
 			float sw = Math.min(d(205) * k, x + w - pad - gear.right() - d(GAP) * k);
 			status.setBounds(x + w - pad - sw, y + h - pad - bh, sw, bh);
 			float hs = d(32) * k;
-			star.setBounds(x + w - pad - hs, y + pad, hs, hs);
+			// Centred on the name's line (the name's capitals sit 12 below the 24 inset): the heart and the name read as one row.
+			star.setBounds(x + w - pad - hs, y + pad + d(12) * k - hs / 2, hs, hs);
 		}
 
 		/** Its name (20, 24 from the top left), and its picture: 56 tall from 67 down, at most 70% of the width across. */

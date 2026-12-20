@@ -19,7 +19,7 @@ public abstract class PlayerTabOverlayMixin {
 	private void flint$mark(PlayerInfo player, CallbackInfoReturnable<String> callback) {
 		if (Flint.ready() && player.getProfile() != null) {
 			callback.setReturnValue(Flint.modules().hypixel.statsPrefix(player.getProfile().getId(), true)
-				+ Marks.mark(player.getProfile().getId(), callback.getReturnValue()));
+				+ com.flintclient.legacy.Tiers189.withTier(player.getProfile().getId(), Marks.mark(player.getProfile().getId(), callback.getReturnValue()), true));
 		}
 	}
 
@@ -27,6 +27,6 @@ public abstract class PlayerTabOverlayMixin {
 	@Redirect(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/TextRenderer;drawWithShadow(Ljava/lang/String;FFI)I"))
 	private int flint$draw(TextRenderer font, String text, float x, float y, int color) {
 		// Streamer Mode: names, header and footer with your name and the server's address hidden.
-		return Marks.draw(font, Flint.ready() ? Flint.modules().streamerMode.screen(text) : text, x, y, color, true);
+		return com.flintclient.legacy.Tiers189.draw(font, Flint.ready() ? Flint.modules().streamerMode.screen(text) : text, x, y, color, true);
 	}
 }

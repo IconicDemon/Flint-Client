@@ -7,10 +7,13 @@ import com.flintclient.client.platform.Texture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.living.player.ClientPlayerEntity;
 import net.minecraft.client.render.entity.layer.EntityRenderLayer;
+import net.minecraft.client.render.model.Box;
 import net.minecraft.client.render.model.ModelPart;
 import net.minecraft.client.render.model.entity.PlayerModel;
 import net.minecraft.client.render.platform.GlStateManager;
 import net.minecraft.entity.Entity;
+import net.minecraft.item.ArmorItem;
+import net.minecraft.item.ItemStack;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -27,6 +30,7 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 	private static final int PET = indexOf(CosmeticKind.PET);
 	private static final int GLOVES = indexOf(CosmeticKind.GLOVES);
 	private static final int HEADWEAR = indexOf(CosmeticKind.HEADWEAR);
+	private static final int WINGS = indexOf(CosmeticKind.WINGS);
 	private final PlayerModel model;
 
 	public CosmeticsLayer189(PlayerModel model) {
@@ -57,22 +61,29 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 			return;
 		}
 		boolean self = worn.id.equals(Cosmetics189.selfId());
-		draw(model, worn, distSq, self, player.isSneaking(), player.isSwordBlocking(), player.inventory.getArmor(3) != null);
+		ItemStack chest = player.inventory.getArmor(2);
+		boolean chestArmour = chest != null && chest.getItem() instanceof ArmorItem armour && armour.slot == 1;
+		draw(model, worn, distSq, self, player.isSneaking(), player.isSwordBlocking(), player.inventory.getArmor(3) != null, chestArmour);
 	}
 
-	/** Draws what {@code worn} has on {@code model} (posed already), OpenGL's model view at the model's origin. */
-	static void draw(PlayerModel model, Worn189 worn, double distSq, boolean self, boolean sneaking, boolean blocking, boolean helmet) {
+	/**
+	 * Draws what {@code worn} has on {@code model} (posed already), OpenGL's model view at the model's origin. A chestplate on
+	 * ({@code chestArmour}): the wings sit on its back (as 1.21's Minecraft lifts the cape), the gloves are under its sleeves.
+	 */
+	static void draw(PlayerModel model, Worn189 worn, double distSq, boolean self, boolean sneaking, boolean blocking, boolean helmet,
+		boolean chestArmour) {
 		long began = System.nanoTime();
 		try {
 			boolean animate = distSq < Cosmetics189.ANIMATE_DISTANCE * Cosmetics189.ANIMATE_DISTANCE;
 			float minArea = distSq < 12 * 12 ? 0 : distSq < 24 * 24 ? 1.5F : 4F;
 			long now = System.nanoTime();
 			long wall = System.currentTimeMillis();
+			boolean normalize = false;
 			GlStateManager.color4f(1, 1, 1, 1);
 			GlStateManager.enableRescaleNormal();
 			for (int k = 0; k < worn.instances.length; k++) {
 				Worn189.Instance inst = worn.instances[k];
-				if (inst == null || inst.pose == null || k == HEADWEAR && helmet) {
+				if (inst == null || inst.pose == null || k == HEADWEAR && helmet || k == GLOVES && chestArmour) {
 					continue;
 				}
 				CosmeticModel m = inst.pose.model;
@@ -101,17 +112,28 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 						continue;
 					}
 					GlStateManager.pushMatrix();
+					if (k == WINGS && chestArmour) {
+						GlStateManager.translatef(0.0F, -0.053125F, 0.06875F);
+					}
 					if (sneaking) {
 						// As Minecraft draws a sneaking player's parts (HumanoidModel.render).
 						GlStateManager.translatef(0.0F, 0.2F, 0.0F);
 					}
 					if (k == PET && a == CosmeticModel.BODY && inst.pose.seated()) {
 						// A pet sits on the shoulder as a parrot would: on the body's turn and the sneak drop, not the body's lean.
-						GlStateManager.translatef(model.body.x * 0.0625F, model.body.y * 0.0625F, model.body.z * 0.0625F);
+						GlStateManager.translatef(model.body.x * 0.0625F, model.body.y * 0.0625F + petDrop(model, chestArmour), model.body.z * 0.0625F);
 					} else if (k != AURA || a != CosmeticModel.BODY) {
-						part(model, a).transform(0.0625F);
+						ModelPart p = part(model, a);
+						p.transform(0.0625F);
+						if (a == CosmeticModel.RIGHT_ARM || a == CosmeticModel.LEFT_ARM) {
+							normalize = fitArm(p, a == CosmeticModel.RIGHT_ARM, k == GLOVES);
+						}
 					}
 					Cosmetics189.vertices += inst.draw(a, detail);
+					if (normalize) {
+						GlStateManager.disableNormalize();
+						normalize = false;
+					}
 					GlStateManager.popMatrix();
 				}
 				if (blend) {
@@ -156,8 +178,13 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 				GlStateManager.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
 			}
 			GlStateManager.pushMatrix();
-			(right ? model.rightArm : model.leftArm).transform(0.0625F);
+			ModelPart arm = right ? model.rightArm : model.leftArm;
+			arm.transform(0.0625F);
+			boolean normalize = fitArm(arm, right, true);
 			Cosmetics189.vertices += inst.draw(a, 0);
+			if (normalize) {
+				GlStateManager.disableNormalize();
+			}
 			GlStateManager.popMatrix();
 			if (blend) {
 				GlStateManager.disableBlend();
@@ -196,6 +223,46 @@ public final class CosmeticsLayer189 implements EntityRenderLayer<ClientPlayerEn
 		}
 		inst.frameScale = scale;
 		inst.frameV = frame * scale;
+	}
+
+	/**
+	 * Models are made on Steve's 4 px arms. On a narrower arm (Alex's 3 px, a slim skin), gloves are narrowed to it from the arm's
+	 * inner side (where Minecraft's two arm shapes meet the body), so they sit on the arm, not a pixel out in the air; anything else
+	 * on an arm (a shield) moves in to its middle, as Minecraft moves a held item. True when it narrowed: normals are normalized
+	 * then (OpenGL's rescale doesn't undo an uneven scale) until the caller turns that off.
+	 */
+	static boolean fitArm(ModelPart arm, boolean right, boolean gloves) {
+		if (arm.boxes == null || arm.boxes.isEmpty()) {
+			return false;
+		}
+		Box box = arm.boxes.get(0);
+		float width = box.maxX - box.minX;
+		if (!(width > 0 && width < 4)) {
+			return false;
+		}
+		float inner = (right ? box.maxX : box.minX) * 0.0625F;
+		if (!gloves) {
+			GlStateManager.translatef((right ? 1 : -1) * (4 - width) / 32.0F, 0.0F, 0.0F);
+			return false;
+		}
+		GlStateManager.translatef(inner, 0.0F, 0.0F);
+		GlStateManager.scalef(width / 4.0F, 1.0F, 1.0F);
+		GlStateManager.translatef(-inner, 0.0F, 0.0F);
+		GlStateManager.enableNormalize();
+		return true;
+	}
+
+	/**
+	 * How far a seated pet goes down from its seat on a classic arm's sleeve (blocks): half a pixel on a slim arm, whose top is
+	 * that much lower; three quarters of a pixel up with a chestplate, onto its shoulder pad (Minecraft's armour is a pixel out).
+	 */
+	static float petDrop(PlayerModel model, boolean chestArmour) {
+		if (chestArmour) {
+			return -0.75F * 0.0625F;
+		}
+		ModelPart arm = model.rightArm;
+		Box box = arm.boxes == null || arm.boxes.isEmpty() ? null : arm.boxes.get(0);
+		return box != null && box.maxX - box.minX < 4 ? 0.5F * 0.0625F : 0.0F;
 	}
 
 	static ModelPart part(PlayerModel model, int anchor) {

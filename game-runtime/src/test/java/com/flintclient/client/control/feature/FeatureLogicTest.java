@@ -30,6 +30,34 @@ class FeatureLogicTest {
 	}
 
 	@Test
+	void aTapBetweenTwoTicksIsNotMissed() {
+		MovementToggles m = new MovementToggles();
+		// Pressed and let go within one tick (a quick tap, under 50 ms): the key is up at both ticks, but it was pressed.
+		m.tick(false, false, false, true, true, true, true);
+		assertTrue(m.holdSneak(), "the quick tap latches sneak");
+		m.tick(false, false, false, false, true, true, true);
+		assertTrue(m.holdSneak());
+		m.tick(false, false, false, true, true, true, true);
+		assertFalse(m.holdSneak(), "the next quick tap lets go");
+		// A press seen both ways (pressed since the last tick and still held) is one tap, not two.
+		m.tick(true, false, true, false, true, true, true);
+		assertTrue(m.holdSprint());
+		m.tick(true, false, false, false, true, true, true);
+		assertTrue(m.holdSprint(), "still held: no second flip");
+		// Released, then a quick tap that ends before the tick: off.
+		m.tick(false, false, false, false, true, true, true);
+		m.tick(false, false, true, false, true, true, true);
+		assertFalse(m.holdSprint());
+		// Not playing: a counted press latches nothing.
+		m.tick(false, false, true, true, true, true, false);
+		assertFalse(m.holdSprint());
+		assertFalse(m.holdSneak());
+		// A toggle that is off: presses latch nothing.
+		m.tick(false, false, true, true, false, false, true);
+		assertFalse(m.holdSprint());
+	}
+
+	@Test
 	void aKeyHeldThroughAScreenClosingIsNotATap() {
 		MovementToggles m = new MovementToggles();
 		// Shift held in the inventory (shift-clicks), still held as the inventory closes: no sneak latched.

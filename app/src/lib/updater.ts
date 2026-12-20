@@ -150,6 +150,7 @@ export async function checkForUpdates(manual = false): Promise<boolean> {
         installerReady = false;
       }
       pending = update;
+      if (keepsFailure(before, update.version, manual)) return true;
       set({ phase: "available", version: update.version, notes: update.body ?? "", date: update.date ?? null });
     } else {
       pending = null;
@@ -257,6 +258,31 @@ if (import.meta.env?.DEV && !isTauri() && typeof window !== "undefined") {
 /** A downloaded update installs only while no game launched from Flint is starting or running. */
 export function canInstallNow(current: UpdateState, gameRunning: boolean): boolean {
   return current.phase === "ready" && !gameRunning;
+}
+
+/**
+ * Whether a check that finds `found` leaves the failure on show. A quiet check keeps a failed download or install of that
+ * same version: the panel offers the step the failure called for (the full installer, or the website), while "available"
+ * would start the same failing download again on the next click, every six hours.
+ */
+export function keepsFailure(current: UpdateState, found: string, manual: boolean): boolean {
+  return !manual && current.phase === "error" && current.during !== "check" && current.version === found;
+}
+
+/** The step the Update button takes: the update itself, or what an earlier failure of this version called for. */
+export function startStep(): RetryStep {
+  return failures.length || installerFailed ? retryStep(failures, installerFailed, installerPossible()) : "again";
+}
+
+/** The Update button: never the same failing download again after a manual check found the version that failed. */
+export function startUpdate(): void {
+  const next = startStep();
+  if (next === "installer") return void downloadInstaller();
+  if (next === "website" && pending) {
+    set({ phase: "error", message: t("shell.update.errors.final"), during: "download", version: pending.version, next });
+    return;
+  }
+  void downloadUpdate();
 }
 
 /** Records a failed download or install and shows it with the step Retry will take. */

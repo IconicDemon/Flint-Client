@@ -37,6 +37,8 @@ final class QuickTile extends Pressable {
 	private final Glyph icon;
 	private final Label full;
 	private final Label[] one;
+	/** Where the name's chip ended when last drawn (layout units; 0 before the first frame). */
+	private float nameBottom;
 	/** The name broken at its middle space onto two lines; null for a single word. */
 	private final Label @Nullable [] split;
 	/** From this tile to the next, in layout units (set by the row): the room its name has across, with the chips' space. */
@@ -133,6 +135,11 @@ final class QuickTile extends Pressable {
 		paintName(c);
 	}
 
+	/** The foot of the name's chip as last drawn, in layout units (0 before the first frame). */
+	float nameBottom() {
+		return nameBottom;
+	}
+
 	/** The name under the tile, on its dark chip (it stays put while the tile lifts). */
 	private void paintName(Canvas c) {
 		float cap = capHeight(c, full);
@@ -147,6 +154,7 @@ final class QuickTile extends Pressable {
 		float chipW = textW + 2 * padX;
 		float chipH = lines.length * cap + (lines.length - 1) * gap + 2 * padY;
 		float chipTop = y + h + r(LABEL_GAP);
+		nameBottom = chipTop + chipH;
 		float cx = x + w / 2;
 		MenuStyle.box(c, cx - chipW / 2, chipTop, chipW, chipH, Math.min(d(6), chipH / 2), Palette.withAlpha(0xFF000000, 0.68F + 0.1F * hover));
 		// Always on the dark chip, so always near white, whatever the menu's look.

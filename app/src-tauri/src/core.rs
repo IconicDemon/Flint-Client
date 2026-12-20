@@ -565,6 +565,29 @@ pub fn tls_config() -> rustls::ClientConfig {
         .clone()
 }
 
+/// The TLS settings of file downloads: [tls_config]'s HTTP/1.1. Measured on Mojang's asset host (1,500 objects, 133 MB):
+/// the pooled keep-alive connections fill the link (4.5-4.9 s) while one shared HTTP/2 connection, even with 16 MB
+/// stream and 64 MB connection windows, took 6.8-8.8 s, so downloads stay on HTTP/1.1. Measurement builds can still
+/// offer HTTP/2 to re-check that on other hosts and networks (see [http2_trial]).
+fn download_tls_config() -> rustls::ClientConfig {
+    let mut config = tls_config();
+    config.alpn_protocols = download_alpn(http2_trial());
+    config
+}
+
+fn download_alpn(http2: bool) -> Vec<Vec<u8>> {
+    if http2 {
+        vec![b"h2".to_vec(), b"http/1.1".to_vec()]
+    } else {
+        vec![b"http/1.1".to_vec()]
+    }
+}
+
+/// Measurement builds only: `FLINT_BENCH_HTTP2=1` offers HTTP/2 to the download hosts, to compare it with HTTP/1.1.
+fn http2_trial() -> bool {
+    cfg!(feature = "perf") && std::env::var("FLINT_BENCH_HTTP2").is_ok_and(|v| v == "1")
+}
+
 pub fn build_clients() -> (Client, Client) {
     let http = Client::builder()
         .tls_backend_preconfigured(tls_config())
@@ -575,7 +598,9 @@ pub fn build_clients() -> (Client, Client) {
         .build()
         .expect("HTTP client configuration is valid");
     let stream_http = Client::builder()
-        .tls_backend_preconfigured(tls_config())
+        .tls_backend_preconfigured(download_tls_config())
+        // Only used when a measurement build offers HTTP/2: its flow-control window then follows the measured link.
+        .http2_adaptive_window(true)
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .user_agent(USER_AGENT)
@@ -708,6 +733,17 @@ impl Drop for TestDir {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn downloads_stay_on_http1_unless_a_measurement_build_offers_http2() {
+        assert_eq!(download_alpn(false), vec![b"http/1.1".to_vec()]);
+        assert_eq!(download_alpn(true), vec![b"h2".to_vec(), b"http/1.1".to_vec()], "the measurement switch offers HTTP/2");
+        // The Friends socket and the other clients share tls_config: a WebSocket upgrade needs HTTP/1.1.
+        assert_eq!(tls_config().alpn_protocols, vec![b"http/1.1".to_vec()]);
+        if std::env::var("FLINT_BENCH_HTTP2").is_err() {
+            assert_eq!(download_tls_config().alpn_protocols, vec![b"http/1.1".to_vec()]);
+        }
+    }
 
     #[tokio::test]
     async fn single_flight_shares_one_refresh_between_concurrent_callers() {

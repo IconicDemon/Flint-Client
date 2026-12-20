@@ -24,6 +24,7 @@ abstract class SoundEngineMixin {
 	@Inject(method = "play(Lnet/minecraft/client/sound/instance/SoundInstance;)V", at = @At("HEAD"))
 	private void flint$heard(SoundInstance sound, CallbackInfo callback) {
 		if (sound != null) {
+			com.flintclient.legacy.mods.KillSounds.heard(sound);
 			Subtitles.heard(sound, manager.get(sound.getLocation()));
 		}
 	}

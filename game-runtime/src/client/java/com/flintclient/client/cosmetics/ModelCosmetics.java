@@ -75,6 +75,20 @@ public final class ModelCosmetics<T> {
 			return upload(name, width, height, argb);
 		}
 
+		/**
+		 * On the loader thread, for HD art (its edges already bled): what {@link #uploadModelPrepared} is later given (the
+		 * texture's own layout and its mipmap levels), so the game's thread only copies and uploads when a wearer comes into
+		 * view. Null (the default, or a texture too small for levels): {@link #uploadModel} from the pixels.
+		 */
+		default int @Nullable [] prepareModel(int[] argb, int width, int height) {
+			return null;
+		}
+
+		/** {@link #uploadModel} of HD art from {@link #prepareModel}'s pixels. */
+		default T uploadModelPrepared(String name, int width, int height, int[] prepared) {
+			throw new UnsupportedOperationException("no prepared textures on this engine");
+		}
+
 		void release(T texture);
 	}
 
@@ -91,6 +105,10 @@ public final class ModelCosmetics<T> {
 		public @Nullable CosmeticModel model;
 		public @Nullable CosmeticAnimation animation;
 		CapePng.@Nullable Image image;
+		/** {@link #image} is HD art (decided on the loader thread, its edges already bled there): drawn smoothly with mipmaps. */
+		boolean smooth;
+		/** {@link #image} as {@link Textures#prepareModel} made it on the loader thread, or null (uploaded from the image). */
+		int @Nullable [] prepared;
 		public @Nullable T texture;
 		public int textureWidth;
 		public int textureHeight;
@@ -125,7 +143,11 @@ public final class ModelCosmetics<T> {
 	}
 
 	private record Result<T>(Loaded<T> loaded, @Nullable CosmeticModel model, @Nullable CosmeticAnimation animation,
-		CapePng.@Nullable Image image, @Nullable Refused refused, @Nullable String retry) {
+		CapePng.@Nullable Image image, @Nullable Refused refused, @Nullable String retry, boolean smooth, int @Nullable [] prepared) {
+		Result(Loaded<T> loaded, @Nullable CosmeticModel model, @Nullable CosmeticAnimation animation, CapePng.@Nullable Image image,
+			@Nullable Refused refused, @Nullable String retry) {
+			this(loaded, model, animation, image, refused, retry, false, null);
+		}
 	}
 
 	private static final class Player {
@@ -174,7 +196,7 @@ public final class ModelCosmetics<T> {
 		return Executors.newSingleThreadExecutor(r -> {
 			Thread thread = new Thread(r, "Flint 3D cosmetics");
 			thread.setDaemon(true);
-			thread.setPriority(Thread.MIN_PRIORITY);
+			thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 			return thread;
 		});
 	}
@@ -258,8 +280,31 @@ public final class ModelCosmetics<T> {
 	 * aren't), those of players gone for a while are released. {@code on}: the player's "show cosmetics" setting. Game thread.
 	 */
 	public void update(long now, boolean on, List<UUID> inView) {
+		update(now, on, true, inView);
+	}
+
+	/**
+	 * {@link #update(long, boolean, List)}; {@code others} false ("Other players' cosmetics" off): only the players in
+	 * {@code inView} (the caller lists just you) keep their models, everyone else's go now, and their textures are released as
+	 * unused.
+	 */
+	public void update(long now, boolean on, boolean others, List<UUID> inView) {
 		this.now = now;
 		take(now);
+		if (!others && on) {
+			Iterator<Map.Entry<UUID, Player>> drop = players.entrySet().iterator();
+			while (drop.hasNext()) {
+				UUID id = drop.next().getKey();
+				boolean listed = false;
+				for (UUID seen : inView) {
+					listed |= id.equals(seen) || id.equals(as(seen));
+				}
+				if (!listed) {
+					drop.remove();
+					dirty = true;
+				}
+			}
+		}
 		if (!on) {
 			if (enabled) {
 				clear();
@@ -641,6 +686,13 @@ public final class ModelCosmetics<T> {
 					// Closed opaque boxes: their faces turned from the camera are hidden behind their own, so needn't be drawn.
 					model.markSolidBoxes(image.argb(), image.width(), image.height(), item.frames(), l.translucent ? 255 : CosmeticModel.OPAQUE_ALPHA);
 				}
+				// HD art (rare: most models are pixel art) is drawn smoothly with mipmaps: decided, bled and laid out with its levels
+				// here, so the game's thread only uploads (for a 1024 × 1024 texture this was milliseconds of its time per model).
+				if (com.flintclient.client.control.feature.CapeSampling.smoothModel(image.argb(), image.width(), image.height())) {
+					image = new CapePng.Image(image.width(), image.height(),
+						com.flintclient.client.control.feature.CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000));
+					return new Result<>(l, model, animation, image, null, null, true, textures.prepareModel(image.argb(), image.width(), image.height()));
+				}
 			}
 			return new Result<>(l, model, animation, image, null, null);
 		} catch (Refused e) {
@@ -874,6 +926,8 @@ public final class ModelCosmetics<T> {
 			l.model = r.model();
 			l.animation = r.animation();
 			l.image = r.image();
+			l.smooth = r.smooth();
+			l.prepared = r.prepared();
 			l.state = READY;
 			ready.add(l);
 		}
@@ -892,17 +946,19 @@ public final class ModelCosmetics<T> {
 				continue;
 			}
 			CapePng.Image image = l.image;
+			int[] prepared = l.prepared;
 			l.image = null;
+			l.prepared = null;
 			try {
 				if (image != null) {
 					if (texels() + (long) image.width() * image.height() > MAX_TEXELS) {
 						evict(now);
 					}
-					// HD art (rare: most models are pixel art) is drawn smoothly with mipmaps; decided once, here.
-					boolean smooth = com.flintclient.client.control.feature.CapeSampling.smoothModel(image.argb(), image.width(), image.height());
-					int[] argb = smooth ? com.flintclient.client.control.feature.CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000) : image.argb();
-					l.texture = textures.uploadModel("cosmetics3d/" + l.item.key().replace(':', '_').substring(0, Math.min(40, l.item.key().length()))
-						+ "-" + Integer.toHexString(l.item.key().hashCode()), image.width(), image.height(), argb, smooth);
+					// HD art was decided, bled and (where the engine can) laid out with its levels on the loader thread (load).
+					String name = "cosmetics3d/" + l.item.key().replace(':', '_').substring(0, Math.min(40, l.item.key().length()))
+						+ "-" + Integer.toHexString(l.item.key().hashCode());
+					l.texture = l.smooth && prepared != null ? textures.uploadModelPrepared(name, image.width(), image.height(), prepared)
+						: textures.uploadModel(name, image.width(), image.height(), image.argb(), l.smooth);
 					l.textureWidth = image.width();
 					l.textureHeight = image.height();
 				}

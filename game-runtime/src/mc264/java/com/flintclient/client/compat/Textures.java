@@ -1,8 +1,13 @@
 package com.flintclient.client.compat;
 
+import com.flintclient.client.mixin.feature.OverlayTextureAccessor;
 import com.flintclient.client.mixin.feature.TextureManagerAccessor;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -119,13 +124,35 @@ public final class Textures {
 		return image;
 	}
 
-	/** Uploads {@link #overlayPixels} after a change. */
+	/** Flint's overlay texture and its view, once {@link #uploadOverlay} has put them in place of Minecraft's. */
+	private static @Nullable GpuTexture overlayTexture;
+	private static @Nullable GpuTextureView overlayView;
+
+	/**
+	 * Uploads {@link #overlayPixels} after a change. 26.4 closes its overlay texture as soon as it has made the view (the view
+	 * keeps it alive for drawing, but it can't be written again), so the first upload makes Flint's own 16×16 texture, which
+	 * stays open, and puts its view in place of Minecraft's; every draw reads the view from the overlay texture, so the
+	 * swap shows at once. Minecraft's view is left open: it is 1 KB, made once a session, and a frame in flight may still read it.
+	 */
 	public static void uploadOverlay() {
 		NativeImage image = overlay;
-		if (image != null) {
-			image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(),
-				Minecraft.getInstance().gameRenderer.overlayTexture().getTextureView().texture());
+		if (image == null) {
+			return;
 		}
+		GpuDevice device = RenderSystem.getDevice();
+		OverlayTextureAccessor owner = (OverlayTextureAccessor) Minecraft.getInstance().gameRenderer.overlayTexture();
+		GpuTexture texture = overlayTexture;
+		if (texture == null || texture.isClosed() || owner.flint$textureView() != overlayView) {
+			texture = device.createTexture(() -> "Flint overlay", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+				GpuFormat.RGBA8_UNORM, 16, 16, 1, 1);
+			GpuTextureView view = device.createTextureView(texture);
+			image.writeToGpuTexture(device.createCommandEncoder(), texture);
+			owner.flint$setTextureView(view);
+			overlayTexture = texture;
+			overlayView = view;
+			return;
+		}
+		image.writeToGpuTexture(device.createCommandEncoder(), texture);
 	}
 
 	/** A cape's mipmapped texture ({@code McCompat.mipTexture}). */

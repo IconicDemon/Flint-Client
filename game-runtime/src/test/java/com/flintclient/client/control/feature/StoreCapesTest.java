@@ -485,6 +485,21 @@ class StoreCapesTest {
 	}
 
 	@Test
+	void othersCosmeticsOffDropsEveryoneButYouAtOnce(@TempDir Path cache) {
+		Game game = wearing(cache);
+		game.store.wear(ALEX, EMBER, PNG, SHA, 64, 32);
+		game.players = List.of(STEVE, ALEX);
+		game.run(4);
+		assertNotNull(game.capes.texture(ALEX));
+		// "Other players' cosmetics" off: the game lists only you; Alex's cape goes on the next update, not minutes later.
+		game.capes.update(game.now, true, false, List.of(STEVE), STEVE);
+		game.capes.upload(2);
+		assertEquals(java.util.Set.of(STEVE), game.capes.known());
+		assertNull(game.capes.texture(ALEX));
+		assertNotNull(game.capes.texture(STEVE), "yours stays");
+	}
+
+	@Test
 	void anElytraWearsTheCapeOnlyWhenTheCapeDrawsWings(@TempDir Path cache) {
 		// The Store's test capes (and every animated cape's poster) leave the elytra's part (x 22-45, y 0-21) transparent.
 		int[] wingless = CapePngTest.capePixels(64, 32, 5);

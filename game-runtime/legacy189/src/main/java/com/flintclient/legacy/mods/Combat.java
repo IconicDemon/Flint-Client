@@ -20,6 +20,9 @@ public final class Combat {
 	private static Entity pending;
 	private static int pendingTicks;
 	private static boolean playerWasHurt;
+	/** The last entity your hit landed on, watched for its death (the server's death status sets its health to 0) for a while. */
+	private static Entity lastHit;
+	private static int lastHitTicks;
 
 	private Combat() {
 	}
@@ -59,9 +62,30 @@ public final class Combat {
 				lastLandedAt = System.currentTimeMillis();
 				com.flintclient.client.control.feature.Features.COMBAT.landed(pending.getNetworkId(),
 					pending instanceof net.minecraft.entity.living.player.PlayerEntity, com.flintclient.client.control.feature.Features.nowMs());
+				lastHit = pending;
+				lastHitTicks = 0;
 				pending = null;
 			} else if (pendingTicks > 3) {
 				pending = null;
+			}
+		}
+		// Your kill, as the other lines see it: the server announced the death of what you just hit (the shared tracker decides
+		// whether it was soon enough to be yours). Fight Review and Fight Highlights read it.
+		if (lastHit != null) {
+			if (lastHit instanceof LivingEntity && ((LivingEntity) lastHit).getHealth() <= 0.0F) {
+				if (com.flintclient.client.control.feature.Features.COMBAT.died(lastHit.getNetworkId(), com.flintclient.client.control.feature.Features.nowMs())
+					&& com.flintclient.legacy.Flint.ready()) {
+					// Kill Sounds (melee: 1.8.9 never says what dealt a hit); a failure turns it off for the session, not the game.
+					KillSounds sounds = com.flintclient.legacy.Flint.modules().killSounds;
+					try {
+						sounds.kill(com.flintclient.client.control.feature.Features.COMBAT.killWasPlayer());
+					} catch (RuntimeException | LinkageError e) {
+						com.flintclient.legacy.Flint.fault(sounds, e);
+					}
+				}
+				lastHit = null;
+			} else if (++lastHitTicks > 60 || lastHit.world != mc.world) {
+				lastHit = null;
 			}
 		}
 	}

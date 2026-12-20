@@ -78,6 +78,9 @@ public abstract class GameRendererMixin {
 		com.flintclient.legacy.HudTiming.frame++;
 		// The frame times the FPS module reads (shared FrameStats, recorded only while something reads them), and how far this frame
 		// is between two ticks.
+		com.flintclient.client.perf.HitchRecorder.frame();
+		// A new profile on a weak computer: light settings once its first screen shows (one field read after).
+		com.flintclient.client.perf.LightPreset.frame();
 		long now = System.nanoTime();
 		if (lastFrameNanos != 0) {
 			com.flintclient.client.perf.FrameStats.record(now - lastFrameNanos);

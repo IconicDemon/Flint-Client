@@ -8,6 +8,8 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class FlintLegacy implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		// A first Play: the launcher may still be downloading Minecraft's assets (AssetGate); the window icon reads them next.
+		com.flintclient.client.AssetGate.await();
 		// Launch attestation (anti-tamper): report-only until a release turns enforcement on (Integrity.ENFORCE); with it on,
 		// a launch that wasn't started by the Flint launcher stops here with Flint's features off.
 		if (!com.flintclient.client.integrity.Integrity.active()) {

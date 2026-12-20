@@ -8,14 +8,12 @@
   flex-direction: column;
   gap: 14px;
   margin: 0 0 18px;
-  padding: 18px 18px 14px;
+  padding: 16px 18px 14px;
   border-radius: var(--r-lg);
   background: var(--surface-2);
-  box-shadow:
-    inset 0 0 0 1px var(--line-strong),
-    var(--shadow-2);
+  box-shadow: inset 0 0 0 1px var(--line);
   transform-origin: 50% 0;
-  animation: fa-open 340ms var(--ease) both;
+  animation: fa-open 280ms var(--ease) both;
 }
 
 @keyframes fa-open {
@@ -27,7 +25,7 @@
 
 .fa-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
 }
 
@@ -37,7 +35,7 @@
 }
 
 .fa-title h2 {
-  margin: 1px 0 2px;
+  margin: 0 0 2px;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -49,23 +47,56 @@
   line-height: 1.45;
 }
 
+/* The allowance: one mark per search left in this window, the count, and when they come back. */
 .fa-quota {
   flex: none;
-  align-self: center;
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--accent-text);
-  background: rgba(var(--accent-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.22);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
   white-space: nowrap;
+  cursor: default;
 }
 
-.fa-quota.is-empty {
+.fa-quota-marks {
+  display: flex;
+  gap: 3px;
+}
+
+.fa-quota-marks i {
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--line-strong);
+  transition: background var(--t-fast) var(--ease);
+}
+
+.fa-quota-marks i.is-on {
+  background: rgb(var(--accent-rgb));
+}
+
+.fa-quota-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs-xs);
+  line-height: 1.25;
+}
+
+.fa-quota-text strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fa-quota-text span {
+  color: var(--text-3);
+}
+
+.fa-quota.is-empty .fa-quota-text strong {
   color: var(--text-2);
-  background: var(--surface-3);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 /* The emblem. */
@@ -191,14 +222,14 @@
 }
 
 .fa-example {
-  padding: 5px 10px;
+  padding: 5px 11px;
   border: 0;
   border-radius: var(--r-pill);
   font: inherit;
   font-size: var(--fs-xs);
   color: var(--text-2);
-  background: var(--surface-3);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   cursor: pointer;
   transition:
     color var(--t-micro) var(--ease),
@@ -514,8 +545,7 @@
 }
 
 /* Empty and exhausted states. */
-.fa-empty,
-.fa-exhausted {
+.fa-empty {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -523,25 +553,84 @@
   padding: 6px 2px 4px;
 }
 
-.fa-exhausted {
-  align-items: center;
-  padding: 18px 12px 10px;
-  text-align: center;
-}
-
-.fa-empty h3,
-.fa-exhausted h3 {
+.fa-empty h3 {
   margin: 0;
   font-size: var(--fs-md);
   font-weight: 600;
 }
 
-.fa-empty p,
-.fa-exhausted p {
+.fa-empty p {
   max-width: 560px;
   margin: 0;
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+
+/* Out of searches: one calm line above the request, which keeps working with the smart search. */
+.fa-exhausted {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.fa-exhausted > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.fa-exhausted p {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.fa-exhausted p > strong {
+  display: block;
+  font-weight: 600;
+}
+
+.fa-exhausted .button {
+  flex: none;
+}
+
+/* What Flint already has: said once, above the picks. */
+.fa-builtin {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.fa-builtin p {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.fa-builtin strong {
+  font-weight: 600;
+}
+
+.fa-builtin span {
+  color: var(--text-2);
+}
+
+/* A pick that repeats one of Flint's own mods. */
+.fa-same {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--text-3);
 }
 
 .fa-row {
@@ -599,7 +688,9 @@
   display: flex;
   gap: 6px;
   margin: 0;
-  font-size: var(--fs-xs);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-2xs);
   line-height: 1.45;
 }
 

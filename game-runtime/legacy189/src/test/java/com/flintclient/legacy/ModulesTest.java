@@ -97,8 +97,33 @@ class ModulesTest {
 			"analog_clock", "ender_chest", "player_head", "inventory", "lyrics"));
 		// Winter Music (the winter event's title music).
 		expected.add("winter_music");
+		// Flint 1.0.8's training tools: Lag Source, Fight Review and Fight Progress (FlintFeatures.FIGHT_TOOLS; hidden in 1.0.8) and
+		// (with Recap) Fight Highlights.
+		boolean fightTools = com.flintclient.client.FlintFeatures.FIGHT_TOOLS;
+		if (fightTools) {
+			expected.add("fight_review");
+		}
+		expected.add("lag_source");
+		if (fightTools) {
+			expected.add("fight_progress");
+		}
+		if (com.flintclient.client.FlintFeatures.RECAP) {
+			expected.add("fight_highlights");
+		}
+		// Kill Sounds and Tier Tagger, as on every line (1.0.8 evening).
+		expected.add("kill_sounds");
+		expected.add("tier_tagger");
+		// Freelook and Health Indicators, as on every line (1.0.8).
+		expected.add("freelook");
+		expected.add("health_indicators");
+		expected.add("team_tracker");
+		// Hurt Cam and Hit Indicator, as on every line (1.0.8).
+		expected.add("hurt_cam");
+		expected.add("hit_color");
+		// Armor Bar, as on every line (1.0.8).
+		expected.add("armor_bar");
 		assertEquals(expected, ids);
-		assertEquals((com.flintclient.client.FlintFeatures.RECAP ? 82 : 81) + R13_RENDER.size(), modules.all().size());
+		assertEquals((com.flintclient.client.FlintFeatures.RECAP ? 94 : 92) - (fightTools ? 0 : 2) + R13_RENDER.size(), modules.all().size());
 		assertEquals(modules.byId("fps"), modules.byId("fps"));
 		assertEquals("animations", modules.byId("hitcolor").id, "an old 1.8.9 id still finds its mod");
 	}

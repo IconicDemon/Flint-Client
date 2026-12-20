@@ -243,11 +243,14 @@ export function FactChips({ item }: { item: StoreItem }) {
 /** A creator's 20px avatar and name; opens their storefront when there is one to open. */
 export function Byline({ item, onOpen }: { item: StoreItem; onOpen?: (handle: string) => void }) {
   const t = useT();
+  // An avatar that can't load (changed or deleted) shows the creator's initial, never a broken picture.
+  const [broken, setBroken] = useState<string | null>(null);
   const c = item.creator;
   if (!c) return <span className="fc-byline is-flint">{t("cosm.byFlint")}</span>;
+  const avatar = c.avatarUrl;
   const body = (
     <>
-      {c.avatarUrl ? <img src={c.avatarUrl} alt="" className="fc-byline-avatar" loading="lazy" /> : <span className="fc-byline-avatar is-empty">{c.displayName.slice(0, 1)}</span>}
+      {avatar && broken !== avatar ? <img src={avatar} alt="" className="fc-byline-avatar" loading="lazy" onError={() => setBroken(avatar)} /> : <span className="fc-byline-avatar is-empty">{c.displayName.slice(0, 1)}</span>}
       <span className="fc-byline-name">{t("cosm.byCreator", { name: c.displayName })}</span>
     </>
   );

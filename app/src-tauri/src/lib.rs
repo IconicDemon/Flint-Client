@@ -1,4 +1,5 @@
 mod ai;
+mod assetgate;
 mod auth;
 mod browser;
 mod capemods;
@@ -26,6 +27,8 @@ mod jvmcache;
 mod loader;
 mod loginitem;
 mod logshare;
+mod lwjgl2_linux;
+mod lwjgl2_mac;
 mod mcproof;
 mod media;
 mod modarchives;
@@ -49,7 +52,8 @@ mod runtime;
 mod runtime_pack;
 mod screenshots;
 mod season;
-#[cfg(debug_assertions)]
+// Measurement builds (Cargo feature `perf`) too, so download and launch benchmarks run on optimized code.
+#[cfg(any(debug_assertions, feature = "perf"))]
 mod selftest;
 mod selfupdate;
 mod showcase;
@@ -62,9 +66,11 @@ mod store;
 mod swap;
 mod swapstill;
 mod timing;
+mod trash;
 mod wallpaper;
 mod troubleshoot;
 mod vault;
+mod webkitenv;
 mod windowfit;
 #[cfg(windows)]
 mod winver;
@@ -78,6 +84,8 @@ use tauri_plugin_autostart::MacosLauncher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    startup::started();
+    webkitenv::prepare();
     let isolated = std::env::var_os("FLINT_DATA_DIR").is_some();
     let mut context = tauri::generate_context!();
     // Flint's data and the window's web data, in one folder named "Flint Client" (moved there from the folder older
@@ -169,6 +177,8 @@ pub fn run() {
             });
         })
         .setup(move |app| {
+            // Where the start-up's native part goes, as one log line (startup::setup_done).
+            let (setup_began, steps) = (startup::since_start_ms(), timing::Steps::new());
             // The in-game menu's wallpapers are installed beside the app (wallpaper.rs).
             if let Ok(resources) = tauri::Manager::path(app).resource_dir() {
                 season::set_resource_dir(resources.clone());
@@ -176,9 +186,12 @@ pub fn run() {
             }
             let root = data::app_data_root(app.handle());
             std::fs::create_dir_all(&root)?;
+            steps.step("data folder");
             jobs::clean_partials(&root);
+            steps.step("partial downloads");
             // A database copy an import left behind when Flint stopped mid-read (import/adapters/mod.rs `DbCopy`).
             import::sweep_leftovers(&root);
+            steps.step("import leftovers");
             // "Open at login" set by an earlier Flint: its path put in quotes, keeping the player's choice (loginitem.rs).
             // Not from isolated QA runs, which leave the computer's settings alone.
             #[cfg(windows)]
@@ -186,6 +199,7 @@ pub fn run() {
                 loginitem::migrate_at_start(&app.package_info().name);
             }
             gamesettings::clean_interrupted_writes(&root);
+            steps.step("sweeps");
             // Started by opening a .flintpack: the window picks it up once it is ready.
             app.manage(flintpack::Opened::default());
             if let Some(path) = flintpack::pack_in_args(std::env::args()) {
@@ -218,6 +232,7 @@ pub fn run() {
             let env_overrides = crate::channel::isolated_overrides_allowed(isolated);
             let force_onboarding = env_overrides
                 && (std::env::args().any(|a| a == "--onboarding") || std::env::var("FLINT_ONBOARDING").is_ok_and(|v| v == "1"));
+            steps.step("qa");
             let (http, stream_http) = build_clients();
             // The Flint Store; development and isolated measurement builds may point at another one (FLINT_STORE_URL).
             let store_endpoints = store::Endpoints::from_env(env_overrides);
@@ -276,8 +291,10 @@ pub fn run() {
                 store: store::StoreState::new(store_endpoints),
                 social,
             });
+            steps.step("state");
             // Profile folders take their profiles' names ("Daemon-26.2") before anything opens one.
             profilefolder::settle_all(&app.state::<AppState>());
+            steps.step("profile folders");
             // Discord Rich Presence: dormant until a game runs (and the setting is on).
             let (settings, root) = {
                 let state = app.state::<AppState>();
@@ -288,21 +305,25 @@ pub fn run() {
                 let _ = emitter.emit("discord-status", status);
             });
             app.manage(presence);
+            steps.step("discord");
             // Home's sponsored card (showcase/): Flint Admin's launcher slides, kept for this run only.
             app.manage(showcase::ShowcaseState::default());
-            let selftest = cfg!(debug_assertions) && isolated && std::env::var_os("FLINT_SELFTEST").is_some();
+            let selftest = (cfg!(debug_assertions) || cfg!(feature = "perf")) && isolated && std::env::var_os("FLINT_SELFTEST").is_some();
             startup::prepare_window(app.handle(), selftest);
             // The window takes a size that fits its screen, then shows (a hidden QA window stays hidden); its interface zooms
             // with it (windowfit.rs).
             if let (false, Some(window)) = (selftest, app.get_webview_window("main")) {
                 windowfit::start(window, !qa_hidden);
             }
+            steps.step("window");
             if !selftest {
                 game::prepare_first_play(app.handle());
                 // Friends keeps in sync in the background (only while an account is signed in).
                 social::start(app.handle());
             }
-            #[cfg(debug_assertions)]
+            steps.step("background work");
+            startup::setup_done(&steps, setup_began);
+            #[cfg(any(debug_assertions, feature = "perf"))]
             if let (Ok(spec), true) = (std::env::var("FLINT_SELFTEST"), isolated) {
                 selftest::run(app.handle().clone(), spec);
             }
@@ -326,6 +347,7 @@ pub fn run() {
             data::onboarding_set,
             data::app_info,
             data::perf_write,
+            startup::app_started,
             game::perf_emit_load,
             data::open_external,
             data::reveal_folder,

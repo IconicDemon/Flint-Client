@@ -30,6 +30,33 @@ public final class QaFeel189 {
 	private QaFeel189() {
 	}
 
+	/**
+	 * {@code call com.flintclient.qa.legacy.QaFeel189.tap sneak} (or {@code sprint}): a press as short as a quick tap, counted by
+	 * Minecraft as its keyboard loop counts one, the key never seen held at a tick; {@code toggles} then says what Toggle
+	 * Sneak/Sprint holds.
+	 */
+	public static String tap(String which) {
+		Minecraft mc = Minecraft.getInstance();
+		KeyBinding key = "sprint".equals(which) ? mc.options.sprintKey : mc.options.sneakKey;
+		KeyBinding.click(key.getKeyCode());
+		return "feel tap " + which;
+	}
+
+	/** {@code call com.flintclient.qa.legacy.QaFeel189.fpsLimit N}: the frame rate cap (Max Framerate; 260 is unlimited), vsync off. */
+	public static String fpsLimit(int fps) {
+		Minecraft mc = Minecraft.getInstance();
+		mc.options.vsync = false;
+		org.lwjgl.opengl.Display.setVSyncEnabled(false);
+		mc.options.fpsLimit = fps;
+		return "feel fpsLimit " + fps;
+	}
+
+	public static String toggles() throws Exception {
+		// Flint's own classes through reflection, as everywhere in QA.
+		Object m = Class.forName("com.flintclient.client.control.feature.Features").getField("MOVEMENT").get(null);
+		return "feel toggles sprint=" + m.getClass().getMethod("holdSprint").invoke(m) + " sneak=" + m.getClass().getMethod("holdSneak").invoke(m);
+	}
+
 	public static String mouse(int x, int y) {
 		dx = x;
 		dy = y;
@@ -84,6 +111,15 @@ public final class QaFeel189 {
 		last = String.format(Locale.ROOT, "feel mouse dx=%d dy=%d sens=%.6f smooth=%s dYaw=%.6f dPitch=%.6f vanilla dYaw=%.6f dPitch=%.6f %s", dx, dy,
 			sens, mc.options.smoothCamera, dYaw, dPitch, wantYaw, wantPitch, same ? "SAME" : "DIFFERENT");
 		FlintQa.log(last);
+		// Where the crosshair aims (the look the block outline and hits use) against the camera, in the same frame as the turn,
+		// before the next tick: 1.8.9 took it from the head turn, which follows the mouse only once a tick.
+		net.minecraft.util.math.Vec3d look = mc.player.getRotationVector(1.0F);
+		float lookYaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
+		float lookPitch = (float) Math.toDegrees(-Math.asin(Math.max(-1.0, Math.min(1.0, look.y))));
+		float yawErr = Math.abs(((lookYaw - mc.player.yaw) % 360.0F + 540.0F) % 360.0F - 180.0F);
+		float pitchErr = Math.abs(lookPitch - mc.player.pitch);
+		FlintQa.log(String.format(Locale.ROOT, "feel look dx=%d dy=%d yawErr=%.4f pitchErr=%.4f %s", dx, dy, yawErr, pitchErr,
+			yawErr < 0.05F && pitchErr < 0.05F ? "MATCHES" : "LAGS"));
 	}
 
 	public static String walkStart() {

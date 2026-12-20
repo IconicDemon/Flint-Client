@@ -54,8 +54,9 @@ class CatalogTest {
 			music.module());
 		assertTrue(music.in(Catalog.Category.HUD));
 		assertTrue(music.in(Catalog.Category.NEW));
-		assertEquals(List.of("Mod", "Theme", "Show", "On the Card", "Size", "Colors", "Animation", "Keys", "More in Flint · Style"),
-			music.sections().stream().map(Catalog.Section::title).toList().subList(0, 9));
+		// 1.0.8: four open sections (what most players change), the rest folded.
+		assertEquals(List.of("Mod", "Player", "On the Card", "Look", "Keys", "More in Flint · Island Themes", "More in Flint · Advanced",
+			"More in Flint · HUD Style"), music.sections().stream().map(Catalog.Section::title).toList());
 		// Whatever a line runs, it stays last there (1.8.9 lists only its mods, Music Player among them).
 		Catalog only = catalog.on(new Catalog.Engine() {
 			@Override

@@ -110,7 +110,7 @@ public final class StoreHandoff {
 			boolean changed = pollNow();
 			Thread watcher = new Thread(this::watch, "Flint Store handoff");
 			watcher.setDaemon(true);
-			watcher.setPriority(Thread.MIN_PRIORITY);
+			watcher.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 			watcher.start();
 			return changed;
 		}

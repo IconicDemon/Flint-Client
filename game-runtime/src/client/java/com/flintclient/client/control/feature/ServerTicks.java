@@ -16,6 +16,10 @@ public final class ServerTicks {
 
 	/** An update arrived: the server's game time {@code gameTime} at {@code nowNanos}. */
 	public synchronized void record(long gameTime, long nowNanos) {
+		if (this == Features.SERVER_TICKS) {
+			// Lag Source tells a server that stood still from a connection that held its packets up by this clock.
+			com.flintclient.client.control.feature.lag.LagSource.SHARED.serverTime(gameTime, nowNanos);
+		}
 		if (count > 0) {
 			int last = (next + WINDOW) % (WINDOW + 1);
 			if (gameTime < gameTimes[last] || nowNanos <= nanos[last]) {

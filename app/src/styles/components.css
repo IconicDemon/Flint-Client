@@ -1573,6 +1573,7 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
   line-height: 56px;
+  container-type: inline-size;
 }
 
 .font-aa {
@@ -1601,6 +1602,14 @@
 /* Monocraft's letters are a third wider: its sample line takes a smaller size so the whole phrase fits. */
 [data-font-preview="minecraft"] .font-line {
   font-size: var(--fs-xs);
+}
+
+/* A narrow card (three to a row on a laptop-sized window): one step smaller again, so the sample reads whole instead of
+   ending in "matter…". */
+@container (max-width: 232px) {
+  [data-font-preview="minecraft"] .font-line {
+    font-size: var(--fs-2xs);
+  }
 }
 
 /* Discord's own colour, only on a Discord button or mark (Connect Discord). */

@@ -19,7 +19,7 @@ public final class ServerMods {
 	/** Clumps (Jaredlll08, MIT): it has no options of its own, so the module's switch is all there is. */
 	public static final class Clumps {
 		public static final String ID = "clumps";
-		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Clumps", "Clumps XP orbs together")
+		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Clumps", "Clump XP orbs together")
 			.keywords("xp", "experience", "orbs", "merge", "lag", "clumps").icon(IconId.GAUGE).category(Category.WORLD)
 			.note("XP orbs that come near each other merge into one orb worth all of them, and touching an orb takes it at once, "
 				+ "mending included. Orbs are the server's, so this works in single player and in the world you open to LAN; on a "

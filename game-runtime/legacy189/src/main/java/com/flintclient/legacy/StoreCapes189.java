@@ -349,7 +349,9 @@ public final class StoreCapes189 {
 			if (self != null) {
 				WANTED.add(self);
 			}
-			if (player != null && mc.world != null) {
+			// "Other players' cosmetics" off: you alone, and nobody else is looked up.
+			boolean others = Shared.settings().gameBool(GameOptions.OTHERS_COSMETICS);
+			if (player != null && mc.world != null && others) {
 				NEAR.clear();
 				for (PlayerEntity other : mc.world.players) {
 					if (other != player) {
@@ -372,7 +374,7 @@ public final class StoreCapes189 {
 			ids.tick(now);
 			service = handoff(mc, service, self);
 			service.alias(ALIASES);
-			service.update(now, Shared.settings().gameBool(GameOptions.STORE_CAPES), WANTED, self);
+			service.update(now, Shared.settings().gameBool(GameOptions.STORE_CAPES), others, WANTED, self);
 		} catch (RuntimeException | LinkageError e) {
 			failed = true;
 			Flint.LOG.warn("Flint: Store capes failed; they're off for this session", e);

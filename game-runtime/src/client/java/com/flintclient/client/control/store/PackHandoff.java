@@ -133,7 +133,7 @@ public final class PackHandoff {
 				watching = true;
 				Thread watcher = new Thread(this::watch, "Flint pack handoff");
 				watcher.setDaemon(true);
-				watcher.setPriority(Thread.MIN_PRIORITY);
+				watcher.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 				watcher.start();
 			}
 			Seen now = seen;

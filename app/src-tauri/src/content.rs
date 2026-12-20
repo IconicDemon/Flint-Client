@@ -663,9 +663,33 @@ async fn resolve(state: &AppState, profile: &Profile, profile_id: Option<&str>, 
     };
     let mut plan = resolve_with_jars(state, &installed, &jars, profile, roots).await?;
     if profile.loader == "fabric" {
-        check_pinned_jars(state, profile_id, &installed, &mut plan).await;
+        check_pinned_jars(state, profile, profile_id, &installed, &mut plan).await;
     }
     Ok(plan)
+}
+
+/// A planned mod (`planned`, at Modrinth `version`) whose jar needs another build of a mod Flint's performance set put in,
+/// and which names that build on Modrinth: Voxy 0.2.16 for 1.21.11 takes Sodium 0.8.4 to 0.8.12 and names 0.8.12, where
+/// the set had brought Sodium 0.8.15. That mod changes to the build named, as the planned mod's own install brings it into
+/// a profile without Flint's set, when the build is one the jar takes and the rest of the profile takes it too. A copy of
+/// a mod the player put in is never changed for this.
+async fn performance_set_pin(catalog: &impl Catalog, profile: &Profile, installed: &[ContentEntry], present: &[crate::perfcore::ModJar], clash: &crate::perfcore::Clash, planned: &Value, version: &Value) -> Option<Value> {
+    if clash.breaks {
+        return None;
+    }
+    let entry = installed.iter().find(|e| e.kind == "mod" && e.source == "flint" && e.file_name == clash.other.file)?;
+    let pin = version["dependencies"]
+        .as_array()?
+        .iter()
+        .find(|d| d["dependency_type"] == "required" && d["project_id"].as_str() == Some(entry.project_id.as_str()))
+        .and_then(|d| held_pin(&entry.project_id, d["version_id"].as_str()))
+        .filter(|pin| *pin != entry.version_id && !curseforge::is_ref(pin))?;
+    let pinned = catalog.version(pin).await.ok()?;
+    if crate::fabricver::matches(&clash.predicate, &likely_version(&pinned)?) != Some(true) {
+        return None;
+    }
+    let title = planned["title"].as_str().unwrap_or("This mod");
+    pinned_change(catalog, profile, present, &clash.other, entry, pin, planned["required"].as_bool() == Some(true), title).await.ok()
 }
 
 /// Where a planned mod requires another by one exact build (Iris and Sodium), what each mod's jar declares decides, and
@@ -673,7 +697,7 @@ async fn resolve(state: &AppState, profile: &Profile, profile_id: Option<&str>, 
 /// 0.9.2 Iris requires. Those mods' jars (the pinned mod, and every planned mod that requires it) are fetched and checked
 /// now, as the install checks them (`fits_with_mods`), so a plan never says "ok" for a set that the install refuses. A
 /// mod that can't go in with them is marked a conflict; one that can't be fetched now is left to the install's check.
-async fn check_pinned_jars(state: &AppState, profile_id: Option<&str>, installed: &[ContentEntry], plan: &mut Value) {
+async fn check_pinned_jars(state: &AppState, profile: &Profile, profile_id: Option<&str>, installed: &[ContentEntry], plan: &mut Value) {
     let items: Vec<Value> = plan["items"].as_array().cloned().unwrap_or_default();
     // The planned builds come in one request (the lookups below find them in memory).
     let ids: Vec<String> = items.iter().filter(|i| i["status"] == "ok" && i["kind"] == "mod").filter_map(|i| i["versionId"].as_str().map(str::to_owned)).filter(|id| !curseforge::is_ref(id)).collect();
@@ -727,7 +751,18 @@ async fn check_pinned_jars(state: &AppState, profile_id: Option<&str>, installed
     let replaced: Vec<String> = installed.iter().filter(|e| e.kind == "mod" && jars.iter().any(|(pid, _)| *pid == e.project_id)).map(|e| e.file_name.clone()).collect();
     let incoming: Vec<crate::perfcore::ModJar> = jars.iter().map(|(_, jar)| jar.clone()).collect();
     let clashes = crate::perfcore::incoming_clashes(&present, &replaced, &incoming);
+    let mut changes: Vec<Value> = Vec::new();
     for clash in &clashes {
+        // A performance-set mod the planned one names another build of changes to that build (`performance_set_pin`).
+        let planned = jars.iter().find(|(_, jar)| jar.file == clash.declarer.file).and_then(|(pid, _)| Some((items.iter().find(|i| i["projectId"].as_str() == Some(pid.as_str()))?, &chosen.iter().find(|(p, _)| p == pid)?.1)));
+        if let Some((item, v)) = planned {
+            if let Some(change) = performance_set_pin(state, profile, installed, &present, clash, item, v).await {
+                if !changes.iter().any(|c| c["projectId"] == change["projectId"]) {
+                    changes.push(change);
+                }
+                continue;
+            }
+        }
         let culprits: Vec<&String> = jars.iter().filter(|(_, jar)| jar.file == clash.declarer.file || jar.file == clash.other.file).map(|(pid, _)| pid).collect();
         // The build another mod requires stays; the mod that can't go in with it is the one left out.
         let out: Vec<&String> = match culprits.iter().copied().filter(|pid| !pinned.contains(*pid)).collect::<Vec<_>>() {
@@ -740,6 +775,9 @@ async fn check_pinned_jars(state: &AppState, profile_id: Option<&str>, installed
                 item["message"] = json!(format!("Can't go in with the rest of this plan: {}", clash.summary(false)));
             }
         }
+    }
+    if let Some(items) = plan["items"].as_array_mut() {
+        items.extend(changes);
     }
     if !clashes.is_empty() {
         plan["blockers"] = json!(plan_blockers(plan["items"].as_array().map(Vec::as_slice).unwrap_or_default()));
@@ -783,10 +821,10 @@ fn short_version(version: &str) -> &str {
     version.split('+').next().unwrap_or(version)
 }
 
-/// What a mod being added (`p` at `v`, named `title`) means for a jar already in the profile that rules it out (`breaker`,
-/// Flint's record `entry`): when `v` requires that project by an exact build (`pin`, Iris 1.11.7 names Sodium 0.9.2) the
-/// profile changes to that build, as a plan item ("Sodium 0.9.3 → 0.9.2, required by Iris"), as long as no other mod there
-/// rules that build out or needs another; otherwise the reason `p` can't go in.
+/// What a mod being added (named `title`, `required` or not) means for a jar already in the profile that rules it out
+/// (`breaker`, Flint's record `entry`): when it requires that project by an exact build (`pin`, Iris 1.11.7 names Sodium
+/// 0.9.2) the profile changes to that build, as a plan item ("Sodium 0.9.3 → 0.9.2, required by Iris"), as long as no
+/// other mod there rules that build out or needs another; otherwise the reason it can't go in.
 #[allow(clippy::too_many_arguments)]
 async fn pinned_change(
     catalog: &impl Catalog,
@@ -795,7 +833,7 @@ async fn pinned_change(
     breaker: &crate::perfcore::ModJar,
     entry: &ContentEntry,
     pin: &str,
-    p: &Pending,
+    required: bool,
     title: &str,
 ) -> Result<Value, String> {
     let cannot = |why: String| format!("Doesn't work with {} {}, which is in this profile, and {why}", breaker.name, short_version(&breaker.version));
@@ -822,7 +860,7 @@ async fn pinned_change(
     let project = catalog.project(&entry.project_id).await.map_err(|_| cannot(format!("Flint couldn't look up {}. Try again later.", breaker.name)))?;
     let from = short_version(&breaker.version).to_owned();
     let to = to.unwrap_or_else(|| pinned["version_number"].as_str().unwrap_or_default().to_owned());
-    let dep = Pending { project, kind: "mod".into(), version_id: Some(pin.to_owned()), source: "dependency".into(), reason: None, required_by: Some(title.to_owned()), required: p.required };
+    let dep = Pending { project, kind: "mod".into(), version_id: Some(pin.to_owned()), source: "dependency".into(), reason: None, required_by: Some(title.to_owned()), required };
     let mut item = plan_item(&dep, Some(&pinned), "ok", Some(format!("{} {from} → {to}, required by {title}", entry.title)));
     item["changesFrom"] = json!(breaker.version);
     item["replaces"] = json!(entry.file_name);
@@ -1027,7 +1065,7 @@ async fn resolve_with_jars(catalog: &impl Catalog, installed: &[ContentEntry], j
                             v["dependencies"].as_array().into_iter().flatten().find(|d| d["dependency_type"] == "required" && d["project_id"].as_str() == Some(e.project_id.as_str())).and_then(|d| d["version_id"].as_str())
                         });
                         let outcome = match (entry, pin) {
-                            (Some(entry), Some(pin)) if pin != entry.version_id => pinned_change(catalog, profile, jars, breaker, entry, pin, &p, &title).await,
+                            (Some(entry), Some(pin)) if pin != entry.version_id => pinned_change(catalog, profile, jars, breaker, entry, pin, p.required, &title).await,
                             _ => Err(format!(
                                 "Doesn't work with {} {}, which is in this profile ({} rules out {title} {})",
                                 breaker.name,
@@ -1327,6 +1365,9 @@ const CHEAT_NAME_TERMS: [&str; 4] = ["reach", "esp", "bypass", "triggerbot"];
 const HARMLESS_NAME_PHRASES: [&str; 5] = ["reach display", "reach indicator", "reach hud", "reach counter", "reach meter"];
 /// Projects not updated for this long (about 18 months) count as stale when ranking search results.
 const STALE_SECS: u64 = 548 * 24 * 3600;
+/// Search results a planned search chooses from: enough that a cheat, a stale or little-used project, or
+/// one another search already took near the top still leaves good candidates.
+const SEARCH_CANDIDATES: usize = 10;
 
 fn words(text: &str) -> String {
     let spaced: String = text.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect();
@@ -1362,23 +1403,77 @@ fn date_secs(date: &str) -> Option<u64> {
     u64::try_from((era * 146_097 + doe - 719_468) * 86_400).ok()
 }
 
+/// How far below the most popular maintained hit a project may sit (in downloads and follows, both)
+/// before it counts as little used: under a fiftieth of both.
+const OBSCURE_RATIO: u64 = 50;
+
 /// Picks the best of Modrinth's top search results. Modrinth's relevance order leads; clear cheats
 /// are skipped; a project not updated in about 18 months drops two places, so a maintained project
-/// close behind it wins; download counts only break exact ties. Projects another request in the
-/// same batch already chose are passed over while a different good match exists.
+/// close behind it wins; a little-used one (under a fiftieth of the downloads and of the follows of
+/// the most popular maintained hit) drops one place, so a well-known project right behind it wins;
+/// download counts break exact ties. Projects another request in the same batch already chose are
+/// passed over while a different good match exists.
 fn pick_search_hit(hits: &[Value], taken: &HashSet<String>, now: u64) -> Option<String> {
+    let stale = |h: &Value| h["date_modified"].as_str().and_then(date_secs).is_some_and(|t| now.saturating_sub(t) > STALE_SECS);
+    let count = |h: &Value, key: &str| h[key].as_u64().unwrap_or(0);
+    // Measured against maintained hits only: one huge abandoned project doesn't make every maintained one look obscure.
+    let peers: Vec<&Value> = hits.iter().filter(|&h| !looks_like_cheat(h) && !stale(h)).collect();
+    let top_downloads = peers.iter().copied().map(|h| count(h, "downloads")).max().unwrap_or(0);
+    let top_follows = peers.iter().copied().map(|h| count(h, "follows")).max().unwrap_or(0);
+    let obscure = |h: &Value| {
+        count(h, "downloads").saturating_mul(OBSCURE_RATIO) < top_downloads && count(h, "follows").saturating_mul(OBSCURE_RATIO) <= top_follows
+    };
     let mut ranked: Vec<(usize, u64, usize, &str)> = hits
         .iter()
         .enumerate()
         .filter(|(_, h)| !looks_like_cheat(h))
         .filter_map(|(i, h)| {
             let id = h["project_id"].as_str().filter(|id| valid_id(id))?;
-            let stale = h["date_modified"].as_str().and_then(date_secs).is_some_and(|t| now.saturating_sub(t) > STALE_SECS);
-            Some((i + if stale { 2 } else { 0 }, u64::MAX - h["downloads"].as_u64().unwrap_or(0), i, id))
+            let places = (if stale(h) { 2 } else { 0 }) + usize::from(obscure(h));
+            Some((i + places, u64::MAX - count(h, "downloads"), i, id))
         })
         .collect();
     ranked.sort();
     ranked.iter().find(|r| !taken.contains(r.3)).or(ranked.first()).map(|r| r.3.to_owned())
+}
+
+/// A CurseForge search card in the names `matches_query` and `pick_search_hit` read (Modrinth's), with its id
+/// without the `cf:` prefix (which `valid_id` refuses). CurseForge has no follows: its download count alone is popularity.
+fn curseforge_search_hit(card: &Value) -> Option<Value> {
+    let number = card["projectId"].as_str().and_then(curseforge::parse_ref)?;
+    Some(json!({
+        "project_id": number.to_string(),
+        "title": card["title"],
+        "slug": card["slug"],
+        "description": card["description"],
+        "categories": card["categories"],
+        "downloads": card["downloads"],
+        "follows": 0,
+        "date_modified": card["dateModified"],
+    }))
+}
+
+/// The best CurseForge project for a search Modrinth had nothing for, through Flint's CurseForge proxy (the Store's
+/// `/api/v1/curseforge`, which keeps the API key as its `CURSEFORGE_API_KEY` secret: the app never holds a key). Best
+/// effort: until that secret is set the proxy answers 503 and this finds nothing, and so does a search while offline or
+/// rate limited, or for 1.8.9 mods (`curseforge::no_ornithe_mods`). The same rules as on Modrinth choose the project.
+async fn curseforge_pick(state: &AppState, query: &str, kind: &str, profile: &Profile, taken: &HashSet<String>) -> Option<String> {
+    let params = LibrarySearch {
+        kind: kind.into(),
+        query: query.into(),
+        index: None,
+        offset: 0,
+        limit: Some(SEARCH_CANDIDATES as u32),
+        game_version: Some(profile.game_version.clone()),
+        loader: Some(profile.loader.clone()),
+        categories: Vec::new(),
+        client_only: false,
+    };
+    let answer = curseforge::search(state, &params).await.ok()?;
+    let hits: Vec<Value> = answer["hits"].as_array()?.iter().filter_map(curseforge_search_hit).filter(|h| matches_query(query, h)).collect();
+    let taken: HashSet<String> = taken.iter().filter_map(|id| curseforge::parse_ref(id)).map(|n| n.to_string()).collect();
+    let number: u64 = pick_search_hit(&hits, &taken, now_secs())?.parse().ok()?;
+    Some(curseforge::reference(number))
 }
 
 /// Mod, resource pack and shader pack planning for onboarding and Flint AI, which can work from
@@ -1393,7 +1488,12 @@ pub async fn mods_resolve(
     game_version: Option<String>,
     requests: Vec<ResolveRequest>,
 ) -> CmdResult<Value> {
-    let profile = target_profile(&state, profile_id.as_deref(), game_version.as_deref())?;
+    resolve_requests(&state, profile_id, game_version, requests).await
+}
+
+/// [`mods_resolve`] on the application state itself (also run by the QA driver `qa_resolve_requests`).
+pub async fn resolve_requests(state: &AppState, profile_id: Option<String>, game_version: Option<String>, requests: Vec<ResolveRequest>) -> CmdResult<Value> {
+    let profile = target_profile(state, profile_id.as_deref(), game_version.as_deref())?;
     let fabric = takes_mods(&profile);
     let requests: Vec<ResolveRequest> = requests.into_iter().take(16).collect();
     let kinds: Vec<Option<&'static str>> = requests.iter().map(|r| resolve_kind(r.kind.as_deref())).collect();
@@ -1422,11 +1522,11 @@ pub async fn mods_resolve(
             message = refusal.into();
             None
         } else if let Some(id) = request.project.as_deref().filter(|p| valid_id(p)) {
-            project(&state, id).await.ok()
+            project(state, id).await.ok()
         } else if let Some(query) = request.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
             let kind = kind.unwrap_or("mod");
             let path = format!(
-                "/search?query={}&limit=5&index=relevance&facets={}",
+                "/search?query={}&limit={SEARCH_CANDIDATES}&index=relevance&facets={}",
                 encode(query),
                 encode(&search_facets(kind, &profile.game_version).to_string())
             );
@@ -1437,8 +1537,13 @@ pub async fn mods_resolve(
             if relevant.is_empty() && !hits.is_empty() {
                 message = format!("No project clearly matching '{}'", query.chars().take(40).collect::<String>());
             }
-            match pick_search_hit(&relevant, &taken, now_secs()) {
-                Some(id) => project(&state, &id).await.ok(),
+            // Nothing on Modrinth fits: CurseForge, when Flint's proxy for it can answer (`curseforge_pick`).
+            let picked = match pick_search_hit(&relevant, &taken, now_secs()) {
+                Some(id) => Some(id),
+                None => curseforge_pick(state, query, kind, &profile, &taken).await,
+            };
+            match picked {
+                Some(id) => project(state, &id).await.ok(),
                 None => None,
             }
         } else {
@@ -1479,14 +1584,14 @@ pub async fn mods_resolve(
             }
         }
     }
-    let mut plan = resolve(&state, &profile, profile_id.as_deref(), roots).await?;
+    let mut plan = resolve(state, &profile, profile_id.as_deref(), roots).await?;
     // Iris is a mod that loads shader packs; the interface labels it as the shader loader, never as a pack.
     for item in plan["items"].as_array_mut().into_iter().flatten() {
         if item["projectId"] == IRIS {
             item["role"] = json!("shaderLoader");
         }
     }
-    attach_authors(&state, &mut plan).await;
+    attach_authors(state, &mut plan).await;
     plan["unmatched"] = json!(unmatched);
     plan["matches"] = json!(matches);
     Ok(plan)
@@ -1812,11 +1917,14 @@ pub(crate) async fn install_batch_as(
                     let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                     state.jobs.update(app, job, false, |j| j.items_done = done);
                 }
-                Ok::<_, String>(out)
+                Ok::<_, String>((index, out))
             });
         }
-        let found: Vec<(Staged, Option<crate::ornithe::Evidence>)> = futures_util::stream::iter(each).buffered(parallel).try_collect().await?;
-        with_osl(batch, found).await
+        // As each finishes, so a large file early in the list never holds back the ones after it (an ordered buffer
+        // starts the next file only once those before it are out), then put back in the list's order.
+        let mut found: Vec<(usize, (Staged, Option<crate::ornithe::Evidence>))> = futures_util::stream::iter(each).buffer_unordered(parallel).try_collect().await?;
+        found.sort_by_key(|(index, _)| *index);
+        with_osl(batch, found.into_iter().map(|(_, staged)| staged).collect()).await
     }
     .await;
 
@@ -2648,16 +2756,17 @@ async fn plan_performance_set(state: &AppState, profile_id: &str) -> Option<(Pro
     Some((profile, plan))
 }
 
-/// Starts working out a new profile's performance set in the background while its game files download: Modrinth's
-/// answers (a few seconds of requests one after another) are then in the cache when `apply_performance_set` runs after
-/// the download, which only installs the mods. It writes nothing, so an install that fails or is paused meanwhile leaves
-/// nothing behind.
-pub fn prefetch_performance_set(app: &AppHandle, profile_id: &str) {
+/// Installs a new profile's performance set (`apply_performance_set`) in the background from the moment its game files
+/// start downloading: the mods come from Modrinth's CDN beside Mojang's files instead of after them (on a first Play
+/// the set alone took 0.6 to 3.5 s after the download). The install waits for the handle before the profile's folder is
+/// readied; when the install fails or is cancelled first, the set still finishes as its own job (Library shows it), and
+/// the next Play finds it in place (the profile's performance is then "applied").
+pub fn start_performance_set(app: &AppHandle, profile_id: &str) -> tauri::async_runtime::JoinHandle<()> {
     let (app, profile_id) = (app.clone(), profile_id.to_owned());
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        let _ = plan_performance_set(&state, &profile_id).await;
-    });
+        apply_performance_set(&app, &state, &profile_id).await;
+    })
 }
 
 pub async fn apply_performance_set(app: &AppHandle, state: &AppState, profile_id: &str) {
@@ -2730,10 +2839,11 @@ fn mod_names(names: &[String]) -> String {
 /// Adds the libraries (`LIBRARIES`) that mods in a Fabric profile require and that aren't there, from Modrinth, built for
 /// this profile's version: a visible download before the game starts. Anything else that's missing is left to
 /// `dependency_check`, which names it. Offline or unanswered, nothing is added and the check explains.
-pub async fn add_missing_libraries(app: &AppHandle, state: &AppState, profile_id: &str) {
-    let Ok(profile) = find_profile(state, profile_id) else { return };
+/// True when it installed something (the launch then looks again at the Java its mods need).
+pub async fn add_missing_libraries(app: &AppHandle, state: &AppState, profile_id: &str) -> bool {
+    let Ok(profile) = find_profile(state, profile_id) else { return false };
     if !takes_mods(&profile) {
-        return;
+        return false;
     }
     let missing = crate::perfcore::missing_dependencies(&crate::perfcore::scan_mods(&state.paths.profile_dir(profile_id).join("mods")));
     let mut wanted: Vec<(&str, String)> = Vec::new();
@@ -2751,9 +2861,9 @@ pub async fn add_missing_libraries(app: &AppHandle, state: &AppState, profile_id
         }
     }
     if roots.is_empty() {
-        return;
+        return false;
     }
-    let Ok(plan) = resolve(state, &profile, Some(profile_id), roots).await else { return };
+    let Ok(plan) = resolve(state, &profile, Some(profile_id), roots).await else { return false };
     let items: Vec<InstallItem> = plan["items"]
         .as_array()
         .into_iter()
@@ -2762,11 +2872,12 @@ pub async fn add_missing_libraries(app: &AppHandle, state: &AppState, profile_id
         .filter_map(|i| Some(InstallItem { version_id: i["versionId"].as_str()?.to_owned(), kind: Some("mod".into()), source: "dependency".into(), reason: i["reason"].as_str().map(str::to_owned) }))
         .collect();
     if items.is_empty() {
-        return;
+        return false;
     }
     let (job, _) = state.jobs.create(app, "install", Some(profile_id), "Libraries your mods need", items.len());
     let outcome = install_batch(app, state, &job, profile_id, items, None, false).await;
     state.jobs.finish(app, &job, &outcome);
+    true
 }
 
 /// Repair (repair.rs): mods Flint installed whose file is gone from the mods folder (neither on nor switched off), put back
@@ -2814,6 +2925,41 @@ pub(crate) async fn use_required_build(app: &AppHandle, state: &AppState, profil
     outcome?;
     let now = load(state, profile_id).into_iter().find(|e| e.kind == "mod" && e.project_id == target.project_id).map(|e| e.version_number).unwrap_or_default();
     Ok(Some((target.title, target.version_number, now, target.project_id)))
+}
+
+/// Repair (repair.rs): the mod in `file`, one Flint put in (its performance set), changed to its newest build for this
+/// profile that `predicate` takes, the player's `for_name` requirement of it (Voxy takes Sodium 0.8.4 to 0.8.12; the set
+/// had brought 0.8.15), through an ordinary install that checks it against the other jars and keeps the old file for Roll
+/// back. Returns (title, old version, new version, project) once in; None when Flint has no record of it or Modrinth has no
+/// build for this Minecraft that the requirement takes.
+pub(crate) async fn use_matching_build(app: &AppHandle, state: &AppState, profile_id: &str, file: &str, predicate: &Value, for_name: &str) -> CmdResult<Option<(String, String, String, String)>> {
+    let profile = find_profile(state, profile_id)?;
+    let manifest = load(state, profile_id);
+    let Some(target) = manifest.iter().find(|e| e.kind == "mod" && e.file_name == file && e.source == "flint" && !e.project_id.is_empty() && !curseforge::is_ref(&e.project_id)).cloned() else { return Ok(None) };
+    let Some(pick) = matching_build(state, &target.project_id, &profile, predicate).await? else { return Ok(None) };
+    let Some(pin) = pick["id"].as_str().filter(|id| *id != target.version_id).map(str::to_owned) else { return Ok(None) };
+    let item = InstallItem { version_id: pin.clone(), kind: Some("mod".into()), source: "flint".into(), reason: Some(format!("The build {for_name} takes")) };
+    let (job, _) = state.jobs.create(app, "install", Some(profile_id), &format!("Repair: {}", target.title), 1);
+    let outcome = install_batch(app, state, &job, profile_id, vec![item], None, false).await;
+    state.jobs.finish(app, &job, &outcome);
+    outcome?;
+    // The install holds a Flint build back when another jar rules it out (`fits_with_mods`): then nothing changed.
+    let Some(now) = load(state, profile_id).into_iter().find(|e| e.kind == "mod" && e.project_id == target.project_id && e.version_id == pin) else { return Ok(None) };
+    Ok(Some((target.title, target.version_number, now.version_number, target.project_id)))
+}
+
+/// The newest build of `project_id` for `profile` (releases first, as `pick_version` ranks them) whose version `predicate`
+/// takes, if any.
+async fn matching_build(catalog: &impl Catalog, project_id: &str, profile: &Profile, predicate: &Value) -> CmdResult<Option<Value>> {
+    let list = catalog.versions(project_id, "mod", &profile.game_version).await?;
+    let takes = |v: &&Value| fits(v, "mod", &profile.game_version) && primary_file(v).is_some() && likely_version(v).is_some_and(|n| crate::fabricver::matches(predicate, &n) == Some(true));
+    let all = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let rank = |v: &Value| match v["version_type"].as_str() {
+        Some("release") => 0,
+        Some("beta") => 1,
+        _ => 2,
+    };
+    Ok((0..3).find_map(|wanted| all.iter().filter(|v| rank(v) == wanted).find(takes)).cloned())
 }
 
 /// Repair (repair.rs): installs the mods these ids name, from Modrinth, built for the profile's version, with what they
@@ -3291,6 +3437,40 @@ mod tests {
         assert_eq!(by(&plan, "YL57xq9U").unwrap()["status"], "ok");
     }
 
+    /// Modrinth for 1.21.11 as published (2026-12-17): Voxy 0.2.16-beta's jar takes Sodium 0.8.4, 0.8.6, 0.8.7, 0.8.11 or
+    /// 0.8.12 and names 0.8.12 (NFkjnzWE); the performance set had brought Sodium 0.8.15, so Voxy was refused in a Flint
+    /// profile though its own install brings the Sodium it needs. That Sodium now changes to the build Voxy names; the
+    /// player's own Sodium stays, and a named build the jar doesn't take changes nothing.
+    #[tokio::test]
+    async fn a_performance_set_mod_changes_to_the_build_a_new_mod_needs_and_names() {
+        let mut catalog = iris_sodium_catalog();
+        catalog.files.push(json!({ "id": "NFkjnzWE", "project_id": "AANobbMI", "version_number": "mc1.21.11-0.8.12-fabric", "version_type": "release", "date_published": "2026-11-01T00:00:00Z", "game_versions": ["1.21.11"], "loaders": ["fabric"], "dependencies": [],
+                                   "files": [{ "filename": "sodium-fabric-0.8.12+mc1.21.11.jar", "primary": true, "url": "https://cdn.modrinth.com/s", "hashes": { "sha512": "ab" }, "size": 10 }] }));
+        let profile = Profile { id: "p".into(), game_version: "1.21.11".into(), loader: "fabric".into(), ..Default::default() };
+        let (entry, sodium) = sodium_installed("YDluZZCl", "0.8.15+mc1.21.11", "<=1.10.7");
+        let voxy = |takes: Value| crate::perfcore::ModJar { file: "voxy-0.2.16-beta.jar".into(), id: "voxy".into(), name: "Voxy".into(), version: "0.2.16-beta".into(), requires: [("sodium".to_owned(), takes)].into_iter().collect(), ..Default::default() };
+        let version = json!({ "id": "voxy-1", "project_id": "voxy", "dependencies": [{ "project_id": "P7dR8mSH", "dependency_type": "required" }, { "project_id": "AANobbMI", "version_id": "NFkjnzWE", "dependency_type": "required" }] });
+        let planned = json!({ "projectId": "voxy", "title": "Voxy", "required": true });
+        let clash = |jar: &crate::perfcore::ModJar| crate::perfcore::incoming_clashes(std::slice::from_ref(&sodium), &[], std::slice::from_ref(jar)).remove(0);
+        let takes = voxy(json!(["=0.8.4", "=0.8.6", "=0.8.7", "=0.8.11", "=0.8.12"]));
+
+        let change = performance_set_pin(&catalog, &profile, std::slice::from_ref(&entry), std::slice::from_ref(&sodium), &clash(&takes), &planned, &version).await.expect("Sodium changes");
+        assert_eq!((change["status"].as_str(), change["versionId"].as_str()), (Some("ok"), Some("NFkjnzWE")), "{change}");
+        assert_eq!(change["message"], "Sodium 0.8.15 → 0.8.12, required by Voxy");
+        assert_eq!(change["replaces"], entry.file_name.as_str());
+
+        let mut own = entry.clone();
+        own.source = "user".into();
+        assert!(performance_set_pin(&catalog, &profile, &[own], std::slice::from_ref(&sodium), &clash(&takes), &planned, &version).await.is_none(), "the player's own Sodium stays");
+        let narrow = voxy(json!("=0.8.11"));
+        assert!(performance_set_pin(&catalog, &profile, std::slice::from_ref(&entry), std::slice::from_ref(&sodium), &clash(&narrow), &planned, &version).await.is_none(), "a build the jar doesn't take");
+
+        // Repair, for a Voxy put in by hand (no Modrinth record to name a build): the newest Sodium build it takes.
+        let pick = matching_build(&catalog, "AANobbMI", &profile, &json!(["=0.8.4", "=0.8.6", "=0.8.7", "=0.8.11", "=0.8.12"])).await.unwrap();
+        assert_eq!(pick.as_ref().and_then(|v| v["id"].as_str()), Some("NFkjnzWE"), "0.8.14 is newer but not taken");
+        assert!(matching_build(&catalog, "AANobbMI", &profile, &json!("=0.8.3")).await.unwrap().is_none());
+    }
+
     #[test]
     fn an_install_whose_jars_clash_with_the_profile_never_goes_in() {
         let dir = TestDir::new();
@@ -3323,6 +3503,47 @@ mod tests {
             staged_file(&state, "mod", "iris-new.jar", None, &std::fs::read(staging.join("iris-new.jar")).unwrap())
         };
         assert_eq!(fits_with_mods(&state, &profile, "p1", vec![iris_staged]).unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_search_modrinth_cant_fill_asks_curseforge_through_flint_s_proxy() {
+        let dir = TestDir::new();
+        let mut state = AppState::for_tests(dir.0.clone());
+        let card = |id: u64, name: &str, slug: &str, summary: &str, downloads: u64| {
+            json!({ "id": id, "classId": 6, "slug": slug, "name": name, "summary": summary, "downloadCount": downloads, "dateReleased": "2026-11-01T00:00:00Z", "categories": [], "links": {} })
+        };
+        // CurseForge's own order: a cheat first, then a little-used copy, then the well-known mod.
+        let body = json!({ "data": [
+            card(3, "Chunk Animator Killaura", "chunk-animator-ka", "Chunk animator with kill aura", 40_000_000),
+            card(1, "Chunk Animator Plus", "chunk-animator-plus", "Animates chunks", 900),
+            card(2, "Chunk Animator", "chunk-animator", "Animates chunks as they load", 9_000_000),
+        ], "pagination": { "index": 0, "pageSize": 3, "totalCount": 3 } })
+        .to_string();
+        let ok: &'static str = Box::leak(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).into_boxed_str());
+        let no_key = "HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\ncontent-length: 34\r\nconnection: close\r\n\r\n{\"error\":\"curseforge_unavailable\"}";
+        let (base, seen) = curseforge::tests::canned(vec![no_key, ok]);
+        state.curseforge = curseforge::CurseForge::at(base);
+        let profile = Profile { id: "p".into(), game_version: "1.21.11".into(), loader: "fabric".into(), ..Default::default() };
+        let nothing = HashSet::new();
+
+        // Until the Store's proxy has its key: nothing, quietly (the request stays unmatched as before).
+        assert_eq!(curseforge_pick(&state, "chunk animator", "mod", &profile, &nothing).await, None);
+        // With it: the well-known match, never the cheat, a Fabric build for this exact version asked for.
+        assert_eq!(curseforge_pick(&state, "chunk animator", "mod", &profile, &nothing).await.as_deref(), Some("cf:2"));
+        // Another request of the same batch took it: the other match.
+        let taken: HashSet<String> = ["cf:2".to_owned()].into();
+        assert_eq!(curseforge_pick(&state, "chunk animator", "mod", &profile, &taken).await.as_deref(), Some("cf:1"));
+        // 1.8.9 mods aren't asked for at all: CurseForge can't tell Ornithe builds from Legacy Fabric ones.
+        let legacy = Profile { game_version: "1.8.9".into(), ..profile.clone() };
+        assert_eq!(curseforge_pick(&state, "chunk animator", "mod", &legacy, &nothing).await, None);
+
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.len(), 2, "the third ask is the cache's and 1.8.9 sends none: {seen:?}");
+        for line in &seen {
+            for part in ["GET /v1/mods/search/?gameId=432&classId=6&", "searchFilter=chunk+animator", "modLoaderType=4", "gameVersion=1.21.11"] {
+                assert!(line.contains(part), "{part} in {line}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -3466,6 +3687,30 @@ mod tests {
         // Only cheats: nothing is picked.
         assert_eq!(pick_search_hit(&[hits[0].clone(), hits[4].clone()], &HashSet::new(), NOW), None);
         assert_eq!(pick_search_hit(&[], &HashSet::new(), NOW), None);
+    }
+
+    #[test]
+    fn search_picks_prefer_well_known_projects_close_behind() {
+        // Modrinth's "minimap" hits on 1.21.11 (2026-12-17), reordered: a little-used project first, the best known right behind.
+        let hits: Vec<Value> = serde_json::from_str(r#"[
+            {"project_id":"CHRT1111","slug":"charted-minimap","title":"Charted – Minimap, World Map & Waypoints","downloads":1642,"follows":10,"date_modified":"2026-09-14T00:00:00Z"},
+            {"project_id":"XAER2222","slug":"xaeros-minimap","title":"Xaero's Minimap","downloads":125030997,"follows":19933,"date_modified":"2026-09-15T00:00:00Z"},
+            {"project_id":"VOXL3333","slug":"voxelmap-updated","title":"VoxelMap-Updated","downloads":1405060,"follows":702,"date_modified":"2026-09-10T00:00:00Z"}
+        ]"#).unwrap();
+        assert_eq!(pick_search_hit(&hits, &HashSet::new(), NOW).as_deref(), Some("XAER2222"), "the well-known project one place behind wins");
+        // Enough follows keep a newer project in its place, though its downloads are still low.
+        let mut followed = hits.clone();
+        followed[0]["follows"] = json!(500);
+        assert_eq!(pick_search_hit(&followed, &HashSet::new(), NOW).as_deref(), Some("CHRT1111"));
+        // One place only: a little-used top hit still beats a well-known project two places down.
+        let far = vec![hits[0].clone(), json!({"project_id":"MIDD4444","slug":"mid","title":"Mid Minimap","downloads":30000,"follows":30,"date_modified":"2026-09-01T00:00:00Z"}), hits[1].clone()];
+        assert_eq!(pick_search_hit(&far, &HashSet::new(), NOW).as_deref(), Some("CHRT1111"));
+        // Popularity is measured against maintained projects: a huge abandoned one doesn't push the rest down.
+        let stale_giant: Vec<Value> = serde_json::from_str(r#"[
+            {"project_id":"SSSS1111","slug":"old-giant","title":"Old Giant","downloads":90000000,"follows":9000,"date_modified":"2022-01-01T00:00:00Z"},
+            {"project_id":"MMMM2222","slug":"maintained","title":"Maintained","downloads":40000,"follows":40,"date_modified":"2026-09-01T00:00:00Z"}
+        ]"#).unwrap();
+        assert_eq!(pick_search_hit(&stale_giant, &HashSet::new(), NOW).as_deref(), Some("MMMM2222"));
     }
 
     #[test]
@@ -4205,6 +4450,21 @@ mod tests {
     /// to install, or the file name to remove), FLINT_QA_TITLE, FLINT_QA_ENABLE (`false` for "Turn it on in the game now" off),
     /// FLINT_QA_WORLD (a data pack's world). The profile's game counts as running, as when Flint started it. Prints one
     /// `QA-DRIVER` line with the outcome.
+    /// Dev-only: Flint's resolver against the live Modrinth (and Flint's CurseForge proxy) for one list of requests, as
+    /// Flint AI sends them, for checking its answers by hand. FLINT_QA_VERSION is the Minecraft version (a Fabric profile
+    /// on it, as the selftest's `resolve:`), FLINT_QA_REQUESTS a JSON file of requests. Nothing is installed. Prints one
+    /// `[selftest] plan: ` line with the checked plan.
+    #[tokio::test]
+    #[ignore = "QA driver: needs the network; run by hand to check Flint AI's answers"]
+    async fn qa_resolve_requests() {
+        let env = |key: &str| std::env::var(key).unwrap_or_default();
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        let requests: Vec<ResolveRequest> = serde_json::from_str(&std::fs::read_to_string(env("FLINT_QA_REQUESTS")).unwrap()).unwrap();
+        let plan = resolve_requests(&state, None, Some(env("FLINT_QA_VERSION")), requests).await.unwrap_or_else(|e| json!({ "error": e }));
+        println!("[selftest] plan: {plan}");
+    }
+
     #[test]
     #[ignore = "QA driver: run by game-runtime/qa/tools/live-packs.mjs against a running game"]
     fn qa_live_pack_change() {

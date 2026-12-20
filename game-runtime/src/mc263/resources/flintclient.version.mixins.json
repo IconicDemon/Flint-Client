@@ -5,6 +5,7 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "feature.WindowIconMixin",
     "feature.ArmorHurtGlintMixin",
     "feature.FullscreenWindowMixin",
     "bridge.MinecraftFriendsAccessor",

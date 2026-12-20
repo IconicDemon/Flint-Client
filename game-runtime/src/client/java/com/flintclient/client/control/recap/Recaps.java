@@ -38,7 +38,7 @@ public final class Recaps {
 	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Flint Recap library");
 		t.setDaemon(true);
-		t.setPriority(Thread.MIN_PRIORITY);
+		t.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return t;
 	});
 	private static @Nullable ClipLibrary library;

@@ -122,7 +122,7 @@ public final class ScreenshotLibrary {
 			decoder = new ThreadPoolExecutor(1, 1, DECODER_IDLE_SECONDS, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), runnable -> {
 				Thread thread = new Thread(runnable, "Flint screenshot decoder");
 				thread.setDaemon(true);
-				thread.setPriority(Thread.MIN_PRIORITY);
+				thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 				return thread;
 			});
 			decoder.allowCoreThreadTimeOut(true);

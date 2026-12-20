@@ -50,6 +50,18 @@ public final class FlintQa implements ClientModInitializer {
 	 * (a real click on the window, which runs behind other windows) is dropped (mixin/MouseHandlerMixin).
 	 */
 	public static boolean tourClick;
+	/** Until when (ms) the window system's clicks count as the tour's ({@link #allowRealClicks}); 0: none pending. */
+	private static volatile long tourClickUntil;
+
+	/**
+	 * The tour's own real clicks (os-click steps, QaEssentialUi presses: sent through the window system, which delivers them a
+	 * frame or more later) count as the tour's for the next {@code ms}.
+	 */
+	public static void allowRealClicks(long ms) {
+		tourClick = true;
+		tourClickUntil = System.currentTimeMillis() + ms;
+	}
+
 	private static final Logger LOG = LoggerFactory.getLogger("FlintQA");
 	private static final List<String[]> STEPS = new ArrayList<>();
 	private static Path out;
@@ -114,6 +126,10 @@ public final class FlintQa implements ClientModInitializer {
 	}
 
 	public static void tick(Minecraft mc) {
+		if (tourClickUntil != 0 && System.currentTimeMillis() > tourClickUntil) {
+			tourClickUntil = 0;
+			tourClick = false;
+		}
 		if (done || step >= STEPS.size()) {
 			if (!done) {
 				done = true;
@@ -228,6 +244,38 @@ public final class FlintQa implements ClientModInitializer {
 						after.mouseReleased(e);
 					}
 					log("clicked '" + found.getMessage().getString() + "'" + (found.active ? "" : " (inactive)"));
+				}
+			}
+			case "os-click-widget", "os-click-node" -> {
+				// os-click-widget WORDS / os-click-node WORDS: a real left click through the window system (QaOsMouse) on a widget
+				// (by its words) or a Flint kit element, the way a player's click comes: other mods' input hooks (Essential's
+				// layers over the screen) see it first.
+				String wanted = rest(c, 1);
+				double[] at = null;
+				String what = wanted;
+				if (c[0].equals("os-click-widget")) {
+					AbstractWidget found = widget(screen, wanted);
+					if (found != null) {
+						double k = menuToGui(mc, screen);
+						at = new double[] {(found.getX() + found.getWidth() / 2.0) * k, (found.getY() + found.getHeight() / 2.0) * k};
+						what = found.getMessage().getString();
+					}
+				} else {
+					Object[] found = kitNode(screen, wanted);
+					if (found != null) {
+						at = new double[] {(double) found[1], (double) found[2]};
+						what = String.valueOf(found[0]);
+					}
+				}
+				if (at == null) {
+					fail("'" + wanted + "' not found on " + name(screen));
+				} else {
+					double scale = mc.getWindow().getGuiScale();
+					int x = (int) Math.round(at[0] * scale);
+					int y = (int) Math.round(at[1] * scale);
+					allowRealClicks(2000);
+					log("os click '" + what + "' at " + x + "," + y + ": " + QaOsMouse.move(x, y) + "; " + QaOsMouse.button("left", true) + "; "
+						+ QaOsMouse.button("left", false));
 				}
 			}
 			case "click" -> {

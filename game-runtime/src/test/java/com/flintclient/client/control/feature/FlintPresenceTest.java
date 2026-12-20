@@ -1,6 +1,7 @@
 package com.flintclient.client.control.feature;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,7 +76,7 @@ class FlintPresenceTest {
 		};
 		return CompletableFuture.completedFuture(new ProfileShareClient.Reply(status, answer));
 	};
-	private final FlintPresence presence = new FlintPresence(new PresenceClient(SERVICES, transport));
+	private final FlintPresence presence = new FlintPresence(new PresenceClient(SERVICES, transport), 0, now -> true);
 
 	@AfterEach
 	void forget() {
@@ -314,5 +315,38 @@ class FlintPresenceTest {
 		assertEquals(2, calls.size(), "unchanged: once a minute");
 		presence.tick(66 * SECOND, null, true, true, List.of(stranger, friend));
 		assertEquals(3, calls.size());
+	}
+
+	@Test
+	void theProofNeverLandsWhereAnotherJoinIsBeingChecked() {
+		// Another join (a server the player joins, a mod proving the account): Mojang checks only the latest one.
+		long[] otherJoin = {-TimeUnit.HOURS.toNanos(1)};
+		long quiet = SessionJoins.QUIET_NANOS;
+		FlintPresence gated = new FlintPresence(new PresenceClient(SERVICES, transport), quiet, now -> now - otherJoin[0] >= quiet);
+		gated.tick(0, account, true, false, List.of());
+		gated.tick(quiet - SECOND, account, true, false, List.of());
+		assertEquals(List.of(), calls, "not in the account's first moments, when other mods prove it to their own services");
+		otherJoin[0] = quiet - SECOND / 2;
+		gated.tick(quiet, account, true, false, List.of());
+		gated.tick(2 * quiet - SECOND, account, true, false, List.of());
+		assertEquals(List.of(), calls, "not while another join is being checked");
+		gated.tick(2 * quiet, account, true, false, List.of());
+		assertEquals(List.of("flint_signin_challenge", "join", "flint_presence_announce_v2"), calls);
+		gated.tick(2 * quiet + SECOND, account, true, false, List.of());
+		assertEquals(FlintPresence.Proof.PROVEN, gated.proof());
+	}
+
+	@Test
+	void sessionJoinsAreQuietUntilAnotherJoinAndAgainAfterTheWait() {
+		try {
+			SessionJoins.forget();
+			long t = TimeUnit.HOURS.toNanos(5);
+			assertTrue(SessionJoins.quiet(t), "no other join yet");
+			SessionJoins.joined(t);
+			assertFalse(SessionJoins.quiet(t + SessionJoins.QUIET_NANOS - 1));
+			assertTrue(SessionJoins.quiet(t + SessionJoins.QUIET_NANOS));
+		} finally {
+			SessionJoins.forget();
+		}
 	}
 }

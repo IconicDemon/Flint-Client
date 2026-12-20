@@ -8514,7 +8514,7 @@
 		{
 			"key": "tiertagger",
 			"name": "Tier Tagger",
-			"description": "Shows players' PvP tiers by their names, from MCTiers or SubTiers",
+			"description": "Show players' PvP tiers by their names, from MCTiers or SubTiers",
 			"icon": "SHIELD_STAR",
 			"categories": [],
 			"flint": "tier_tagger",
@@ -9764,7 +9764,7 @@
 		{
 			"key": "waypoints",
 			"name": "Waypoints",
-			"description": "Mark places and find your way back, as wWaypoints does",
+			"description": "Mark places and find your way back",
 			"icon": "FLAG",
 			"categories": [],
 			"flint": "waypoints",
@@ -10152,33 +10152,13 @@
 					]
 				},
 				{
-					"title": "Theme",
+					"title": "Player",
 					"rows": [
 						{
 							"label": "Theme",
 							"kind": "choice",
 							"bind": "music_player/theme"
 						},
-						{
-							"label": "Island",
-							"kind": "choice",
-							"bind": "music_player/islandView"
-						},
-						{
-							"label": "Open For",
-							"kind": "slider",
-							"bind": "music_player/islandOpenSeconds"
-						},
-						{
-							"label": "Equalizer Bars",
-							"kind": "toggle",
-							"bind": "music_player/equalizer"
-						}
-					]
-				},
-				{
-					"title": "Show",
-					"rows": [
 						{
 							"label": "Show the Player",
 							"kind": "choice",
@@ -10205,14 +10185,9 @@
 							"bind": "music_player/artist"
 						},
 						{
-							"label": "App Name",
+							"label": "Progress Bar",
 							"kind": "toggle",
-							"bind": "music_player/appName"
-						},
-						{
-							"label": "Buttons",
-							"kind": "toggle",
-							"bind": "music_player/buttons"
+							"bind": "music_player/progressBar"
 						},
 						{
 							"label": "Song Time",
@@ -10220,45 +10195,20 @@
 							"bind": "music_player/times"
 						},
 						{
-							"label": "Progress Bar",
+							"label": "Buttons",
 							"kind": "toggle",
-							"bind": "music_player/progressBar"
-						},
-						{
-							"label": "Scroll Long Titles",
-							"kind": "toggle",
-							"bind": "music_player/scrollTitle"
+							"bind": "music_player/buttons"
 						}
 					]
 				},
 				{
-					"title": "Size",
+					"title": "Look",
 					"rows": [
 						{
 							"label": "Card Width",
 							"kind": "slider",
 							"bind": "music_player/width"
 						},
-						{
-							"label": "Album Art Size",
-							"kind": "slider",
-							"bind": "music_player/albumArtSize"
-						},
-						{
-							"label": "Bar Thickness",
-							"kind": "slider",
-							"bind": "music_player/progressBarThickness"
-						},
-						{
-							"label": "Corner Radius",
-							"kind": "slider",
-							"bind": "music_player/cornerRadius"
-						}
-					]
-				},
-				{
-					"title": "Colors",
-					"rows": [
 						{
 							"label": "Accent",
 							"kind": "choice",
@@ -10275,44 +10225,9 @@
 							"bind": "music_player/look.background"
 						},
 						{
-							"label": "Background Color",
-							"kind": "color",
-							"bind": "music_player/look.backgroundColor"
-						},
-						{
 							"label": "Background Opacity",
 							"kind": "slider",
 							"bind": "music_player/look.backgroundOpacity"
-						},
-						{
-							"label": "Text",
-							"kind": "choice",
-							"bind": "music_player/textColors"
-						},
-						{
-							"label": "Song Name Color",
-							"kind": "color",
-							"bind": "music_player/songNameColor"
-						},
-						{
-							"label": "Artist Color",
-							"kind": "color",
-							"bind": "music_player/artistNameColor"
-						},
-						{
-							"label": "Time Color",
-							"kind": "color",
-							"bind": "music_player/durationColor"
-						}
-					]
-				},
-				{
-					"title": "Animation",
-					"rows": [
-						{
-							"label": "Animation",
-							"kind": "choice",
-							"bind": "music_player/motion"
 						},
 						{
 							"label": "Dim While Paused",
@@ -10338,6 +10253,81 @@
 							"label": "Previous Song",
 							"kind": "key",
 							"bind": "music_player/previousKey"
+						}
+					]
+				},
+				{
+					"title": "More in Flint · Island Themes",
+					"rows": [
+						{
+							"label": "Island",
+							"kind": "choice",
+							"bind": "music_player/islandView"
+						},
+						{
+							"label": "Open For",
+							"kind": "slider",
+							"bind": "music_player/islandOpenSeconds"
+						},
+						{
+							"label": "Equalizer Bars",
+							"kind": "toggle",
+							"bind": "music_player/equalizer"
+						}
+					]
+				},
+				{
+					"title": "More in Flint · Advanced",
+					"rows": [
+						{
+							"label": "App Name",
+							"kind": "toggle",
+							"bind": "music_player/appName"
+						},
+						{
+							"label": "Scroll Long Titles",
+							"kind": "toggle",
+							"bind": "music_player/scrollTitle"
+						},
+						{
+							"label": "Album Art Size",
+							"kind": "slider",
+							"bind": "music_player/albumArtSize"
+						},
+						{
+							"label": "Bar Thickness",
+							"kind": "slider",
+							"bind": "music_player/progressBarThickness"
+						},
+						{
+							"label": "Corner Radius",
+							"kind": "slider",
+							"bind": "music_player/cornerRadius"
+						},
+						{
+							"label": "Animation",
+							"kind": "choice",
+							"bind": "music_player/motion"
+						},
+						{
+							"label": "Text",
+							"kind": "choice",
+							"bind": "music_player/textColors"
+						},
+						{
+							"label": "Song Name Color",
+							"kind": "color",
+							"bind": "music_player/songNameColor"
+						},
+						{
+							"label": "Artist Color",
+							"kind": "color",
+							"bind": "music_player/artistNameColor"
+						},
+						{
+							"label": "Time Color",
+							"kind": "color",
+							"bind": "music_player/durationColor"
 						},
 						{
 							"label": "Skip Ahead",
@@ -10357,12 +10347,17 @@
 					]
 				},
 				{
-					"title": "More in Flint · Style",
+					"title": "More in Flint · HUD Style",
 					"rows": [
 						{
 							"label": "HUD Style",
 							"kind": "choice",
 							"bind": "music_player/look.theme"
+						},
+						{
+							"label": "Background Color",
+							"kind": "color",
+							"bind": "music_player/look.backgroundColor"
 						},
 						{
 							"label": "Border",
@@ -10490,6 +10485,10 @@
 		"ender_chest": "BAG",
 		"player_head": "PLAYER",
 		"lyrics": "MUSIC",
-		"winter_music": "MUSIC"
+		"winter_music": "MUSIC",
+		"fight_review": "HIT_MARKER",
+		"lag_source": "BROADCAST",
+		"fight_progress": "TREND",
+		"fight_highlights": "STAR"
 	}
 }

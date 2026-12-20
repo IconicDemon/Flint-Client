@@ -20,17 +20,15 @@ package com.flintclient.client.render;
  *
  * Left alone: Minecraft's own screens and text, labels in the world and on maps, and the icon font. Platform-free. Render thread.
  *
- * <p>Three faces now: {@link Family#DEFAULT} (Nunito Sans), {@link Family#MINECRAFT} (Minecraft's pixel font) and
- * {@link Family#GOTHIC} (Grenze Gotisch, a blackletter display face). Gothic is still one of Flint's own TrueType faces, so it
- * follows the same crisp per-scale path as the default: only Minecraft's font takes the {@link PixelFace} road. The default and
- * gothic faces are chosen in {@link com.flintclient.client.render.FlintFonts} and {@link ScaledFont} from {@link #gothic()}.
+ * <p>Two faces: {@link Family#DEFAULT} (Nunito Sans) and {@link Family#MINECRAFT} (Minecraft's pixel font, which takes the
+ * {@link PixelFace} road). In the game it is always Minecraft's ({@code control.ThemeSync}); the app's own font setting (Flint
+ * Default, Minecraft, Sora) is for the app. The Gothic face of 1.0.5 to 1.0.7 was removed in 1.0.8.
  */
 public final class UiFont {
-	/** The three faces Flint can draw in; the Flint app's Settings › Appearance › Font and the Right Shift Theme tab. */
+	/** The faces Flint can draw in. */
 	public enum Family {
 		DEFAULT,
-		MINECRAFT,
-		GOTHIC
+		MINECRAFT
 	}
 
 	private static volatile Family family = Family.DEFAULT;
@@ -43,11 +41,6 @@ public final class UiFont {
 	/** Whether Flint's text is drawn in Minecraft's font. */
 	public static boolean minecraft() {
 		return family == Family.MINECRAFT;
-	}
-
-	/** Whether Flint's text is drawn in the gothic face (Grenze Gotisch), one of Flint's own TrueType faces. */
-	public static boolean gothic() {
-		return family == Family.GOTHIC;
 	}
 
 	/** The face every Flint screen draws in now. */

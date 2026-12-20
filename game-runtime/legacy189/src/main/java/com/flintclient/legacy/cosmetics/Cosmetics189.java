@@ -151,7 +151,7 @@ public final class Cosmetics189 {
 			gather(mc);
 			boolean on = ControlState.settings().gameBool(GameOptions.STORE_CAPES);
 			wearDev(s);
-			s.update(System.nanoTime(), on, IN_VIEW);
+			s.update(System.nanoTime(), on, ControlState.settings().gameBool(GameOptions.OTHERS_COSMETICS), IN_VIEW);
 			long now = System.nanoTime();
 			WORN.values().removeIf(w -> now - w.lastSeen > 10_000_000_000L);
 		} catch (RuntimeException | LinkageError e) {
@@ -167,7 +167,8 @@ public final class Cosmetics189 {
 		if (self != null) {
 			IN_VIEW.add(self);
 		}
-		if (player != null && mc.world != null) {
+		// "Other players' cosmetics" off: you alone.
+		if (player != null && mc.world != null && ControlState.settings().gameBool(GameOptions.OTHERS_COSMETICS)) {
 			NEAR.clear();
 			for (Object o : mc.world.players) {
 				PlayerEntity other = (PlayerEntity) o;
@@ -243,6 +244,29 @@ public final class Cosmetics189 {
 		frames++;
 		perfFrames++;
 	}
+
+	/**
+	 * How far up (blocks) the name over {@code player}'s head moves so the headwear they show never covers it
+	 * ({@link com.flintclient.client.cosmetics.CosmeticModel#nameLift}), or 0: none, a helmet on (the headwear gives way to it),
+	 * invisible, a spectator (no layers drawn), or cosmetics off. Render thread.
+	 */
+	public static double nameLift(PlayerEntity player) {
+		ModelCosmetics<Texture> s = service;
+		if (s == null || !GUARD.on() || player.isInvisible() || player.isSpectator() || player.inventory.getArmor(3) != null) {
+			return 0;
+		}
+		try {
+			Loaded<Texture>[] worn = s.worn(player.getUuid());
+			Loaded<Texture> hat = worn == null ? null : worn[HEADWEAR];
+			com.flintclient.client.cosmetics.CosmeticModel m = hat == null || !hat.drawable() ? null : hat.model;
+			return m == null ? 0 : m.nameLift();
+		} catch (RuntimeException e) {
+			failed(e);
+			return 0;
+		}
+	}
+
+	private static final int HEADWEAR = java.util.Arrays.asList(CosmeticKind.WORN).indexOf(CosmeticKind.HEADWEAR);
 
 	static void failed(Throwable e) {
 		GUARD.fail(e);

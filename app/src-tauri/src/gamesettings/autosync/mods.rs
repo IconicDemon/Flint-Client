@@ -35,8 +35,15 @@ use std::path::Path;
 pub const MAX_CONFIG: u64 = 64 * 1024 * 1024;
 const MAX_FILES_PER_MOD: usize = 200;
 const MAX_DEPTH: usize = 4;
-/// Words that keep a file out of sync whatever folder it is in.
-const SENSITIVE: &[&str] = &["token", "auth", "account", "session", "password", "secret", "credential", "login"];
+/// Words that keep a file out of sync whatever folder it is in: sign-in, licence and a mod's own state (a free period,
+/// first-run marks, caches), which belong to that one profile and must never be copied to another.
+const SENSITIVE: &[&str] = &[
+    "token", "auth", "account", "session", "password", "secret", "credential", "login", "license", "licence", "premium",
+    "trial", "subscription", "activation", "uuid", "cookie", "apikey", "api_key", "api-key", "private", "hwid", "state",
+    "cache",
+];
+/// Data a mod keeps for itself (databases, saves, keys, logs), never a setting the player chose.
+const STATE_EXTENSIONS: &[&str] = &["dat", "db", "sqlite", "sqlite3", "lock", "log", "key", "pem", "jks", "keystore", "p12", "bin", "nbt"];
 const GENERIC_EXTENSIONS: &[&str] = &["json", "json5", "toml", "properties", "cfg", "txt"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +115,14 @@ pub fn major_minor(version: &str) -> Option<String> {
 pub fn sensitive(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     SENSITIVE.iter().any(|w| lower.contains(w))
+        || lower.rsplit_once('.').is_some_and(|(_, ext)| !ext.contains('/') && STATE_EXTENSIONS.contains(&ext))
+}
+
+/// A file an earlier Flint wrote into another mod's settings (Dynamic FPS's, up to 1.0.7), not the player's choice: it is
+/// never captured nor brought, so that mod starts on its own defaults.
+pub fn written_by_flint(rel: &str, bytes: &[u8]) -> bool {
+    rel == "dynamic_fps.json"
+        && serde_json::from_slice::<Json>(bytes).is_ok_and(|written| crate::perfcore::dynamic_fps_flint_presets().contains(&written))
 }
 
 /// The installed mod a file under `config/` belongs to, and its class there; None for `Never`.
@@ -263,6 +278,9 @@ pub struct Merge<'a> {
 
 /// Brings a stored settings file into a profile, by the file's class.
 pub fn bring(m: &Merge) -> Outcome {
+    if written_by_flint(m.rel, m.stored) {
+        return Outcome::Wait("written by an earlier Flint, not chosen by the player".into());
+    }
     let same_version = m.stored_version == m.current_version;
     let format = format_of(m.rel);
     let adapter = adapter_for(m.rel);
@@ -415,6 +433,28 @@ mod tests {
         assert_eq!(attribute("xaero/.hidden.json", &installed), None);
         assert_eq!(attribute("unknownmod.json", &installed), None);
         assert!(sensitive("my_Secret_Settings.json"));
+        // Licence, free-period and a mod's own state stay in the profile that made them.
+        let installed = mods(&[("axiom", "6.2.1"), ("voicechat", "2.6"), ("somemod", "1.0")]);
+        for rel in ["axiom/license.json", "somemod/LICENCE.txt", "somemod/premium.json", "somemod/trial.toml", "somemod/state.json",
+            "voicechat/username-cache.json", "somemod/player-uuid.txt", "somemod/data.dat", "somemod/store.db", "somemod/id.key",
+            "somemod/private.json", "somemod.lock"] {
+            assert_eq!(attribute(rel, &installed), None, "{rel}");
+        }
+        assert_eq!(attribute("axiom/presets/house.json", &installed), Some(("axiom".into(), Class::SameVersionVerbatim)));
+        assert_eq!(attribute("voicechat/voicechat-client.properties", &installed), Some(("voicechat".into(), Class::SameVersionVerbatim)));
+    }
+
+    #[test]
+    fn a_preset_an_earlier_flint_wrote_is_never_synced() {
+        for preset in crate::perfcore::dynamic_fps_flint_presets() {
+            let bytes = serde_json::to_vec_pretty(&preset).unwrap();
+            assert!(written_by_flint("dynamic_fps.json", &bytes));
+            assert!(matches!(merge("dynamic_fps.json", &bytes, "3.11.10", None, "3.11.10"), Outcome::Wait(_)));
+            assert!(matches!(merge("dynamic_fps.json", &bytes, "3.11.10", Some(b"{}"), "3.11.10"), Outcome::Wait(_)));
+        }
+        let chosen = br#"{"states":{"unfocused":{"frame_rate_target":30}}}"#;
+        assert!(!written_by_flint("dynamic_fps.json", chosen), "the player's own choice still follows them");
+        assert!(matches!(merge("dynamic_fps.json", chosen, "3.11.10", None, "3.11.10"), Outcome::Write(_)));
     }
 
     #[test]

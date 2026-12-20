@@ -140,7 +140,7 @@ public final class Wardrobe189 {
 				GlStateManager.popMatrix();
 			}
 			if (worn != null) {
-				CosmeticsLayer189.draw(model, worn, 0, true, false, false, false);
+				CosmeticsLayer189.draw(model, worn, 0, true, false, false, false, false);
 			}
 		} finally {
 			GlStateManager.disableRescaleNormal();

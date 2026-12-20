@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.util.RandomSource;
 
 /**
  * The player renderer's layer for 3D cosmetics on Minecraft 1.19.2 and 1.19 (added by
@@ -30,6 +31,12 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	private static final int AURA = indexOf(CosmeticKind.AURA);
 	private static final int PET = indexOf(CosmeticKind.PET);
 	private static final int WINGS = indexOf(CosmeticKind.WINGS);
+	private static final int GLOVES = indexOf(CosmeticKind.GLOVES);
+	/** Minecraft's lift of the cape over a chestplate (blocks: up, back), the wings' too. */
+	static final float ARMOUR_UP = -0.053125F;
+	static final float ARMOUR_BACK = 0.06875F;
+	/** Any cube of a part (an arm has one). */
+	private static final RandomSource ANY = RandomSource.create(0);
 
 	public CosmeticsLayer(RenderLayerParent<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> parent) {
 		super(parent);
@@ -75,7 +82,8 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			long wall = System.currentTimeMillis();
 			for (int k = 0; k < worn.instances.length; k++) {
 				Worn.Instance inst = worn.instances[k];
-				if (inst == null || inst.pose == null || k == HEADWEAR && (worn.ownView || worn.helmet) || k == WINGS && worn.elytra) {
+				if (inst == null || inst.pose == null || k == HEADWEAR && (worn.ownView || worn.helmet) || k == WINGS && worn.elytra
+					|| k == GLOVES && worn.chestArmour || k == AURA && worn.ownView) {
 					continue;
 				}
 				// A shield is drawn with the held item, unless it is worn on an arm (its geometry hangs from one): then on that arm,
@@ -99,12 +107,20 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 						continue;
 					}
 					poseStack.pushPose();
+					if (k == WINGS && worn.chestArmour) {
+						// On the chestplate's back, as Minecraft lifts the cape over it.
+						poseStack.translate(0.0F, ARMOUR_UP, ARMOUR_BACK);
+					}
 					if (k == PET && a == CosmeticModel.BODY && inst.pose.seated()) {
 						// A pet sits on the shoulder as Minecraft's parrot does: on the body's turn and its crouch drop, not its lean.
 						ModelPart body = model.body;
-						poseStack.translate(body.x / 16.0F, body.y / 16.0F, body.z / 16.0F);
+						poseStack.translate(body.x / 16.0F, body.y / 16.0F + petDrop(model, worn.chestArmour), body.z / 16.0F);
 					} else if (k != AURA || a != CosmeticModel.BODY) {
-						part(model, a).translateAndRotate(poseStack);
+						ModelPart p = part(model, a);
+						p.translateAndRotate(poseStack);
+						if (a == CosmeticModel.RIGHT_ARM || a == CosmeticModel.LEFT_ARM) {
+							fitArm(poseStack, p, a == CosmeticModel.RIGHT_ARM, k == GLOVES);
+						}
 					}
 					Worn.Drawer d = inst.drawers[a];
 					d.light = light;
@@ -144,6 +160,7 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			frame(inst, inst.loaded.item, System.currentTimeMillis());
 			poseStack.pushPose();
 			arm.translateAndRotate(poseStack);
+			fitArm(poseStack, arm, right, true);
 			Worn.Drawer d = inst.drawers[a];
 			d.light = light;
 			d.overlay = OverlayTexture.NO_OVERLAY;
@@ -187,6 +204,52 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 		for (Worn.Drawer d : inst.drawers) {
 			d.frameScale = scale;
 			d.frameV = frame * scale;
+		}
+	}
+
+	/**
+	 * Models are made on Steve's 4 px arms. On a narrower arm (Alex's 3 px, a slim skin), gloves are narrowed to it from the arm's
+	 * inner side (where Minecraft's two arm shapes meet the body), so they sit on the arm, not a pixel out in the air; anything else
+	 * on an arm (a shield) moves in to its middle, as Minecraft moves a held item.
+	 */
+	static void fitArm(PoseStack pose, ModelPart arm, boolean right, boolean gloves) {
+		ModelPart.Cube cube = cube(arm);
+		if (cube == null) {
+			return; // no cube (a mod's arm): as made
+		}
+		float width = cube.maxX - cube.minX;
+		if (!(width > 0 && width < 4)) {
+			return;
+		}
+		float inner = (right ? cube.maxX : cube.minX) / 16.0F;
+		if (gloves) {
+			pose.translate(inner, 0.0F, 0.0F);
+			pose.scale(width / 4.0F, 1.0F, 1.0F);
+			pose.translate(-inner, 0.0F, 0.0F);
+		} else {
+			pose.translate((right ? 1 : -1) * (4 - width) / 32.0F, 0.0F, 0.0F);
+		}
+	}
+
+	/**
+	 * How far a seated pet goes down from its seat on a classic arm's sleeve (blocks): half a pixel on a slim arm, whose top is
+	 * that much lower; three quarters of a pixel up with a chestplate, onto its shoulder pad (Minecraft's armour is a pixel out).
+	 */
+	static float petDrop(PlayerModel<?> model, boolean chestArmour) {
+		if (chestArmour) {
+			return -0.75F / 16.0F;
+		}
+		ModelPart.Cube cube = cube(model.rightArm);
+		return cube != null && cube.maxX - cube.minX < 4 ? 0.5F / 16.0F : 0.0F;
+	}
+
+	/** A part's cube (an arm has one), the same every time; null when it has none. */
+	private static ModelPart.Cube cube(ModelPart part) {
+		try {
+			ANY.setSeed(0);
+			return part.getRandomCube(ANY);
+		} catch (RuntimeException e) {
+			return null;
 		}
 	}
 

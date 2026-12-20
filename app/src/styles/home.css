@@ -45,6 +45,41 @@
  * at the launch corner, so themes colour the frame without recolouring the art. The Settings
  * brightness slider (--wallpaper-dim) scales every layer.
  */
+/* An animated wallpaper (LoopWallpaper.tsx): the video fades in over its first frame once a frame is decoded. */
+.loop-wallpaper .loop-poster,
+.loop-wallpaper .loop-video {
+  object-position: 50% 50%;
+}
+
+.loop-wallpaper .loop-video {
+  opacity: 0;
+  transition: opacity 280ms var(--ease, ease);
+}
+
+.loop-wallpaper .loop-video.is-ready {
+  opacity: 1;
+}
+
+/* The still, when this machine can't play the loop: a very slow drift on its own GPU layer, no layout. */
+.loop-wallpaper .loop-poster.is-drift {
+  will-change: transform;
+  animation: loop-drift 48s ease-in-out infinite alternate;
+}
+
+/* Held where it is while a game runs, Home is away or the window is out of sight (no compositor work behind a game). */
+.loop-wallpaper .loop-poster.is-drift.is-paused {
+  animation-play-state: paused;
+}
+
+@keyframes loop-drift {
+  from {
+    transform: scale(1.04) translate3d(-0.8%, 0, 0);
+  }
+  to {
+    transform: scale(1.08) translate3d(0.8%, -0.6%, 0);
+  }
+}
+
 .wallpaper-shade {
   --dim: var(--wallpaper-dim, 0.3);
   position: absolute;
@@ -635,7 +670,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: clamp(240px, 22vw, 316px);
+  /* 22% of the window up to 380px: the old 316px cap left a thin column on a 1920px window (16%); 1366px and below are unchanged. */
+  width: clamp(240px, 22vw, 380px);
   min-width: 0;
   animation: launch-in var(--t-page) 60ms var(--ease-out) both;
 }
@@ -857,6 +893,8 @@
   line-height: 1.35;
   color: var(--text-2);
   overflow-wrap: break-word;
+  /* No lone last word in the wider column ("...and a calmer / feel"), as for paragraphs (base.css). */
+  text-wrap-style: pretty;
 }
 
 .news-loading {

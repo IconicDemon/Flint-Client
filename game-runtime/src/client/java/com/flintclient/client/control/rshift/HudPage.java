@@ -343,6 +343,12 @@ final class HudPage extends Node {
 				// A season: a light snowfall over the page (it steps away while a mod is dragged).
 				com.flintclient.client.season.SeasonScene.paintMenuSnow(c, c.px(x + w), c.px(y + h));
 			}
+			// The editor's first-open hint stays clear of the names under the tiles.
+			float namesBottom = 0;
+			for (QuickTile tile : tiles) {
+				namesBottom = Math.max(namesBottom, tile.nameBottom());
+			}
+			screen.editor().keepHintBelow(namesBottom);
 			float cx = x + w / 2;
 			int markH = Math.max(1, c.px(r(190)));
 			float top = mods.y() - r(70) - r(190);

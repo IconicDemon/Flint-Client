@@ -61,6 +61,19 @@ class ModConflictsTest {
 	}
 
 	@Test
+	void noChatReportsTheModTakesFlintsOwnCopy() {
+		assertFalse(ModConflicts.skip("com.flintclient.client.mixin.ncr.NcrChatScreenMixin"), "without the mod Flint's copy runs");
+		assertNull(ModConflicts.moduleHandledBy("no_chat_reports"));
+		ModConflicts.loadedForTest("nochatreports"::equals);
+		assertTrue(ModConflicts.skip("com.flintclient.client.mixin.ncr.NcrChatScreenMixin"), "the hook whose method the mod overwrites");
+		assertTrue(ModConflicts.skip("com.flintclient.client.mixin.ncr.NcrServerboundChatPacketMixin"));
+		assertTrue(ModConflicts.skip("com.flintclient.client.mixin.ncr.NcrMinecraftMixin"));
+		assertFalse(ModConflicts.skip("com.flintclient.client.mixin.control.MinecraftMixin"), "only the No Chat Reports hooks");
+		assertNotNull(ModConflicts.moduleHandledBy("no_chat_reports"), "the module card says why it is off");
+		assertTrue(ModConflicts.openGl());
+	}
+
+	@Test
 	void everyEntryNamesAModAndAReason() {
 		Set<String> ids = new HashSet<>();
 		for (ModConflicts.Conflict c : ModConflicts.TABLE) {
@@ -68,7 +81,8 @@ class ModConflictsTest {
 			assertFalse(c.name().isBlank());
 			for (String[] f : c.features()) {
 				assertEquals(2, f.length);
-				assertTrue(Set.of(ModConflicts.BORDERLESS, ModConflicts.RECAP, ModConflicts.OPENGL, ModConflicts.GUI_SCALE).contains(f[0]), "known feature " + f[0]);
+				assertTrue(Set.of(ModConflicts.BORDERLESS, ModConflicts.RECAP, ModConflicts.OPENGL, ModConflicts.GUI_SCALE, ModConflicts.NO_CHAT_REPORTS)
+					.contains(f[0]), "known feature " + f[0]);
 				assertFalse(f[1].isBlank());
 			}
 		}

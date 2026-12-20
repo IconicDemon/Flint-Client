@@ -12,7 +12,7 @@ import com.google.gson.JsonPrimitive;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Motion Blur's settings: Smooth at 50% by default, both rows always apply, and Flint 1.0.2's settings carried over. */
+/** Motion Blur's settings: Smooth at 35% by default (a half-frame blend at 144 FPS), both rows always apply, and Flint 1.0.2's settings carried over. */
 class MotionBlurSettingsTest {
 	private static final String[] OLD_KEYS = {"blurAlgorithm", "motionBlurStrength", "refreshRateScaling", "blurProfile", "quality",
 		"movementBlur"};
@@ -33,11 +33,11 @@ class MotionBlurSettingsTest {
 	}
 
 	@Test
-	void offWithSmoothAtHalfStrength() {
+	void offWithSmoothAtTheLightDefault() {
 		ModuleState m = motionBlur();
 		assertFalse(m.enabled(), "every mod starts off");
 		assertEquals(BlurRules.SMOOTH, m.option(MotionBlur.MODE));
-		assertEquals(50, m.integer(MotionBlur.STRENGTH));
+		assertEquals(35, m.integer(MotionBlur.STRENGTH));
 		assertTrue(m.descriptor().settings().contains(MotionBlur.MODE));
 		assertTrue(m.descriptor().settings().contains(MotionBlur.STRENGTH));
 		for (String old : OLD_KEYS) {
@@ -81,7 +81,7 @@ class MotionBlurSettingsTest {
 		JsonObject zero = new JsonObject();
 		zero.add("motionBlurStrength", new JsonPrimitive(0));
 		assertEquals(5, migrated(zero).integer(MotionBlur.STRENGTH), "the weakest the slider goes");
-		assertEquals(50, migrated(new JsonObject()).integer(MotionBlur.STRENGTH), "nothing saved: the default");
+		assertEquals(35, migrated(new JsonObject()).integer(MotionBlur.STRENGTH), "nothing saved: the default");
 	}
 
 	@Test

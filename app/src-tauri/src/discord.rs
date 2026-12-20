@@ -351,7 +351,7 @@ impl Ipc {
                 continue;
             }
             if reply["nonce"] == nonce {
-                #[cfg(debug_assertions)]
+                #[cfg(any(debug_assertions, feature = "perf"))]
                 {
                     *LAST_REPLY.lock().unwrap() = Some(reply.clone());
                 }
@@ -384,7 +384,7 @@ impl Ipc {
 }
 
 /// Debug builds: Discord's last answer to SET_ACTIVITY, printed by the self-test as evidence.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "perf"))]
 pub static LAST_REPLY: Mutex<Option<Value>> = Mutex::new(None);
 
 // ---------- the publisher (shared by the app and the keeper) ----------
@@ -448,7 +448,7 @@ impl Publisher {
                     self.checked_at = now;
                 }
                 Err(_error) => {
-                    #[cfg(debug_assertions)]
+                    #[cfg(any(debug_assertions, feature = "perf"))]
                     eprintln!("[discord] connect failed: {_error}");
                     self.drop_connection(now);
                     return Status::Unavailable;
@@ -472,7 +472,7 @@ impl Publisher {
             }
             #[cfg_attr(not(debug_assertions), allow(unused_variables))]
             other => {
-                #[cfg(debug_assertions)]
+                #[cfg(any(debug_assertions, feature = "perf"))]
                 eprintln!("[discord] update failed: {other:?}");
                 self.drop_connection(now);
                 Status::Unavailable

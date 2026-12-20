@@ -47,6 +47,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.FaviconTexture;
 import net.minecraft.client.gui.screens.Screen;
@@ -274,7 +275,10 @@ public final class FlintTitleScreen extends TitleScreenBase {
 			layOut();
 		} catch (RuntimeException | LinkageError e) {
 			fallBack(e);
+			return;
 		}
+		// Essential's own main menu (its account, friends, wardrobe, pictures and settings), as on Minecraft's title screen.
+		com.flintclient.client.thirdparty.EssentialMenus.attach(this);
 	}
 
 	/** The font setting ({@code render.UiFont#version}) the menu was laid out in. */
@@ -357,10 +361,13 @@ public final class FlintTitleScreen extends TitleScreenBase {
 		}
 		layout.slots = slots;
 
-		WhatsNew.Note note = WhatsNew.current();
+		// With Essential's own menu on this screen (EssentialMenus), its buttons take the right side, as on Minecraft's title
+		// screen: Flint's "What's new" and "Daily rewards" cards, which sit there, step aside while it shows.
+		boolean essential = com.flintclient.client.thirdparty.EssentialMenus.shows();
+		WhatsNew.Note note = essential ? null : WhatsNew.current();
 		news = note == null ? null : addRenderableWidget(new NewsCard(note, () -> minecraft.gui.setScreen(new WhatsNewScreen(this, note))));
 		layout.news = news;
-		rewards = addRenderableWidget(new com.flintclient.client.ui.widget.RewardsCard(
+		rewards = essential ? null : addRenderableWidget(new com.flintclient.client.ui.widget.RewardsCard(
 			() -> minecraft.gui.setScreen(new com.flintclient.client.control.rshift.DailyRewardsScreen(this))));
 		layout.rewards = rewards;
 		try {
@@ -380,6 +387,7 @@ public final class FlintTitleScreen extends TitleScreenBase {
 		layout.apply(width, height);
 		laidOutX = account.getX();
 		laidOutY = account.getY();
+		placeEssentialAnchors();
 		toastTop = (int) Math.ceil((layout.topBarBottom + 4) * MenuScale.pixels() / (double) com.flintclient.client.platform.Frame.windowGuiRatio());
 		placeAccountCard();
 		showAccountRows(accountOpen);
@@ -499,12 +507,12 @@ public final class FlintTitleScreen extends TitleScreenBase {
 		boolean moved = account != null && (account.getX() != laidOutX || account.getY() != laidOutY);
 		boolean any = false;
 		for (var child : children()) {
-			any |= !(child instanceof FlintButton);
+			any |= !(child instanceof FlintButton) && !com.flintclient.client.thirdparty.EssentialMenus.isAnchor(child);
 		}
 		if (any) {
 			// A copy: the list changes as they go (each engine's own element type, so this reads the same on every line).
 			for (var child : List.copyOf(children())) {
-				if (!(child instanceof FlintButton)) {
+				if (!(child instanceof FlintButton) && !com.flintclient.client.thirdparty.EssentialMenus.isAnchor(child)) {
 					removeWidget(child);
 				}
 			}
@@ -513,6 +521,37 @@ public final class FlintTitleScreen extends TitleScreenBase {
 			layout.apply(width, height);
 			laidOutX = account.getX();
 			laidOutY = account.getY();
+			placeEssentialAnchors();
+			com.flintclient.client.thirdparty.EssentialMenus.relayout(this);
+		}
+	}
+
+	/** Essential's stand-ins of Minecraft's Singleplayer, Multiplayer and Quit, over this menu's own (EssentialMenus). */
+	private final List<AbstractWidget> essentialAnchors = new ArrayList<>();
+
+	/**
+	 * With Essential in the game: invisible stand-ins of Minecraft's Singleplayer, Multiplayer and Quit buttons over this
+	 * menu's own, in GUI units, which Essential lays its menu out against (EssentialMenus#anchor). Without Essential nothing.
+	 */
+	private void placeEssentialAnchors() {
+		for (AbstractWidget old : essentialAnchors) {
+			removeWidget(old);
+		}
+		essentialAnchors.clear();
+		if (!com.flintclient.client.thirdparty.EssentialMenus.present() || layout.column.size() < 2 || layout.quit == null) {
+			return;
+		}
+		float k = MenuScale.pixels() / com.flintclient.client.platform.Frame.windowGuiRatio();
+		anchorOver(com.flintclient.client.thirdparty.EssentialMenus.SINGLEPLAYER, layout.column.get(0), k);
+		anchorOver(com.flintclient.client.thirdparty.EssentialMenus.MULTIPLAYER, layout.column.get(1), k);
+		anchorOver(com.flintclient.client.thirdparty.EssentialMenus.QUIT, layout.quit, k);
+	}
+
+	private void anchorOver(String key, AbstractWidget over, float k) {
+		Object made = com.flintclient.client.thirdparty.EssentialMenus.anchor(key, over.getX() * k, over.getY() * k, over.getWidth() * k,
+			over.getHeight() * k);
+		if (made instanceof AbstractWidget anchor) {
+			essentialAnchors.add(addWidget(anchor));
 		}
 	}
 
@@ -1176,6 +1215,7 @@ public final class FlintTitleScreen extends TitleScreenBase {
 	// connecting or world-loading screen, an overlay), and added() before init() on the one shown.
 	@Override
 	public void removed() {
+		com.flintclient.client.thirdparty.EssentialMenus.detach(this);
 		ServerShortcuts.stop();
 		// Dissolving over Minecraft's title screen, it still draws its pinned servers' icons: they go when that is over.
 		iconsKept = MenuBlend.leaving(this);
@@ -1442,7 +1482,16 @@ public final class FlintTitleScreen extends TitleScreenBase {
 			Canvas.beginAtGuiScale(c.frame(), c.unitScale() * layout.footerScale);
 		}
 		try {
-			c.text(footer, (screenW - c.width(footer)) / 2, baseline, com.flintclient.client.ui.Backdrop.inkOnArt(Palette.MUTED, true));
+			int textW = c.width(footer);
+			if (!Palette.light() && textW > 0) {
+				// Grey on the Village's snow or a light wallpaper all but disappears: a quiet dark chip behind the line keeps it
+				// readable everywhere (no text shadow, as everywhere in Flint).
+				int halfCap = c.baselineFor(footer, 0);
+				int ph = 2 * halfCap + c.px(5);
+				int padX = c.px(5);
+				c.roundRect((screenW - textW) / 2 - padX, baseline - halfCap - ph / 2, textW + 2 * padX, ph, ph / 2, 0xB3131211);
+			}
+			c.text(footer, (screenW - textW) / 2, baseline, com.flintclient.client.ui.Backdrop.inkOnArt(Palette.MUTED, true));
 		} finally {
 			if (sized) {
 				c.end();

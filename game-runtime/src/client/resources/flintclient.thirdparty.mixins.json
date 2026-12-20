@@ -5,10 +5,7 @@
   "plugin": "com.flintclient.client.thirdparty.ThirdPartyMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "WalksyUpdateNoticeMixin",
     "WalksyToastPlacementMixin",
-    "DynamicFpsTargetMixin",
-    "DynamicFpsVsyncMixin",
     "BetterGuiScaleStateMixin",
     "BetterGuiScaleFrameMixin"
   ],

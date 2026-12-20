@@ -224,6 +224,8 @@ public final class Flint {
 		if (modules == null) {
 			return;
 		}
+		// Where you are for the server rules (before the mods sync: a mod a server keeps off goes off this tick).
+		ServerRules189.tick(mc);
 		com.flintclient.client.control.hud.render.HudRenderer.tick();
 		// Recap: the card's settings to the clips engine (a revision compare unless they changed).
 		try {
@@ -280,7 +282,8 @@ public final class Flint {
 			// Followed while a screen is open too: a key still held from closing a screen isn't a fresh press when it goes.
 			boolean down = modKeys && code != 0 && (code > 0 ? Keyboard.isKeyDown(code) : Mouse.isButtonDown(code + 100));
 			if (down && !toggleWasDown[i] && mc.screen == null) {
-				m.setEnabled(!m.enabled());
+				// The saved choice (a mod a server keeps off still switches; it shows as off there).
+				m.setEnabled(!m.state().enabled());
 				if (m.toggleNotify.on()) {
 					mc.gui.setOverlayMessage(m.name + (m.enabled() ? " §aon" : " §7off"), false);
 				}

@@ -151,10 +151,13 @@ public final class Mc263ChatSafety {
 
 	// ---------- the switches ----------
 
+	/** The No Chat Reports mod is in the game: it does all this itself, and none of Flint's hooks for it are merged (ModConflicts). */
+	private static final boolean THE_MOD = com.flintclient.client.ModConflicts.handledBy(com.flintclient.client.ModConflicts.NO_CHAT_REPORTS) != null;
+
 	/** The module is on. */
 	public static boolean on() {
 		try {
-			return GUARD.on() && Mods.on(MODULE);
+			return !THE_MOD && GUARD.on() && Mods.on(MODULE);
 		} catch (RuntimeException | LinkageError e) {
 			return false;
 		}
@@ -232,7 +235,7 @@ public final class Mc263ChatSafety {
 
 	/** Lets your client sign (or not) for this session; signing starts with a fresh key and session. */
 	public static CompletableFuture<Void> setAllowSigning(boolean allow) {
-		if (ALLOW_SIGNING.compareAndSet(!allow, allow)) {
+		if (!THE_MOD && ALLOW_SIGNING.compareAndSet(!allow, allow)) {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc.player != null && allow) {
 				ClientPacketListener connection = mc.player.connection;
@@ -383,7 +386,7 @@ public final class Mc263ChatSafety {
 
 	/** Once: whether this account has chat signing keys at all (offline accounts never do). Asked off the render thread. */
 	public static void tick() {
-		if (keysChecked || !GUARD.on()) {
+		if (keysChecked || THE_MOD || !GUARD.on()) {
 			return;
 		}
 		keysChecked = true;

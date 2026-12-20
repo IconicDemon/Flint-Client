@@ -230,6 +230,15 @@ final class EditorStage extends Node {
 		int textW = c.width(hint);
 		int padX = c.px(9);
 		int ph = c.px(16);
+		// Never over the HUD page's tiles and their names (at 1280 x 720 it ran through the names): just under the
+		// names when there is room above Minecraft's bars, else not shown (the "?" panel lists every key).
+		float floor = editor.hintFloor();
+		if (floor > 0 && center - ph / 2 < c.px(floor) + c.px(8)) {
+			center = c.px(floor) + c.px(8) + ph / 2;
+			if (center + ph / 2 > c.px(y + h) - vanilla - c.px(4)) {
+				return;
+			}
+		}
 		c.roundRect(cx - textW / 2 - padX, center - ph / 2, textW + 2 * padX, ph, ph / 2, Palette.withAlpha(0xCC131211, alpha));
 		c.textCentered(hint, cx, c.baselineFor(hint, center), Palette.withAlpha(0x99FFFFFF, alpha));
 	}

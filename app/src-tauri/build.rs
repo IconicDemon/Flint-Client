@@ -221,7 +221,13 @@ const PACK_ORDER: &[&str] = &["26.4", "1.8.9", "26.3", "26.2", "26.1", "1.21.11"
 /// of winter music among them), which brotli can't shrink, go first, so they no longer sit in the window between the
 /// class files the lines share. Measured on the 1.0.7 jars (68.4 MB of distinct files): 24.90 MB -> 23.77 MB, the jars
 /// byte-identical, and every line decodes the same amount as before.
-const PACK_QUALITY: i32 = 9;
+///
+/// Since 1.0.8, quality 11: the jar a session plays is unpacked once, in the background when Flint opens (game.rs
+/// `prepare_first_play`, runtime::warm), so a Play no longer waits for the decoder. Measured on the 1.0.7 jars (73.8 MB
+/// stored): 23.88 MB at quality 9, 22.49 MB at 11 (1.30 MB less in every installer), every line unpacking in 179 ms at
+/// 9 and 225 ms at 11 (all nine, on a loaded 12-core PC); a larger window (26 bits) gained nothing. Packing takes about two
+/// and a half minutes instead of half a minute, once per change of the jars.
+const PACK_QUALITY: i32 = 11;
 const PACK_WINDOW_BITS: i32 = 25;
 
 /// The jar as Gradle built it, with every entry stored instead of deflated: the same files, names, order and times, which

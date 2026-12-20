@@ -35,4 +35,17 @@ abstract class ConnectionMixin {
 		NetworkHooks.disconnecting((Connection) (Object) this, details);
 		return details;
 	}
+
+	/**
+	 * Lag Source: a packet for the game's own play listener reached the network thread (the integrated server's listeners, and
+	 * the login and configuration ones, are left out). Times it only; the packet and listener pass through as they are, with
+	 * no callback info made per packet.
+	 */
+	@ModifyVariable(method = "genericsFtw", at = @At("HEAD"), argsOnly = true)
+	private static net.minecraft.network.PacketListener flint$packetArrived(net.minecraft.network.PacketListener listener) {
+		if (listener instanceof net.minecraft.client.multiplayer.ClientPacketListener) {
+			com.flintclient.client.control.feature.lag.NetPulse.arrived(System.nanoTime());
+		}
+		return listener;
+	}
 }

@@ -195,7 +195,7 @@ final class LibraryPage extends Node {
 		ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
 			Thread thread = new Thread(task, "Flint library");
 			thread.setDaemon(true);
-			thread.setPriority(Thread.MIN_PRIORITY);
+			thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 			return thread;
 		});
 		pool.allowCoreThreadTimeOut(true);

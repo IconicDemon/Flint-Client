@@ -4,6 +4,7 @@ import com.flintclient.client.module.news.WhatsNew;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.PixelFace;
 import com.flintclient.client.render.TextLine;
 import java.util.Locale;
 import net.minecraft.network.chat.Component;
@@ -20,6 +21,12 @@ public final class NewsCard extends FlintButton {
 	private final TextLine summary;
 	/** The summary's second line (owner round 5: two lines, wrapped at a word, the second shortened if it must be). */
 	private final TextLine summary2;
+	/**
+	 * The summary's two lines a size up, for Minecraft's font: its small size rounds down to one pixel per font pixel on a
+	 * 1920x1080 menu while the title above it is drawn at two (the body read as fine print). Smaller menus draw both alike.
+	 */
+	private final TextLine summaryUp;
+	private final TextLine summary2Up;
 	private String fullTitle = "";
 	private String fullSummary = "";
 	private int fittedFor = -1;
@@ -33,6 +40,8 @@ public final class NewsCard extends FlintButton {
 		this.title = new TextLine(FlintFonts.STRONG, fullTitle);
 		this.summary = new TextLine(FlintFonts.SMALL, fullSummary);
 		this.summary2 = new TextLine(FlintFonts.SMALL, "");
+		this.summaryUp = new TextLine(FlintFonts.LABEL, fullSummary);
+		this.summary2Up = new TextLine(FlintFonts.LABEL, "");
 	}
 
 	@Override
@@ -47,19 +56,23 @@ public final class NewsCard extends FlintButton {
 		c.panel(x, y, w, h, c.px(3.2F), borderPx + (focus > 0.5F ? borderPx : 0), border, fill);
 
 		int inner = w - 2 * c.px(PAD_X);
-		if (fittedFor != w * 31 + Float.floatToIntBits(c.unitScale())) {
-			fittedFor = w * 31 + Float.floatToIntBits(c.unitScale());
+		boolean up = PixelFace.everywhere() != PixelFace.OFF;
+		TextLine body = up ? summaryUp : summary;
+		TextLine body2 = up ? summary2Up : summary2;
+		int key = (w * 31 + Float.floatToIntBits(c.unitScale())) * 31 + PixelFace.everywhere();
+		if (fittedFor != key) {
+			fittedFor = key;
 			fit(c, title, fullTitle, inner);
-			String rest = wrap(c, summary, fullSummary, inner);
-			fit(c, summary2, rest, inner);
+			String rest = wrap(c, body, fullSummary, inner);
+			fit(c, body2, rest, inner);
 		}
 		int left = x + c.px(PAD_X);
 		c.text(heading, left, y + c.px(8.6F), Palette.ACCENT_TEXT);
 		c.text(title, left, y + c.px(16.6F), Palette.TEXT);
 		int ink = Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover);
-		c.text(summary, left, y + c.px(24.4F), ink);
-		if (!summary2.text().isEmpty()) {
-			c.text(summary2, left, y + c.px(31.6F), ink);
+		c.text(body, left, y + c.px(24.4F), ink);
+		if (!body2.text().isEmpty()) {
+			c.text(body2, left, y + c.px(31.6F), ink);
 		}
 	}
 

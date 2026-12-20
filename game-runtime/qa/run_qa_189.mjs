@@ -36,8 +36,13 @@ const APP_DATA = ["Flint Client", "com.flintclient.desktop"].map((name) => path.
 const GAME_ROOT = path.join(APP_DATA, "minecraft");
 const QA_ROOT = path.join(os.homedir(), "FlintQA");
 const CACHE_ROOT = path.join(QA_ROOT, "mc-cache");
-const LOCK = path.join(QA_ROOT, "game.lock");
-const LOCK_STALE_MS = 15 * 60 * 1000;
+// FLINTQA_GAME_LOCK=game2.lock: a functional run beside another game (the machine's second game lock, 12-17).
+const LOCK = path.join(QA_ROOT, process.env.FLINTQA_GAME_LOCK || "game.lock");
+const LOCK2 = path.join(QA_ROOT, "game2.lock");
+// A measured run waiting for game2.lock says so here (pid, run, time), so functional runs leave game2.lock to it.
+const WANT2 = path.join(QA_ROOT, "game2.want");
+// Touched every minute while held; one untouched for 45 minutes is a crashed runner's.
+const LOCK_STALE_MS = 45 * 60 * 1000;
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, "app", "package.json"), "utf8")).version;
 const MC = "1.8.9";
 const LOADER = "0.20.1";
@@ -76,45 +81,108 @@ function parseArgs(argv) {
 // ---------- the one-game-at-a-time lock ----------
 
 let lockHeld = false;
+let lock2Held = false;
+
+/** This runner's line in a lock file. */
+const lockLine = (run) => JSON.stringify({ pid: process.pid, run, at: new Date().toISOString() }) + "\n";
+const ours = (file) => {
+	try {
+		return fs.readFileSync(file, "utf8").includes(`"pid":${process.pid},`);
+	} catch {
+		return false;
+	}
+};
+/** Whether a measured run waits for game2.lock (its game2.want, under 10 minutes old, from another process). */
+function wanted() {
+	try {
+		const age = Date.now() - fs.statSync(WANT2).mtimeMs;
+		return age < 10 * 60 * 1000 && !fs.readFileSync(WANT2, "utf8").startsWith(`${process.pid} `);
+	} catch {
+		return false;
+	}
+}
 
 async function acquireLock(run) {
-	fs.mkdirSync(QA_ROOT, { recursive: true });
-	const mine = JSON.stringify({ pid: process.pid, run, at: new Date().toISOString() }) + "\n";
-	for (;;) {
-		try {
-			const fd = fs.openSync(LOCK, "wx");
-			fs.writeSync(fd, mine);
-			fs.closeSync(fd);
-			lockHeld = true;
-			return;
-		} catch (e) {
-			if (e.code !== "EEXIST") throw e;
+	await takeLock(LOCK, run);
+	lockHeld = true;
+	// Touched every minute while held (one untouched for 45 minutes is a crashed runner's).
+	setInterval(() => {
+		for (const [file, held] of [[LOCK, lockHeld], [LOCK2, lock2Held]]) {
+			try {
+				if (held && ours(file)) fs.utimesSync(file, new Date(), new Date());
+			} catch {
+				// Gone: nothing to keep fresh.
+			}
 		}
-		let age;
+	}, 60000).unref();
+	// FLINTQA_MEASURED=1: frame times are measured, so no functional game runs beside it (the machine's rule, 12-17 2:50 AM):
+	// holding game.lock, say so in game2.want (functional runs then leave game2.lock alone), take game2.lock as well when it
+	// comes free, and measure holding both.
+	if (process.env.FLINTQA_MEASURED !== "1" || LOCK === LOCK2) return;
+	const want = () => {
 		try {
-			age = Date.now() - fs.statSync(LOCK).mtimeMs;
+			fs.writeFileSync(WANT2, `${process.pid} ${run} ${new Date().toISOString()}\n`);
 		} catch {
-			continue; // removed between the two calls: try again at once
+			// Tried again in a minute.
 		}
-		if (age > LOCK_STALE_MS) {
-			log(`taking over a stale game lock (${Math.round(age / 60000)} min old)`);
-			fs.writeFileSync(LOCK, mine);
-			lockHeld = true;
-			return;
+	};
+	want();
+	const keep = setInterval(want, 60000);
+	try {
+		await takeLock(LOCK2, run);
+		lock2Held = true;
+	} finally {
+		clearInterval(keep);
+		try {
+			if (fs.readFileSync(WANT2, "utf8").startsWith(`${process.pid} `)) fs.rmSync(WANT2);
+		} catch {
+			// Already gone.
 		}
-		log(`another game holds ${LOCK} (${Math.round(age / 1000)} s old): waiting`);
+	}
+}
+
+/** Waits until {@code file} can be created (or is stale), then holds it. */
+async function takeLock(file, run) {
+	fs.mkdirSync(QA_ROOT, { recursive: true });
+	for (;;) {
+		// A functional run under game2.lock gives way to a measured run that asked for it.
+		if (!(file === LOCK2 && process.env.FLINTQA_MEASURED !== "1" && wanted())) {
+			try {
+				const fd = fs.openSync(file, "wx");
+				fs.writeSync(fd, lockLine(run));
+				fs.closeSync(fd);
+				return;
+			} catch (e) {
+				if (e.code !== "EEXIST") throw e;
+			}
+			let age;
+			try {
+				age = Date.now() - fs.statSync(file).mtimeMs;
+			} catch {
+				continue; // removed between the two calls: try again at once
+			}
+			if (age > LOCK_STALE_MS) {
+				log(`taking over a stale game lock ${file} (${Math.round(age / 60000)} min old)`);
+				fs.writeFileSync(file, lockLine(run));
+				return;
+			}
+			log(`another game holds ${file} (${Math.round(age / 1000)} s old): waiting`);
+		} else {
+			log(`a measured run asked for ${file} (game2.want): waiting`);
+		}
 		await sleep(3000);
 	}
 }
 
 function releaseLock() {
-	if (!lockHeld) return;
-	lockHeld = false;
-	try {
-		if (fs.readFileSync(LOCK, "utf8").includes(`"pid":${process.pid},`)) fs.rmSync(LOCK);
-	} catch {
-		// Already gone.
+	for (const [file, held] of [[LOCK2, lock2Held], [LOCK, lockHeld]]) {
+		try {
+			if (held && ours(file)) fs.rmSync(file);
+		} catch {
+			// Already gone.
+		}
 	}
+	lockHeld = lock2Held = false;
 }
 
 // ---------- the game's files ----------
@@ -277,8 +345,9 @@ function argv(game, natives, out, script, args, files) {
 		`-Dflintqa.script=${script}`, `-Dflintqa.out=${out}`,
 		// FLINTQA_CP: extra jars on the class path (the launcher-provisioned Recap encoder, say), ";"-separated (as run_qa_windows.mjs).
 		"-cp", [...files.jars, ...(process.env.FLINTQA_CP ? process.env.FLINTQA_CP.split(";").filter(Boolean) : [])].join(";")];
-	const game_ = ["--username", "FlintQA", "--version", fabric.id, "--gameDir", game, "--assetsDir", files.assetsDir,
-		"--assetIndex", vanilla.assetIndex.id, "--uuid", "f1e7a00000004000800000000000f1a7", "--accessToken", "0", "--userProperties", "{}",
+	// FLINTQA_USER / FLINTQA_UUID: another offline identity (two QA clients in one world need two names), as run_qa_windows.mjs.
+	const game_ = ["--username", process.env.FLINTQA_USER || "FlintQA", "--version", fabric.id, "--gameDir", game, "--assetsDir", files.assetsDir,
+		"--assetIndex", vanilla.assetIndex.id, "--uuid", (process.env.FLINTQA_UUID || "f1e7a00000004000800000000000f1a7").replaceAll("-", ""), "--accessToken", "0", "--userProperties", "{}",
 		"--userType", "legacy"];
 	if (args.size) {
 		const [w, h] = args.size.split("x");

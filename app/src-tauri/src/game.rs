@@ -41,7 +41,30 @@ struct Download {
     size: Option<u64>,
     #[cfg_attr(not(unix), allow(dead_code))] // only Unix has an executable bit
     executable: bool,
+    /// A smaller, compressed copy of the file to fetch instead (Mojang's Java runtime files), unpacked on arrival.
+    packed: Option<Packed>,
 }
+
+/// Mojang's LZMA copy of a Java runtime file, as its runtime manifest lists it beside the file itself (the official
+/// launcher fetches these): a quarter of the bytes on the larger libraries (jvm.dll: 15.5 MB as 4.2 MB), about 24% less
+/// for a whole Java. The file's own SHA-1 and size still decide whether what was unpacked is kept.
+#[derive(Clone, Debug, PartialEq)]
+struct Packed {
+    url: String,
+    size: u64,
+    sha1: String,
+}
+
+/// The LZMA copy a runtime manifest lists for a file, when it is smaller than the file (and a sensible size).
+fn packed_copy(file: &Value) -> Option<Packed> {
+    let lzma = &file["downloads"]["lzma"];
+    let (url, size, sha1) = (lzma["url"].as_str()?, lzma["size"].as_u64()?, lzma["sha1"].as_str()?);
+    let raw = file["downloads"]["raw"]["size"].as_u64()?;
+    (size > 0 && size < raw && raw <= PACKED_MAX).then(|| Packed { url: url.to_owned(), size, sha1: sha1.to_ascii_lowercase() })
+}
+
+/// The largest file fetched as an LZMA copy: it is unpacked in memory (Mojang's largest, jvm.dll, is 15.5 MB).
+const PACKED_MAX: u64 = 64 * 1024 * 1024;
 
 struct Library {
     key: String,
@@ -293,7 +316,8 @@ fn check_host(url: &str) -> CmdResult<()> {
         && parsed.port().is_none()
         && parsed.username().is_empty()
         && parsed.host_str().is_some_and(|h| ALLOWED_HOSTS.contains(&h));
-    if !trusted {
+    // Legacy Fabric's LWJGL 2 for 1.8.9 on Linux: those exact files only, never the rest of that host (lwjgl2_linux.rs).
+    if !trusted && !crate::lwjgl2_linux::pinned_url(url) {
         return Err(format!("Refused a download from an unverified source ({})", parsed.host_str().unwrap_or("?")));
     }
     Ok(())
@@ -319,6 +343,20 @@ fn launch_java(state: &AppState, profile: &Profile, version: &Value) -> Option<c
     let major = flint.map(|c| c.major).or_else(|| version["javaVersion"]["majorVersion"].as_u64()).unwrap_or(8);
     let mods = crate::perfcore::java_needed(&crate::perfcore::scan_mods(&state.paths.profile_dir(&profile.id).join("mods")));
     crate::runtime::java_for_mods(major, mods).or(flint)
+}
+
+/// Whether a mod in `mods` (a profile's mods folder) is built for a newer Java than `java`, on any line (Fabric profiles; a
+/// Java whose version can't be read counts as new enough, as the launch goes ahead with it either way).
+fn java_too_old(loader: &str, mods: &Path, java: &Path) -> bool {
+    loader == "fabric"
+        && crate::jvmcache::java_major(java).is_some_and(|major| crate::perfcore::java_needed(&crate::perfcore::scan_mods(mods)) > u64::from(major))
+}
+
+/// Whether a launch looks again at the Java its mods need: only when mods may have come in after the install chose its Java
+/// (a first Play's performance set, or libraries just added for the player's mods). Otherwise the install saw the final
+/// mods folder, and a later Play pays nothing extra.
+fn mods_changed_after_install(settled: bool, libraries_added: bool) -> bool {
+    !settled || libraries_added
 }
 
 /// A version that runs under Rosetta 2 ([needs_rosetta]) can't start on a Mac without it: said before anything downloads,
@@ -802,6 +840,7 @@ async fn java_runtime(
                     sha1: raw["sha1"].as_str().map(str::to_owned),
                     size: raw["size"].as_u64(),
                     executable: file["executable"].as_bool().unwrap_or(false),
+                    packed: packed_copy(file).filter(|_| raw["sha1"].is_string() && raw["size"].is_u64()),
                 });
             }
             Some("link") => {
@@ -1039,6 +1078,18 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
     // paused), a partial file worth continuing stays for the next attempt or Retry (resume.rs); anything else goes. It is
     // renamed away on success.
     let _guard = PartialGuard { path: &part };
+    // Mojang's compressed copy first (a Java runtime file), unless a partial copy of the file itself waits to be continued.
+    // Any trouble with it, and the file itself is fetched as before, with every retry.
+    if let Some(packed) = item.packed.as_ref().filter(|_| !part.exists() && !crate::resume::range_part(&part, 0).exists()) {
+        match fetch_packed(state, item, packed, &part, done, cancel).await {
+            Ok(()) => return finish_download(item, &part).await,
+            Err(e) if e.message == "__cancelled__" => return Err(e.message),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                eprintln!("[flint] the compressed copy of {} didn't come ({}); fetching the file itself", item.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), e.message);
+            }
+        }
+    }
     let mut last = crate::resume::Failure::from("no attempt was made");
     let mut checksum_failures = 0;
     // Range files an earlier, interrupted ranged download left are continued as ranges whatever `ranges` says.
@@ -1172,6 +1223,70 @@ async fn fetch_one(state: &AppState, item: &Download, done: &AtomicU64, cancel: 
     Err(download_failure(state, item, &last.message))
 }
 
+/// Fetches a file as its LZMA copy (`packed`, Mojang's Java runtime files) into `part`: the copy is read whole and checked
+/// against its own SHA-1, unpacked off the async runtime, and written only when the result has the file's own size and
+/// SHA-1. Progress counts the file's own bytes (the totals do), in step with the copy as it arrives.
+async fn fetch_packed(state: &AppState, item: &Download, packed: &Packed, part: &Path, done: &AtomicU64, cancel: &AtomicBool) -> Result<(), crate::resume::Failure> {
+    check_host(&packed.url)?;
+    let (Some(size), Some(expected)) = (item.size, item.sha1.clone()) else {
+        return Err("the file has no size or checksum to check it by".into());
+    };
+    let counted = AtomicU64::new(0);
+    let result: Result<(), crate::resume::Failure> = async {
+        let _slot = crate::resume::slot().await;
+        let response = state.stream_http.get(&packed.url).send().await.map_err(|e| friendly_network(&e))?;
+        crate::resume::check_status(&response)?;
+        let mut body = Vec::with_capacity(packed.size as usize);
+        let mut stream = response.bytes_stream();
+        let mut watch = crate::resume::Watch::new();
+        while let Some(chunk) = watch.next(&mut stream).await? {
+            cancelled(cancel)?;
+            body.extend_from_slice(chunk.as_ref());
+            if body.len() as u64 > packed.size {
+                return Err("size mismatch".into());
+            }
+            let shown = shown_bytes(body.len() as u64, packed.size, size);
+            done.fetch_add(shown - counted.swap(shown, Ordering::Relaxed), Ordering::Relaxed);
+        }
+        if body.len() as u64 != packed.size {
+            return Err("size mismatch".into());
+        }
+        if hex::encode(Sha1::digest(&body)) != packed.sha1 {
+            return Err("integrity check failed".into());
+        }
+        let unpacked = tauri::async_runtime::spawn_blocking(move || unpack_lzma(&body, size)).await.map_err(|e| e.to_string())??;
+        if unpacked.len() as u64 != size {
+            return Err("size mismatch".into());
+        }
+        if hex::encode(Sha1::digest(&unpacked)) != expected {
+            return Err("integrity check failed".into());
+        }
+        tokio::fs::write(part, &unpacked).await.map_err(|e| e.to_string())?;
+        done.fetch_add(size - counted.swap(size, Ordering::Relaxed), Ordering::Relaxed);
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        done.fetch_sub(counted.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+    result
+}
+
+/// How many of a file's `size` bytes `received` bytes of its `packed`-byte copy stand for (never more than `size`).
+fn shown_bytes(received: u64, packed: u64, size: u64) -> u64 {
+    if packed == 0 {
+        return 0;
+    }
+    ((u128::from(received) * u128::from(size)) / u128::from(packed)).min(u128::from(size)) as u64
+}
+
+/// Unpacks an LZMA (`.lzma`, "LZMA alone") file of `size` bytes, in memory.
+fn unpack_lzma(packed: &[u8], size: u64) -> CmdResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(usize::try_from(size).unwrap_or(0).min(PACKED_MAX as usize));
+    lzma_rs::lzma_decompress(&mut std::io::Cursor::new(packed), &mut out).map_err(|e| format!("the compressed copy couldn't be unpacked: {e}"))?;
+    Ok(out)
+}
+
 /// Moves a checked download into place.
 async fn finish_download(item: &Download, part: &Path) -> CmdResult<()> {
     #[cfg(unix)]
@@ -1289,7 +1404,7 @@ async fn download_all(
     let files = Arc::new(AtomicUsize::new(0));
     let finished = Arc::new(AtomicBool::new(false));
     // Settings → Storage → "Files downloaded at once" (each file is still checked against its SHA-1), no more than this
-    // computer's cores can feed (resume::parallel_for: a two-core PC gets 8, the Modrinth App's own number).
+    // computer's cores can feed (resume::parallel_for: a two-core PC gets 8).
     let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
     let parallel = crate::resume::parallel_for(crate::storage::download_limit(&load_settings(state)), cores);
     // How many run at once, lowered once the link turns out slow (resume::parallel_for_link).
@@ -1447,17 +1562,39 @@ async fn install_inner(app: &AppHandle, state: &AppState, profile: &Profile, can
 
 /// `quiet`: for a standby game (swap.rs), whose profile is running: no states are shown for it.
 async fn install_inner_as(app: &AppHandle, state: &AppState, profile: &Profile, cancel: &Arc<AtomicBool>, deep: bool, steps: Option<&Steps>, quiet: bool) -> CmdResult<Installed> {
+    install_parts(app, state, profile, cancel, deep, steps, quiet, false).await.map(|(installed, _)| installed)
+}
+
+/// Asset files a first Play downloads beside the game's start-up (assetgate.rs).
+struct LateAssets {
+    items: Vec<Download>,
+    totals: Totals,
+}
+
+/// The install, with `late` (a Play that may start the game beside its asset download, assetgate.rs): the asset objects
+/// still missing are left out and handed back, everything else is in place when this returns.
+#[allow(clippy::too_many_arguments)]
+async fn install_parts(
+    app: &AppHandle,
+    state: &AppState,
+    profile: &Profile,
+    cancel: &Arc<AtomicBool>,
+    deep: bool,
+    steps: Option<&Steps>,
+    quiet: bool,
+    late: bool,
+) -> CmdResult<(Installed, Option<LateAssets>)> {
     let plan = until_cancelled(cancel, make_plan(app, state, profile, cancel, deep, quiet, steps)).await?;
     let id = profile.id.as_str();
+    let (pending, totals, late) = if late { split_late(state, &plan.installed.version, plan.pending, plan.totals) } else { (plan.pending, plan.totals, None) };
     // Downloads are SHA-1 checked before they're moved into place, so the jars fetched now are
     // remembered as verified: the first launch after an install doesn't hash them all again.
-    let fetched: Vec<(PathBuf, String)> = plan
-        .pending
+    let fetched: Vec<(PathBuf, String)> = pending
         .iter()
         .filter(|d| d.path.extension().is_some_and(|e| e == "jar"))
         .filter_map(|d| Some((d.path.clone(), d.sha1.clone()?)))
         .collect();
-    download_all(app, state, id, plan.pending, plan.totals, "Downloading game files", cancel).await?;
+    download_all(app, state, id, pending, totals, "Downloading game files", cancel).await?;
     remember_verified(&state.paths.game().join(".flint-verified.json"), &fetched);
     cancelled(cancel)?;
     step(steps, "download");
@@ -1481,13 +1618,138 @@ async fn install_inner_as(app: &AppHandle, state: &AppState, profile: &Profile, 
             extract_natives(&lib.path, &installed.natives_dir, exclude, !deep)?;
         }
     }
+    if installed.natives_dir.file_name().is_some_and(|n| n == crate::lwjgl2_mac::NATIVES_FOLDER) {
+        crate::lwjgl2_mac::install(&installed.natives_dir, &state.paths.game().join("libraries"))?;
+    }
     std::fs::create_dir_all(state.paths.profile_dir(id).join("mods")).map_err(err("Could not create the profile folder"))?;
     if !installed.java.exists() {
         return Err("The Java runtime didn't install correctly.".into());
     }
     ensure_executable(&installed.java);
     step(steps, "natives");
-    Ok(installed)
+    Ok((installed, late))
+}
+
+/// Splits a Play's downloads (assetgate.rs): the asset objects still missing go beside the game's start-up, unless the
+/// version's index is one from before 1.7 (its files are copied by name after the download). Each part shows its own
+/// progress, so the bar never goes back.
+fn split_late(state: &AppState, version: &Value, pending: Vec<Download>, totals: Totals) -> (Vec<Download>, Totals, Option<LateAssets>) {
+    let game = state.paths.game();
+    let index_id = version["assetIndex"]["id"].as_str().unwrap_or_default();
+    let index: Value = read_json_opt(&game.join("assets/indexes").join(format!("{index_id}.json"))).unwrap_or_default();
+    if index_id.is_empty() || crate::assetgate::legacy_index(&index) {
+        return (pending, totals, None);
+    }
+    let objects = game.join("assets/objects");
+    let (late, now): (Vec<Download>, Vec<Download>) = pending.into_iter().partition(|d| d.path.starts_with(&objects));
+    if late.is_empty() {
+        return (now, totals, None);
+    }
+    let late_totals = Totals { bytes: late.iter().filter_map(|d| d.size).sum(), files: late.len() };
+    let now_totals = Totals { bytes: totals.bytes.saturating_sub(late_totals.bytes), files: totals.files.saturating_sub(late_totals.files) };
+    (now, now_totals, Some(LateAssets { items: late, totals: late_totals }))
+}
+
+/// Downloads the assets a Play left for later (assetgate.rs), its progress shown as the game starts; the gate file is
+/// rewritten while it runs, so the waiting game knows Flint is still at it. Measurement builds can delay it or make it fail.
+async fn download_late(app: &AppHandle, state: &AppState, id: &str, late: LateAssets, gate: &crate::assetgate::Gate, cancel: &Arc<AtomicBool>) -> CmdResult<()> {
+    let beat = Arc::new(AtomicBool::new(false));
+    let ticker = {
+        let (beat, gate) = (beat.clone(), gate.clone());
+        tauri::async_runtime::spawn(async move {
+            while !beat.load(Ordering::Relaxed) {
+                gate.heartbeat();
+                tokio::time::sleep(crate::assetgate::HEARTBEAT).await;
+            }
+        })
+    };
+    let result = async {
+        if let Some(delay) = crate::assetgate::bench_delay() {
+            tokio::time::sleep(delay).await;
+        }
+        let LateAssets { mut items, totals } = late;
+        if crate::assetgate::bench_fail() {
+            let rest = items.split_off(items.len() / 2);
+            download_all(app, state, id, items, totals, "Downloading sounds and textures", cancel).await?;
+            drop(rest);
+            return Err("Could not download Minecraft's sounds and textures (measurement build: the network was cut on purpose).".to_owned());
+        }
+        download_all(app, state, id, items, totals, "Downloading sounds and textures", cancel).await
+    }
+    .await;
+    // Stopped, and waited for, before the caller writes the final answer: a last "wait" can't land after it.
+    beat.store(true, Ordering::Relaxed);
+    ticker.abort();
+    let _ = ticker.await;
+    result
+}
+
+/// On macOS and Linux, where Flint doesn't watch for the game's window, how long after the gate opens Flint steps aside:
+/// the window opens right after the gate on every line (its first step once the assets are in place).
+#[cfg(not(windows))]
+const WINDOW_AFTER_GATE: Duration = Duration::from_secs(3);
+
+/// A first Play whose game started beside its asset download (assetgate.rs): the download's progress stays up (Pause works
+/// as during the install) until every asset is in place; then the gate opens, the profile shows as running, and Flint steps
+/// aside once the game's window is up (it never minimizes while the player would see no window at all). A failed download
+/// closes the game at its gate, and the launch's end (which waits for this) shows the download's error.
+#[allow(clippy::too_many_arguments)]
+fn after_late_assets(
+    app: &AppHandle,
+    id: &str,
+    gate: crate::assetgate::Gate,
+    late: LateAssets,
+    cancel: Arc<AtomicBool>,
+    demo: bool,
+    pid: Option<u32>,
+    window_choices: (crate::gamewindow::OnStart, crate::gamewindow::Place),
+    game_dir: &Path,
+    aside: Arc<std::sync::Mutex<crate::gamewindow::SteppedAside>>,
+    failure: Arc<std::sync::Mutex<Option<String>>>,
+) -> tauri::async_runtime::JoinHandle<()> {
+    let (app, id, game_dir) = (app.clone(), id.to_owned(), game_dir.to_path_buf());
+    tauri::async_runtime::spawn(async move {
+        use tauri::Manager;
+        let state = app.state::<AppState>();
+        let began = std::time::Instant::now();
+        state.install_cancel.lock().unwrap().insert(id.clone(), cancel.clone());
+        let mut result = download_late(&app, &state, &id, late, &gate, &cancel).await;
+        if result.is_ok() {
+            if let Some(hold) = crate::assetgate::bench_hold() {
+                tokio::time::sleep(hold).await;
+            }
+            // The game ended (or was stopped) while they downloaded: nothing waits for them any more.
+            if !state.running.lock().unwrap().contains_key(&id) {
+                result = Err("__cancelled__".to_owned());
+            }
+        }
+        {
+            let mut jobs = state.install_cancel.lock().unwrap();
+            if jobs.get(&id).is_some_and(|flag| Arc::ptr_eq(flag, &cancel)) {
+                jobs.remove(&id);
+            }
+        }
+        match result {
+            Ok(()) => {
+                gate.done();
+                eprintln!("[flint] assets in place {} ms after Java started; the game goes on", began.elapsed().as_millis());
+                emit(&app, &state, &id, json!({ "state": "running", "demo": demo }));
+                #[cfg(not(windows))]
+                tokio::time::sleep(WINDOW_AFTER_GATE).await;
+                if state.running.lock().unwrap().contains_key(&id) {
+                    let (on_start, place) = window_choices;
+                    crate::gamewindow::on_game_started(&app, pid, on_start, place, &game_dir, move |done| *aside.lock().unwrap() = done);
+                }
+            }
+            Err(error) => {
+                eprintln!("[flint] the assets didn't arrive ({error}); the game closes at its gate");
+                // Recorded before the game can read it, so the launch's end shows this rather than a crash.
+                *failure.lock().unwrap() = Some(error.clone());
+                gate.fail(if error == "__cancelled__" { "the download was paused" } else { &error });
+            }
+        }
+        // The gate file stays until the game ends (the game may reach its gate after the answer): see `launch`.
+    })
 }
 
 /// Gives the Java binary its executable bits on macOS and Linux when they are missing: a runtime already on disk is only
@@ -1560,6 +1822,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
         sha1: client["sha1"].as_str().map(str::to_owned),
         size: client["size"].as_u64(),
         executable: false,
+        packed: None,
     });
 
     if let Some(fabric) = &fabric {
@@ -1574,13 +1837,19 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
                 sha1: lib["sha1"].as_str().map(str::to_owned),
                 size: lib["size"].as_u64(),
                 executable: false,
+                packed: None,
             });
             libraries.push(Library { key: library_key(name), path, native_extract: None });
         }
     }
     // On Apple silicon, a version without arm64 macOS natives (1.8.9's LWJGL 2) runs as x86_64 under Rosetta 2: Mojang's
     // Intel Java, and its libraries chosen as on an Intel Mac.
-    let rosetta = cfg!(all(target_os = "macos", target_arch = "aarch64")) && needs_rosetta(&version, fabric.as_ref());
+    // 1.8.9 instead runs natively there on Flint's arm64 LWJGL 2 (lwjgl2_mac.rs) when its Java has an arm64 build.
+    let lwjgl2_arm64 = crate::lwjgl2_mac::applies(&version, fabric.as_ref(), java_for(&version, launch_java(state, profile, &version)).0);
+    // On Linux, Flint's 1.8.9 (Java 21) can't load Mojang's LWJGL 2 native: Legacy Fabric's LWJGL 2 takes its place
+    // (lwjgl2_linux.rs). Never on Windows or macOS.
+    let lwjgl2_linux = crate::lwjgl2_linux::applies(&version, fabric.as_ref(), java_for(&version, launch_java(state, profile, &version)).0);
+    let rosetta = cfg!(all(target_os = "macos", target_arch = "aarch64")) && needs_rosetta(&version, fabric.as_ref()) && !lwjgl2_arm64;
     let arch = game_arch(rosetta);
     let fabric_keys: HashSet<String> = libraries.iter().map(|l| l.key.clone()).collect();
     for lib in version["libraries"].as_array().into_iter().flatten() {
@@ -1588,6 +1857,9 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
             continue;
         }
         let name = lib["name"].as_str().unwrap_or_default();
+        if lwjgl2_linux && crate::lwjgl2_linux::replaced(name) {
+            continue;
+        }
         let artifact = &lib["downloads"]["artifact"];
         if let (Some(path), Some(url)) = (artifact["path"].as_str(), artifact["url"].as_str()) {
             let key = library_key(name);
@@ -1599,6 +1871,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
                     sha1: artifact["sha1"].as_str().map(str::to_owned),
                     size: artifact["size"].as_u64(),
                     executable: false,
+                    packed: None,
                 });
                 libraries.push(Library { key, path, native_extract: None });
             }
@@ -1614,13 +1887,41 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
                     sha1: native["sha1"].as_str().map(str::to_owned),
                     size: native["size"].as_u64(),
                     executable: false,
+                    packed: None,
                 });
-                let exclude = lib["extract"]["exclude"]
+                let mut exclude = lib["extract"]["exclude"]
                     .as_array()
                     .map(|x| x.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
                     .unwrap_or_default();
+                if lwjgl2_arm64 {
+                    crate::lwjgl2_mac::skip_replaced(name, &mut exclude);
+                }
                 libraries.push(Library { key: format!("{name}:natives"), path, native_extract: Some(exclude) });
             }
+        }
+    }
+    if lwjgl2_arm64 {
+        downloads.push(Download {
+            url: crate::lwjgl2_mac::OPENAL_URL.to_owned(),
+            path: lib_root.join(crate::lwjgl2_mac::OPENAL_JAR),
+            sha1: Some(crate::lwjgl2_mac::OPENAL_SHA1.to_owned()),
+            size: Some(crate::lwjgl2_mac::OPENAL_SIZE),
+            executable: false,
+            packed: None,
+        });
+    }
+    if lwjgl2_linux {
+        for file in &crate::lwjgl2_linux::FILES {
+            let path = lib_root.join(file.path);
+            downloads.push(Download {
+                url: file.url.to_owned(),
+                path: path.clone(),
+                sha1: Some(file.sha1.to_owned()),
+                size: Some(file.size),
+                executable: false,
+                packed: None,
+            });
+            libraries.push(Library { key: file.key.to_owned(), path, native_extract: file.natives.then(|| vec!["META-INF/".to_owned()]) });
         }
     }
 
@@ -1665,6 +1966,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
             sha1: Some(hash.to_owned()),
             size: object["size"].as_u64(),
             executable: false,
+            packed: None,
         });
     }
 
@@ -1679,6 +1981,7 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
             sha1: logging["file"]["sha1"].as_str().map(str::to_owned),
             size: logging["file"]["size"].as_u64(),
             executable: false,
+            packed: None,
         });
         logging_arg = Some(argument.replace("${path}", &path.display().to_string()));
     }
@@ -1708,7 +2011,13 @@ async fn make_plan(app: &AppHandle, state: &AppState, profile: &Profile, cancel:
         .await
         .map_err(|e| e.to_string())??;
     step(steps, "check files");
-    let natives_dir = game.join("versions").join(version_id).join("natives");
+    let natives_dir = game.join("versions").join(version_id).join(if lwjgl2_arm64 {
+        crate::lwjgl2_mac::NATIVES_FOLDER
+    } else if lwjgl2_linux {
+        crate::lwjgl2_linux::NATIVES_FOLDER
+    } else {
+        "natives"
+    });
     Ok(Plan {
         pending,
         totals,
@@ -1897,13 +2206,13 @@ pub async fn profile_install(app: AppHandle, state: State<'_, AppState>, id: Str
     // "Not installed" or "Ready" in the middle of it.
     let reservation = JobReservation { app: &app, state: &state, id: id.clone() };
     let steps = Steps::new();
-    // A new profile's performance set is looked up on Modrinth while the game's files download.
-    crate::content::prefetch_performance_set(&app, &id);
+    // A new profile's performance set installs while the game's files download.
+    let performance = crate::content::start_performance_set(&app, &id);
     let result = async {
         install_inner(&app, &state, &profile, &cancel, repair.unwrap_or(false), Some(&steps)).await?;
         emit_stage(&app, &state, &id, "installing", "finalize", "Finalizing");
         update_profile(&state, &id, |p| p.installed = true).await?;
-        crate::content::apply_performance_set(&app, &state, &id).await;
+        let _ = performance.await;
         steps.step("performance set");
         Ok::<_, String>(())
     }
@@ -2316,10 +2625,9 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     // while the game's shared files are checked: the two touch different files. A first launch does it after the
     // install and the performance set, which may add mods.
     let settled = profile.installed && profile.performance.as_deref() != Some("pending");
-    if !settled {
-        // Looked up on Modrinth while the game's files are checked or downloaded; installed after them.
-        crate::content::prefetch_performance_set(&app, &id);
-    }
+    // A first launch's performance set (a few mods from Modrinth's CDN) installs while the game's files are checked or
+    // downloaded from Mojang's, instead of after them; the folder is readied once both are done.
+    let performance = (!settled).then(|| crate::content::start_performance_set(&app, &id));
     let ready_folder = async {
         if settled {
             prepare_folder(&app, state, &profile, &steps).await.map(Some)
@@ -2339,9 +2647,16 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         }
     };
     let mut sign_in = std::pin::pin!(sign_in);
-    let ((installed, folder, recap), signed_in) =
-        beside(async { tokio::join!(install_inner(&app, state, &profile, &cancel, false, Some(&steps)), ready_folder, recap) }, &mut sign_in).await;
-    let installed = installed.map_err(|e| fail(&app, state, &id, &e))?;
+    // A first Play may start the game while its assets finish downloading (assetgate.rs).
+    let late_ok = crate::assetgate::wanted(&load_settings(state), &profile, crate::runtime::enabled(state));
+    let ((installed, folder, recap), signed_in) = beside(
+        async { tokio::join!(install_parts(&app, state, &profile, &cancel, false, Some(&steps), false, late_ok), ready_folder, recap) },
+        &mut sign_in,
+    )
+    .await;
+    let (installed, late) = installed.map_err(|e| fail(&app, state, &id, &e))?;
+    // Measurement builds: a gate held closed with nothing left to download (assetgate::bench_hold).
+    let late = late.or_else(|| (late_ok && crate::assetgate::bench_hold().is_some()).then(|| LateAssets { items: Vec::new(), totals: Totals::default() }));
     let tuning = folder.map_err(|e| fail(&app, state, &id, &e))?;
     let signed_in = match signed_in {
         Some(signed_in) => signed_in,
@@ -2353,7 +2668,9 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         if !profile.installed {
             update_profile(state, &id, |p| p.installed = true).await?;
         }
-        crate::content::apply_performance_set(&app, state, &id).await;
+        if let Some(performance) = performance {
+            let _ = performance.await;
+        }
         // Read again: the copy loaded above predates the performance set.
         let profile = find_profile(state, &id).map_err(|e| fail(&app, state, &id, &e))?;
         steps.step("performance set");
@@ -2361,21 +2678,35 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         (profile, tuning)
     };
     // A mod copied in from another launcher may need a library that launcher had: added now, from Modrinth.
-    crate::content::add_missing_libraries(&app, state, &id).await;
+    let libraries_added = crate::content::add_missing_libraries(&app, state, &id).await;
     // The performance set and libraries may have added mods; make sure they're all present and switched on, and that
     // nothing Fabric would refuse to start without is missing.
     crate::content::launch_preflight(state, &id).map_err(|e| fail(&app, state, &id, &e))?;
     crate::content::dependency_check(state, &id).map_err(|e| fail(&app, state, &id, &e))?;
     steps.step("mods check");
+    // A first Play's performance set comes in beside the game's files (and libraries for the player's mods after them), so
+    // the install can choose the line's Java before a mod built for a newer one arrives (Argentum for 1.8.9 is built for
+    // Java 25; Flint's 1.8.9 runs on Java 21): the files are checked once more for the Java the mods now need, which
+    // downloads it, before the game starts. That Java runs every mod, so there is no second round.
+    let mods_dir = state.paths.profile_dir(&id).join("mods");
+    let (installed, late) = if mods_changed_after_install(settled, libraries_added) && java_too_old(&profile.loader, &mods_dir, &installed.java) {
+        eprintln!("[flint] a mod added after the install needs a newer Java than it chose; getting that Java before the game starts");
+        let (again, late_again) =
+            install_parts(&app, state, &profile, &cancel, false, Some(&steps), false, late_ok).await.map_err(|e| fail(&app, state, &id, &e))?;
+        steps.step("java for mods");
+        (again, late_again.or(late))
+    } else {
+        (installed, late)
+    };
 
     emit(&app, state, &id, json!({ "state": "launching", "label": "Starting Minecraft" }));
     let (token, demo) = signed_in.map_err(|e| fail(&app, state, &id, &e))?;
 
     let game_dir = state.paths.profile_dir(&id);
-    // Dynamic FPS without settings of its own (or with an earlier Flint's): a visible game keeps drawing as when focused
-    // (recording, streaming, chat on a second screen); only a minimised one stops.
-    if profile.loader == "fabric" && crate::perfcore::ensure_dynamic_fps_defaults(&game_dir, &crate::perfcore::scan_mods(&game_dir.join("mods"))) {
-        eprintln!("[flint] Dynamic FPS: a visible game isn't limited when unfocused (Flint's defaults written)");
+    // Every mod starts with its own defaults (owner, 1.0.8): Dynamic FPS settings an earlier Flint wrote, which the player never
+    // changed, go, so Dynamic FPS behaves exactly as it does in any other launcher. The player's own settings stay.
+    if profile.loader == "fabric" && crate::perfcore::restore_dynamic_fps_own_defaults(&game_dir) {
+        eprintln!("[flint] Dynamic FPS: back on its own defaults (the settings an earlier Flint wrote are gone)");
     }
     let mut extra = parse_extra_jvm_args(load_settings(state)["jvmArgs"].as_str().unwrap_or_default())
         .map_err(|e| fail(&app, state, &id, &format!("The extra Java arguments in Settings → Java and memory can't be used: {e}")))?;
@@ -2461,14 +2792,13 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     ]);
 
     // The flags follow the Java actually started (Java 21 where Mojang has no Java 25, or a custom Java).
-    // Settings → Java and memory → Memory cleaner on Minecraft 1.21.x: the player's choice, or by default Generational ZGC
-    // where the computer has the memory for it (perfcore::cleaner_for_launch), else G1. Said in the launch log's first line.
+    // Settings → Java and memory → Memory cleaner on Minecraft 1.21.x: the player's choice, or G1 by default
+    // (perfcore::cleaner_for_launch). Said in the launch log's first line.
     let (cleaner, cleaner_note) = crate::perfcore::cleaner_for_launch(
         crate::perfcore::chosen_cleaner(&load_settings(state)),
         &profile.game_version,
         java_major.map(u64::from),
         tuning.heap_max_mb,
-        crate::data::memory_now(),
     );
     let mut args = jvm_args_with(
         &installed,
@@ -2491,6 +2821,20 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     // never change.
     args.extend(crate::season::launch_args(state));
     steps.step("start cache");
+    // The assets still downloading (assetgate.rs): the game waits for them at this launch's own gate. Without a gate file
+    // (the folder can't be written), they download now, before Java starts, as before.
+    let late = match late.map(|late| (crate::assetgate::Gate::open(&game_dir), late)) {
+        Some((Ok(gate), late)) => {
+            args.extend(gate.jvm_args());
+            Some((gate, late))
+        }
+        Some((Err(error), late)) => {
+            eprintln!("[flint] the assets download before the game starts this time (no gate file: {error})");
+            download_all(&app, state, &id, late.items, late.totals, "Downloading sounds and textures", &cancel).await.map_err(|e| fail(&app, state, &id, &e))?;
+            None
+        }
+        None => None,
+    };
     let main_class = installed
         .fabric
         .as_ref()
@@ -2620,10 +2964,17 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         eprintln!("[flint] couldn't write the Store handoff: {error}");
     }
     drop(reservation);
-    emit(&app, state, &id, json!({ "state": "running", "demo": demo }));
-    // Flint steps aside and the game's window opens as it was when the game last closed, once it shows (see gamewindow.rs).
     let aside = std::sync::Arc::new(std::sync::Mutex::new(crate::gamewindow::SteppedAside::default()));
-    {
+    // Why the assets a first Play downloads beside the game's start didn't arrive (the game closed at its gate for it).
+    let late_failure: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+    let late_cancel = cancel.clone();
+    let late_gate = late.as_ref().map(|(gate, _)| gate.clone());
+    let mut late_task = None;
+    if let Some((gate, late)) = late {
+        late_task = Some(after_late_assets(&app, &id, gate, late, cancel, demo, child.id(), window_choices, &game_dir, aside.clone(), late_failure.clone()));
+    } else {
+        emit(&app, state, &id, json!({ "state": "running", "demo": demo }));
+        // Flint steps aside and the game's window opens as it was when the game last closed, once it shows (see gamewindow.rs).
         let (on_start, place) = window_choices;
         let aside = aside.clone();
         crate::gamewindow::on_game_started(&app, child.id(), on_start, place, &game_dir, move |done| *aside.lock().unwrap() = done);
@@ -2655,8 +3006,11 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
                 _ = &mut played, if !recorded => {
                     recorded = true;
                     record(&state).await;
-                    // Lets the interface pick up the new last-played time while the game runs.
-                    emit(&app_handle, &state, &id, json!({ "state": "running", "demo": demo }));
+                    // Lets the interface pick up the new last-played time while the game runs (a first Play's assets still
+                    // downloading keep their progress up: assetgate.rs).
+                    if !shows_busy(&state, &id) {
+                        emit(&app_handle, &state, &id, json!({ "state": "running", "demo": demo }));
+                    }
                 }
             }
         };
@@ -2683,7 +3037,22 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         }
         let clean_exit = status.as_ref().is_some_and(|s| s.success());
         let exit = if clean_exit { crate::gamesettings::autosync::Exit::Clean } else { crate::gamesettings::autosync::Exit::Unclean };
+        // A game that closed at its gate because a first Play's assets didn't arrive shows the download's error (with Retry),
+        // not a crash; the reason was recorded before the game could read it. Taken before the download is stopped below,
+        // so a game that crashed on its own mid-download still shows its crash.
+        let late_failed = late_failure.lock().unwrap().take();
+        // Assets still downloading stop with the game.
+        late_cancel.store(true, Ordering::Relaxed);
+        if let Some(task) = late_task {
+            let _ = task.await;
+        }
+        if let Some(gate) = &late_gate {
+            gate.remove();
+        }
         match status {
+            _ if late_failed.is_some() => {
+                fail(&app_handle, &state, &id, late_failed.as_deref().unwrap_or_default());
+            }
             Some(s) if !s.success() => {
                 let during_startup = started.elapsed() < STARTUP_WINDOW;
                 let failure = failure_state(&game_dir, &log_path, launched_wall, s.code(), during_startup);
@@ -2817,7 +3186,6 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         &profile.game_version,
         java_major.map(u64::from),
         tuning.heap_max_mb,
-        crate::data::memory_now(),
     );
     let mut args = jvm_args_with(
         &installed,
@@ -3085,6 +3453,46 @@ mod tests {
         assert_eq!(args, ["-XX:+UseCompactObjectHeaders", "-XX:+AlwaysPreTouch", "-XX:+UseStringDeduplication"]);
     }
 
+    /// A Java home with its `release` file, as Mojang's runtimes have; returns its java executable's path.
+    fn fake_java(dir: &Path, version: &str) -> PathBuf {
+        let home = dir.join(format!("java-{version}"));
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::fs::write(home.join("release"), format!("JAVA_VERSION=\"{version}\"\n")).unwrap();
+        home.join("bin").join("java")
+    }
+
+    #[test]
+    fn a_mod_added_after_the_install_that_needs_a_newer_java_gets_that_java_checked_once_before_the_game_starts() {
+        let dir = TestDir::new();
+        let mods = dir.0.join("mods");
+        let (java21, java25) = (fake_java(&dir.0, "21.0.7"), fake_java(&dir.0, "25.0.1"));
+        crate::perfcore::test_jar(&mods, "sodium.jar", r#"{"id":"sodium","depends":{"java":">=21"}}"#);
+        // The install chose Java 21 for what was in the folder then.
+        assert!(!java_too_old("fabric", &mods, &java21));
+        // A first Play's performance set then brings a mod built for Java 25 (Argentum on 1.8.9; the same on any line, and
+        // for a library added for the player's own mods).
+        crate::perfcore::test_jar(&mods, "argentum.jar", r#"{"id":"argentum","depends":{"java":">=25"}}"#);
+        assert!(mods_changed_after_install(false, false), "a first Play: the performance set came in after the install");
+        assert!(mods_changed_after_install(true, true), "a later Play that added libraries for the player's mods");
+        assert!(java_too_old("fabric", &mods, &java21), "Java 21 can't run it: the files are checked again, for Java 25");
+        // The second check installs Java 25, which runs every mod: the game starts, with no further round.
+        assert!(!java_too_old("fabric", &mods, &java25));
+    }
+
+    #[test]
+    fn a_launch_whose_mods_folder_did_not_change_after_the_install_makes_no_extra_java_check() {
+        assert!(!mods_changed_after_install(true, false), "a settled profile's install saw its final mods folder");
+        let dir = TestDir::new();
+        let mods = dir.0.join("mods");
+        crate::perfcore::test_jar(&mods, "sodium.jar", r#"{"id":"sodium","depends":{"java":">=21"}}"#);
+        assert!(!java_too_old("fabric", &mods, &fake_java(&dir.0, "21")), "the install's Java runs every mod");
+        crate::perfcore::test_jar(&mods, "argentum.jar", r#"{"id":"argentum","depends":{"java":">=25"}}"#);
+        // Not a Fabric profile, or a Java whose version can't be read (a custom one without a release file): the launch goes
+        // ahead as it would have.
+        assert!(!java_too_old("vanilla", &mods, &fake_java(&dir.0, "21")));
+        assert!(!java_too_old("fabric", &mods, &dir.0.join("custom").join("bin").join("java")));
+    }
+
     #[test]
     fn each_standby_game_logs_to_its_own_files() {
         let xml = r#"<File fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">"#;
@@ -3288,6 +3696,13 @@ mod tests {
         assert!(check_host("https://user@maven.ornithemc.net/x").is_err(), "credentials in URL");
         assert!(check_host("https://meta.ornithemc.net/x.jar").is_err(), "metadata isn't a download host");
         assert!(check_host("https://maven.legacyfabric.net/x.jar").is_err());
+        // Legacy Fabric's LWJGL 2 for 1.8.9 on Linux: its pinned files by their exact URLs, nothing else from that host.
+        for file in &crate::lwjgl2_linux::FILES {
+            assert!(check_host(file.url).is_ok(), "{}", file.url);
+            assert!(check_host(&format!("{}.sha1", file.url)).is_err());
+        }
+        assert!(check_host("https://repo.legacyfabric.net/legacyfabric/x.jar").is_err());
+        assert!(check_host("https://repo.legacyfabric.net/legacyfabric/org/lwjgl/lwjgl/lwjgl/2.9.4+legacyfabric.16/lwjgl-2.9.4+legacyfabric.16.jar").is_err());
         assert!(check_host("http://piston-data.mojang.com/x").is_err(), "plain HTTP");
         assert!(check_host("https://piston-data.mojang.com.evil.example/x").is_err(), "lookalike host");
         assert!(check_host("https://piston-data.mojang.com:8443/x").is_err(), "custom port");
@@ -3388,6 +3803,42 @@ mod tests {
         assert!(cached_json(&path, None).is_none(), "only JSON objects are accepted");
     }
 
+    #[test]
+    fn a_java_runtime_file_comes_as_its_smaller_lzma_copy_when_mojang_lists_one() {
+        let file = json!({ "downloads": {
+            "raw": { "url": "https://piston-data.mojang.com/v1/objects/aa/jvm.dll", "sha1": "aa", "size": 15_500_000 },
+            "lzma": { "url": "https://piston-data.mojang.com/v1/objects/bb/jvm.dll", "sha1": "BB", "size": 4_200_000 }
+        } });
+        let expected = Packed { url: "https://piston-data.mojang.com/v1/objects/bb/jvm.dll".into(), size: 4_200_000, sha1: "bb".into() };
+        assert_eq!(packed_copy(&file), Some(expected));
+        // No copy listed, a copy no smaller than the file, or a file too large to unpack in memory: the file itself.
+        let mut none = file.clone();
+        none["downloads"].as_object_mut().unwrap().remove("lzma");
+        assert_eq!(packed_copy(&none), None);
+        let mut larger = file.clone();
+        larger["downloads"]["lzma"]["size"] = json!(15_500_000);
+        assert_eq!(packed_copy(&larger), None);
+        let mut huge = file.clone();
+        huge["downloads"]["raw"]["size"] = json!(PACKED_MAX + 1);
+        assert_eq!(packed_copy(&huge), None);
+    }
+
+    #[test]
+    fn an_lzma_copy_unpacks_to_the_file_and_counts_the_file_s_own_bytes() {
+        let original: Vec<u8> = (0..100_000u32).flat_map(|i| (i % 251).to_le_bytes()).collect();
+        let mut packed = Vec::new();
+        lzma_rs::lzma_compress(&mut std::io::Cursor::new(&original), &mut packed).unwrap();
+        assert_eq!(unpack_lzma(&packed, original.len() as u64).unwrap(), original);
+        // A cut-off copy never passes for the file (and the file's own SHA-1 is checked after this anyway).
+        assert_ne!(unpack_lzma(&packed[..packed.len() / 2], original.len() as u64).ok(), Some(original.clone()));
+        // Progress moves in the file's bytes as the copy arrives, never past the file's size.
+        assert_eq!(shown_bytes(0, 100, 400), 0);
+        assert_eq!(shown_bytes(50, 100, 400), 200);
+        assert_eq!(shown_bytes(100, 100, 400), 400);
+        assert_eq!(shown_bytes(150, 100, 400), 400);
+        assert_eq!(shown_bytes(10, 0, 400), 0);
+    }
+
     #[tokio::test]
     async fn runtime_manifest_is_reused_only_while_its_hash_matches() {
         let dir = TestDir::new();
@@ -3416,6 +3867,7 @@ mod tests {
             sha1: None,
             size: None,
             executable: false,
+            packed: None,
         };
         let message = download_failure(&state, &item, "integrity check failed");
         assert!(message.contains("Java runtime file java.policy"), "{message}");
@@ -3428,7 +3880,7 @@ mod tests {
     fn jar(dir: &Path, bytes: &[u8]) -> Download {
         let path = dir.join("lib.jar");
         std::fs::write(&path, bytes).unwrap();
-        Download { url: String::new(), path, sha1: Some(hex::encode(Sha1::digest(bytes))), size: Some(bytes.len() as u64), executable: false }
+        Download { url: String::new(), path, sha1: Some(hex::encode(Sha1::digest(bytes))), size: Some(bytes.len() as u64), executable: false, packed: None }
     }
 
     fn set_mtime(path: &Path, secs_ago: u64) {
@@ -3493,7 +3945,7 @@ mod tests {
     }
 
     fn asset(path: PathBuf, size: u64) -> Download {
-        Download { url: String::new(), path, sha1: None, size: Some(size), executable: false }
+        Download { url: String::new(), path, sha1: None, size: Some(size), executable: false, packed: None }
     }
 
     #[test]
@@ -4054,7 +4506,7 @@ mod tests {
         let cache = dir.0.join("verified.json");
         remember_verified(&cache, &[(jar.clone(), sha1.clone())]);
         let mut verified: VerifiedFiles = read_json(&cache);
-        let item = Download { url: String::new(), path: jar.clone(), sha1: Some(sha1), size: Some(5), executable: false };
+        let item = Download { url: String::new(), path: jar.clone(), sha1: Some(sha1), size: Some(5), executable: false, packed: None };
         // Trusted: the remembered stamp matches, so the file isn't hashed again.
         assert!(!needs_download(&item, true, &mut verified, true));
         assert_eq!(verified.len(), 1);

@@ -65,6 +65,12 @@ public final class FrameStats {
 		return count;
 	}
 
+	/** The {@code back}-th newest frame time (0: the newest); {@code back} below {@link #size()}. */
+	public long last(int back) {
+		int i = next - 1 - back;
+		return ring[i < 0 ? i + ring.length : i];
+	}
+
 	/** How many recent frames can be read (at most the capacity). */
 	public int size() {
 		return (int) Math.min(count, ring.length);

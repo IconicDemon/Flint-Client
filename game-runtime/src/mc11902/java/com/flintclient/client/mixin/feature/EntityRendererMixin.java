@@ -40,10 +40,20 @@ abstract class EntityRendererMixin {
 			Mc263MoreMods.totemTag(entity, Mc263Nametags.text(entity, Mc263Overlay.nameTag(entity, name)))));
 		EntityRenderState state = entity instanceof LivingEntity ? RenderStates.of(entity) : RenderStates.fill(entity, partialTick, light, shown);
 		Mc263Nametags.drawing(state);
+		// A hat taller than the gap under the name: the name moves up over it.
+		float lift = entity instanceof net.minecraft.world.entity.player.Player p
+			? com.flintclient.client.cosmetics.platform.Mc263Cosmetics.nameLift(p) : 0;
+		if (lift > 0) {
+			pose.pushPose();
+			pose.translate(0.0F, lift, 0.0F);
+		}
 		try {
 			original.call(self, entity, shown, pose, buffers, light);
 		} finally {
 			Mc263Nametags.drawing(null);
+			if (lift > 0) {
+				pose.popPose();
+			}
 		}
 	}
 

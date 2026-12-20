@@ -1,0 +1,4 @@
+*.patch -text
+*.dylib binary
+*.txt text eol=lf
+LICENSE-LWJGL text eol=lf

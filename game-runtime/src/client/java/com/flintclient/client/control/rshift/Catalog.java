@@ -305,8 +305,8 @@ public final class Catalog {
 		GameOptions.LEAVE_CONFIRM, GameOptions.MOD_KEYS, GameOptions.INACTIVE_FPS, GameOptions.LIMIT_UNFOCUSED, GameOptions.LIMIT_IDLE,
 		GameOptions.IDLE_MINUTES, GameOptions.IDLE_SECONDS, GameOptions.SMOOTH_SHARING, GameOptions.BORDERLESS_FULLSCREEN, GameOptions.HUD_SCALE_STEP, GameOptions.MENU_SIZE, GameOptions.MENU_TRANSPARENCY,
 		GameOptions.MENU_BLUR,
-		GameOptions.MENU_SOUND, GameOptions.FLINT_BADGE, GameOptions.SHARE_PRESENCE, GameOptions.STORE_CAPES, GameOptions.CAPE_ELYTRA,
-		GameOptions.VANILLA_MAIN_MENU, GameOptions.VANILLA_PAUSE, GameOptions.WATERMARK, GameOptions.FRIEND_MESSAGE_NOTICES, GameOptions.FRIEND_NOTICES,
+		GameOptions.MENU_SOUND, GameOptions.FLINT_BADGE, GameOptions.SHARE_PRESENCE, GameOptions.STORE_CAPES, GameOptions.OTHERS_COSMETICS,
+		GameOptions.CAPE_ELYTRA, GameOptions.VANILLA_MAIN_MENU, GameOptions.VANILLA_PAUSE, GameOptions.WATERMARK, GameOptions.FRIEND_MESSAGE_NOTICES, GameOptions.FRIEND_NOTICES,
 		GameOptions.QUICK_LOADING_SCREEN, GameOptions.MENU_GLASS);
 
 	/** Parses and resolves a catalog; an unknown module, setting or icon is an error (the test reads the shipped file). */
@@ -478,7 +478,7 @@ public final class Catalog {
 			if (at != null) {
 				if (!rest.isEmpty()) {
 					Mod m = done.get(at);
-					done.set(at, new Mod(m.key(), m.name(), m.description(), m.icon(), m.categories(), m.module(), joined(m.sections(), rest), m.extra(),
+					done.set(at, new Mod(m.key(), m.name(), m.description(), m.icon(), m.categories(), m.module(), joined(m.sections(), rest, folded(module)), m.extra(),
 						m.unavailable()));
 				}
 				continue;
@@ -500,14 +500,15 @@ public final class Catalog {
 				continue;
 			}
 			// Its own card: the Mod section (toggle key) first, as on every other page.
-			List<Section> own = joined(List.of(), rest);
+			List<Section> own = joined(List.of(), rest, folded(module));
 			own.sort(java.util.Comparator.comparing(s -> !s.title().equals("Mod")));
 			if (module.id().equals(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.ID)) {
-				// The music's credits, last on its page (the piano samples are CC BY 3.0).
-				own.add(new Section("Music credits", List.of(
-					new Row(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.CREDIT_PIANO, "other", module, null, false, false, null, CREDIT),
-					new Row(com.flintclient.client.control.model.mods.MusicMods.WinterMusic.CREDIT_GYMNOPEDIE, "other", module, null, false, false, null,
-						CREDIT))));
+				// The music's credits, last on its page: each recording's performers, as Musopen asks.
+				List<Row> credits = new ArrayList<>();
+				for (String line : com.flintclient.client.control.model.mods.MusicMods.WinterMusic.CREDIT_LINES) {
+					credits.add(new Row(line, "other", module, null, false, false, null, CREDIT));
+				}
+				own.add(new Section("Music credits", credits));
 			}
 			done.add(new Mod(module.id(), module.name(), module.description(), icons.getOrDefault(module.id(), Icon.GAUGE), categories, module, own, true));
 		}
@@ -559,7 +560,8 @@ public final class Catalog {
 			}
 			// What players equipped in the Flint Store (in the launcher): beside the marks, also in plain view.
 			List<Row> cosmetics = new ArrayList<>();
-			clientRows.removeIf(row -> (row.setting() == GameOptions.STORE_CAPES || row.setting() == GameOptions.CAPE_ELYTRA) && cosmetics.add(row));
+			clientRows.removeIf(row -> (row.setting() == GameOptions.STORE_CAPES || row.setting() == GameOptions.OTHERS_COSMETICS
+				|| row.setting() == GameOptions.CAPE_ELYTRA) && cosmetics.add(row));
 			if (!cosmetics.isEmpty()) {
 				sections.add(new Section("Cosmetics", cosmetics));
 			}
@@ -673,10 +675,25 @@ public final class Catalog {
 	private static final Set<String> FOLDED = Set.of("Advanced", "Background and Border", "Look");
 
 	/**
-	 * A page's sections with a module's leftover ones ({@link #leftovers}) added: one whose title the page already has joins
-	 * that section (a page never shows two of the same name); the rest follow, open, except the {@link #FOLDED} detail.
+	 * The titles of {@code module}'s own advanced sections ({@link SettingSection#advanced}, in the page's Title Case): they fold
+	 * too, as the module asked (Minimap's Look, Cave Mode and Entity Details, 1.0.8).
 	 */
-	private static List<Section> joined(List<Section> page, List<Section> rest) {
+	private static Set<String> folded(ModuleDescriptor module) {
+		Set<String> out = new java.util.HashSet<>();
+		for (SettingSection section : module.sections()) {
+			if (section.advanced()) {
+				out.add(titleCase(section.title()));
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * A page's sections with a module's leftover ones ({@link #leftovers}) added: one whose title the page already has joins
+	 * that section (a page never shows two of the same name); the rest follow, open, except the {@link #FOLDED} detail and the
+	 * module's own advanced sections ({@code folded}).
+	 */
+	private static List<Section> joined(List<Section> page, List<Section> rest, Set<String> folded) {
 		List<Section> out = new ArrayList<>(page);
 		for (Section s : rest) {
 			String title = s.title().substring(MORE.length() + 3);
@@ -691,7 +708,7 @@ public final class Catalog {
 				rows.addAll(s.rows());
 				out.set(same, new Section(out.get(same).title(), rows));
 			} else {
-				out.add(new Section(FOLDED.contains(title) ? s.title() : title, s.rows()));
+				out.add(new Section(FOLDED.contains(title) || folded.contains(title) ? s.title() : title, s.rows()));
 			}
 		}
 		return out;

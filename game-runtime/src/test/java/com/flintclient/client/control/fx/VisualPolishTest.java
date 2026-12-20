@@ -36,13 +36,23 @@ class VisualPolishTest {
 	void onlyTheModuleTurnsAnythingOn() {
 		VisualPolish.configure(false, true, 2, true);
 		assertEquals(1, VisualPolish.anisotropy());
-		assertFalse(VisualPolish.pacing());
 		VisualPolish.configure(true, true, 3, true);
 		assertEquals(16, VisualPolish.anisotropy());
 		assertTrue(VisualPolish.pacing());
 		VisualPolish.configure(true, false, 3, false);
 		assertEquals(1, VisualPolish.anisotropy(), "sharp textures off: Minecraft's own filtering");
 		assertFalse(VisualPolish.pacing());
+	}
+
+	@Test
+	void evenFramePacingFollowsItsOwnSwitchWithTheModuleOff() {
+		// A precise frame cap for everyone: the switch is on by default and Visual Polish is not.
+		assertTrue(com.flintclient.client.control.model.mods.VisualMods.VisualPolish.PACING.defaultValue(), "on by default");
+		VisualPolish.configure(false, true, 2, true);
+		assertTrue(VisualPolish.pacing(), "Visual Polish off, Even frame pacing on (its default): paced");
+		assertEquals(1, VisualPolish.anisotropy(), "the looks stay off with the module");
+		VisualPolish.configure(false, true, 2, false);
+		assertFalse(VisualPolish.pacing(), "switched off: Minecraft's own wait");
 	}
 
 	@Test

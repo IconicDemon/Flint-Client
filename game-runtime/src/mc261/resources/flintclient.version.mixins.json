@@ -5,6 +5,7 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "feature.WindowIconMixin",
     "feature.FullscreenWindowMixin",
     "feature.SoftFullscreenMixin",
     "GuiBridgeMixin",

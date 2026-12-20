@@ -178,7 +178,7 @@ impl CurseForge {
         custom.map(Self::at).unwrap_or_else(Self::production)
     }
 
-    fn at(base: String) -> Self {
+    pub(crate) fn at(base: String) -> Self {
         let loopback = url::Url::parse(&base).is_ok_and(|u| u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost")));
         Self { base, loopback, cache: Mutex::new(HashMap::new()), wait_until: Mutex::new(None) }
     }
@@ -800,7 +800,7 @@ pub fn curseforge_status(state: State<'_, AppState>) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn search(kind: &str, query: &str, index: Option<&str>, offset: u32, game: Option<&str>, categories: &[&str]) -> LibrarySearch {
@@ -967,7 +967,7 @@ mod tests {
 
 /// A stand-in proxy on this computer: answers each connection with the next canned response and records the
     /// request lines it was sent.
-    fn canned(responses: Vec<&'static str>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
+    pub(crate) fn canned(responses: Vec<&'static str>) -> (String, std::sync::Arc<Mutex<Vec<String>>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

@@ -11,8 +11,9 @@ package com.flintclient.client.control.fx;
  * shader, no post effect). While it is on it wins over a texture filter picked in Minecraft's Video Settings (1.21.11 and
  * newer); turned off, Minecraft's choice comes back.
  *
- * <p><b>Even frame pacing</b> ({@link com.flintclient.client.perf.FramePacer}): on the lines whose frame cap waits on whole
- * milliseconds (1.21.11 and older), the cap waits as Minecraft 26.1 and newer do, so capped frames are evenly spaced.
+ * <p><b>Even frame pacing</b> ({@link com.flintclient.client.perf.FramePacer}): capped frames evenly spaced and the cap reached
+ * exactly (1.21.11 and older wait on whole milliseconds, 26.1 and newer lose the time of every late frame: 229 and 235 FPS at a
+ * 240 cap). It follows its own switch, on by default, whether Visual Polish is on or not: a precise frame cap is not a look.
  */
 public final class VisualPolish {
 	/** The anisotropy steps of the Sharpness setting, in its order. */
@@ -56,7 +57,7 @@ public final class VisualPolish {
 		clarity = on && clear ? Math.max(0, Math.min(100, strength)) / 100F : 0;
 		antiAliasing = false;
 		anisotropy = on && sharp ? levelOf(level) : 1;
-		pacing = on && evenPacing;
+		pacing = evenPacing;
 		lodBias = on && crisp ? CRISP_BIAS : 0;
 	}
 
@@ -154,7 +155,7 @@ public final class VisualPolish {
 		return scale > 1F ? lodBias + (float) (Math.log(scale) / Math.log(2)) : lodBias;
 	}
 
-	/** Whether Flint paces the frame cap ({@code FramePacer}). */
+	/** Whether Flint paces the frame cap ({@code FramePacer}): the Even frame pacing switch alone (on by default). */
 	public static boolean pacing() {
 		return pacing;
 	}

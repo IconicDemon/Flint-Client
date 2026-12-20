@@ -182,9 +182,12 @@ public abstract class Module {
 
 	// ---------- on and off ----------
 
-	/** On: the player's choice, unless it threw this session (Faults: off for the session, the saved choice untouched). */
+	/**
+	 * On: the player's choice, unless it threw this session (Faults: off for the session) or the server's own rules don't allow
+	 * it there (ServerRules: Camera on Hypixel), as {@code Mods.on} on every line; the saved choice is untouched either way.
+	 */
 	public boolean enabled() {
-		return descriptor == null || state().enabled() && !com.flintclient.client.control.feature.Faults.off(index);
+		return descriptor == null || state().enabled() && !com.flintclient.client.control.feature.ServerRules.blocked(index);
 	}
 
 	public void setEnabled(boolean on) {

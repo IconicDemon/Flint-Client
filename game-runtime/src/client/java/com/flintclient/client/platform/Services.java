@@ -30,7 +30,7 @@ public final class Services {
 	private static final java.util.concurrent.ExecutorService WARM_UP = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
 		Thread thread = new Thread(task, "Flint warm-up");
 		thread.setDaemon(true);
-		thread.setPriority(Thread.MIN_PRIORITY);
+		thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return thread;
 	});
 
@@ -137,6 +137,16 @@ public final class Services {
 	/** {@code text} without what Minecraft doesn't allow in a text field (line breaks, control characters). */
 	public static String filterText(String text) {
 		return StringUtil.filterText(text);
+	}
+
+	/** The graphics card Minecraft draws with, as its driver names it (F3's). Render thread. */
+	public static String gpu() {
+		return com.flintclient.client.compat.McCompat.f3Gpu()[0];
+	}
+
+	/** A short Flint notice (a toast), queued onto the game's thread. */
+	public static void notice(String text) {
+		com.flintclient.client.control.platform.Mc263NoticeToast.show(text);
 	}
 
 	/** A Shift key is held down right now. */

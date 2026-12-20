@@ -12,6 +12,8 @@ public final class FlintClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		// A first Play: the launcher may still be downloading Minecraft's assets (AssetGate); nothing reads them before this.
+		AssetGate.await();
 		// Launch attestation (anti-tamper): a copy of Flint run from another launcher doesn't check out. Report-only until a
 		// release turns enforcement on (Integrity.ENFORCE); with it on, an unverified launch stops here with features off.
 		if (!com.flintclient.client.integrity.Integrity.active()) {

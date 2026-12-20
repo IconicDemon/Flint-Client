@@ -8,8 +8,7 @@
 //! - how many files download at once follows the computer (a slow CPU gets fewer) and the link (a slow one gets fewer, so
 //!   each file finishes sooner and an interruption leaves fewer partial files).
 //!
-//! The Modrinth App (app-lib util/fetch.rs) restarts a failed download from zero and fetches each file as one stream, eight
-//! game files at a time; Flint's partial files are kept only where the source's checksum checks the finished file.
+//! Partial files are kept only where the source's checksum checks the finished file.
 
 use std::io::Read;
 use std::path::Path;
@@ -542,7 +541,7 @@ pub async fn claim(target: &Path) -> Claim {
 }
 
 /// How many files download at once: the setting (or caller's cap), but never more than this computer's cores can feed
-/// while staying usable (four per core, at least eight: a two-core PC gets eight, as the Modrinth App always uses).
+/// while staying usable (four per core, at least eight: a two-core PC gets eight).
 pub fn parallel_for(cap: usize, cores: usize) -> usize {
     cap.min((cores * 4).max(8)).max(1)
 }

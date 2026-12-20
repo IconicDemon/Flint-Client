@@ -401,7 +401,12 @@ async function install(id: string) {
 }
 
 /** Flint AI searches left in the browser preview (the real count lives on the server). */
-const mockQuota = { remaining: 3 };
+/** Flint AI's allowance as the gateway counts it: 3 per 12-hour window, which starts with the first search. */
+const mockQuota: { remaining: number; resetAt: number | null } = { remaining: 3, resetAt: null };
+const mockQuotaNow = () => {
+  if (mockQuota.resetAt !== null && Date.now() >= mockQuota.resetAt) Object.assign(mockQuota, { remaining: 3, resetAt: null });
+  return { limit: 3, remaining: Math.max(0, mockQuota.remaining), resetInMs: mockQuota.resetAt === null ? null : mockQuota.resetAt - Date.now() };
+};
 
 // ---------- Profile import (docs/PROFILE_IMPORT.md) ----------
 // `?import=none` finds no launchers, `?import=many` lists 1,000 profiles in the Modrinth App, `?import=full` leaves too
@@ -1084,8 +1089,10 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       if (cmd === "content_plan" && (args.requests as { project?: string }[]).some((r) => cfMock.owns(r.project))) return cfMock.plan(args.requests);
       const requests = args.requests as { query?: string; project?: string; source?: string; reason?: string; kind?: string }[];
       const items: any[] = requests.flatMap((r, i) => {
-        const m = SAMPLE_MODS.find(([id, slug, title]) => (r.project && (r.project === slug || r.project === id)) || (r.query && title.toLowerCase().includes(r.query.toLowerCase().split(" ")[0]))) ?? SAMPLE_MODS[i % SAMPLE_MODS.length];
-        return [{ projectId: m[0], slug: m[1], title: m[2], description: m[3], kind: r.kind ?? "mod", versionId: `v${m[0]}`, versionNumber: "1.0.0", versionType: "release", fileName: `${m[1]}.jar`, size: 1_200_000, source: r.source ?? "user", reason: r.reason, required: true, status: "ok" }];
+        const m = SAMPLE_MODS.find(([id, slug, title]) => (r.project && (r.project === slug || r.project === id)) || (r.query && title.toLowerCase().includes(r.query.toLowerCase().split(" ")[0]))) ??
+          // A pack the samples don't have keeps its own name (a shader pack never shows up as Sodium).
+          ((r.kind ?? "mod") !== "mod" && r.project ? ([`mock-${r.project}`, r.project, r.project.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), "Development mock pack."] as const) : SAMPLE_MODS[i % SAMPLE_MODS.length]);
+        return [{ projectId: m[0], slug: m[1], title: m[2], description: m[3], iconUrl: m[4] ?? null, kind: r.kind ?? "mod", versionId: `v${m[0]}`, versionNumber: "1.0.0", versionType: "release", fileName: `${m[1]}.jar`, size: 1_200_000, source: r.source ?? "user", reason: r.reason, required: true, status: "ok" }];
       });
       // Mods bring a library and an optional extra; packs bring nothing (a shader pack brings Iris with `?noiris`).
       if (requests.some((r) => (r.kind ?? "mod") === "mod")) {
@@ -1160,8 +1167,20 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "content_add_files":
       await sleep(500);
       return mockAddFiles(args.profileId, args.paths);
-    case "content_identify":
-      return { identified: 0 };
+    case "content_identify": {
+      // A seeded row with `identifyAs` (saved data, see KEY) is what Modrinth names it the first time it's asked: its
+      // title, project and icon arrive after the list first showed (a hand-added jar, a modpack's mods).
+      await sleep(400);
+      let identified = 0;
+      db.mods[args.profileId] = (db.mods[args.profileId] ?? []).map((m: any) => {
+        if (!m.identifyAs) return m;
+        identified++;
+        const { identifyAs, ...rest } = m;
+        return { ...rest, ...identifyAs, identified: true };
+      });
+      if (identified) save();
+      return { identified };
+    }
     case "content_set_enabled":
       db.mods[args.profileId] = (db.mods[args.profileId] ?? []).map((m: any) => (args.fileNames.includes(m.fileName) ? { ...m, enabled: args.enabled } : m));
       return save();
@@ -1326,18 +1345,25 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return { keptFolder: args.deleteFiles ? null : `profiles/${args.id}` };
     case "ai_suggest": {
       if (fail === "ai") throw "AI_UNAVAILABLE";
-      if (mockQuota.remaining <= 0) throw `AI_QUOTA:${JSON.stringify({ limit: 3, remaining: 0, resetInMs: 12 * 3600_000 })}`;
+      if (mockQuotaNow().remaining <= 0) throw `AI_QUOTA:${JSON.stringify(mockQuotaNow())}`;
       await sleep(900);
       return {
-        goals: [
-          { category: "performance", label: "Smooth FPS", why: "Raises and steadies frame rates.", searches: [], projects: ["sodium", "lithium"] },
-          { category: "minimap", label: "Minimap", why: "Shows where you are and what's nearby.", searches: [], projects: ["xaeros-minimap"] },
-        ],
+        // A few answers shaped like the real gateway's, by what the request is about (demo only).
+        goals: /pvp/i.test(String(args.prompt))
+          ? [
+              { category: "pvp", label: "PvP & HUD", why: "Fair conveniences for fights.", searches: ["keystrokes", "toggle sprint"], projects: ["zoomify"] },
+              { category: "performance", label: "Smooth FPS", why: "Steadier frame rates in fights.", searches: [], projects: ["sodium", "lithium"] },
+            ]
+          : /map/i.test(String(args.prompt))
+            ? [{ category: "minimap", label: "Minimap", why: "Shows where you are and what's nearby.", searches: [], projects: ["xaeros-minimap"] }]
+            : [
+                { category: "performance", label: "Smooth FPS", why: "Raises and steadies frame rates.", searches: [], projects: ["sodium", "lithium"] },
+              ],
         constraints: { lowEndHardware: false, ramGb: null, keepVanilla: false },
         exclude: [],
         note: null,
         model: "devmock",
-        quota: { limit: 3, remaining: Math.max(0, (mockQuota.remaining -= 1)), resetInMs: mockQuota.remaining <= 0 ? 12 * 3600_000 : null },
+        quota: ((mockQuota.remaining -= 1), (mockQuota.resetAt ??= Date.now() + 12 * 3600_000), mockQuotaNow()),
       };
     }
     case "ai_cancel":
@@ -1397,7 +1423,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "ai_status":
       return { configured: fail !== "ai", reachable: fail !== "ai" };
     case "ai_quota":
-      return { limit: 3, remaining: Math.max(0, mockQuota.remaining), resetInMs: mockQuota.remaining <= 0 ? 12 * 3600_000 : null };
+      return mockQuotaNow();
     case "open_external":
       window.open(args.url, "_blank", "noopener");
       return;

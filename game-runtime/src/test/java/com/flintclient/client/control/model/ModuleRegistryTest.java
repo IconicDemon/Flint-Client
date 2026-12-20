@@ -44,7 +44,9 @@ class ModuleRegistryTest {
 		assertEquals(ModuleId.ALL, ids);
 		// Recap only in a release built with it (FlintFeatures.RECAP; off in 1.0.5)
 		boolean recap = com.flintclient.client.FlintFeatures.RECAP;
-		assertEquals(recap ? 134 : 133, ModuleRegistry.size(), "the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves, Music Player, Streamer Mode, Visual Polish, 11 small HUD ones (Battery to Lyrics), Recap and Winter Music");
+		// Fight Review and Fight Progress only in a release built with them (FlintFeatures.FIGHT_TOOLS; hidden in 1.0.8)
+		boolean fightTools = com.flintclient.client.FlintFeatures.FIGHT_TOOLS;
+		assertEquals((recap ? 138 : 136) - (fightTools ? 0 : 2), ModuleRegistry.size(),"the 63 modules (Flint Music left), 14 added for the Right Shift menu (Time to Toast Control, Hotbar), 10 more (Auto Text to Discord), 7 HUD ones (Block Indicator to Item Info), 8 looks (Shield Status to Dark Mode), 6 tools (Animations to Sound Filters), Wavy Capes, Minimap, World Map, Clumps, No Chat Reports, Sound Physics, Ambient Sounds, Health Indicators, Model Gap Fix, Falling Leaves, Music Player, Streamer Mode, Visual Polish, 11 small HUD ones (Battery to Lyrics), Recap, Winter Music, and 1.0.8's training tools (Fight Review, Lag Source, Fight Progress; Fight Highlights with Recap)");
 		List<String> appended = new java.util.ArrayList<>(List.of("wavy_capes", "minimap", "world_map", "clumps", "no_chat_reports", "sound_physics",
 			"ambient_sounds", "health_indicators", "model_gap_fix", "falling_leaves", "music_player", "streamer_mode", "visual_polish", "battery",
 			"custom_text", "chunk_counter", "entity_counter", "weather_display", "block_above", "hud_shape", "analog_clock", "ender_chest", "player_head", "lyrics"));
@@ -52,6 +54,10 @@ class ModuleRegistryTest {
 			appended.add("flint_clips");
 		}
 		appended.add("winter_music");
+		appended.addAll(fightTools ? List.of("fight_review", "lag_source", "fight_progress") : List.of("lag_source"));
+		if (recap) {
+			appended.add("fight_highlights");
+		}
 		assertEquals(appended, ids.subList(ids.size() - appended.size(), ids.size()), "new modules are only ever appended");
 		assertEquals(ModuleRegistry.core(), ModuleRegistry.all().subList(0, 8));
 		assertThrows(UnsupportedOperationException.class, () -> ModuleRegistry.all().add(ModuleRegistry.all().get(0)));
@@ -139,6 +145,25 @@ class ModuleRegistryTest {
 	}
 
 	/** Section titles in order; a trailing "+" marks an advanced (collapsed) section. */
+	/** 1.0.8's calmer Minimap and World Map pages: the same setting ids as 1.0.7 (a saved file keeps every choice), regrouped. */
+	@Test
+	void mapPagesKeepEverySettingTheyHadRegroupedSoTheyReadEasily() {
+		assertSettings(com.flintclient.client.control.model.mods.MapMods.Minimap.ID, "shape", "size", "zoomStep", "rotate", "lighting",
+			"coordinates", "compass", "biome", "facing", "otherDimension", "gameTime", "waypoints", "waypointNames", "edgeWaypoints", "radar",
+			"players", "hostile", "passive", "items", "radarNames", "zoomInKey", "zoomOutKey", "enlargeKey", "frame", "frameColor", "northColor",
+			"opacity", "arrowSize", "arrowColors", "arrowColor", "arrowOpacity", "infoBackground", "waypointScale", "chunkGrid", "slimeChunks",
+			"hideWithF3", "caveMode", "caveDepth", "caveZoom", "caveKey", "caveLayerY", "layerUpKey", "layerDownKey", "playerHeads", "playerColor",
+			"hostileIcons", "hostileColor", "passiveIcons", "passiveColor", "itemColor", "others", "otherColor", "iconScale", "dotSize",
+			"heightFade", "heightRange");
+		assertSections(com.flintclient.client.control.model.mods.MapMods.Minimap.ID, "Map", "Information", "Waypoints", "Entities", "Key Settings",
+			"Look+", "Cave Mode+", "Entity Details+", "Mod");
+		assertSettings(com.flintclient.client.control.model.mods.MapMods.WorldMap.ID, "openKey", "players", "mobs", "waypoints", "waypointNames",
+			"grid", "layerY", "remember", "zoomToMouse", "teleport", "teleportCommand", "colors", "shading", "heightTint", "seeThroughWater",
+			"plants", "glass");
+		assertSections(com.flintclient.client.control.model.mods.MapMods.WorldMap.ID, "Key Settings", "Show", "View", "Teleport", "Map Look+",
+			"Mod");
+	}
+
 	private static void assertSections(String id, String... titles) {
 		List<String> actual = new ArrayList<>();
 		for (SettingSection section : ModuleRegistry.get(id).sections()) {
@@ -496,11 +521,12 @@ class ModuleRegistryTest {
 		assertEquals(ModuleDescriptor.Requirement.NONE, music.requirement(), "music plays on the title screen too");
 		assertTrue(music.keywords().size() >= 3 && music.keywords().size() <= 6);
 		assertFalse(new Layout("x", "X").module(music).enabled(), "every mod starts off");
-		assertSettings(music.id(), "theme", "islandView", "islandOpenSeconds", "equalizer", "show", "musicAppsOnly", "albumArt", "artist", "appName", "buttons", "times", "progressBar", "scrollTitle",
-			"width", "albumArtSize", "progressBarThickness", "cornerRadius", "accent", "progressBarColor", "textColors", "songNameColor",
-			"artistNameColor", "durationColor", "motion", "dimWhenPaused", "playPauseKey", "skipKey", "previousKey", "forwardKey", "backKey",
-			"seekStep");
-		assertSections(music.id(), "Theme", "Show", "On the card", "Size", "Colors", "Animation", "Keys", "Mod");
+		// 1.0.8: the same ids as before (a saved file keeps every choice), grouped so the page is short.
+		assertSettings(music.id(), "theme", "show", "musicAppsOnly", "albumArt", "artist", "progressBar", "times", "buttons", "width", "accent",
+			"progressBarColor", "dimWhenPaused", "playPauseKey", "skipKey", "previousKey", "islandView", "islandOpenSeconds", "equalizer",
+			"appName", "scrollTitle", "albumArtSize", "progressBarThickness", "cornerRadius", "motion", "textColors", "songNameColor",
+			"artistNameColor", "durationColor", "forwardKey", "backKey", "seekStep");
+		assertSections(music.id(), "Player", "On the card", "Look", "Keys", "Island themes+", "Advanced+", "Mod");
 		for (KeySetting key : com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.KEYS) {
 			assertEquals(KeySetting.NONE, key.defaultValue(), key.id() + " starts unbound");
 		}

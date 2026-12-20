@@ -250,7 +250,7 @@ public final class JsonStore {
 				}
 				Thread thread = new Thread(Writer::run, "Flint settings writer");
 				thread.setDaemon(true);
-				thread.setPriority(Thread.MIN_PRIORITY + 1);
+				thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 				thread.start();
 				try {
 					Runtime.getRuntime().addShutdownHook(new Thread(JsonStore::flushAll, "Flint settings flush"));

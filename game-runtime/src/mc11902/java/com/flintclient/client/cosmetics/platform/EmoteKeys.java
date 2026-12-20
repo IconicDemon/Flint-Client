@@ -14,6 +14,8 @@ import net.minecraft.client.Minecraft;
 public final class EmoteKeys {
 	/** Made only when it is added (a key mapping registers itself with Minecraft when made). */
 	private static KeyMapping wheel;
+	/** Whether the wheel's default key was checked against other mods' keys ({@code KeyYield}). */
+	private static boolean yieldChecked;
 
 	private EmoteKeys() {
 	}
@@ -32,6 +34,12 @@ public final class EmoteKeys {
 		KeyMapping key = wheel;
 		if (key == null) {
 			return;
+		}
+		// B is also another mod's default (Xaero's Minimap's New Waypoint, Emotecraft's wheel): the wheel then leaves it to that
+		// mod, as without Flint (checked once, with every mod's keys in place).
+		if (!yieldChecked) {
+			yieldChecked = true;
+			com.flintclient.client.control.platform.KeyYield.yieldDefault(mc, key);
 		}
 		if (mc.player != null) {
 			// Your emotes are asked for ahead (every 30 s at most), so the wheel opens with them.

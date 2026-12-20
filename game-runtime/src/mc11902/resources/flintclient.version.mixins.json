@@ -5,6 +5,7 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "feature.WindowIconMixin",
     "fx.FramePacingMixin",
     "fx.ColorGradePassMixin",
     "fx.ColorGradeChainAccessor",

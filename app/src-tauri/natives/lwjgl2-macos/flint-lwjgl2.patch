@@ -1,0 +1,547 @@
+diff --git a/src/native/macosx/context.h b/src/native/macosx/context.h
+index 2753d3e5..9f41eb09 100644
+--- a/src/native/macosx/context.h
++++ b/src/native/macosx/context.h
+@@ -50,6 +50,12 @@
+ #include "common_tools.h"
+ #include <jawt_md.h>
+ 
++/* Flint: Apple's Java 6 JAWT type, from JavaVM.framework's jawt_md.h (no longer in current SDKs); OpenJDK's jawt_md.h
++   doesn't define it. Only read on Apple's Java 6. */
++typedef struct JAWT_MacOSXDrawingSurfaceInfo {
++	NSView *cocoaViewRef;
++} JAWT_MacOSXDrawingSurfaceInfo;
++
+ enum {
+ 	NSControlLeftKeyMask =      0x0001,
+ 	NSControlRightKeyMask =     0x2000,
+@@ -157,4 +163,7 @@ typedef struct {
+ @end
+ 
+ NSOpenGLPixelFormat *choosePixelFormat(JNIEnv *env, jobject pixel_format, bool gl32, bool use_display_bpp, bool support_window, bool support_pbuffer, bool double_buffered);
++int flintDisplayModeBitsPerPixel(CGDisplayModeRef mode, int unknown);
++void flintOnMainThread(void (^block)(void));
++void flintOnMainThreadLater(void (^block)(void));
+ #endif
+diff --git a/src/native/macosx/context.m b/src/native/macosx/context.m
+index 1bc8c359..298b1027 100644
+--- a/src/native/macosx/context.m
++++ b/src/native/macosx/context.m
+@@ -38,10 +38,62 @@
+  */
+ 
+ #import <CoreFoundation/CoreFoundation.h>
++#import <dlfcn.h>
+ #import "context.h"
+ 
+ static CFBundleRef opengl_bundle = NULL;
+ 
++/*
++ * Flint: the bits per pixel of a display mode. CGDisplayModeCopyPixelEncoding is deprecated since OS X 10.11 and
++ * returns NULL when the mode is NULL or carries no encoding; the old code passed that NULL straight into
++ * CFStringCompare and crashed. It is looked up at run time so this library still loads on a macOS that drops it.
++ * A known 32/16/8-bit encoding gives that depth; no encoding gives 32, as LWJGL 3 assumes on current macOS; any
++ * other encoding gives `unknown`.
++ */
++typedef CFStringRef (*flintCopyPixelEncodingFn)(CGDisplayModeRef mode);
++
++int flintDisplayModeBitsPerPixel(CGDisplayModeRef mode, int unknown) {
++	static flintCopyPixelEncodingFn copy_pixel_encoding = NULL;
++	static bool looked_up = false;
++	if (!looked_up) {
++		copy_pixel_encoding = (flintCopyPixelEncodingFn)dlsym(RTLD_DEFAULT, "CGDisplayModeCopyPixelEncoding");
++		looked_up = true;
++	}
++	CFStringRef encoding = (mode != NULL && copy_pixel_encoding != NULL) ? copy_pixel_encoding(mode) : NULL;
++	if (encoding == NULL)
++		return 32;
++	int bpp = unknown;
++	if (CFStringCompare(encoding, CFSTR(IO32BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
++		bpp = 32;
++	else if (CFStringCompare(encoding, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
++		bpp = 16;
++	else if (CFStringCompare(encoding, CFSTR(IO8BitIndexedPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
++		bpp = 8;
++	CFRelease(encoding);
++	return bpp;
++}
++
++/*
++ * Flint: AppKit wants windows, views and their OpenGL contexts changed on the main thread, and an arm64 process on
++ * current macOS enforces it ("-[NSOpenGLContext setView:] must be called from the main thread" ends the process).
++ * LWJGL 2 makes those calls on the game's thread. flintOnMainThread runs a block on the main thread and waits for it
++ * (for calls whose result the caller needs next, made while no lock the main thread takes is held);
++ * flintOnMainThreadLater queues it there without waiting (for calls made while such a lock may be held).
++ */
++void flintOnMainThread(void (^block)(void)) {
++	if ([NSThread isMainThread])
++		block();
++	else
++		dispatch_sync(dispatch_get_main_queue(), block);
++}
++
++void flintOnMainThreadLater(void (^block)(void)) {
++	if ([NSThread isMainThread])
++		block();
++	else
++		dispatch_async(dispatch_get_main_queue(), block);
++}
++
+ void *extgl_GetProcAddress(const char *name) {
+ 	CFStringRef cf_name = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+ 	void *address = CFBundleGetFunctionPointerForName(opengl_bundle, cf_name);
+@@ -92,19 +144,11 @@ NSOpenGLPixelFormat *choosePixelFormat(JNIEnv *env, jobject pixel_format, bool g
+ 	jclass cls_pixel_format = (*env)->GetObjectClass(env, pixel_format);
+ 	if (use_display_bpp)
+ 	{
+-		if (floor(NSAppKitVersionNumber) > NSAppKitVersionNumber10_5) { // if OS X 10.6+ use newer api
++		{ // Flint: the OS X 10.6+ API only; the 10.5 one (CGDisplayBitsPerPixel) is gone from current SDKs
+ 			CGDisplayModeRef mode = CGDisplayCopyDisplayMode(kCGDirectMainDisplay);
+-			CFStringRef pixEnc = CGDisplayModeCopyPixelEncoding(mode);
+-			if (CFStringCompare(pixEnc, CFSTR(IO32BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+-				bpp = 32;
+-			else if(CFStringCompare(pixEnc, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+-				bpp = 16;
+-			else if(CFStringCompare(pixEnc, CFSTR(IO8BitIndexedPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+-				bpp = 8;
+-			else
+-				bpp = CGDisplayBitsPerPixel(kCGDirectMainDisplay);
+-		} else {
+-			bpp = CGDisplayBitsPerPixel(kCGDirectMainDisplay);
++			bpp = flintDisplayModeBitsPerPixel(mode, 32);
++			if (mode != NULL)
++				CGDisplayModeRelease(mode);
+ 		}
+ 	}
+ 	else
+diff --git a/src/native/macosx/macosx_al.c b/src/native/macosx/macosx_al.c
+index d143ab38..06c5bf76 100644
+--- a/src/native/macosx/macosx_al.c
++++ b/src/native/macosx/macosx_al.c
+@@ -33,7 +33,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <mach-o/dyld.h>
++#include <dlfcn.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <CoreFoundation/CoreFoundation.h>
+@@ -49,22 +49,14 @@
+  * @version $Revision$
+  */
+ 
+-static const struct mach_header* handleOAL = NULL;
++/* Flint: dlopen/dlsym instead of NSAddImage/NSLookupSymbolInImage, deprecated since OS X 10.5. */
++static void *handleOAL = NULL;
+ static CFBundleRef openal_bundle = NULL;
+ 
+ void *extal_NativeGetFunctionPointer(const char *function) {
+ 	void *address = NULL;
+ 	if (handleOAL != NULL) {
+-		char *mac_symbol_name = (char *)malloc((strlen(function) + 2)*sizeof(char));
+-		if (mac_symbol_name == NULL)
+-			return NULL;
+-		mac_symbol_name[0] = '_';
+-		strcpy(&(mac_symbol_name[1]), function);
+-		NSSymbol symbol = NSLookupSymbolInImage(handleOAL, mac_symbol_name, NSLOOKUPSYMBOLINIMAGE_OPTION_RETURN_ON_ERROR);
+-		free(mac_symbol_name);
+-		if (symbol != NULL) {
+-			address = NSAddressOfSymbol(symbol);
+-		}
++		address = dlsym(handleOAL, function);
+ 	} else if (openal_bundle != NULL) {
+ 		CFStringRef cf_function = CFStringCreateWithCString(NULL, function, kCFStringEncodingUTF8);
+ 		address = CFBundleGetFunctionPointerForName(openal_bundle, cf_function);
+@@ -92,7 +84,7 @@ static CFBundleRef tryLoadFramework(JNIEnv *env) {
+ void extal_LoadLibrary(JNIEnv *env, jstring path) {
+ 	const char *path_str = (*env)->GetStringUTFChars(env, path, NULL);
+ 	printfDebugJava(env, "Testing '%s'", path_str);
+-	handleOAL = NSAddImage(path_str, NSADDIMAGE_OPTION_RETURN_ON_ERROR);
++	handleOAL = dlopen(path_str, RTLD_LAZY | RTLD_LOCAL);
+ 	if (handleOAL != NULL) {
+ 		printfDebugJava(env, "Found OpenAL at '%s'", path_str);
+ 	} else {
+diff --git a/src/native/macosx/macosx_cl.c b/src/native/macosx/macosx_cl.c
+index aeca29f8..798dfbbc 100644
+--- a/src/native/macosx/macosx_cl.c
++++ b/src/native/macosx/macosx_cl.c
+@@ -33,7 +33,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <mach-o/dyld.h>
++#include <dlfcn.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <CoreFoundation/CoreFoundation.h>
+@@ -43,22 +43,14 @@
+ /**
+  * OpenCL library management
+  */
+-static const struct mach_header* handleOCL = NULL;
++/* Flint: dlopen/dlsym instead of NSAddImage/NSLookupSymbolInImage, deprecated since OS X 10.5. */
++static void *handleOCL = NULL;
+ static CFBundleRef opencl_bundle = NULL;
+ 
+ void *extcl_NativeGetFunctionPointer(const char *function) {
+ 	void *address = NULL;
+ 	if (handleOCL != NULL) {
+-		char *mac_symbol_name = (char *)malloc((strlen(function) + 2)*sizeof(char));
+-		if (mac_symbol_name == NULL)
+-			return NULL;
+-		mac_symbol_name[0] = '_';
+-		strcpy(&(mac_symbol_name[1]), function);
+-		NSSymbol symbol = NSLookupSymbolInImage(handleOCL, mac_symbol_name, NSLOOKUPSYMBOLINIMAGE_OPTION_RETURN_ON_ERROR);
+-		free(mac_symbol_name);
+-		if (symbol != NULL) {
+-			address = NSAddressOfSymbol(symbol);
+-		}
++		address = dlsym(handleOCL, function);
+ 	} else if (opencl_bundle != NULL) {
+ 		CFStringRef cf_function = CFStringCreateWithCString(NULL, function, kCFStringEncodingUTF8);
+ 		address = CFBundleGetFunctionPointerForName(opencl_bundle, cf_function);
+@@ -86,7 +78,7 @@ static CFBundleRef tryLoadFramework(JNIEnv *env) {
+ void extcl_LoadLibrary(JNIEnv *env, jstring path) {
+ 	const char *path_str = (*env)->GetStringUTFChars(env, path, NULL);
+ 	printfDebugJava(env, "Testing '%s'", path_str);
+-	handleOCL = NSAddImage(path_str, NSADDIMAGE_OPTION_RETURN_ON_ERROR);
++	handleOCL = dlopen(path_str, RTLD_LAZY | RTLD_LOCAL);
+ 	if (handleOCL != NULL) {
+ 		printfDebugJava(env, "Found OpenCL at '%s'", path_str);
+ 	} else {
+diff --git a/src/native/macosx/org_lwjgl_opengl_Display.m b/src/native/macosx/org_lwjgl_opengl_Display.m
+index 35d0afd6..2a601765 100644
+--- a/src/native/macosx/org_lwjgl_opengl_Display.m
++++ b/src/native/macosx/org_lwjgl_opengl_Display.m
+@@ -78,8 +78,9 @@ static NSUInteger lastModifierFlags = 0;
+ 	[window_info->view setParent:window_info];
+ 	
+ 	if (window_info->enableHighDPI) {
+-		// call method using runtime selector as its a 10.7+ api and allows compiling on older SDK's
+-		[window_info->view performSelector:NSSelectorFromString(@"setWantsBestResolutionOpenGLSurface:") withObject:YES];
++		// Flint: a direct call (10.7+ API). The old performSelector:withObject:YES passed the BOOL as an object pointer,
++		// which current compilers reject.
++		[window_info->view setWantsBestResolutionOpenGLSurface:YES];
+ 	}
+ 	
+ 	// set nsapp delegate for catching app quit events
+@@ -593,8 +594,14 @@ JNIEXPORT jboolean JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nIsFocused(JNIEnv
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nResizeWindow(JNIEnv *env, jobject this, jobject window_handle, jint x, jint y, jint width, jint height) {
+ 	MacOSXWindowInfo *window_info = (MacOSXWindowInfo *)(*env)->GetDirectBufferAddress(env, window_handle);
+ 	window_info->display_rect = NSMakeRect(x, y, width, height);
+-	[window_info->window setFrame:window_info->display_rect display:false];
+-	[window_info->view update];
++	// Flint: on the main thread
++	NSWindow *window = window_info->window;
++	MacOSXOpenGLView *view = window_info->view;
++	NSRect rect = window_info->display_rect;
++	flintOnMainThreadLater(^{
++		[window setFrame:rect display:false];
++		[view update];
++	});
+ }
+ 
+ JNIEXPORT jboolean JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nWasResized(JNIEnv *env, jobject this, jobject window_handle) {
+@@ -618,19 +625,24 @@ JNIEXPORT jint JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nGetHeight(JNIEnv *en
+ 
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nSetResizable(JNIEnv *env, jobject this, jobject window_handle, jboolean resizable) {
+ 	MacOSXWindowInfo *window_info = (MacOSXWindowInfo *)(*env)->GetDirectBufferAddress(env, window_handle);
+-	NSUInteger style_mask = [window_info->window styleMask];
++	// Flint: on the main thread (Display.setResizable holds LWJGL's global lock, so without waiting)
++	NSWindow *resizable_window = window_info->window;
++	BOOL fullscreen_mode_api = window_info->enableFullscreenModeAPI;
++	flintOnMainThreadLater(^{
++	NSWindow *window = resizable_window;
++	NSUInteger style_mask = [window styleMask];
+ 	if (resizable == true) {
+ 		style_mask |= NSResizableWindowMask;
+ 	} else {
+ 		style_mask &= ~NSResizableWindowMask;
+ 	}
+-	[window_info->window setStyleMask:style_mask];
++	[window setStyleMask:style_mask];
+ 
+-	if (window_info->enableFullscreenModeAPI) {
++	if (fullscreen_mode_api) {
+ 		if (resizable) {
+ 			// manually create OS X 10.7+ mask to allow compilation on previous OS X versions
+ 			NSUInteger NSWindowCollectionBehaviorFullScreenPrimary = 1 << 7;
+-			[window_info->window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
++			[window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
+ 		}
+ 		else {
+ 			// manually create OS X 10.7+ mask to allow compilation on previous OS X versions
+@@ -638,11 +650,12 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nSetResizable(JNIEnv
+ 			// on disabling resizing exit fullscreen mode exit otherwise will be stuck in it
+ 			if ((style_mask & NSFullScreenWindowMask) == NSFullScreenWindowMask) {
+ 				// call method using runtime selector as its a 10.7+ api and allows compiling on older SDK's
+-				[window_info->window performSelector:NSSelectorFromString(@"toggleFullScreen:") withObject:nil];
++				[window performSelector:NSSelectorFromString(@"toggleFullScreen:") withObject:nil];
+ 			}
+-			[window_info->window setCollectionBehavior:NSWindowCollectionBehaviorDefault];
++			[window setCollectionBehavior:NSWindowCollectionBehaviorDefault];
+ 		}
+ 	}
++	});
+ }
+ 
+ JNIEXPORT jint JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nGetX(JNIEnv *env, jobject this, jobject window_handle) {
+@@ -751,55 +764,26 @@ JNIEXPORT jobject JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nGetCurrentDisplay
+ 	jclass displayClass = (*env)->GetObjectClass(env, this);
+ 	jmethodID createDisplayModeMethod = (*env)->GetMethodID(env, displayClass, "createDisplayMode", "(IIII)Ljava/lang/Object;");
+ 
+-    if (floor(NSAppKitVersionNumber) > NSAppKitVersionNumber10_5) { // if OS X 10.6+ use newer api
++    { // Flint: the OS X 10.6+ API only; the 10.5 one (CGDisplayCurrentMode, CGDisplayAvailableModes) is gone from current SDKs
+     
+         CGDisplayModeRef mode = CGDisplayCopyDisplayMode(kCGDirectMainDisplay);
+-	
++        if (mode == NULL) {
++            // Flint: no display mode means this process can't see any display (no GUI session, or no screen
++            // attached). Say so instead of crashing on the NULL mode below.
++            throwException(env, "No display is available to this process (CoreGraphics returned no display mode)");
++            return NULL;
++        }
++
+         int width = (int) CGDisplayModeGetWidth(mode);
+         int height = (int) CGDisplayModeGetHeight(mode);
+         int refreshRate = (int)CGDisplayModeGetRefreshRate(mode);
+-        int bitsPerPixel;
+-        
+-        // get bitsPerPixel
+-        CFStringRef pixelEncoding = CGDisplayModeCopyPixelEncoding(mode);
+-        
+-        if(CFStringCompare(pixelEncoding, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo) {
+-            bitsPerPixel = 16;
+-        }
+-        else {
+-            bitsPerPixel = 32;
+-        }
+-        
++        int bitsPerPixel = flintDisplayModeBitsPerPixel(mode, 32);
++        CGDisplayModeRelease(mode);
++
+         jobject displayMode = (*env)->CallObjectMethod(env, this, createDisplayModeMethod, width, height, bitsPerPixel, refreshRate);
+-        
++
+         return displayMode;
+     
+-    } else {
+-        
+-        CFDictionaryRef mode = CGDisplayCurrentMode(CGMainDisplayID());
+-        
+-        long bitsPerPixel = 0;
+-        long width = 0;
+-        long height = 0;
+-        long refreshRate = 0;
+-        
+-        CFNumberRef value;
+-        
+-        value = CFDictionaryGetValue(mode, kCGDisplayBitsPerPixel);
+-        CFNumberGetValue(value, kCFNumberLongType, &bitsPerPixel);
+-        
+-        value = CFDictionaryGetValue(mode, kCGDisplayWidth);
+-        CFNumberGetValue(value, kCFNumberLongType, &width);
+-        
+-        value = CFDictionaryGetValue(mode, kCGDisplayHeight);
+-        CFNumberGetValue(value, kCFNumberLongType, &height);
+-        
+-        value = CFDictionaryGetValue(mode, kCGDisplayRefreshRate);
+-        CFNumberGetValue(value, kCFNumberLongType, &refreshRate);
+-    
+-        jobject displayMode = (*env)->CallObjectMethod(env, this, createDisplayModeMethod, width, height, bitsPerPixel, refreshRate);
+-    
+-        return displayMode;
+     }
+ }
+ 
+@@ -808,67 +792,30 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXDisplay_nGetDisplayModes(JNIE
+ 	jclass displayClass = (*env)->GetObjectClass(env, this);
+ 	jmethodID addDisplayModeMethod = (*env)->GetMethodID(env, displayClass, "addDisplayMode", "(Ljava/lang/Object;IIII)V");
+ 	   
+-    if (floor(NSAppKitVersionNumber) > NSAppKitVersionNumber10_5) { // if OS X 10.6+ use newer api
++    { // Flint: the OS X 10.6+ API only; the 10.5 one (CGDisplayCurrentMode, CGDisplayAvailableModes) is gone from current SDKs
+         
+         CFArrayRef modes = CGDisplayCopyAllDisplayModes(kCGDirectMainDisplay, NULL);
+-        
++        if (modes == NULL) {
++            return; // Flint: no display visible; the Java side still adds the desktop mode
++        }
++
+         int i = 0;
+-	
++
+         for (i = 0; i < CFArrayGetCount(modes); i++) {
+             CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+-            
++
+             int width = (int) CGDisplayModeGetWidth(mode);
+             int height = (int) CGDisplayModeGetHeight(mode);
+             int refreshRate = (int)CGDisplayModeGetRefreshRate(mode);
+-            int bitsPerPixel;
+-		
+-            // get bitsPerPixel
+-            CFStringRef pixelEncoding = CGDisplayModeCopyPixelEncoding(mode);
+-            if(CFStringCompare(pixelEncoding, CFSTR(IO32BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo) {
+-                bitsPerPixel = 32;
+-            }
+-            else if(CFStringCompare(pixelEncoding, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) == kCFCompareEqualTo) {
+-                bitsPerPixel = 16;
+-            }
+-            else {
++            int bitsPerPixel = flintDisplayModeBitsPerPixel(mode, 0);
++            if (bitsPerPixel != 32 && bitsPerPixel != 16) {
+                 continue; // ignore DisplayMode of other bitsPerPixel rates
+             }
+-		
+-            (*env)->CallVoidMethod(env, this, addDisplayModeMethod, modesList, width, height, bitsPerPixel, refreshRate);
+-        }
+ 
+-    } else {
+-        
+-        CFArrayRef modes = CGDisplayAvailableModes(CGMainDisplayID());
+-        CFIndex index, count;
+-        CFDictionaryRef mode;
+-        
+-        count = CFArrayGetCount(modes);
+-    
+-        for (index = 0; index < count; index++) {
+-            mode = CFArrayGetValueAtIndex(modes, index);
+-            
+-            long bitsPerPixel = 0;
+-            long width = 0;
+-            long height = 0;
+-            long refreshRate = 0;
+-            
+-            CFNumberRef value;
+-            
+-            value = CFDictionaryGetValue(mode, kCGDisplayBitsPerPixel);
+-            CFNumberGetValue(value, kCFNumberLongType, &bitsPerPixel);
+-            
+-            value = CFDictionaryGetValue(mode, kCGDisplayWidth);
+-            CFNumberGetValue(value, kCFNumberLongType, &width);
+-            
+-            value = CFDictionaryGetValue(mode, kCGDisplayHeight);
+-            CFNumberGetValue(value, kCFNumberLongType, &height);
+-            
+-            value = CFDictionaryGetValue(mode, kCGDisplayRefreshRate);
+-            CFNumberGetValue(value, kCFNumberLongType, &refreshRate);
+-            
+             (*env)->CallVoidMethod(env, this, addDisplayModeMethod, modesList, width, height, bitsPerPixel, refreshRate);
+         }
++        CFRelease(modes);
++
+     }
+ 
+ }
+diff --git a/src/native/macosx/org_lwjgl_opengl_MacOSXAWTMouse.m b/src/native/macosx/org_lwjgl_opengl_MacOSXAWTMouse.m
+index 16122a82..8d11f18d 100644
+--- a/src/native/macosx/org_lwjgl_opengl_MacOSXAWTMouse.m
++++ b/src/native/macosx/org_lwjgl_opengl_MacOSXAWTMouse.m
+@@ -60,7 +60,7 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXMouseEventQueue_nWarpCursor(J
+ }
+ 
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXMouseEventQueue_getMouseDeltas(JNIEnv *env, jclass unused, jobject delta_buffer) {
+-	CGMouseDelta dx, dy;
++	int32_t dx, dy; // Flint: CGMouseDelta (an int32_t) is gone from current SDKs
+ 	CGGetLastMouseDelta(&dx, &dy);
+ 	int buffer_length = (*env)->GetDirectBufferCapacity(env, delta_buffer);
+ 	if (buffer_length != 2) {
+diff --git a/src/native/macosx/org_lwjgl_opengl_MacOSXContextImplementation.m b/src/native/macosx/org_lwjgl_opengl_MacOSXContextImplementation.m
+index 20cd7a5d..60181531 100644
+--- a/src/native/macosx/org_lwjgl_opengl_MacOSXContextImplementation.m
++++ b/src/native/macosx/org_lwjgl_opengl_MacOSXContextImplementation.m
+@@ -128,11 +128,31 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXContextImplementation_nSwapBu
+     [pool release];
+ }
+ 
++/* Flint: [context update] on the main thread, when forced or when the view's size or backing scale changed. */
++static NSOpenGLContext *flint_updated_context = nil;
++static NSRect flint_updated_bounds;
++static CGFloat flint_updated_scale = 0;
++static void flintUpdateIfChanged(NSOpenGLContext *context, bool force) {
++	NSView *view = [context view];
++	if (view == nil)
++		return;
++	NSRect bounds = [view bounds];
++	CGFloat scale = [view window] != nil ? [[view window] backingScaleFactor] : 0;
++	if (!force && context == flint_updated_context && NSEqualRects(bounds, flint_updated_bounds) && scale == flint_updated_scale)
++		return;
++	flintOnMainThread(^{ [context update]; });
++	flint_updated_context = context;
++	flint_updated_bounds = bounds;
++	flint_updated_scale = scale;
++}
++
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXContextImplementation_nUpdate
+   (JNIEnv *env, jclass clazz, jobject context_handle) {
+ 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+ 	MacOSXContext *context_info = (MacOSXContext *)(*env)->GetDirectBufferAddress(env, context_handle);
+-	[context_info->context update];
++	// Flint: called every frame by MacOSXDisplay.update. The context is updated (on the main thread) only when its view's
++	// size or backing scale changed since the last update; the view also updates it on the main thread when it moves.
++	flintUpdateIfChanged(context_info->context, false);
+ 	[pool release];
+ }
+ 
+@@ -140,7 +160,10 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXContextImplementation_clearDr
+ (JNIEnv *env, jclass clazz, jobject context_handle) {
+ 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+ 	MacOSXContext *context_info = (MacOSXContext *)(*env)->GetDirectBufferAddress(env, context_handle);
+-	[context_info->context clearDrawable];
++	NSOpenGLContext *context = context_info->context;
++	flintOnMainThread(^{ [context clearDrawable]; }); // Flint: on the main thread
++	if (flint_updated_context == context)
++		flint_updated_context = nil;
+ 	[pool release];
+ }
+ 
+@@ -163,7 +186,11 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXContextImplementation_setView
+ 			peer_info->glLayer->setViewport = YES;
+ 		}
+ 		
+-		[context_info->context setView: peer_info->window_info->view];
++		// Flint: on the main thread, followed by the context's first update there.
++		NSOpenGLContext *context = context_info->context;
++		NSView *view = peer_info->window_info->view;
++		flintOnMainThread(^{ [context setView: view]; });
++		flintUpdateIfChanged(context, true);
+ 	}
+ 	else {
+ 		[context_info->context setPixelBuffer:peer_info->pbuffer cubeMapFace:0 mipMapLevel:0 currentVirtualScreen:0];
+@@ -224,7 +251,10 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXContextImplementation_nDestro
+         [context_info->context retain];
+ 	}
+ 	
+-	[context_info->context clearDrawable];
++	NSOpenGLContext *drawable_context = context_info->context;
++	flintOnMainThread(^{ [drawable_context clearDrawable]; }); // Flint: on the main thread
++	if (flint_updated_context == drawable_context)
++		flint_updated_context = nil;
+ 	
+ 	if (context_info->peer_info->isWindowed) {
+         [context_info->peer_info->window_info->view setOpenGLContext:nil];
+diff --git a/src/native/macosx/org_lwjgl_opengl_MacOSXNativeMouse.m b/src/native/macosx/org_lwjgl_opengl_MacOSXNativeMouse.m
+index 0fd3be9f..91767156 100644
+--- a/src/native/macosx/org_lwjgl_opengl_MacOSXNativeMouse.m
++++ b/src/native/macosx/org_lwjgl_opengl_MacOSXNativeMouse.m
+@@ -93,7 +93,8 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXNativeMouse_nSetCursorPositio
+ 
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXNativeMouse_nRegisterMouseListener(JNIEnv *env, jobject _this, jobject window_handle) {
+ 	MacOSXWindowInfo *window_info = (MacOSXWindowInfo *)(*env)->GetDirectBufferAddress(env, window_handle);
+-	[window_info->window setAcceptsMouseMovedEvents:YES];
++	NSWindow *window = window_info->window;
++	flintOnMainThreadLater(^{ [window setAcceptsMouseMovedEvents:YES]; }); // Flint: on the main thread
+ 	window_info->jmouse = (*env)->NewGlobalRef(env, _this);
+ 	
+ 	// since initial mouse location is not reported until mouse is moved 
+@@ -117,7 +118,8 @@ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXNativeMouse_nRegisterMouseLis
+ 
+ JNIEXPORT void JNICALL Java_org_lwjgl_opengl_MacOSXNativeMouse_nUnregisterMouseListener(JNIEnv *env, jobject this, jobject window_handle) {
+ 	MacOSXWindowInfo *window_info = (MacOSXWindowInfo *)(*env)->GetDirectBufferAddress(env, window_handle);
+-	[window_info->window setAcceptsMouseMovedEvents:NO];
++	NSWindow *window = window_info->window;
++	flintOnMainThreadLater(^{ [window setAcceptsMouseMovedEvents:NO]; }); // Flint: on the main thread
+ 	window_info->jmouse = nil;
+ }
+ 

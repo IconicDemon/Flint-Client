@@ -8,9 +8,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Visual Polish's Even frame pacing on 1.8.9 ({@link FramePacer189}): the game loop's frame cap wait ({@code Display.sync}) is
+ * Even frame pacing on 1.8.9 ({@link FramePacer189}; its own switch, on by default): the game loop's frame cap wait ({@code Display.sync}) is
  * an even one. The same call on LWJGL 2 and on Pylon (whose {@code Display} stands in at the same name), so both windows pace
- * the same. The cap is unchanged; off (or Visual Polish off), Minecraft's own wait. Wrapped, not redirected, so another mod
+ * the same. The cap is unchanged; off, Minecraft's own wait. Wrapped, not redirected, so another mod
  * that wraps the same call still runs.
  */
 @Mixin(Minecraft.class)

@@ -32,6 +32,14 @@ import org.jspecify.annotations.Nullable;
  * the window's exact pixels and drawn texel for pixel (nearest sampling, no GPU filtering), with only a soft dark
  * vignette and a fall at the bottom for the text on it, the same in every theme (a light theme lightens panels, not the picture).
  * A file that is missing or can't be read leaves the artwork, silently. Platform-free (every line, 1.8.9 included).
+ *
+ * <p>An animated wallpaper adds its frames beside the still ({@code config/flint/menu-wallpaper-frames.png}: frames of the
+ * still's size stacked top to bottom, at {@code ui.wallpaperFps}). They are decoded once on the same worker and packed into
+ * one atlas texture (at most {@link #MAX_FRAMES} frames, {@link #MAX_ATLAS} square), drawn by the GPU at the same whole factor
+ * and crop as the still, nearest-neighbour: nothing is made or uploaded per frame, so it can't drop frames or grow. Its
+ * clock runs only while it is drawn (a world, a hidden or minimized window pause it where it is) and stands still under
+ * reduced motion. Pixel art only; a low-end machine ({@link #lowEnd}), a broken or oversized strip, or a window smaller
+ * than one frame keep the still.
  */
 public final class MenuWallpaper {
 	/** Where the app puts it, under the game's config folder. */
@@ -44,9 +52,27 @@ public final class MenuWallpaper {
 	private static final int VIGNETTE = 64;
 	/** How long the first frame that wants it may wait for its decoding (it is normally long done by then). */
 	private static final long FIRST_WAIT_MILLIS = 1000;
+	/** Where the app puts an animated wallpaper's frames, under the game's config folder. */
+	static final String FRAMES_FILE = "flint/menu-wallpaper-frames.png";
+	/** The most frames kept (48: four seconds at 12 a second, looped). */
+	static final int MAX_FRAMES = 48;
+	/** The largest atlas the frames are packed into, each side (every GPU takes 4096). */
+	static final int MAX_ATLAS = 4096;
+	/** The fastest a wallpaper animates, frames a second. */
+	static final int MAX_FPS = 30;
+	/** A gap between two drawn frames longer than this was time the wallpaper wasn't in view: its clock doesn't run over it. */
+	static final long PAUSE_NANOS = 250_000_000L;
 
-	/** The decoded picture, its pixels ARGB. */
-	private record Decoded(int width, int height, int[] pixels) {
+	/** The decoded picture, its pixels ARGB, and an animated wallpaper's frames (null: a still one). */
+	private record Decoded(int width, int height, int[] pixels, @Nullable Frames frames) {
+	}
+
+	/**
+	 * An animated wallpaper's frames: {@code count} frames of {@code frameW × frameH}, frame i at column {@code i % cols} and
+	 * row {@code i / cols} of an {@code atlasW × atlasH} atlas, at {@code fps}; {@code atlas} its pixels (in
+	 * {@link Texture#WRITE_LAYOUT}) until uploaded, then null.
+	 */
+	record Frames(int frameW, int frameH, int count, int cols, int atlasW, int atlasH, int fps, int @Nullable [] atlas) {
 	}
 
 	private static @Nullable Path file;
@@ -67,6 +93,15 @@ public final class MenuWallpaper {
 	/** No wallpaper this session (none named, or it couldn't be read): the artwork is drawn. */
 	private static volatile boolean off;
 	private static boolean waited;
+	private static @Nullable Path framesFile;
+	/** The frames a second the app named ({@code ui.wallpaperFps}); 0: a still wallpaper. */
+	private static volatile int framesFps;
+	/** The animated wallpaper's atlas once uploaded, and its layout (pixels dropped). */
+	private static @Nullable Texture frames;
+	private static @Nullable Frames framesLayout;
+	/** Seconds the animation has been in view, and when it was last drawn ({@link System#nanoTime}; 0: not yet). */
+	private static double clock;
+	private static long lastDrawn;
 
 	private MenuWallpaper() {
 	}
@@ -77,6 +112,7 @@ public final class MenuWallpaper {
 			return;
 		}
 		file = configDir.resolve(FILE);
+		framesFile = configDir.resolve(FRAMES_FILE);
 		Path config = configDir.resolve(CONFIG_FILE);
 		decode(config);
 	}
@@ -95,18 +131,27 @@ public final class MenuWallpaper {
 
 	private static void decode(@Nullable Path config) {
 		Path source = file;
+		Path framesSource = framesFile;
 		CompletableFuture<@Nullable Decoded> future = new CompletableFuture<>();
 		decoding = future;
 		Thread worker = new Thread(() -> {
 			Decoded decoded = null;
 			try {
 				String name = config == null ? "" : named(config);
+				if (config != null) {
+					framesFps = fps(config);
+				}
 				if (name != null) {
 					decoded = source == null ? null : read(source);
 					if (decoded == null) {
 						FlintLog.LOGGER.info("Flint: the menu wallpaper couldn't be read; the menu artwork is shown");
 					} else if (config != null) {
 						FlintLog.LOGGER.info("Flint: menu wallpaper {} ({}x{})", name, decoded.width(), decoded.height());
+					}
+					int fps = framesFps;
+					if (decoded != null && fps > 0 && framesSource != null) {
+						Frames animated = readFrames(framesSource, decoded.width(), decoded.height(), fps, config != null);
+						decoded = new Decoded(decoded.width(), decoded.height(), decoded.pixels(), animated);
 					}
 				}
 			} catch (Exception | LinkageError e) {
@@ -118,7 +163,7 @@ public final class MenuWallpaper {
 			future.complete(decoded);
 		}, "Flint menu wallpaper");
 		worker.setDaemon(true);
-		worker.setPriority(Thread.MIN_PRIORITY);
+		worker.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		worker.start();
 	}
 
@@ -143,6 +188,127 @@ public final class MenuWallpaper {
 		}
 	}
 
+	/** The frames a second the app named for an animated wallpaper ({@code ui.wallpaperFps}, at most {@link #MAX_FPS}), or 0. */
+	static int fps(Path config) {
+		try {
+			JsonElement root = JsonParser.parseString(new String(Files.readAllBytes(config), StandardCharsets.UTF_8));
+			JsonElement ui = root.isJsonObject() ? root.getAsJsonObject().get("ui") : null;
+			JsonElement fps = ui != null && ui.isJsonObject() ? ((JsonObject) ui).get("wallpaperFps") : null;
+			return fps != null && fps.isJsonPrimitive() && fps.getAsJsonPrimitive().isNumber() ? Math.clamp(fps.getAsInt(), 0, MAX_FPS) : 0;
+		} catch (java.io.IOException | RuntimeException e) {
+			return 0;
+		}
+	}
+
+	/** A machine an animation would cost too much on: two cores or fewer, or a game given under 1.5 GB. Pure. */
+	static boolean lowEnd(int cores, long maxMemory) {
+		return cores <= 2 || maxMemory < 1536L * 1024 * 1024;
+	}
+
+	/**
+	 * An animated wallpaper's frames at {@code path} for a {@code pw × ph} still, packed into their atlas, or null (the still is
+	 * shown) on a low-end machine, for a picture that isn't pixel art, or a strip that isn't whole frames of the still's size
+	 * or has too many. {@code log}: say which, once a launch.
+	 */
+	private static @Nullable Frames readFrames(Path path, int pw, int ph, int fps, boolean log) throws java.io.IOException {
+		if (!Files.isRegularFile(path)) {
+			return null;
+		}
+		Runtime runtime = Runtime.getRuntime();
+		String still = lowEnd(runtime.availableProcessors(), runtime.maxMemory()) ? "a low-end machine"
+				: pw > PIXEL_ART_W ? "not pixel art" : null;
+		Frames frames = null;
+		if (still == null) {
+			ImageIO.setUseCache(false);
+			BufferedImage strip = ImageIO.read(path.toFile());
+			frames = strip == null ? null : pack(strip, pw, ph, fps);
+			still = frames == null ? "frames that don't fit" : null;
+		}
+		if (log) {
+			if (frames != null) {
+				FlintLog.LOGGER.info("Flint: animated menu wallpaper, {} frames at {} a second ({}x{} atlas)", frames.count(), fps, frames.atlasW(), frames.atlasH());
+			} else {
+				FlintLog.LOGGER.info("Flint: the menu wallpaper stays still ({})", still);
+			}
+		}
+		if (frames != null) {
+			int[] px = frames.atlas();
+			for (int i = 0; px != null && i < px.length; i++) {
+				px[i] = Texture.WRITE_LAYOUT.from(px[i]);
+			}
+		}
+		return frames;
+	}
+
+	/**
+	 * The atlas for {@code count} frames of {@code pw × ph}: {cols, rows, width, height}, as many frames across as fit
+	 * {@link #MAX_ATLAS}; null when there are fewer than two frames, more than {@link #MAX_FRAMES}, or they don't fit. Pure.
+	 */
+	static int @Nullable [] atlasLayout(int pw, int ph, int count) {
+		if (count < 2 || count > MAX_FRAMES || pw < 1 || ph < 1) {
+			return null;
+		}
+		int cols = Math.min(count, MAX_ATLAS / pw);
+		if (cols < 1) {
+			return null;
+		}
+		int rows = (count + cols - 1) / cols;
+		return rows * ph > MAX_ATLAS ? null : new int[] {cols, rows, cols * pw, rows * ph};
+	}
+
+	/** {@code strip}'s frames ({@code pw × ph} each, top to bottom) packed into their atlas, ARGB opaque; or null (see {@link #atlasLayout}). Pure; any thread. */
+	static @Nullable Frames pack(BufferedImage strip, int pw, int ph, int fps) {
+		if (strip.getWidth() != pw || strip.getHeight() % ph != 0) {
+			return null;
+		}
+		int count = strip.getHeight() / ph;
+		int[] layout = atlasLayout(pw, ph, count);
+		if (layout == null) {
+			return null;
+		}
+		int cols = layout[0];
+		int atlasW = layout[2];
+		int atlasH = layout[3];
+		int[] atlas = new int[atlasW * atlasH];
+		// Each frame's rows straight into its place in the atlas (no copy of the whole strip).
+		for (int i = 0; i < count; i++) {
+			strip.getRGB(0, i * ph, pw, ph, atlas, i / cols * ph * atlasW + i % cols * pw, atlasW);
+		}
+		for (int i = 0; i < atlas.length; i++) {
+			atlas[i] |= 0xFF000000;
+		}
+		return new Frames(pw, ph, count, cols, atlasW, atlasH, Math.clamp(fps, 1, MAX_FPS), atlas);
+	}
+
+	/**
+	 * Where a {@code pw × ph} frame is drawn to cover a {@code winW × winH} window, {x, y, width, height} in pixels: at the
+	 * still's whole factor and centred crop ({@link #enlarge}), a pixel or two wider when the factor falls just short; null when
+	 * the window is smaller than a frame (the still, resampled, is drawn then). Pure.
+	 */
+	static int @Nullable [] placement(int winW, int winH, int pw, int ph) {
+		int k = wholeScale(winW, winH, pw, ph);
+		if (k == 0) {
+			return null;
+		}
+		int drawW = Math.max(k * pw, winW);
+		int drawH = Math.max(k * ph, winH);
+		return new int[] {-Math.floorDiv(drawW - winW, 2), -Math.floorDiv(drawH - winH, 2), drawW, drawH};
+	}
+
+	/**
+	 * The animation's clock after a frame drawn at {@code now} (the last at {@code last}, 0 for none): on by the time between them,
+	 * unless that gap was a pause ({@link #PAUSE_NANOS}: the wallpaper wasn't in view) or motion is reduced. Pure.
+	 */
+	static double advance(double clock, long last, long now, boolean reduced) {
+		long gap = now - last;
+		return reduced || last == 0 || gap <= 0 || gap > PAUSE_NANOS ? clock : clock + gap / 1.0e9;
+	}
+
+	/** The frame shown {@code seconds} into a {@code count}-frame loop at {@code fps}. Pure. */
+	static int frameAt(double seconds, int fps, int count) {
+		return (int) Math.floorMod((long) Math.floor(seconds * fps), (long) count);
+	}
+
 	/** The picture at {@code source} as decoded (ARGB, its own size, at most {@link #MAX_W} × {@link #MAX_H}), or null when it can't be read. */
 	private static @Nullable Decoded read(Path source) throws java.io.IOException {
 		if (!Files.isRegularFile(source)) {
@@ -165,7 +331,7 @@ public final class MenuWallpaper {
 			w = sw;
 			h = sh;
 		}
-		return new Decoded(w, h, argb);
+		return new Decoded(w, h, argb, null);
 	}
 
 	/**
@@ -409,16 +575,58 @@ public final class MenuWallpaper {
 		textureWinH = sized.winH();
 	}
 
-	/** Frees its texture and the decoded picture (a world was joined); {@link #preload} reads the same picture again. Render thread. */
+	/** Frees its textures and the decoded picture (a world was joined); {@link #preload} reads the same picture again. Render thread. */
 	public static void release() {
 		Texture t = texture;
+		Texture f = frames;
 		texture = null;
+		frames = null;
+		framesLayout = null;
+		lastDrawn = 0;
 		source = null;
 		resizing = null;
 		waited = false;
 		if (t != null) {
 			t.release();
 		}
+		if (f != null) {
+			f.release();
+		}
+	}
+
+	/**
+	 * The animated wallpaper's atlas, uploaded by the first frame that wants it (the packed pixels are then dropped), or null
+	 * for a still wallpaper. Render thread.
+	 */
+	private static @Nullable Texture frames() {
+		Decoded picture = source();
+		if (frames == null && picture != null && picture.frames() != null) {
+			Frames packed = picture.frames();
+			int[] px = packed.atlas();
+			if (px != null) {
+				// Nearest sampling, as the still: every block edge a hard pixel edge.
+				frames = Texture.uploadFixed("menu_wallpaper_frames", packed.atlasW(), packed.atlasH(), px, false);
+				framesLayout = new Frames(packed.frameW(), packed.frameH(), packed.count(), packed.cols(), packed.atlasW(), packed.atlasH(), packed.fps(), null);
+			}
+			source = new Decoded(picture.width(), picture.height(), picture.pixels(), null);
+		}
+		return frames;
+	}
+
+	/** Draws the animation's frame for now over the {@code winW × winH} window; false when there is none to draw (the still is drawn). */
+	private static boolean paintFrames(Canvas c, int winW, int winH) {
+		Texture atlas = frames();
+		Frames f = framesLayout;
+		int[] at = atlas == null || f == null ? null : placement(winW, winH, f.frameW(), f.frameH());
+		if (at == null || f == null || atlas == null) {
+			return false;
+		}
+		long now = System.nanoTime();
+		clock = advance(clock, lastDrawn, now, Motion.reduced());
+		lastDrawn = now;
+		int i = frameAt(clock, f.fps(), f.count());
+		c.frame().blit(atlas, at[0], at[1], i % f.cols() * f.frameW(), i / f.cols() * f.frameH(), at[2], at[3], f.frameW(), f.frameH(), f.atlasW(), f.atlasH(), c.tint(0xFFFFFFFF));
+		return true;
 	}
 
 	/**
@@ -433,15 +641,22 @@ public final class MenuWallpaper {
 	/** {@link #paint(Canvas, int, int, float)} with the veil in {@code veilColour} (a light theme's cream on a page whose text is drawn straight on it). */
 	static boolean paint(Canvas c, int w, int h, float veil, int veilColour) {
 		// The area runs a GUI unit past the window's right and bottom edges (Backdrop): the picture is centred on the window itself.
-		Texture picture = active() ? texture(w, h, HudData.windowWidth(), HudData.windowHeight()) : null;
-		if (picture == null) {
+		if (!active()) {
 			return false;
 		}
-		if (textureW == w && textureH == h) {
-			c.frame().blit(picture, 0, 0, 0, 0, w, h, w, h, w, h, c.tint(0xFFFFFFFF));
-		} else {
-			// A new window size is being made: the previous one, stretched, for those few frames.
-			c.frame().blit(picture, 0, 0, 0, 0, w, h, textureW, textureH, textureW, textureH, c.tint(0xFFFFFFFF));
+		int winW = HudData.windowWidth();
+		int winH = HudData.windowHeight();
+		if (!paintFrames(c, winW, winH)) {
+			Texture picture = texture(w, h, winW, winH);
+			if (picture == null) {
+				return false;
+			}
+			if (textureW == w && textureH == h) {
+				c.frame().blit(picture, 0, 0, 0, 0, w, h, w, h, w, h, c.tint(0xFFFFFFFF));
+			} else {
+				// A new window size is being made: the previous one, stretched, for those few frames.
+				c.frame().blit(picture, 0, 0, 0, 0, w, h, textureW, textureH, textureW, textureH, c.tint(0xFFFFFFFF));
+			}
 		}
 		int shade = shade();
 		if (veil > 0) {

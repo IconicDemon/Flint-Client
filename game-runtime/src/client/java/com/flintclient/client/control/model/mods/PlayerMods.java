@@ -56,7 +56,12 @@ public final class PlayerMods {
 				+ "speeds up flying only, in creative or spectator.").build();
 	}
 
-	/** Zoom: Zoomify (isXander, LGPL-3.0), every option with its name, range and default, and its secondary zoom and presets. */
+	/**
+	 * Zoom: Zoomify (isXander, LGPL-3.0), every option with its name and range, and its secondary zoom and presets. Defaults are
+	 * Zoomify's except the zoom in and out (1.0.8): Zoomify's 1 s and 0.5 s of exponential ease-out reach 94% in 0.4 s and then
+	 * creep the last few percent for half a second, which reads as floaty; 0.3 s in and 0.2 s out on a cubic ease-out land in one
+	 * clean motion (the OK Zoomer preset already uses 0.25 s).
+	 */
 	public static final class Zoom {
 		public static final String ID = "zoom";
 		private static final String[] TRANSITIONS = {"instant", "Instant", "linear", "Linear", "ease_in_sine", "Ease In Sine", "ease_out_sine",
@@ -69,14 +74,16 @@ public final class PlayerMods {
 			"toggle", "Toggle");
 		public static final IntSetting LEVEL = new IntSetting("level", "Initial zoom", "The zoom level when you first press the key", 4, 1, 10, 1,
 			"×");
-		public static final FloatSetting IN_TIME = new FloatSetting("zoomInTime", "Zoom in time", "How many seconds to complete zooming in", 1, 0.1F,
-			5, 0.1F, " s");
+		public static final FloatSetting IN_TIME = new FloatSetting("zoomInTime", "Zoom in time", "How many seconds to complete zooming in", 0.3F,
+			0.1F, 5, 0.1F, " s");
 		public static final FloatSetting OUT_TIME = new FloatSetting("zoomOutTime", "Zoom out time", "How many seconds to complete zooming out",
-			0.5F, 0.1F, 5, 0.1F, " s");
+			0.2F, 0.1F, 5, 0.1F, " s");
+		/** Ease Out Cubic (the option's index): quick to start, settles without a long tail. */
+		static final int EASE_OUT_CUBIC = 9;
 		public static final OptionSetting IN_TRANSITION = new OptionSetting("zoomInTransition", "Zoom in transition",
-			"The transition type used when zooming in", 12, TRANSITIONS);
+			"The transition type used when zooming in", EASE_OUT_CUBIC, TRANSITIONS);
 		public static final OptionSetting OUT_TRANSITION = new OptionSetting("zoomOutTransition", "Zoom out transition",
-			"The transition type used when zooming out", 12, TRANSITIONS);
+			"The transition type used when zooming out", EASE_OUT_CUBIC, TRANSITIONS);
 		public static final BoolSetting AFFECT_HAND = new BoolSetting("affectHandFov", "Affect hand FOV",
 			"Your hand and held item zoom with the world", true);
 		public static final BoolSetting SCROLL = new BoolSetting("scroll", "Enable scroll zoom",
@@ -598,7 +605,7 @@ public final class PlayerMods {
 		public static final KeySetting STACKING_KEY = new KeySetting("heartStackingKey", "Toggle heart stacking", null, KeySetting.NONE);
 		public static final KeySetting INCREASE_KEY = new KeySetting("increaseHeartOffsetKey", "Increase heart offset", null, KeySetting.NONE);
 		public static final KeySetting DECREASE_KEY = new KeySetting("decreaseHeartOffsetKey", "Decrease heart offset", null, KeySetting.NONE);
-		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Health Indicators", "Displays a health bar above players")
+		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Health Indicators", "Display a health bar above players")
 			.keywords("health", "hearts", "players", "hp", "indicator").icon(IconId.SHIELD).category(Category.COMBAT)
 			.section("General", STACKING, OFFSET).section("Keys", STACKING_KEY, INCREASE_KEY, DECREASE_KEY).needs(Requirement.WORLD)
 			.note("Other players' health and absorption as the server sends them, as Minecraft's own hearts, up to 64 blocks away. Use the "

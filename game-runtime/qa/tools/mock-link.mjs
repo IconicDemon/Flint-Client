@@ -74,7 +74,7 @@ const appFont = () => {
 	if (fontFile) {
 		try {
 			const read = fs.readFileSync(fontFile, "utf8").trim();
-			if (read === "default" || read === "minecraft" || read === "gothic") return read;
+			if (read === "default" || read === "minecraft" || read === "sora") return read;
 		} catch {
 			// No file yet: the --font default.
 		}
@@ -875,8 +875,8 @@ async function answer(request) {
 			return {};
 		}
 		case "setFont": {
-			// The game's in-game Font picker tells the app its choice (default/minecraft/gothic); the app persists it.
-			if (!["default", "minecraft", "gothic"].includes(request.font)) return { error: "bad request" };
+			// The game's in-game Font picker tells the app its choice (default/minecraft/sora); the app persists it.
+			if (!["default", "minecraft", "sora"].includes(request.font)) return { error: "bad request" };
 			if (fontFile) fs.writeFileSync(fontFile, request.font);
 			return {};
 		}

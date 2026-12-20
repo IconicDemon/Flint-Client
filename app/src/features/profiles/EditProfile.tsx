@@ -403,7 +403,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
 }
 
 /**
- * Edit profile → Version: the Fabric loader versions this profile may use, newest first, as the Modrinth App's "Edit
+ * Edit profile → Version: the Fabric loader versions this profile may use, newest first, as other launchers' "Edit
  * installation" lists them. Versions that Flint's runtime or a mod can't run on are left out (one line says how many and
  * why); the profile's own version shows even then, with the reason. The recommended one is marked.
  */

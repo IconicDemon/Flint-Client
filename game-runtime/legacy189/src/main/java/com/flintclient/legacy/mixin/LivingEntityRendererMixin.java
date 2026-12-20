@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -58,6 +59,13 @@ public abstract class LivingEntityRendererMixin {
 	@Redirect(method = SETUP, at = @At(value = "FIELD", target = "Lnet/minecraft/entity/living/LivingEntity;deathTicks:I"))
 	private int flint$tintDeath(LivingEntity entity) {
 		return Flint.ready() ? Flint.modules().damageTint.hurtTimer(entity, entity.deathTicks, true) : entity.deathTicks;
+	}
+
+	/** A hat taller than the gap under the name: the name (standing or sneaking) moves up over it (Cosmetics189.nameLift). */
+	@ModifyVariable(method = "renderNameTag(Lnet/minecraft/entity/living/LivingEntity;DDD)V", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	private double flint$nameOverHat(double y, LivingEntity entity, double x, double sameY, double z) {
+		return entity instanceof net.minecraft.entity.living.player.PlayerEntity player
+			? y + com.flintclient.legacy.cosmetics.Cosmetics189.nameLift(player) : y;
 	}
 
 	@ModifyReturnValue(method = "shouldRenderNameTag(Lnet/minecraft/entity/living/LivingEntity;)Z", at = @At("RETURN"))

@@ -148,8 +148,8 @@ public record MenuTheme(Look look, Font font) {
 		/** The app's "Flint Default". */
 		DEFAULT("Default"),
 		MINECRAFT("Minecraft"),
-		/** The app's "Gothic": Grenze Gotisch, a premium blackletter display face (render.UiFont draws it as one of Flint's own faces). */
-		GOTHIC("Gothic");
+		/** The app's "Sora" (1.0.8; it replaced Gothic, whose saved value now reads as the default). */
+		SORA("Sora");
 
 		private final String label;
 

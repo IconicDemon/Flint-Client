@@ -45,6 +45,22 @@ public final class QaCosmetics {
 		return "bot " + id + " holds " + item;
 	}
 
+	/** What the bot wears on its {@code head} or {@code chest}: diamond_helmet, diamond_chestplate, elytra, or none. */
+	public static String wear(UUID id, String slot, String item) {
+		RemotePlayer bot = bot(id);
+		if (bot == null) {
+			return "no bot " + id;
+		}
+		ItemStack stack = switch (item) {
+			case "diamond_helmet" -> new ItemStack(Items.DIAMOND_HELMET);
+			case "diamond_chestplate" -> new ItemStack(Items.DIAMOND_CHESTPLATE);
+			case "elytra" -> new ItemStack(Items.ELYTRA);
+			default -> ItemStack.EMPTY;
+		};
+		bot.setItemSlot(slot.equals("head") ? net.minecraft.world.entity.EquipmentSlot.HEAD : net.minecraft.world.entity.EquipmentSlot.CHEST, stack);
+		return "bot " + id + " wears " + item + " on " + slot;
+	}
+
 	public static String pose(UUID id, String pose, int yaw) {
 		RemotePlayer bot = bot(id);
 		if (bot == null) {

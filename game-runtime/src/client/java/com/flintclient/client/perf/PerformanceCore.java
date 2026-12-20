@@ -116,6 +116,9 @@ public final class PerformanceCore {
 	 */
 	public static void onScreenSet(@Nullable Screen current, boolean levelLoaded) {
 		com.flintclient.client.control.rshift.MenuRehearsal.screenSet(current, levelLoaded);
+		if (current != screen || levelLoaded != inWorld) {
+			HitchRecorder.context(current == null ? (levelLoaded ? "in a world" : "no screen") : current.getClass().getSimpleName() + (levelLoaded ? " over a world" : ""));
+		}
 		if (levelLoaded != inWorld) {
 			inWorld = levelLoaded;
 			each(levelLoaded ? PerfModule::onWorldJoined : PerfModule::onWorldLeft);
@@ -129,9 +132,11 @@ public final class PerformanceCore {
 
 	/**
 	 * From the frame-time hook, every frame: one field check unless something records frame statistics.
-	 * It also counts the frame for {@link FlintFrame} (a static increment).
+	 * It also counts the frame for {@link FlintFrame} (a static increment) and stamps it for {@link HitchRecorder} (a clock read).
 	 */
 	public static void onFrame(long frameNanos) {
+		HitchRecorder.frame();
+		LightPreset.frame();
 		FlintFrame.advance();
 		com.flintclient.client.control.rshift.MenuRehearsal.loadingFrame();
 		if (FrameStats.record(frameNanos) && frameStatsLog != null) {

@@ -88,6 +88,19 @@ public final class Faces {
 		face(frame, id == null ? DefaultSkinUtils.getDefaultSkin() : skin(Minecraft.getInstance(), id), x, y, size);
 	}
 
+	/**
+	 * Another player's whole skin by UUID (either spelling), for a picture of them (Tier Tagger's player search): the default skin
+	 * until theirs has loaded (looked up off the render thread, never waited for).
+	 */
+	public static Identifier skinOf(@Nullable UUID id) {
+		return id == null ? DefaultSkinUtils.getDefaultSkin() : skin(Minecraft.getInstance(), id);
+	}
+
+	/** A UUID with or without its dashes, or null (public spelling of {@link #parse}). */
+	public static @Nullable UUID uuid(@Nullable String text) {
+		return parse(text);
+	}
+
 	private static void face(Frame frame, Identifier skin, int x, int y, int size) {
 		frame.blitGame(skin, x, y, x + size, y + size, 8 * UNIT, 8 * UNIT, 16 * UNIT, 16 * UNIT, 0xFFFFFFFF);
 		frame.blitGame(skin, x, y, x + size, y + size, 40 * UNIT, 8 * UNIT, 48 * UNIT, 16 * UNIT, 0xFFFFFFFF);

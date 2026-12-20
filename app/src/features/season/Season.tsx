@@ -3,8 +3,8 @@
 // countdown and celebration. While it is off, nothing here renders, styles, listens or fetches: the old look exactly.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, isDesktop } from "../../lib/api";
+import { api } from "../../lib/api";
+import { LoopWallpaper, useGameRunning, usePageVisible, useSettled, type LoopSource } from "../home/LoopWallpaper";
 import { useT } from "../../lib/i18n";
 import { useToast } from "../../ui/overlays";
 import {
@@ -20,8 +20,6 @@ import {
   parsePreview,
   seasonClock,
   seasonNear,
-  tooManyDropped,
-  videoPlan,
   type Preview,
   type SeasonConfig,
   type SeasonId,
@@ -127,297 +125,50 @@ export function SeasonProvider({ children }: { children: ReactNode }) {
 
 // ---------- Home: the Village video ----------
 
-/**
- * The loops are installed beside Flint (src-tauri/resources/season) and served by its flint-media scheme with byte
- * ranges, so they play, seek and loop like local files and never touch the network. The browser dev mock reads them
- * from the dev server. The posters are small and part of the page.
- */
-const mediaUrl = (file: string, platform: string) =>
-  !isDesktop() ? `/src-tauri/resources/season/${file}` : platform === "windows" ? `http://flint-media.localhost/${file}` : `flint-media://localhost/${file}`;
-
-const SOURCES = {
-  "1080": { mp4: "village-loop.mp4", webm: "village-loop.webm", poster: poster_1080 },
-  "720": { mp4: "village-loop-720.mp4", webm: "village-loop-720.webm", poster: poster_720 },
-} as const;
-
-const lowEndMachine = () => {
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  return (nav.hardwareConcurrency || 8) <= 2 || (nav.deviceMemory ?? 8) <= 2;
+const VILLAGE: LoopSource = {
+  files: {
+    "1080": { mp4: "village-loop.mp4", webm: "village-loop.webm" },
+    "720": { mp4: "village-loop-720.mp4", webm: "village-loop-720.webm" },
+  },
+  posters: { "1080": poster_1080, "720": poster_720 },
 };
 
-/**
- * `value` once it has held for `ms`: pausing and resuming the video and snow wait until a page switch has painted, so
- * they never add to the click that caused them.
- */
-function useSettled(value: boolean, ms = 250) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    if (value === settled) return;
-    const t = window.setTimeout(() => setSettled(value), ms);
-    return () => window.clearTimeout(t);
-  }, [value, settled, ms]);
-  return settled;
-}
-
-/** The page is on screen: not hidden (tray, another tab) and, in the desktop app, its window not minimised. */
-function usePageVisible() {
-  const [shown, setShown] = useState(() => document.visibilityState !== "hidden");
-  const [minimised, setMinimised] = useState(false);
-  useEffect(() => {
-    const on = () => setShown(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
-  useEffect(() => {
-    if (!isDesktop()) return;
-    const win = getCurrentWindow();
-    let off: (() => void) | null = null;
-    let live = true;
-    const check = () => void win.isMinimized().then((m) => live && setMinimised(m), () => {});
-    void win.onResized(check).then((unlisten) => (live ? (off = unlisten) : unlisten()));
-    return () => {
-      live = false;
-      off?.();
-    };
-  }, []);
-  return shown && !minimised;
-}
-
-/**
- * WebKitGTK (Linux) won't play a <video> from a custom scheme, so there the loop is fetched once into a blob: URL.
- * Elsewhere the scheme URL is used as it is. "" means the fetch failed (the still stays).
- */
-function usePlayableSrc(file: string, platform: string, enabled: boolean): string | null {
-  // WebKitGTK won't stream <video> from a custom scheme, so on Linux Flint serves the loop from a private
-  // 127.0.0.1 server (random port, secret path). null while asking; "" when it can't, so the poster stays.
-  const viaLocal = platform === "linux" && isDesktop();
-  const [base, setBase] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (!viaLocal || !enabled || base !== undefined) return;
-    let cancelled = false;
-    api
-      .seasonMediaBase()
-      .then((b) => {
-        if (!cancelled) setBase(b ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setBase(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [viaLocal, enabled, base]);
-  if (!viaLocal) return mediaUrl(file, platform);
-  if (base === undefined) return null;
-  return base ? `${base}${file}` : "";
-}
-
-/**
- * The Village loop behind Home while a season runs: its first frame (the poster) is painted first, the video fades in
- * over it only once it is playing and a frame is decoded, and it pauses while Home, the window or Flint is out of sight
- * or a game runs. The lag guard steps 1080p down to 720p, then to the poster with a slow GPU-only drift.
- */
 /** The lag offer (turn the winter event off) shows at most once a session. */
 let lagOffered = false;
 
+/**
+ * The Village loop behind Home while a season runs (features/home/LoopWallpaper: the poster first, the video over it once
+ * it plays, paused while out of sight or in game, stepping down 1080p, 720p, then the still with a slow drift), with snow.
+ */
 export function SeasonBackdrop({ active }: { active: boolean }) {
   const { effects, motion } = useSeason();
   const { update } = useSettings();
   const toast = useToast();
   const t = useT();
-  const platform = useStoreSelect((s) => s.info.platform);
-  const gameRunning = useStoreSelect((s) => Object.values(s.states).some((p) => p.state === "running"));
+  const gameRunning = useGameRunning();
   const visible = usePageVisible();
-  const [size, setSize] = useState(
-    () => videoPlan(platform, window.innerWidth, window.devicePixelRatio || 1, lowEndMachine(), window.innerHeight, navigator.hardwareConcurrency || 8).size,
-  );
-  const [posterOnly, setPosterOnly] = useState(false);
-  const [ready, setReady] = useState(false);
-  const video = useRef<HTMLVideoElement>(null);
-  const resumeAt = useRef(0);
-  const format = videoPlan(platform, 0, 1, false).format;
-  const playable = usePlayableSrc(SOURCES[size][format], platform, effects && !posterOnly);
-  useEffect(() => {
-    if (playable === "") setPosterOnly(true);
-  }, [playable]);
-  const shouldPlay = useSettled(effects && !posterOnly && active && visible && !gameRunning);
   const snowRunning = useSettled(motion && active && visible && !gameRunning);
-
-  const lagStrikes = useRef(0);
-  // Stepped down once: never back up to 1080p this session.
-  const stepped = useRef(false);
-  const playingSeen = useRef(false);
-  // 1080p steps down to 720p; 720p gives way to the still only when it can't play at all, or lags twice running.
-  const stepDown = useCallback(
-    (why: "fail" | "lag") => {
-      resumeAt.current = video.current?.currentTime ?? 0;
-      if (size === "1080") {
-        stepped.current = true;
-        setReady(false);
-        setSize("720");
-        return;
-      }
-      if (why === "lag" && ++lagStrikes.current < 2) return;
-      setReady(false);
-      setPosterOnly(true);
-      // Still lagging at 720p: the still takes over, and once a session Flint offers to switch the winter event off.
-      if (why === "lag" && !lagOffered) {
-        lagOffered = true;
-        toast({
-          tone: "neutral",
-          title: t("season.lag.title"),
-          body: t("season.lag.body"),
-          actions: [
-            { label: t("season.lag.turnOff"), primary: true, onClick: () => update({ seasonalEffects: false }) },
-            { label: t("season.lag.keep"), onClick: () => {} },
-          ],
-        });
-      }
+  // Still lagging at 720p: the still takes over, and once a session Flint offers to switch the winter event off.
+  const onStill = useCallback(
+    (why: "lag" | "fail") => {
+      if (why !== "lag" || lagOffered) return;
+      lagOffered = true;
+      toast({
+        tone: "neutral",
+        title: t("season.lag.title"),
+        body: t("season.lag.body"),
+        actions: [
+          { label: t("season.lag.turnOff"), primary: true, onClick: () => update({ seasonalEffects: false }) },
+          { label: t("season.lag.keep"), onClick: () => {} },
+        ],
+      });
     },
-    [size, toast, t, update],
+    [toast, t, update],
   );
-
-  // Play or pause with what's on screen; resumes from the same time.
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    if (!shouldPlay) {
-      v.pause();
-      return;
-    }
-    // Not playing within 2 s (4 s for the 720p file, the last try) counts as a failure.
-    const guard = window.setTimeout(
-      () => {
-        if (!playingSeen.current) stepDown("fail");
-      },
-      size === "1080" ? 2000 : 4000,
-    );
-    v.play().catch((e: unknown) => {
-      if ((e as { name?: string })?.name !== "AbortError") stepDown("fail");
-    });
-    return () => window.clearTimeout(guard);
-  }, [shouldPlay, size, stepDown, playable]);
-
-  // Fades in only after `playing` and one decoded frame, so the switch from the poster is invisible.
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    playingSeen.current = false;
-    // WebKitGTK has requestVideoFrameCallback but may never call it (no GPU compositing), so on Linux the first
-    // timeupdate past 0, or 300 ms after `playing`, also counts as a shown frame.
-    const linuxFallback = platform === "linux";
-    let fallbackTimer = 0;
-    const onPlaying = () => {
-      playingSeen.current = true;
-      const rvfc = (v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number }).requestVideoFrameCallback;
-      if (rvfc) rvfc.call(v, () => setReady(true));
-      else requestAnimationFrame(() => setReady(true));
-      if (linuxFallback) {
-        window.clearTimeout(fallbackTimer);
-        fallbackTimer = window.setTimeout(() => setReady(true), 300);
-      }
-    };
-    const onTime = () => {
-      if (linuxFallback && v.currentTime > 0) setReady(true);
-    };
-    const onMeta = () => {
-      if (resumeAt.current > 0) v.currentTime = resumeAt.current;
-    };
-    v.addEventListener("playing", onPlaying);
-    v.addEventListener("timeupdate", onTime);
-    v.addEventListener("loadedmetadata", onMeta);
-    const onError = () => stepDown("fail");
-    v.addEventListener("error", onError);
-    return () => {
-      window.clearTimeout(fallbackTimer);
-      v.removeEventListener("playing", onPlaying);
-      v.removeEventListener("timeupdate", onTime);
-      v.removeEventListener("loadedmetadata", onMeta);
-      v.removeEventListener("error", onError);
-    };
-  }, [size, stepDown, playable, platform]);
-
-  // Lag guard: dropped frames over ~5 s once it has warmed up (2 s), then every 30 s, while it plays.
-  useEffect(() => {
-    const v = video.current;
-    if (!v || !ready || !shouldPlay || typeof v.getVideoPlaybackQuality !== "function") return;
-    let last = v.getVideoPlaybackQuality();
-    let timer = 0;
-    const sample = (next: number) => {
-      timer = window.setTimeout(() => {
-        const q = v.getVideoPlaybackQuality();
-        const total = q.totalVideoFrames - last.totalVideoFrames;
-        const dropped = q.droppedVideoFrames - last.droppedVideoFrames;
-        last = q;
-        if (tooManyDropped(total, dropped)) stepDown("lag");
-        else lagStrikes.current = 0;
-        sample(30_000);
-      }, next);
-    };
-    timer = window.setTimeout(() => {
-      last = v.getVideoPlaybackQuality();
-      sample(5000);
-    }, 2000);
-    return () => window.clearTimeout(timer);
-  }, [ready, shouldPlay, stepDown]);
-
-  // While 1080p plays its first seconds, any main-thread task over 50 ms steps it down to 720p at once.
-  useEffect(() => {
-    if (!ready || size !== "1080" || typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("longtask")) return;
-    const observer = new PerformanceObserver((list) => {
-      if (list.getEntries().some((e) => e.duration > 50)) {
-        observer.disconnect();
-        stepDown("fail");
-      }
-    });
-    observer.observe({ type: "longtask" });
-    const stop = window.setTimeout(() => observer.disconnect(), 6000);
-    return () => {
-      window.clearTimeout(stop);
-      observer.disconnect();
-    };
-  }, [ready, size, stepDown]);
-
-  // A window made larger than 720p serves well gets the 1080p file (never back down, except by the lag guard).
-  useEffect(() => {
-    if (size === "1080" || posterOnly || lowEndMachine() || stepped.current) return;
-    const onResize = () => {
-      const plan = videoPlan(platform, window.innerWidth, window.devicePixelRatio || 1, false, window.innerHeight, navigator.hardwareConcurrency || 8);
-      if (plan.size === "1080") {
-        resumeAt.current = video.current?.currentTime ?? 0;
-        setSize("1080");
-      }
-    };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [size, posterOnly, platform]);
-
-  const showVideo = effects && !posterOnly && !!playable;
-  // Frame 0 of the file that plays, so the fade from still to video is invisible.
-  const poster = posterOnly ? poster_1080 : SOURCES[size].poster;
   return (
-    <div className="wallpaper season-backdrop" aria-hidden>
-      <img src={poster} alt="" draggable={false} className={`wallpaper-img season-poster ${posterOnly && motion ? "is-drift" : ""} ${posterOnly && motion && !snowRunning ? "is-paused" : ""}`} />
-      {showVideo && (
-        <video
-          key={size}
-          ref={video}
-          className={`wallpaper-img season-video ${ready ? "is-ready" : ""}`}
-          muted
-          loop
-          playsInline
-          preload="auto"
-          disablePictureInPicture
-          disableRemotePlayback
-          poster={poster}
-          tabIndex={-1}
-        >
-          <source src={playable ?? ""} type={format === "mp4" ? "video/mp4" : "video/webm"} />
-        </video>
-      )}
-      <div className="wallpaper-shade season-shade" />
+    <LoopWallpaper source={VILLAGE} active={active} enabled={effects} motion={motion} className="season-backdrop" shadeClassName="season-shade" onStill={onStill}>
       {effects && <Snowfall running={snowRunning} />}
-    </div>
+    </LoopWallpaper>
   );
 }
 

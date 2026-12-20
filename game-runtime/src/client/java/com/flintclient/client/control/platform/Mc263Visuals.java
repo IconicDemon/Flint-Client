@@ -199,16 +199,31 @@ public final class Mc263Visuals {
 		pendingSince = 0;
 		ModuleState state = Mods.state(SCREENSHOTS);
 		if (state.bool(UtilityMods.Screenshots.PREVIEW)) {
-			try (InputStream in = Files.newInputStream(file.toPath())) {
-				NativeImage image = NativeImage.read(in);
-				shotW = image.getWidth();
-				shotH = image.getHeight();
-				com.flintclient.client.compat.Textures.register(SHOT, new DynamicTexture(() -> "Flint screenshot preview", image));
-				loaded = true;
-				shownAt = now;
-			} catch (Exception e) {
-				FlintClient.LOGGER.warn("Flint couldn't load the screenshot preview from {}", file.getName(), e);
-			}
+			// Read and decoded on Minecraft's IO pool (a 1440p or 4K PNG held the render thread 100-300 ms); only the texture is
+			// made here, on the render thread, and the preview's time starts when it shows.
+			File shot = file;
+			java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+				try (InputStream in = Files.newInputStream(shot.toPath())) {
+					return NativeImage.read(in);
+				} catch (java.io.IOException e) {
+					throw new java.io.UncheckedIOException(e);
+				}
+			}, Util.ioPool()).whenCompleteAsync((image, error) -> {
+				if (error != null || image == null) {
+					FlintClient.LOGGER.warn("Flint couldn't load the screenshot preview from {}", shot.getName(), error);
+					return;
+				}
+				try {
+					shotW = image.getWidth();
+					shotH = image.getHeight();
+					com.flintclient.client.compat.Textures.register(SHOT, new DynamicTexture(() -> "Flint screenshot preview", image));
+					loaded = true;
+					shownAt = Util.getMillis();
+				} catch (RuntimeException e) {
+					image.close();
+					FlintClient.LOGGER.warn("Flint couldn't show the screenshot preview from {}", shot.getName(), e);
+				}
+			}, Minecraft.getInstance());
 		}
 		int after = state.option(UtilityMods.Screenshots.AFTER);
 		if (state.bool(UtilityMods.Screenshots.JPEG)) {

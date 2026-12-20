@@ -45,7 +45,9 @@ import org.lwjgl.util.vector.Matrix4f;
  * and the image into a colour texture ({@code glCopyTexSubImage2D}, no framebuffer of Flint's own needed), then draws one
  * screen-covering quad over Minecraft's framebuffer with the same shader the newer lines run, in GLSL 1.20 for 1.8.9's OpenGL
  * 2.1 ({@code assets/flintclient/shaders/gl120}). Frame blending copies the image into a ring of kept frames and draws their
- * blend; the trail draws the blend and keeps a copy of it. Texture units 0–7 are bound through {@code GlStateManager} (its cache
+ * blend; the trail draws the blend and keeps a copy of it (and, while the camera moves, spreads the new frame over the camera's
+ * motion since the last one, the in-between fill, from a copy of the depth and the last frame as drawn, as on the other lines).
+ * Texture units 0–7 are bound through {@code GlStateManager} (its cache
  * stays true), 8–11 (frame blending only) directly, each with its filter set again; the program, depth test, blending, culling,
  * alpha test and Minecraft's own textures on units 0 and 1 are put back (1.8.9's world pass sets filters on whatever texture
  * is bound, assuming its own).
@@ -70,6 +72,8 @@ public final class MotionBlur extends Module {
 	private int source = -1;
 	private int depth = -1;
 	private int trail = -1;
+	/** The last frame as the world drew it (Smooth's in-between fill); it and {@code source} trade places each moving frame. */
+	private int last = -1;
 	private final int[] history = new int[NmbTiming.MAX_HISTORY];
 	private int texW;
 	private int texH;
@@ -81,10 +85,11 @@ public final class MotionBlur extends Module {
 		vReversed, vDepthToNdc, vHand;
 	private final int[] bSamplers = new int[NmbTiming.MAX_HISTORY];
 	private int bWeights0, bWeights1, bWeights2, bInvTotal, bCount;
-	private int aIn, aPrev, aBlend, aMax, aDither;
+	private int aIn, aPrev, aBlend, aMax, aDither, aLast, aDepth, aReprojection, aRes, aDepthToNdc, aFill, aReversed;
 
 	// Across frames.
 	private boolean accumValid;
+	private boolean lastValid;
 	private int ditherFrame;
 	private int lastMode = -1;
 	private final double[] times = new double[NmbTiming.MAX_HISTORY];
@@ -139,6 +144,14 @@ public final class MotionBlur extends Module {
 	private float deltaY;
 	private float deltaZ;
 	private final FloatBuffer matrixBuffer = BufferUtils.createFloatBuffer(16);
+	/** Smooth's in-between fill this frame ({@link BlurRules#fillSpan}; 0: none), whether the camera moved, and its matrices. */
+	private float frameFill;
+	private boolean frameMoved;
+	private final float[] reprojection = new float[16];
+	private final float[] fillView = new float[16];
+	private final float[] fillProjection = new float[16];
+	private final float[] fillPrevView = new float[16];
+	private final float[] fillPrevProjection = new float[16];
 
 	public MotionBlur() {
 		super("motion_blur", "motionblur");
@@ -212,7 +225,9 @@ public final class MotionBlur extends Module {
 			if (NmbTiming.usesFrameBlending(frameMode)) {
 				frameBlend(mc, frameStrength);
 			} else if (NmbTiming.usesAccumulation(frameMode)) {
-				accumulate(mc, BlurRules.smoothKept(framePercent, frameSeconds), false);
+				// With the in-between fill, the trail's constant that keeps the blur as long as at 144 FPS (BlurRules).
+				accumulate(mc, frameFill > 0 ? BlurRules.smoothKeptFilled(framePercent, frameSeconds) : BlurRules.smoothKept(framePercent, frameSeconds),
+					false);
 			}
 		} finally {
 			end(mc);
@@ -284,6 +299,16 @@ public final class MotionBlur extends Module {
 		frameProfile = 0;
 		frameQuality = NmbTiming.BALANCED;
 		boolean still = dx == 0 && dy == 0 && dz == 0 && same(view, prevView) && same(projection, prevProjection);
+		frameMoved = !still;
+		frameFill = 0;
+		if (mode == NmbTiming.ACCUMULATION_MIX && continuous && !still) {
+			// Smooth's in-between fill: where each depth of this frame was in the last one.
+			float fill = BlurRules.fillSpan(percent, frameSeconds);
+			if (fill > 0 && BlurRules.reprojection(reprojection, columns(prevProjection, fillPrevProjection), columns(prevView, fillPrevView),
+				dx, dy, dz, columns(view, fillView), columns(projection, fillProjection))) {
+				frameFill = fill;
+			}
+		}
 		if (NmbTiming.usesVelocity(mode) && continuous && !still && Matrix4f.invert(view, invView) != null
 			&& Matrix4f.invert(projection, invProjection) != null) {
 			framePrevView.load(prevView);
@@ -439,13 +464,24 @@ public final class MotionBlur extends Module {
 		int w = mc.width;
 		int h = mc.height;
 		ensureTextures(w, h);
-		if (!accumValid || !(kept > 0)) {
-			// A fresh trail starts as this frame.
+		// A frame that keeps nothing of the trail (a short blur at a low frame rate) still draws the fill: it is the whole blur.
+		if (BlurRules.startsOver(accumValid, kept, lastValid && !max && frameFill > 0)) {
+			// A fresh trail starts as this frame, and so does the last frame.
+			bindUnit(2, last, GL11.GL_LINEAR);
+			GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+			lastValid = true;
 			bindUnit(1, trail, GL11.GL_NEAREST);
 			GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
 			accumValid = true;
 			return;
 		}
+		float fill = lastValid && !max ? frameFill : 0;
+		bindUnit(3, depth, GL11.GL_NEAREST);
+		if (fill > 0) {
+			// This frame's depth, for the fill's motion (the velocity pass's copy is Natural's only).
+			GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+		}
+		bindUnit(2, last, GL11.GL_LINEAR);
 		bindUnit(1, trail, GL11.GL_NEAREST);
 		bindUnit(0, source, GL11.GL_LINEAR);
 		GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
@@ -454,9 +490,27 @@ public final class MotionBlur extends Module {
 		GL20.glUniform1f(aBlend, kept);
 		GL20.glUniform1i(aMax, max ? 1 : 0);
 		GL20.glUniform1f(aDither, ditherFrame * 5.588238F);
+		matrixBuffer.clear();
+		matrixBuffer.put(reprojection);
+		matrixBuffer.flip();
+		GL20.glUniformMatrix4(aReprojection, false, matrixBuffer);
+		GL20.glUniform2f(aRes, w, h);
+		// 1.8.9 draws with ordinary depth (far is 1), from -1 to 1 in clip space.
+		GL20.glUniform2f(aDepthToNdc, 2, -1);
+		GL20.glUniform1f(aFill, fill);
+		GL20.glUniform1f(aReversed, 0);
 		GL20.glUniform1i(aIn, 0);
 		GL20.glUniform1i(aPrev, 1);
+		GL20.glUniform1i(aLast, 2);
+		GL20.glUniform1i(aDepth, 3);
 		quad();
+		if (frameMoved || !lastValid) {
+			// This frame as drawn becomes the last frame (only while the camera moves: a still camera's last frame is this one).
+			int drawn = source;
+			source = last;
+			last = drawn;
+			lastValid = true;
+		}
 		// The blend becomes the trail.
 		bindUnit(1, trail, GL11.GL_NEAREST);
 		GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
@@ -557,10 +611,12 @@ public final class MotionBlur extends Module {
 		releaseTextures();
 		source = newTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, w, h, GL11.GL_LINEAR);
 		trail = newTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, w, h, GL11.GL_NEAREST);
+		last = newTexture(GL11.GL_RGBA8, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, w, h, GL11.GL_LINEAR);
 		depth = newTexture(GL14.GL_DEPTH_COMPONENT24, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, w, h, GL11.GL_NEAREST);
 		texW = w;
 		texH = h;
 		accumValid = false;
+		lastValid = false;
 	}
 
 	private static int newTexture(int internalFormat, int format, int type, int w, int h, int filter) {
@@ -627,6 +683,13 @@ public final class MotionBlur extends Module {
 		aBlend = GL20.glGetUniformLocation(accumProgram, "BlendFactor");
 		aMax = GL20.glGetUniformLocation(accumProgram, "UseMax");
 		aDither = GL20.glGetUniformLocation(accumProgram, "DitherOffset");
+		aLast = GL20.glGetUniformLocation(accumProgram, "LastSampler");
+		aDepth = GL20.glGetUniformLocation(accumProgram, "DepthSampler");
+		aReprojection = GL20.glGetUniformLocation(accumProgram, "Reprojection");
+		aRes = GL20.glGetUniformLocation(accumProgram, "ViewRes");
+		aDepthToNdc = GL20.glGetUniformLocation(accumProgram, "DepthToNdc");
+		aFill = GL20.glGetUniformLocation(accumProgram, "FillAmount");
+		aReversed = GL20.glGetUniformLocation(accumProgram, "Reversed");
 		return true;
 	}
 
@@ -677,7 +740,7 @@ public final class MotionBlur extends Module {
 	// ---------- releasing ----------
 
 	private void releaseTextures() {
-		for (int id : new int[] {source, trail, depth}) {
+		for (int id : new int[] {source, trail, depth, last}) {
 			if (id > 0) {
 				GlStateManager.deleteTextures(id);
 			}
@@ -685,9 +748,11 @@ public final class MotionBlur extends Module {
 		source = -1;
 		trail = -1;
 		depth = -1;
+		last = -1;
 		texW = 0;
 		texH = 0;
 		accumValid = false;
+		lastValid = false;
 	}
 
 	private void releaseHistory() {

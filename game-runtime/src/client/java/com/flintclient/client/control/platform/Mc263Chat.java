@@ -191,8 +191,14 @@ public final class Mc263Chat {
 		}
 	}
 
-	/** Whether the chat on the HUD is hidden by the Toggle chat key (an open chat screen, or peeking, always shows it). */
+	/**
+	 * Whether the chat on the HUD is hidden: by the Toggle chat key (an open chat screen, or peeking, always shows it), and
+	 * under the Right Shift HUD page, whose buttons and tiles sit where chat runs on a small window.
+	 */
 	public static boolean hideOnHud() {
+		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen) {
+			return true;
+		}
 		return hidden && !peeking && !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen);
 	}
 

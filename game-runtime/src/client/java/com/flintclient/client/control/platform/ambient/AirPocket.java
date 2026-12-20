@@ -92,7 +92,7 @@ final class AirPocket {
 		Scanner(AmbientEngine engine, Level level, BlockPos origin, int steps, Consumer<AirPocket> consumer) {
 			super("Flint Ambient Sounds scan");
 			setDaemon(true);
-			setPriority(Thread.MIN_PRIORITY);
+			setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 			this.engine = engine;
 			this.level = level;
 			this.origin = origin;

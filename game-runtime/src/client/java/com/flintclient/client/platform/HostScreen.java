@@ -454,6 +454,41 @@ public abstract class HostScreen extends ScreenBase {
 		layerGuiScale = guiScale;
 	}
 
+	/** The stand-ins Essential lays its menu out against ({@link #hostSetEssentialAnchors}) and the boxes they were made for. */
+	private final java.util.List<net.minecraft.client.gui.components.AbstractWidget> essentialAnchors = new java.util.ArrayList<>();
+	private int @Nullable [] essentialBoxes;
+
+	/**
+	 * With Essential in the game: invisible stand-ins of Minecraft's buttons with the texts {@code keys} over {@code boxes} (x, y,
+	 * width, height for each, GUI units) among this screen's controls, in place of the last ones (thirdparty/EssentialMenus#anchor).
+	 * True when they changed, so Essential's menu is laid out against them again. Without Essential nothing (false).
+	 */
+	protected final boolean hostSetEssentialAnchors(String[] keys, float[] boxes) {
+		if (!com.flintclient.client.thirdparty.EssentialMenus.present()) {
+			return false;
+		}
+		int[] rounded = new int[boxes.length];
+		for (int i = 0; i < boxes.length; i++) {
+			rounded[i] = Math.round(boxes[i]);
+		}
+		if (java.util.Arrays.equals(rounded, essentialBoxes) && !essentialAnchors.isEmpty() && children().contains(essentialAnchors.get(0))) {
+			return false;
+		}
+		for (net.minecraft.client.gui.components.AbstractWidget old : essentialAnchors) {
+			removeWidget(old);
+		}
+		essentialAnchors.clear();
+		essentialBoxes = rounded;
+		for (int i = 0; i < keys.length && i * 4 + 3 < boxes.length; i++) {
+			Object made = com.flintclient.client.thirdparty.EssentialMenus.anchor(keys[i], boxes[i * 4], boxes[i * 4 + 1], boxes[i * 4 + 2],
+				boxes[i * 4 + 3]);
+			if (made instanceof net.minecraft.client.gui.components.AbstractWidget anchor) {
+				essentialAnchors.add(addWidget(anchor));
+			}
+		}
+		return true;
+	}
+
 	/** Each guest's place: its top left (GUI units) and its scale; a guest not placed is drawn where and as it is. */
 	private final java.util.Map<Object, float[]> guestAt = new java.util.IdentityHashMap<>();
 

@@ -68,11 +68,38 @@ public final class FlintFirst {
 				return null;
 			}
 			PlayerSkin chosen = info.getSkin();
-			return chosen != given && Mc263StoreCapes.storeCape(chosen) != null ? chosen : null;
-		} catch (RuntimeException | LinkageError e) {
+			if (chosen == given || Mc263StoreCapes.storeCape(chosen) == null) {
+				return null;
+			}
+			// Another mod drew this player with a whole other skin, not just another cape (Flashback's "Change skin" or "Upload
+			// skin from file" in its replay editor, a skin changer): that is the player's own choice there, its cape included, so
+			// it stands. Flint's cape only wins over a mod that changed the cape and kept the player's skin (Essential's).
+			if (given != null && !java.util.Objects.equals(body(given), body(chosen))) {
+				return null;
+			}
+			return chosen;
+		} catch (RuntimeException | LinkageError | ReflectiveOperationException e) {
 			GUARD.fail(e);
 			return null;
 		}
+	}
+
+	/**
+	 * {@code PlayerSkin}'s first part, the skin's own texture on every line (a record: its accessor's name differs by line);
+	 * reached only for a Store cape's wearer whose skin another mod changed.
+	 */
+	private static final ClassValue<java.util.Optional<java.lang.reflect.Method>> BODY = new ClassValue<>() {
+		@Override
+		protected java.util.Optional<java.lang.reflect.Method> computeValue(Class<?> type) {
+			java.lang.reflect.RecordComponent[] parts = type.getRecordComponents();
+			return parts == null || parts.length == 0 ? java.util.Optional.empty() : java.util.Optional.of(parts[0].getAccessor());
+		}
+	};
+
+	/** The skin's texture; the same answer for any two skins where it can't be read (Flint's cape then wins, as before). */
+	private static @Nullable Object body(PlayerSkin skin) throws ReflectiveOperationException {
+		java.util.Optional<java.lang.reflect.Method> accessor = BODY.get(skin.getClass());
+		return accessor.isEmpty() ? Boolean.TRUE : accessor.get().invoke(skin);
 	}
 
 	/**

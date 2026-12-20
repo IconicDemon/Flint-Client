@@ -8,8 +8,8 @@ package com.flintclient.client.control.feature.tiers;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.annotations.SerializedName;
-import com.google.gson.reflect.TypeToken;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -35,9 +35,12 @@ import org.jspecify.annotations.Nullable;
  * timeouts, off the game's thread; answers are parsed strictly and bounded. Pure Java (no Minecraft).
  */
 public final class TierLists {
-	/** The tier lists Tier Tagger can show, in the order of the card's Tier list setting. */
+	/**
+	 * The tier lists Tier Tagger can show, in the order of the card's Tier list setting. MCTiers moved to mctiers.net (TierTagger
+	 * 2.7.1, 11-02): mctiers.com no longer resolves, so every lookup there failed and no MCTiers tag showed.
+	 */
 	public enum TierList {
-		MCTIERS("MCTiers", "https://mctiers.com/api"),
+		MCTIERS("MCTiers", "https://mctiers.net/api"),
 		SUBTIERS("SubTiers", "https://subtiers.net/api");
 
 		private final String title;
@@ -180,7 +183,7 @@ public final class TierLists {
 			TierList asked = list;
 			IN_FLIGHT.incrementAndGet();
 			get(asked.api + "/v2/profile/" + id + "/rankings").whenComplete((body, error) -> IN_FLIGHT.decrementAndGet()).thenAccept(body -> {
-				Map<String, Ranking> found = GSON.fromJson(body, new TypeToken<Map<String, Ranking>>() { }.getType());
+				Map<String, Ranking> found = rankingsOf(GSON.fromJson(body, JsonElement.class));
 				if (asked == list && found != null) {
 					TIERS.put(id, Optional.of(kept(found)));
 				}
@@ -214,8 +217,8 @@ public final class TierLists {
 		}
 		TierList asked = list;
 		return get(asked.api + "/v2/profile/by-name/" + URLEncoder.encode(name, StandardCharsets.UTF_8)).thenApply(body -> {
-			Profile p = GSON.fromJson(body, Profile.class);
-			if (p == null || p.uuid() == null || p.name() == null || p.rankings() == null) {
+			Profile p = profileOf(GSON.fromJson(body, JsonElement.class));
+			if (p == null) {
 				throw new IllegalStateException("no such player");
 			}
 			Profile shown = new Profile(p.uuid(), p.name(), kept(p.rankings()), p.region(), p.points(), p.overall());
@@ -298,6 +301,71 @@ public final class TierLists {
 			}
 		}
 		return Map.copyOf(out);
+	}
+
+	/**
+	 * A player's rankings as the list answers them ({@code {"sword": {"tier": 3, "pos": 1, "peak_tier": 2, ...}}}), read by
+	 * hand: Minecraft 1.19.x's Gson (2.8.9) can't fill records (it sets their final fields by reflection, which Java refuses),
+	 * so letting Gson read them failed every lookup there and no tag ever showed. Null for a JSON null; an answer of the wrong
+	 * shape is a JsonParseException (not asked again).
+	 */
+	static @Nullable Map<String, Ranking> rankingsOf(@Nullable JsonElement json) {
+		if (json == null || json.isJsonNull()) {
+			return null;
+		}
+		try {
+			Map<String, Ranking> out = new java.util.LinkedHashMap<>();
+			for (Map.Entry<String, JsonElement> e : json.getAsJsonObject().entrySet()) {
+				if (!e.getValue().isJsonNull()) {
+					out.put(e.getKey(), ranking(e.getValue().getAsJsonObject()));
+				}
+			}
+			return out;
+		} catch (IllegalStateException | ClassCastException | UnsupportedOperationException | NumberFormatException e) {
+			throw new JsonParseException("not a tier list's rankings", e);
+		}
+	}
+
+	/** A searched player's profile, read by hand as {@link #rankingsOf} reads rankings; null when a part it needs is missing. */
+	static @Nullable Profile profileOf(@Nullable JsonElement json) {
+		if (json == null || json.isJsonNull()) {
+			return null;
+		}
+		try {
+			JsonObject o = json.getAsJsonObject();
+			String uuid = textOf(o, "uuid");
+			String name = textOf(o, "name");
+			Map<String, Ranking> rankings = rankingsOf(o.get("rankings"));
+			if (uuid == null || name == null || rankings == null) {
+				return null;
+			}
+			return new Profile(uuid, name, rankings, textOf(o, "region"), intOf(o, "points"), intOf(o, "overall"));
+		} catch (IllegalStateException | ClassCastException | UnsupportedOperationException | NumberFormatException e) {
+			throw new JsonParseException("not a tier list's profile", e);
+		}
+	}
+
+	/** One gamemode's ranking; a missing number reads 0 (tier 0 isn't kept), a missing peak none, as Gson's records read. */
+	private static Ranking ranking(JsonObject o) {
+		JsonElement attained = o.get("attained");
+		JsonElement retired = o.get("retired");
+		return new Ranking(intOf(o, "tier"), intOf(o, "pos"), integerOf(o, "peak_tier"), integerOf(o, "peak_pos"),
+			attained == null || attained.isJsonNull() ? 0 : attained.getAsLong(), retired != null && !retired.isJsonNull() && retired.getAsBoolean());
+	}
+
+	private static int intOf(JsonObject o, String key) {
+		Integer value = integerOf(o, key);
+		return value == null ? 0 : value;
+	}
+
+	private static @Nullable Integer integerOf(JsonObject o, String key) {
+		JsonElement value = o.get(key);
+		return value == null || value.isJsonNull() ? null : value.getAsInt();
+	}
+
+	private static @Nullable String textOf(JsonObject o, String key) {
+		JsonElement value = o.get(key);
+		return value == null || value.isJsonNull() ? null : value.getAsString();
 	}
 
 	/** An HTTPS GET's body: only a 200 answer of a sane size counts, and a bigger one is cut off, never read whole. */

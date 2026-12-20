@@ -7,6 +7,8 @@
 
 # Flint's log, without the 26.x entry point.
 include FlintLog.java
+# A first Play waits for the assets the launcher is still downloading.
+include AssetGate.java
 # Start-up timings for the log, and the worker that loads the Right Shift menu's classes ahead.
 include StartupTrace.java
 # Which features this release ships with (compile-time switches).
@@ -16,6 +18,8 @@ include ModConflicts.java
 include ClassWarmer.java
 # The saved settings and layouts every screen reads, and the quick state lookup over them.
 include control/ControlState.java
+# The game window's icon: Flint's flame pictures, read from the jar (pure JDK).
+include control/WindowIcon.java
 # The menus' interface sounds: which plays when (MenuSounds), played through platform/MenuHost.
 include control/sound/**
 include control/feature/Mods.java
@@ -53,6 +57,11 @@ include control/platform/HookGuard.java
 include util/FlintMath.java
 # The frame times FPS reads (each engine records them from its own frame hook).
 include perf/FrameStats.java
+# Frames over half a second, logged with their likely cause (java.lang.management only).
+include perf/HitchRecorder.java
+include perf/ThreadPriority.java
+# Light settings for a new profile on a weak computer (the launcher marks new profiles).
+include perf/LightPreset.java
 # The game link to the Flint app (Music Player asks it what's playing; the account card its accounts).
 include module/account/LauncherLink.java
 # Friends and the Flint Store through the same link (the Friends and Cosmetics windows), and the credential guard.

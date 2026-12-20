@@ -285,7 +285,8 @@ final class SettingsList extends Node {
 		private static final float CARD_PAD = 24;
 		/** Between the two columns (32 either side of the middle), and between rows. */
 		private static final float COLUMN_GAP = 64;
-		private static final float ROW_GAP = 8;
+		/** Between rows: 14, as LabyMod spaces its settings rows (8 read as one block of text at 1920x1080). */
+		private static final float ROW_GAP = 14;
 		private final Info info;
 		/**
 		 * Each section's card from the last layout, from the list's top (a scroll moves the list without laying it out

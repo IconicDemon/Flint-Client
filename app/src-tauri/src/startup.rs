@@ -67,9 +67,82 @@ pub fn prepare_window(app: &AppHandle, selftest: bool) {
     });
 }
 
+/// When this process started Flint (the top of `run`), for the start-up line: the moment on this process's clock and on
+/// the wall clock, which the window's page shares (its `performance.timeOrigin`).
+static STARTED: std::sync::OnceLock<(std::time::Instant, std::time::SystemTime)> = std::sync::OnceLock::new();
+
+/// Called first thing in `run`.
+pub fn started() {
+    let _ = STARTED.set((std::time::Instant::now(), std::time::SystemTime::now()));
+}
+
+/// Milliseconds since `started` (0 before it).
+pub fn since_start_ms() -> u128 {
+    STARTED.get().map_or(0, |(at, _)| at.elapsed().as_millis())
+}
+
+/// The start-up's native part, for the log: when setup began after Flint started, and where its time went.
+pub fn setup_done(steps: &crate::timing::Steps, began_ms: u128) {
+    eprintln!("[flint] start-up: setup began {began_ms} ms after Flint started and took {}", steps.summary());
+}
+
+/// What the window's page reports once its first screen is painted (`app_started`): milliseconds on the page's own clock,
+/// and the wall-clock time its clock started at.
+#[derive(serde::Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct FirstScreen {
+    pub time_origin: f64,
+    pub script: f64,
+    pub boot_data: f64,
+    pub painted: f64,
+}
+
+/// The start-up line: how long after Flint started its page began loading, ran its script, had its first data and
+/// painted its first screen. `None` when the clocks can't be compared (before `started`, or a page clock off by a lot).
+pub fn first_screen_line(screen: FirstScreen) -> Option<String> {
+    let (_, wall) = STARTED.get()?;
+    let started_ms = wall.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0;
+    first_screen_line_at(started_ms, screen)
+}
+
+fn first_screen_line_at(started_ms: f64, screen: FirstScreen) -> Option<String> {
+    let page = screen.time_origin - started_ms;
+    // A page that loaded before Flint started, or minutes after, means the two clocks don't agree: no line.
+    if !(0.0..600_000.0).contains(&page) || [screen.script, screen.boot_data, screen.painted].iter().any(|v| !v.is_finite() || *v < 0.0) {
+        return None;
+    }
+    let at = |ms: f64| (page + ms).round() as u64;
+    Some(format!(
+        "[flint] start-up: first screen painted {} ms after Flint started (page loading from {} ms, script {} ms, first data {} ms)",
+        at(screen.painted),
+        page.round() as u64,
+        at(screen.script),
+        at(screen.boot_data)
+    ))
+}
+
+/// The window's page says its first screen is painted: one line in the log, once per page load (a reload says it again).
+#[tauri::command]
+pub fn app_started(screen: FirstScreen) {
+    if let Some(line) = first_screen_line(screen) {
+        eprintln!("{line}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_screen_line_counts_from_flint_starting() {
+        let screen = FirstScreen { time_origin: 10_400.0, script: 120.4, boot_data: 180.0, painted: 260.6 };
+        let line = first_screen_line_at(10_000.0, screen).unwrap();
+        assert!(line.contains("first screen painted 661 ms after Flint started"), "{line}");
+        assert!(line.contains("page loading from 400 ms, script 520 ms, first data 580 ms"), "{line}");
+        // Clocks that disagree (a page "before" Flint started) or a broken mark give no line.
+        assert!(first_screen_line_at(20_000.0, screen).is_none());
+        assert!(first_screen_line_at(10_000.0, FirstScreen { painted: f64::NAN, ..screen }).is_none());
+    }
 
     #[test]
     fn detects_whether_a_server_is_listening() {

@@ -93,11 +93,11 @@ public final class TextLine {
 	private static int key(float guiScale) {
 		int mode = PixelFace.everywhere();
 		int base = whole(guiScale) ? Math.round(guiScale) : 10_000 + Math.round(guiScale * 100.0F);
-		// Minecraft's font is cached by its mode; Flint's own road (OFF) has two faces, the default and the gothic, with their own metrics.
+		// Minecraft's font is cached by its mode; Flint's own road (OFF) has one face.
 		if (mode != PixelFace.OFF) {
 			return base + 100_000 * (mode + 1);
 		}
-		return UiFont.gothic() ? base + 50_000_000 : base;
+		return base;
 	}
 
 	/**

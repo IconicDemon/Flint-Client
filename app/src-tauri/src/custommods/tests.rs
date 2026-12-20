@@ -401,3 +401,26 @@ fn dropped_packs_go_to_their_folders_and_vanilla_takes_only_resource_packs() {
     assert!(r.reason.unwrap().contains("Fabric"));
     assert!(!vmods.exists() && !vsp.exists(), "nothing written for what was refused");
 }
+
+/// The compat sweep's look at Flint's own launch check (FlintQA scripts/compat108/preflight.sh): for each folder in
+/// FLINT_PREFLIGHT ("<mods folder>|<Minecraft version>", several separated by ';'), what the launch check would refuse
+/// before Java starts (`content::launch_preflight`'s Fabric part, with nothing tracked: every jar as a player's own). A
+/// folder that starts on plain Fabric must get nothing here, or Flint blocks what Fabric runs. Run with --ignored.
+#[test]
+#[ignore]
+fn sweep_preflight() {
+    let Ok(spec) = std::env::var("FLINT_PREFLIGHT") else { return };
+    for item in spec.split(';').filter(|s| !s.trim().is_empty()) {
+        let (dir, game) = item.split_once('|').expect("<mods folder>|<Minecraft version>");
+        let dir = Path::new(dir.trim());
+        let game = game.trim();
+        let jars = crate::perfcore::scan_mods(dir);
+        let loader = crate::game::loader_at_least_runtime(game, crate::game::runtime_min_loader(game));
+        let line = loader.split('.').take(2).collect::<Vec<_>>().join(".");
+        let mut refused = crate::perfcore::too_old_messages(&jars, &line);
+        refused.extend(crate::perfcore::mod_conflicts(&jars));
+        refused.extend(launch_problems(dir, &[], &Target { game: game.to_owned(), loader: Some(loader.clone()) }));
+        let said = if refused.is_empty() { "nothing refused".to_owned() } else { refused.join(" | ") };
+        println!("PREFLIGHT {} ({game}, {} jars): {said}", dir.display(), jars.len());
+    }
+}

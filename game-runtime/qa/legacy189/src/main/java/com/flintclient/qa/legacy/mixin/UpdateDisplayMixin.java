@@ -18,5 +18,6 @@ public abstract class UpdateDisplayMixin {
 	@Inject(method = "updateDisplay", at = @At("TAIL"))
 	private void flintqa$afterPresent(CallbackInfo ci) {
 		LegacyStamp.afterPresent();
+		com.flintclient.qa.legacy.QaHiRate189.pumped();
 	}
 }

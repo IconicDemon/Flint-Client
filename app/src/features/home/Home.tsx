@@ -11,6 +11,7 @@ import cover104 from "../../assets/news/flint-1.0.4-cover.png";
 import cover105 from "../../assets/news/flint-1.0.5-cover.png";
 import cover106 from "../../assets/news/flint-1.0.6-cover.png";
 import cover107 from "../../assets/news/flint-1.0.7-cover.png";
+import cover108 from "../../assets/news/flint-1.0.8-cover.png";
 import { RELEASE_NOTES } from "../../data/releaseNotes";
 import { api, errorText, type FeedRelease, type Profile, type ProfileState } from "../../lib/api";
 import { useDisplayedCape } from "../../lib/displayedCape";
@@ -31,6 +32,7 @@ import { FeaturedPartner } from "../partners/FeaturedPartner";
 import { RepairCard, useRepair } from "./RepairCard";
 import { ShowcaseCard } from "./ShowcaseCard";
 import { preloadWallpapers, Wallpaper } from "./Wallpaper";
+import { LoopWallpaper, lowEndMachine } from "./LoopWallpaper";
 import { ChristmasCard, SeasonBackdrop, useSeason } from "../season/Season";
 
 const SkinStage = lazy(() => import("./SkinStage"));
@@ -53,6 +55,7 @@ export function Home({ navigate, active }: { navigate: Navigate; active: boolean
   // While a season runs, the Village video is Home's only background: no wallpaper is shown or decoded ahead (the
   // profile's own wallpaper is untouched and comes back when the season ends).
   const seasonOn = useSeason().id !== "off";
+  const meta = versionMeta(profile?.gameVersion ?? "");
   useEffect(() => {
     if (!seasonOn) preloadWallpapers(wallpapers.split("|").filter(Boolean));
   }, [wallpapers, seasonOn]);
@@ -61,12 +64,11 @@ export function Home({ navigate, active }: { navigate: Navigate; active: boolean
     <div className="home">
       {seasonOn ? (
         <SeasonBackdrop active={active} />
+      ) : meta.loop ? (
+        // An animated wallpaper: the loop where motion is allowed and the machine keeps up, its first frame otherwise.
+        <LoopWallpaper key={meta.id} source={meta.loop} active={active} enabled={motionOk && effects !== "minimal" && !lowEndMachine()} motion={motionOk && effects !== "minimal"} />
       ) : (
-        <Wallpaper
-          src={versionMeta(profile?.gameVersion ?? "").wallpaper}
-          parallax={active && settings.parallax && motionOk && effects === "full"}
-          crossfade={motionOk}
-        />
+        <Wallpaper src={meta.wallpaper} parallax={active && settings.parallax && motionOk && effects === "full"} crossfade={motionOk} />
       )}
       {seasonOn && <ChristmasCard />}
       <div className="home-layout">
@@ -434,7 +436,7 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
  * for): a row's picture without the network. A newer release from the feed shows its cover from flintclient.com
  * (`NewsRelease.cover`); a release with neither, or one whose picture fails to load, has the sparks picture.
  */
-const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105, "1.0.6": cover106, "1.0.7": cover107 };
+const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105, "1.0.6": cover106, "1.0.7": cover107, "1.0.8": cover108 };
 
 /** A news row's picture: the release's cover, whole at 16:9 (never cropped), else Flint's own sparks and mark. */
 function NewsArt({ cover }: { cover: string | null | undefined }) {

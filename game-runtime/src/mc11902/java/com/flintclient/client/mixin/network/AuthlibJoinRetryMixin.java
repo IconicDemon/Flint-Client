@@ -1,5 +1,6 @@
 package com.flintclient.client.mixin.network;
 
+import com.flintclient.client.control.feature.SessionJoins;
 import com.flintclient.client.network.JoinRetry;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -17,6 +18,12 @@ import org.spongepowered.asm.mixin.Mixin;
 abstract class AuthlibJoinRetryMixin {
 	@WrapMethod(method = "joinServer(Lcom/mojang/authlib/GameProfile;Ljava/lang/String;Ljava/lang/String;)V", remap = false)
 	private void flint$joinWithRetry(GameProfile profile, String authenticationToken, String serverId, Operation<Void> original) {
-		JoinRetry.run(() -> original.call(profile, authenticationToken, serverId));
+		// Flint's own proof of the account keeps clear of this join while its server checks it (SessionJoins).
+		SessionJoins.joined();
+		try {
+			JoinRetry.run(() -> original.call(profile, authenticationToken, serverId));
+		} finally {
+			SessionJoins.joined();
+		}
 	}
 }

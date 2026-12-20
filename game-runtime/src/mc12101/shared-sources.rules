@@ -474,6 +474,8 @@ skip mixin/cosmetics/GuiEntityCosmeticsMixin.java
 file cosmetics/platform/Mc263Cosmetics.java
 s import net\.minecraft\.world\.entity\.Avatar;\n =>
 s public static void extract\(Avatar entity, => public static void extract(net.minecraft.world.entity.LivingEntity entity,
+# 1.21.1's chestplates are armour items (no equippable component yet).
+s net\.minecraft\.world\.item\.equipment\.Equippable e = chest\.get\(net\.minecraft\.core\.component\.DataComponents\.EQUIPPABLE\);\n\t+return e != null && e\.slot\(\) == net\.minecraft\.world\.entity\.EquipmentSlot\.CHEST && e\.assetId\(\)\.isPresent\(\); => return chest.getItem() instanceof net.minecraft.world.item.ArmorItem a && a.getEquipmentSlot() == net.minecraft.world.entity.EquipmentSlot.CHEST;
 
 file cosmetics/platform/Mc263Emotes.java
 # 1.21.1's movement input is the Input's own flags.

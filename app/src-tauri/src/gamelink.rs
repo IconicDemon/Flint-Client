@@ -2826,8 +2826,8 @@ mod tests {
         let (address, registry, fake) = link().await;
         let secret = registry.register("p", PLAYING);
         // A font picked in the game persists to the app (the real backend writes font + fontChosen + fontVersion).
-        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "gothic" })).await, json!({ "ok": true }));
-        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("gothic"));
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "sora" })).await, json!({ "ok": true }));
+        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("sora"));
         assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "minecraft" })).await, json!({ "ok": true }));
         assert_eq!(fake.font.lock().unwrap().as_deref(), Some("minecraft"));
         // Only the app's own fonts: an unknown value is refused before the settings are touched.

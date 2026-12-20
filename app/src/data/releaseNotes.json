@@ -1,5 +1,107 @@
 [
   {
+    "version": "1.0.8",
+    "date": "2026-12-17",
+    "page_url": "https://flintclient.com/releases/1.0.8/",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.8.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.8 update."
+    },
+    "title": "Steady on every computer",
+    "summary": "1.0.8 is about stability on Windows, Linux and macOS: no more random freezes, fullscreen that works on Linux and macOS, 1.8.9 on Linux, faster first launches and downloads, and other mods that behave the way they do everywhere else. You can also open your single-player world to friends in one click.",
+    "points": [
+      "Random freezes on Windows are fixed: Java's memory clean-up no longer stalls the game, and Flint's own work stays off the drawing thread.",
+      "Linux and macOS: fullscreen uses the system's own, F11 always gets you out again, and laptops with two graphics cards use the faster one.",
+      "Minecraft 1.8.9 now starts on Linux.",
+      "Host with friends: open your single-player world to friends over the internet, free, with no relay and no added lag.",
+      "Other mods keep their own menus, keys and defaults: Flashback, Axiom, Essential and Dynamic FPS work as they do in any launcher.",
+      "Faster first launch and smaller downloads.",
+      "A cleaner look: a new font, calmer Music Player and map settings, real winter recordings and tidier settings."
+    ],
+    "sections": [
+      {
+        "heading": "Stability and performance",
+        "points": [
+          "On 1.21.x, Java's memory clean-up is G1 again by default. 1.0.7's default could pause the game for a moment on busy computers. A Java setting you chose yourself always wins.",
+          "Store capes, HD cosmetics and the screenshot preview are prepared away from the drawing thread, so they never hold up a frame.",
+          "Flint's background work runs below normal priority, so it never competes with the game.",
+          "A new profile on a weaker computer starts with lighter settings, on every version.",
+          "Motion blur looks the same at every frame rate, and the edge you turn toward blurs like the rest at 60 FPS.",
+          "On 1.8.9 the crosshair follows the camera on the same frame, and quick Toggle Sneak and Toggle Sprint taps are never dropped.",
+          "Render quality Auto picks a sharper level, so recordings of your screen stay crisp.",
+          "On Minecraft 26.4, Damage Tint and Animations' hit colour work. In 1.0.7 they turned themselves off."
+        ]
+      },
+      {
+        "heading": "Linux",
+        "points": [
+          "Minecraft 1.8.9 now starts on Linux (it used to stop before the window opened).",
+          "Fullscreen uses the window system's own fullscreen, and F11 leaves it again.",
+          "On laptops with two graphics cards, the game runs on the faster card when that is safe.",
+          "The launcher only uses WebKitGTK's older renderer with NVIDIA's own driver, where it is needed.",
+          "On X11 desktops the launcher opens in the middle of the screen, not in the bottom-right corner."
+        ]
+      },
+      {
+        "heading": "macOS",
+        "points": [
+          "Fullscreen goes into the system's full-screen Space, and the green button, Control-Command-F and F11 stay in step.",
+          "Starting in fullscreen goes straight into the full-screen Space."
+        ]
+      },
+      {
+        "heading": "Launch and downloads",
+        "points": [
+          "First Play: the game starts while its sounds and textures finish downloading, and the performance mods download alongside the game.",
+          "Java downloads about a quarter fewer bytes, and the installer is about 1.3 MB smaller.",
+          "Mods install and update as each file finishes, not one after another.",
+          "A failed update never turns back into the same failing download."
+        ]
+      },
+      {
+        "heading": "Other mods",
+        "points": [
+          "Flashback: Change skin and Upload skin work on players who wear a Flint Store cape.",
+          "Axiom: Right Shift opens Axiom's Editor in a creative world when both use Right Shift. Flint's menu stays on Right Shift everywhere else.",
+          "Axiom and other mods that check your account when you join are no longer disturbed by Flint's own account check.",
+          "Essential's menu shows on Flint's main menu and pause screen.",
+          "Dynamic FPS keeps its own defaults, and the Emote wheel leaves B to a mod that uses it.",
+          "A mod's required build of a performance mod wins, and Repair keeps the mod you installed."
+        ]
+      },
+      {
+        "heading": "Host with friends",
+        "points": [
+          "Open your single-player world to friends from the pause screen. Friends join from Multiplayer with any client, no mods needed.",
+          "Flint opens the port on your router and closes it when you stop, leave the world or quit.",
+          "Only real Minecraft accounts can join, and you can remove anyone or limit it to Flint friends.",
+          "If your connection can't be reached from the internet, Flint says why and what would fix it."
+        ]
+      },
+      {
+        "heading": "Flint AI",
+        "points": [
+          "Shows how many searches you have left and when they come back. Searches come back 12 hours after your first one.",
+          "Smarter picks: one mod per job, mods you already have are taken into account, and results for another version are labelled."
+        ]
+      },
+      {
+        "heading": "Look",
+        "points": [
+          "The Gothic font is replaced by Sora.",
+          "Calmer Music Player and Minimap/World Map settings.",
+          "The winter theme plays real recordings of Chopin, Satie, Haydn, Borodin and Brahms.",
+          "Settings are grouped, with more room between rows, and you can choose the game window's size.",
+          "Small windows: chat stays off the HUD editor, the version line is readable, and notes wrap instead of being cut.",
+          "Cosmetics fit slim arms and sit right over chestplates, tall hats lift your name, and you can hide other players' cosmetics.",
+          "Deleted profiles go to the Recycle Bin."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.7",
     "date": "2026-12-13",
     "page_url": "https://flintclient.com/releases/1.0.7/",

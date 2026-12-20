@@ -8,6 +8,11 @@
 //! (`config/flint/menu-wallpaper.png`) during the launch's preparation, and its name goes in the runtime's config
 //! (`ui.wallpaper`), which tells the game this launch has one. The game decodes it while Minecraft loads, so its first menu
 //! frame already shows it. Nothing here ever stops a launch.
+//!
+//! A picture may also be animated: `<name>.frames.png` beside it holds its frames (each the picture's size, stacked top to
+//! bottom) and `<name>.frames.json` their rate (`{ "fps": 12 }`). Unless Settings asks for minimal effects or no motion, the
+//! frames are copied beside the picture (`config/flint/menu-wallpaper-frames.png`) and their rate goes in `ui.wallpaperFps`;
+//! the game keeps the still when it can't or shouldn't animate (MenuWallpaper).
 
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -19,6 +24,14 @@ use std::sync::{Mutex, OnceLock};
 const STATE_FILE: &str = "menu-wallpapers.json";
 /// Where the picture goes in a profile's game folder (the game reads it from there).
 pub const GAME_FILE: &str = "config/flint/menu-wallpaper.png";
+/// Where an animated picture's frames go beside it; removed for a still one, so no stale frames stay.
+pub const GAME_FRAMES_FILE: &str = "config/flint/menu-wallpaper-frames.png";
+/// An animated picture's frames, and their rate, beside it in the bundled folder.
+const FRAMES_EXT: &str = ".frames.png";
+const FRAMES_INFO_EXT: &str = ".frames.json";
+/// The rate when the frames name none, and the fastest one passed on.
+const DEFAULT_FPS: u32 = 12;
+const MAX_FPS: u32 = 30;
 /// Where Flint 1.0.5's first builds put it (a 2560 × 1440 JPEG): removed, so no stale picture stays in the folder.
 const OLD_GAME_FILE: &str = "config/flint/menu-wallpaper.jpg";
 /// The bundled pictures' extension.
@@ -41,7 +54,7 @@ fn wallpaper_dir() -> Option<PathBuf> {
     [installed, repo].into_iter().flatten().find(|dir| dir.is_dir())
 }
 
-/// The pictures' names (file names without `.png`), sorted.
+/// The pictures' names (file names without `.png`), sorted; an animated one's frames (`name.frames.png`) aren't pictures.
 fn list(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .map(|entries| {
@@ -50,7 +63,7 @@ fn list(dir: &Path) -> Vec<String> {
                 .filter_map(|entry| {
                     let name = entry.file_name().into_string().ok()?;
                     let stem = name.strip_suffix(EXT)?;
-                    (!stem.is_empty() && !stem.starts_with('.')).then(|| stem.to_owned())
+                    (!stem.is_empty() && !stem.contains('.')).then(|| stem.to_owned())
                 })
                 .collect()
         })
@@ -93,9 +106,17 @@ impl Bag {
     }
 }
 
-/// Picks this launch's picture and copies it into `game_dir`; its name, or None (no pictures bundled, or the copy failed: the
-/// game then shows its own background). Logged, never an error.
-pub fn prepare(data_root: &Path, game_dir: &Path) -> Option<String> {
+/// This launch's picture: its name, and its frames' rate when it is animated (its frames copied too).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picked {
+    pub name: String,
+    pub fps: Option<u32>,
+}
+
+/// Picks this launch's picture and copies it into `game_dir`, with its frames when it is animated and `animate` (Settings
+/// allows motion); None when there are no pictures or the copy failed (the game then shows its own background). Logged,
+/// never an error.
+pub fn prepare(data_root: &Path, game_dir: &Path, animate: bool) -> Option<Picked> {
     let dir = wallpaper_dir()?;
     let names = list(&dir);
     let name = {
@@ -118,9 +139,36 @@ pub fn prepare(data_root: &Path, game_dir: &Path) -> Option<String> {
         crate::core::write_atomic(&target, &bytes)
     });
     match copied {
-        Ok(()) => Some(name),
+        Ok(()) => {
+            let fps = copy_frames(&dir, &name, game_dir, animate);
+            Some(Picked { name, fps })
+        }
         Err(e) => {
             eprintln!("[flint] couldn't give the game its menu wallpaper: {e}");
+            None
+        }
+    }
+}
+
+/// Copies `name`'s frames from `dir` into `game_dir` when it has some and `animate`, returning their rate; otherwise
+/// removes any frames an earlier launch left (the game shows the still). A failed copy is logged and leaves the still.
+fn copy_frames(dir: &Path, name: &str, game_dir: &Path, animate: bool) -> Option<u32> {
+    let target = game_dir.join(GAME_FRAMES_FILE);
+    let source = dir.join(format!("{name}{FRAMES_EXT}"));
+    if !animate || !source.is_file() {
+        let _ = std::fs::remove_file(&target);
+        return None;
+    }
+    let fps = std::fs::read(dir.join(format!("{name}{FRAMES_INFO_EXT}")))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|info| info["fps"].as_u64())
+        .map_or(DEFAULT_FPS, |fps| (fps as u32).clamp(1, MAX_FPS));
+    match std::fs::read(&source).map_err(|e| e.to_string()).and_then(|bytes| crate::core::write_atomic(&target, &bytes)) {
+        Ok(()) => Some(fps),
+        Err(e) => {
+            eprintln!("[flint] couldn't give the game its animated menu wallpaper: {e}");
+            let _ = std::fs::remove_file(&target);
             None
         }
     }
@@ -199,19 +247,46 @@ mod tests {
         std::fs::create_dir_all(game.join("config/flint")).unwrap();
         std::fs::write(game.join(OLD_GAME_FILE), b"old").unwrap();
         // Missing.
-        let first = prepare(&dir, &game).expect("the repository's pictures");
+        let first = prepare(&dir, &game, true).expect("the repository's pictures").name;
         assert!(game.join(GAME_FILE).is_file());
         assert!(!game.join(OLD_GAME_FILE).exists(), "the old JPEG is gone");
         // Broken.
         std::fs::write(dir.join(STATE_FILE), b"{ not json").unwrap();
-        let second = prepare(&dir, &game).expect("a broken bag is replaced");
+        let second = prepare(&dir, &game, true).expect("a broken bag is replaced").name;
         let saved: Bag = crate::core::read_json_opt(&dir.join(STATE_FILE)).expect("saved again");
         assert_eq!(saved.last.as_deref(), Some(second.as_str()));
         // Two launches in a row differ.
-        let third = prepare(&dir, &game).unwrap();
+        let third = prepare(&dir, &game, true).unwrap().name;
         assert_ne!(second, third);
         assert!(!first.is_empty());
         assert_eq!(std::fs::read(game.join(GAME_FILE)).unwrap(), std::fs::read(wallpaper_dir().unwrap().join(format!("{third}{EXT}"))).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_animated_picture_brings_its_frames_unless_motion_is_off() {
+        let dir = std::env::temp_dir().join(format!("flint-wallpaper-frames-test-{}", std::process::id()));
+        let pictures = dir.join("wallpapers");
+        let game = dir.join("game");
+        std::fs::create_dir_all(&pictures).unwrap();
+        std::fs::create_dir_all(game.join("config/flint")).unwrap();
+        for file in ["01_snow.png", "01_snow.frames.png", "02_lake.png"] {
+            std::fs::write(pictures.join(file), file).unwrap();
+        }
+        assert_eq!(list(&pictures), vec!["01_snow".to_owned(), "02_lake".to_owned()], "frames aren't a picture of their own");
+
+        assert_eq!(copy_frames(&pictures, "01_snow", &game, true), Some(DEFAULT_FPS), "no rate named: the default");
+        assert_eq!(std::fs::read(game.join(GAME_FRAMES_FILE)).unwrap(), b"01_snow.frames.png");
+        std::fs::write(pictures.join("01_snow.frames.json"), br#"{ "fps": 8 }"#).unwrap();
+        assert_eq!(copy_frames(&pictures, "01_snow", &game, true), Some(8));
+        std::fs::write(pictures.join("01_snow.frames.json"), br#"{ "fps": 500 }"#).unwrap();
+        assert_eq!(copy_frames(&pictures, "01_snow", &game, true), Some(MAX_FPS), "capped");
+
+        assert_eq!(copy_frames(&pictures, "01_snow", &game, false), None, "minimal effects: the still");
+        assert!(!game.join(GAME_FRAMES_FILE).exists(), "no stale frames left for the game");
+        copy_frames(&pictures, "01_snow", &game, true);
+        assert_eq!(copy_frames(&pictures, "02_lake", &game, true), None, "a still picture");
+        assert!(!game.join(GAME_FRAMES_FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

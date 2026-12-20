@@ -38,6 +38,8 @@ public final class Worn {
 	/** Something on the head (a helmet, a pumpkin, a skull), and an elytra on: the headwear and the wings give way to them. */
 	boolean helmet;
 	boolean elytra;
+	/** A chestplate on (armour drawn over the body and arms): the wings sit on it, as Minecraft lifts the cape; the gloves are under its sleeves. */
+	boolean chestArmour;
 	/** Your emote playing now (null: none), and how far into it. */
 	CosmeticAnimation.@Nullable Clip emote;
 	double emoteSeconds;

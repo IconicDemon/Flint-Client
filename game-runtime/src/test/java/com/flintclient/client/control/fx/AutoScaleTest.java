@@ -189,6 +189,41 @@ class AutoScaleTest {
 	}
 
 	@Test
+	void neverDrawsAtTheSoftQuarterStep() {
+		// Card loads from light to heavy, capped at 144 and uncapped: Auto settles on 1x, 1.5x or 2x, never 1.25x (shrunk, its
+		// uneven footprint left block textures softer than Minecraft's own picture).
+		long capped = 1_000_000_000L / 144;
+		for (long gpu = 500_000L; gpu <= 7_000_000L; gpu += 250_000L) {
+			AutoScale a = new AutoScale();
+			long now = 0;
+			float scale = 1F;
+			for (int i = 0; i < 144 * 40; i++) {
+				now += capped;
+				scale = a.update(now, Math.max(capped, frameAt(scale, gpu)), 144, frameAt(scale, gpu));
+				assertTrue(scale != 1.25F && a.upcoming() != 1.25F, "card " + gpu + " ns: " + scale);
+			}
+			AutoScale free = new AutoScale();
+			now = 0;
+			scale = 1F;
+			for (int i = 0; i < 400 * 40; i++) {
+				long frame = frameAt(scale, gpu / 4);
+				now += frame;
+				scale = free.update(now, frame, 144);
+				assertTrue(scale != 1.25F && free.upcoming() != 1.25F, "uncapped " + gpu + " ns: " + scale);
+			}
+		}
+		// 3 ms of world at native, 6.9 ms a frame at 144: 1.25x (4.7 ms) would fit in 80% of it, 1.5x (6.75 ms) doesn't: native.
+		AutoScale a = new AutoScale();
+		long now = 0;
+		float scale = 1F;
+		for (int i = 0; i < 144 * 30; i++) {
+			now += capped;
+			scale = a.update(now, capped, 144, frameAt(scale, 3_000_000L));
+		}
+		assertEquals(1F, scale);
+	}
+
+	@Test
 	void targetIsTheCapOrTheRefresh() {
 		assertEquals(144, AutoScale.target(260, false, 144));
 		assertEquals(144, AutoScale.target(260, false, 200));

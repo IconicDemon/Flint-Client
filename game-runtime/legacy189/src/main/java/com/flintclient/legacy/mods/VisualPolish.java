@@ -79,9 +79,12 @@ public final class VisualPolish extends Module {
 		return scale;
 	}
 
-	/** Whether the frame cap waits evenly now (Even frame pacing, {@code FramePacing189Mixin}). */
+	/**
+	 * Whether the frame cap waits evenly now (Even frame pacing, {@code FramePacing189Mixin}): its own switch, on by default,
+	 * whether Visual Polish is on or not (a precise frame cap is not a look; the rules: the shared VisualPolish).
+	 */
 	public boolean evenPacing() {
-		return enabled() && pacing.on();
+		return pacing.on();
 	}
 
 	/** Whether Render quality Auto is on now (Visual Polish on, Auto chosen): only then are the frame rate to keep and the card's timing asked for. */

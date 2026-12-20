@@ -1028,7 +1028,7 @@ async fn download_each<'p>(
 ) -> CmdResult<Vec<CmdResult<u64>>> {
     use futures_util::StreamExt;
     let mut each = Vec::with_capacity(files.len());
-    for (file, target) in files.iter().zip(targets) {
+    for (index, (file, target)) in files.iter().zip(targets).enumerate() {
         each.push(async move {
             if !quiet {
                 io.stage("Downloading", done.load(std::sync::atomic::Ordering::Relaxed), count);
@@ -1038,18 +1038,20 @@ async fn download_each<'p>(
             if quiet {
                 io.stage("Downloading", finished, count);
             }
-            fetched
+            (index, fetched)
         });
     }
+    // As each finishes (a large file early in the list never holds back the ones after it), then in the files' order.
     let mut out = Vec::with_capacity(each.len());
-    let mut stream = futures_util::stream::iter(each).buffered(parallel.max(1));
-    while let Some(fetched) = stream.next().await {
+    let mut stream = futures_util::stream::iter(each).buffer_unordered(parallel.max(1));
+    while let Some((index, fetched)) = stream.next().await {
         match fetched {
             Err(e) if io.cancelled() => return Err(e),
-            other => out.push(other),
+            other => out.push((index, other)),
         }
     }
-    Ok(out)
+    out.sort_by_key(|(index, _)| *index);
+    Ok(out.into_iter().map(|(_, fetched)| fetched).collect())
 }
 
 /// A dependency's file, from the resolver's plan item.

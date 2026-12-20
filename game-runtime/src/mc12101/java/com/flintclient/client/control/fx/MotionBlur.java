@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.jspecify.annotations.Nullable;
@@ -69,14 +70,17 @@ public final class MotionBlur {
 	private static @Nullable TextureTarget output;
 	private static @Nullable TextureTarget accum;
 	private static @Nullable TextureTarget accumNext;
+	/** The last frame as the world drew it, before any blur: Smooth's in-between fill tells with it what moved with the turn. */
+	private static @Nullable TextureTarget last;
 
 	// Uniform locations.
 	private static int vIn, vDepth, vMvInverse, vProjInverse, vPrevView, vPrevProjection, vDelta, vBlend, vRes, vDensity, vMax, vProfile, vMode,
 		vFar, vReversed, vDepthToNdc, vHand;
-	private static int aIn, aPrev, aBlend, aMax, aDither;
+	private static int aIn, aPrev, aBlend, aMax, aDither, aLast, aDepth, aReprojection, aRes, aDepthToNdc, aFill, aReversed;
 
 	// Across frames.
 	private static boolean accumValid;
+	private static boolean lastValid;
 	private static int ditherFrame;
 	private static long lastFrameNanos;
 	private static long lastDrawn;
@@ -113,6 +117,13 @@ public final class MotionBlur {
 	private static float deltaX;
 	private static float deltaY;
 	private static float deltaZ;
+	/** Smooth's in-between fill this frame ({@link BlurRules#fillSpan}; 0: none), and whether the camera moved. */
+	private static float frameFill;
+	private static boolean frameMoved;
+	/** This frame's clip space to the last frame's (through the world, the camera's move included), worked out in doubles. */
+	private static final Matrix4f REPROJECTION = new Matrix4f();
+	private static final Matrix4d REPROJECTION_D = new Matrix4d();
+	private static final Matrix4d STEP_D = new Matrix4d();
 
 	private MotionBlur() {
 	}
@@ -168,9 +179,26 @@ public final class MotionBlur {
 	public static void tick() {
 		if (enabled()) {
 			ShaderPacks.refresh();
+			prewarm();
 		}
 		if (hasResources() && System.nanoTime() - lastDrawn > 1_000_000_000L && RenderSystem.isOnRenderThread()) {
 			release();
+		}
+	}
+
+	/**
+	 * Compiles the programs as soon as the blur is on in a world (the tick it's turned on, or the first in a world), not on the
+	 * first frame that blurs, which a compile would otherwise hold up.
+	 */
+	private static void prewarm() {
+		if (programsTried || !(GUARD.on() && com.flintclient.client.ModConflicts.openGl()) || !RenderSystem.isOnRenderThread()
+			|| Minecraft.getInstance().level == null) {
+			return;
+		}
+		try {
+			programs();
+		} catch (RuntimeException | LinkageError e) {
+			GUARD.fail(e);
 		}
 	}
 
@@ -251,6 +279,19 @@ public final class MotionBlur {
 		frameMode = mode;
 		framePercent = percent;
 		frameDetached = detached;
+		frameFill = 0;
+		frameMoved = dx != 0 || dy != 0 || dz != 0 || !view.equals(PREV_VIEW) || !projection.equals(PREV_PROJECTION);
+		if (mode == BlurRules.SMOOTH && continuous && frameMoved && !shaderPack) {
+			// Smooth's in-between fill (not over a shader pack, whose image the depth buffer doesn't describe): where each depth
+			// of this frame was in the last one.
+			float fill = BlurRules.fillSpan(percent, frameSeconds);
+			if (fill > 0) {
+				REPROJECTION_D.set(PREV_PROJECTION).mul(STEP_D.set(PREV_VIEW)).translate(dx, dy, dz).mul(STEP_D.set(view).invert())
+					.mul(STEP_D.set(projection).invert());
+				REPROJECTION.set(REPROJECTION_D);
+				frameFill = fill;
+			}
+		}
 		if (mode != BlurRules.NATURAL || !continuous || dx == 0 && dy == 0 && dz == 0 && view.equals(PREV_VIEW) && projection.equals(PREV_PROJECTION)) {
 			// Smooth needs no camera; a still camera has nothing to blur: no velocity pass at all.
 			return;
@@ -325,7 +366,8 @@ public final class MotionBlur {
 				}
 			}
 			if (frameMode == BlurRules.SMOOTH) {
-				accumulate(main, BlurRules.smoothKept(framePercent, frameSeconds));
+				// With the in-between fill, the trail's constant that keeps the blur as long as at 144 FPS (BlurRules).
+				accumulate(main, frameFill > 0 ? BlurRules.smoothKeptFilled(framePercent, frameSeconds) : BlurRules.smoothKept(framePercent, frameSeconds));
 			}
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
@@ -400,10 +442,22 @@ public final class MotionBlur {
 			accum = prev;
 			accumNext = next;
 		}
-		if (!accumValid || !(kept > 0)) {
+		TextureTarget lastFrame = last;
+		if (lastFrame == null || lastFrame.width != width || lastFrame.height != height) {
+			if (lastFrame != null) {
+				lastFrame.destroyBuffers();
+			}
+			lastFrame = newTarget(width, height);
+			last = lastFrame;
+			lastValid = false;
+		}
+		// A frame that keeps nothing of the trail (a short blur at a low frame rate) still draws the fill: it is the whole blur.
+		if (BlurRules.startsOver(accumValid, kept, lastValid && frameFill > 0)) {
 			// A fresh trail starts as this frame.
 			blit(main.frameBufferId, prev.frameBufferId, width, height);
+			blit(main.frameBufferId, lastFrame.frameBufferId, width, height);
 			accumValid = true;
+			lastValid = true;
 			return;
 		}
 		ditherFrame = (ditherFrame + 1) & 1023;
@@ -412,11 +466,29 @@ public final class MotionBlur {
 		GL20.glUniform1f(aBlend, kept);
 		GlStateManager._glUniform1i(aMax, 0);
 		GL20.glUniform1f(aDither, ditherFrame * 5.588238F);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			GlStateManager._glUniformMatrix4(aReprojection, false, REPROJECTION.get(stack.mallocFloat(16)));
+		}
+		GL20.glUniform2f(aRes, width, height);
+		// 1.21.1 draws with ordinary depth (far is 1), from -1 to 1 in clip space.
+		GL20.glUniform2f(aDepthToNdc, 2, -1);
+		GL20.glUniform1f(aFill, lastValid ? frameFill : 0);
+		GL20.glUniform1f(aReversed, 0);
 		GlStateManager._glUniform1i(aIn, 0);
 		GlStateManager._glUniform1i(aPrev, 1);
-		bindTexture(0, main.getColorTextureId(), GL11.GL_NEAREST);
+		GlStateManager._glUniform1i(aLast, 2);
+		GlStateManager._glUniform1i(aDepth, 3);
+		bindTexture(0, main.getColorTextureId(), GL11.GL_LINEAR);
 		bindTexture(1, prev.getColorTextureId(), GL11.GL_NEAREST);
+		bindTexture(2, lastFrame.getColorTextureId(), GL11.GL_LINEAR);
+		bindTexture(3, main.getDepthTextureId(), GL11.GL_NEAREST);
 		drawTriangle();
+		restoreNearest(0, main.getColorTextureId());
+		if (frameMoved || !lastValid) {
+			// The frame as drawn, for the next frame's fill (only while the camera moves: a still camera's last kept frame is this one).
+			blit(main.frameBufferId, lastFrame.frameBufferId, width, height);
+			lastValid = true;
+		}
 		blit(next.frameBufferId, main.frameBufferId, width, height);
 		accum = next;
 		accumNext = prev;
@@ -549,6 +621,13 @@ public final class MotionBlur {
 		aBlend = location(accumProgram, "BlendFactor");
 		aMax = location(accumProgram, "UseMax");
 		aDither = location(accumProgram, "DitherOffset");
+		aLast = location(accumProgram, "LastSampler");
+		aDepth = location(accumProgram, "DepthSampler");
+		aReprojection = location(accumProgram, "Reprojection");
+		aRes = location(accumProgram, "ViewRes");
+		aDepthToNdc = location(accumProgram, "DepthToNdc");
+		aFill = location(accumProgram, "FillAmount");
+		aReversed = location(accumProgram, "Reversed");
 		return true;
 	}
 
@@ -599,7 +678,7 @@ public final class MotionBlur {
 	// ---- Shared.
 
 	private static boolean hasResources() {
-		return output != null || accum != null;
+		return output != null || accum != null || last != null;
 	}
 
 	private static void releaseTrail() {
@@ -611,7 +690,12 @@ public final class MotionBlur {
 			accumNext.destroyBuffers();
 			accumNext = null;
 		}
+		if (last != null) {
+			last.destroyBuffers();
+			last = null;
+		}
 		accumValid = false;
+		lastValid = false;
 	}
 
 	private static void release() {

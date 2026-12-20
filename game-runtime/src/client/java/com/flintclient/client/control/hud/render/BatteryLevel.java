@@ -47,7 +47,7 @@ final class BatteryLevel {
 		running = true;
 		Thread reader = new Thread(BatteryLevel::loop, "Flint battery");
 		reader.setDaemon(true);
-		reader.setPriority(Thread.MIN_PRIORITY);
+		reader.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		reader.start();
 	}
 

@@ -134,4 +134,19 @@ public final class QaBots {
 		}
 		return out.append("own=").append(players.getMethod("own").invoke(null)).toString();
 	}
+
+	/** Gives a player one Flint mark (FlintPlayers.Tag key, e.g. owner or staff), or takes it away with "none", as the service would. */
+	public static String mark(UUID id, String tag) throws ReflectiveOperationException {
+		Class<?> players = Class.forName("com.flintclient.client.control.feature.FlintPlayers");
+		if (tag.equals("none")) {
+			players.getMethod("remove", UUID.class).invoke(null, id);
+			return id + " not on Flint";
+		}
+		Object mark = players.getMethod("named", String.class).invoke(null, tag);
+		if (mark == null) {
+			return "no mark " + tag;
+		}
+		players.getMethod("set", UUID.class, mark.getClass()).invoke(null, id, mark);
+		return id + " wears " + mark;
+	}
 }

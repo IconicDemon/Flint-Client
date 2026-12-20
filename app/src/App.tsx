@@ -5,6 +5,7 @@ import { GameLinkConfirm } from "./features/shell/GameLinkConfirm";
 import { Shell } from "./features/shell/Shell";
 import { SeasonProvider } from "./features/season/Season";
 import { nextPaint, PERF, perfMark } from "./lib/perf";
+import { reportStartup } from "./lib/startupReport";
 import { useStoreSelect } from "./lib/store";
 
 export default function App({ onboarding }: { onboarding: Record<string, unknown> }) {
@@ -18,6 +19,8 @@ export default function App({ onboarding }: { onboarding: Record<string, unknown
   }, [store]);
 
   useEffect(() => {
+    // The first screen painted: how long Flint took to open goes into its log (every build).
+    void nextPaint().then((painted) => reportStartup(painted));
     if (!PERF) return;
     perfMark("firstCommit");
     void nextPaint().then(() => perfMark("firstPaint"));

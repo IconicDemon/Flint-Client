@@ -175,6 +175,14 @@ export function countdownText(ms: number): string {
 /** How long until the next whole minute (the season is evaluated again then). */
 export const msToNextMinute = (now: Date) => 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 5;
 
+export type LoopSize = "1080" | "720";
+
+/** An animated wallpaper (features/home/LoopWallpaper): its loop files per size and format, installed beside Flint, and each size's first frame. */
+export type LoopSource = {
+  files: Record<LoopSize, { mp4: string; webm: string }>;
+  posters: Record<LoopSize, string>;
+};
+
 /**
  * Home video variant: each platform installs one format only (src-tauri/tauri.<platform>.conf.json): VP9 WebM on Linux
  * (WebKitGTK may lack H.264), H.264 MP4 on Windows and macOS (hardware decoding). 720p when that is enough.

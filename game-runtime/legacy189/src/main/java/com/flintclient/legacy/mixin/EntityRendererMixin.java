@@ -25,7 +25,8 @@ public abstract class EntityRendererMixin {
 			name = Flint.modules().streamerMode.ownName(name);
 		}
 		return Flint.ready() && entity instanceof PlayerEntity
-			? Flint.modules().hypixel.statsPrefix(entity.getUuid(), false) + Marks.mark(entity.getUuid(), name) : name;
+			? Flint.modules().hypixel.statsPrefix(entity.getUuid(), false) + com.flintclient.legacy.Tiers189.withTier(entity.getUuid(),
+				Marks.mark(entity.getUuid(), name), false) : name;
 	}
 
 	@ModifyArg(method = TAG, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/vertex/BufferBuilder;color(FFFF)Lnet/minecraft/client/render/vertex/BufferBuilder;"), index = 3)
@@ -36,13 +37,21 @@ public abstract class EntityRendererMixin {
 	/** The faint name seen through walls (drawn first): its mark as faint. */
 	@Redirect(method = TAG, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/TextRenderer;draw(Ljava/lang/String;III)I", ordinal = 0))
 	private int flint$seeThrough(TextRenderer font, String text, int x, int y, int color) {
-		return Marks.draw(font, text, x, y, color, false);
+		return com.flintclient.legacy.Tiers189.draw(font, text, x, y, color, false);
 	}
 
 	/** The name drawn last (in front of everything, after the see-through pass), with its mark. */
 	@Redirect(method = TAG, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/TextRenderer;draw(Ljava/lang/String;III)I", ordinal = 1))
-	private int flint$name(TextRenderer font, String text, int x, int y, int color) {
+	private int flint$name(TextRenderer font, String text, int x, int y, int color, Entity entity, String name, double dx, double dy, double dz,
+		int maxDistance) {
 		boolean shadow = Flint.ready() && Flint.modules().nametags.enabled() && Flint.modules().nametags.shadow.on();
-		return Marks.draw(font, text, x, y, color, shadow);
+		int end = com.flintclient.legacy.Tiers189.draw(font, text, x, y, color, shadow);
+		if (Flint.ready()) {
+			// Health Indicators: the player's hearts above the name, with the name's depth test (walls hide them); then Team Tracker's
+			// marker over a teammate (through walls, as the name).
+			int top = Flint.modules().healthIndicators.draw(entity, y);
+			Flint.modules().teamTracker.drawMarker(entity, top);
+		}
+		return end;
 	}
 }

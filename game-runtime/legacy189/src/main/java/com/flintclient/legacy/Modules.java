@@ -51,6 +51,8 @@ import com.flintclient.legacy.mods.Nametags;
 import com.flintclient.legacy.mods.Ping;
 import com.flintclient.legacy.mods.PotionEffects;
 import com.flintclient.legacy.mods.Reach;
+import com.flintclient.legacy.mods.FightHighlights;
+import com.flintclient.legacy.mods.FightProgress;
 import com.flintclient.legacy.mods.Recap;
 import com.flintclient.legacy.mods.Saturation;
 import com.flintclient.legacy.mods.Scoreboard;
@@ -150,6 +152,20 @@ public final class Modules {
 	public final ColorSaturation colorSaturation = new ColorSaturation();
 	public final TimeChanger timeChanger = new TimeChanger();
 	public final Hypixel hypixel = new Hypixel();
+	/** Kill Sounds and Tier Tagger, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.KillSounds killSounds = new com.flintclient.legacy.mods.KillSounds();
+	public final com.flintclient.legacy.mods.TierTagger tierTagger = new com.flintclient.legacy.mods.TierTagger();
+	/** Freelook and Health Indicators, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.Freelook freelook = new com.flintclient.legacy.mods.Freelook();
+	public final com.flintclient.legacy.mods.HealthIndicators healthIndicators = new com.flintclient.legacy.mods.HealthIndicators();
+	/** Team Tracker, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.TeamTracker teamTracker = new com.flintclient.legacy.mods.TeamTracker();
+	/** Hurt Cam, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.HurtCam hurtCam = new com.flintclient.legacy.mods.HurtCam();
+	/** Hit Indicator, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.HitIndicator hitIndicator = new com.flintclient.legacy.mods.HitIndicator();
+	/** Armor Bar, as on every line (1.0.8). */
+	public final com.flintclient.legacy.mods.ArmorBar armorBar = new com.flintclient.legacy.mods.ArmorBar();
 	public final AutoText autoText = new AutoText();
 	public final Backups backups = new Backups();
 	public final CullLogs cullLogs = new CullLogs();
@@ -190,6 +206,16 @@ public final class Modules {
 	public final ExtraHud enderChest = new ExtraHud("ender_chest", "ender_chest");
 	public final ExtraHud playerHead = new ExtraHud("player_head", "player_head");
 	public final ExtraHud lyrics = new ExtraHud("lyrics", "lyrics");
+	/** Flint 1.0.8's Fight Review and Lag Source, drawn by the shared HUD from the shared engines (fed by Combat and the packet hook). */
+	/** Null in a release built without the fight tools ({@link com.flintclient.client.FlintFeatures#FIGHT_TOOLS}: no card, no page). */
+	public final @org.jspecify.annotations.Nullable ExtraHud fightReview =
+		com.flintclient.client.FlintFeatures.FIGHT_TOOLS ? new ExtraHud("fight_review", "fight_review") : null;
+	public final ExtraHud lagSource = new ExtraHud("lag_source", "lag_source");
+	/** Flint 1.0.8's Fight Progress: the shared fight log's fights kept by the shared history, shown on its settings page (null as above). */
+	public final @org.jspecify.annotations.Nullable FightProgress fightProgress =
+		com.flintclient.client.FlintFeatures.FIGHT_TOOLS ? new FightProgress() : null;
+	public final @org.jspecify.annotations.Nullable FightHighlights fightHighlights =
+		com.flintclient.client.FlintFeatures.RECAP ? new FightHighlights() : null;
 	public final com.flintclient.legacy.mods.InventoryHud inventoryHud = new com.flintclient.legacy.mods.InventoryHud();
 	/** Winter Music (the winter event's title music, WinterMusic189). */
 	public final com.flintclient.legacy.mods.WinterMusicMod winterMusic = new com.flintclient.legacy.mods.WinterMusicMod();
@@ -207,9 +233,19 @@ public final class Modules {
 			autoText, backups, cullLogs, deathInfo, itemDespawn, reconnect, betterSounds, menuBlur, dropPrevention, discord, scrollableTooltips,
 			viewAngles, memoryUsage, heightLimit, serverAddress, mousestrokes, momentum, stopwatch, tps, playtime, potionCounter, horseStats, blockIndicator, jumpReset, damageIndicator, itemInfo, packDisplay, playerModel,
 			fovChanger, overlay, weatherChanger, damageTint, fogCustomizer, camera, particleChanger, snaplook, autoPerspective, autohideHud, chunkBorders, hitbox, titles, bossBar, items2d, skins3d, wavyCapes, glint, chat, tablist,
-			colorSaturation, timeChanger, hypixel, battery, customText, chunkCounter, entityCounter, weatherDisplay, blockAbove, hudShape, analogClock, enderChest, playerHead, inventoryHud, lyrics, winterMusic);
+			colorSaturation, timeChanger, hypixel, battery, customText, chunkCounter, entityCounter, weatherDisplay, blockAbove, hudShape, analogClock, enderChest, playerHead, inventoryHud, lyrics, winterMusic,
+			lagSource, killSounds, tierTagger, freelook, healthIndicators, teamTracker, hurtCam, hitIndicator, armorBar);
+		if (fightReview != null) {
+			list.add(fightReview);
+		}
+		if (fightProgress != null) {
+			list.add(fightProgress);
+		}
 		if (recap != null) {
 			list.add(recap);
+		}
+		if (fightHighlights != null) {
+			list.add(fightHighlights);
 		}
 		Collections.sort(list, new Comparator<Module>() {
 			@Override

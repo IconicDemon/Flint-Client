@@ -4,6 +4,7 @@ import { isCurseForge } from "../../lib/contentSource";
 import { bytes } from "../../lib/format";
 import { t, useT, type MessageKey, type PluralKey } from "../../lib/i18n";
 import { liveInstall } from "../../lib/livePacks";
+import { iconSources, shownIcon } from "../../lib/projectIcon";
 import { useStoreSelect } from "../../lib/store";
 import { loaderLabel } from "../../lib/versions";
 import { Badge, Button, Checkbox, Spinner, TextField } from "../../ui/controls";
@@ -88,13 +89,13 @@ const KIND_ICON: Record<string, IconName> = { mod: "puzzle", resourcepack: "imag
  */
 /** `fallback`: a second picture to try if `src` doesn't load (a mod's own logo when Modrinth's can't be reached). */
 export function ProjectIcon({ src, fallback, title, size = 44, kind, icon }: { src?: string | null; fallback?: string | null; title: string; size?: number; kind?: string; icon?: IconName }) {
-  const sources = [src, fallback].filter((s, i, all): s is string => !!s && all.indexOf(s) === i);
-  const [failed, setFailed] = useState(0);
-  const current = sources[failed];
+  // Failures are kept by address (lib/projectIcon.ts): a Modrinth icon that arrives later is still tried.
+  const [failed, setFailed] = useState<string[]>([]);
+  const current = shownIcon(iconSources(src, fallback), failed);
   const showImage = !!current;
   return (
     <span className={`project-icon ${showImage ? "" : "is-fallback"} ${!showImage && icon ? "is-feature" : ""}`} style={{ width: size, height: size }} aria-hidden title={showImage ? undefined : title}>
-      {showImage ? <img key={current} src={current} alt="" loading="lazy" onError={() => setFailed((n) => n + 1)} /> : <Icon name={icon ?? (kind ? KIND_ICON[kind] : undefined) ?? "cube"} size={Math.max(14, Math.round(size * 0.46))} />}
+      {showImage ? <img key={current} src={current} alt="" loading="lazy" onError={() => setFailed((f) => (f.includes(current) ? f : [...f, current]))} /> : <Icon name={icon ?? (kind ? KIND_ICON[kind] : undefined) ?? "cube"} size={Math.max(14, Math.round(size * 0.46))} />}
     </span>
   );
 }

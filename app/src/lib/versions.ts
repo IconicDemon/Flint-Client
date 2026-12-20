@@ -24,12 +24,15 @@ import c26_2 from "../assets/wallpapers/cards/26_2.jpg";
 import c26_3 from "../assets/wallpapers/cards/26_3.jpg";
 import c26_4 from "../assets/wallpapers/cards/26_4.jpg";
 import { t } from "./i18n";
+import type { LoopSource } from "./season";
 
 export type VersionMeta = {
   id: string;
   drop?: string;
   java: number;
   wallpaper: string;
+  /** An animated wallpaper for Home (none yet): played over `wallpaper` where the machine and Settings allow motion. */
+  loop?: LoopSource;
   thumb: string;
   /** Portrait card art (600×840) for the Profiles carousel. */
   card: string;

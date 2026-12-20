@@ -14,8 +14,13 @@ import org.jspecify.annotations.Nullable;
 public final class Molang {
 	/** The longest expression read: Blockbench's expressions are a few dozen characters. */
 	public static final int MAX_LENGTH = 128;
-	/** Nesting deeper than this is refused (a hostile file can't overflow the stack). */
-	static final int MAX_DEPTH = 32;
+	/**
+	 * Nesting deeper than this is refused (a hostile file can't overflow the stack). Every bracket, function call and unary sign
+	 * counts here, so it is as long as an expression can be: anything within {@link #MAX_LENGTH} characters is read. At 32 the
+	 * website's deepest allowed expression (32 brackets inside a {@code math.sin}, or a minus at each level) was refused and its
+	 * channel stood still.
+	 */
+	static final int MAX_DEPTH = MAX_LENGTH;
 
 	/** A compiled expression; {@code time}: seconds into the animation, {@code life}: seconds the model has been shown. */
 	public interface Expr {

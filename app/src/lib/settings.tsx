@@ -5,7 +5,7 @@ import { sound } from "./sound";
 import { DOWNLOAD_LIMITS, limitSetting } from "./storage";
 
 export type ThemeId = "ember" | "icecream" | "moss" | "bloodstone" | "dusk" | "aurora";
-export type FontId = "default" | "minecraft" | "gothic";
+export type FontId = "default" | "minecraft" | "sora";
 export type EffectsLevel = "full" | "balanced" | "minimal";
 export type GameStartBehavior = "minimize" | "keep" | "tray";
 /** Settings → Appearance → Accent colour: the theme's own accent, or one of a few curated ones (tokens.css [data-accent]). */
@@ -35,9 +35,9 @@ export const THEMES: { id: ThemeId; name: string; note: string; swatch: [string,
 const THEME_ALIASES: Record<string, ThemeId> = { obsidian: "icecream", mono: "icecream", slate: "icecream", frost: "icecream" };
 
 export const FONTS: { id: FontId; name: string; note: string; display: string; body: string }[] = [
-  { id: "default", name: "Flint Default", note: "Clean, modern text in Flint and in game", display: "Poppins", body: "Poppins" },
-  { id: "minecraft", name: "Minecraft", note: "Minecraft's pixel text in Flint and in game", display: "Monocraft", body: "Monocraft" },
-  { id: "gothic", name: "Gothic", note: "A premium gothic display face in Flint and in game", display: "Grenze Gotisch", body: "Grenze Gotisch" },
+  { id: "default", name: "Flint Default", note: "Clean, modern text across Flint", display: "Poppins", body: "Poppins" },
+  { id: "minecraft", name: "Minecraft", note: "Minecraft's pixel text across Flint", display: "Monocraft", body: "Monocraft" },
+  { id: "sora", name: "Sora", note: "Crisp, open letters that stay easy to read", display: "Sora", body: "Sora" },
 ];
 
 export const EFFECTS: { id: EffectsLevel; name: string; note: string }[] = [
@@ -45,6 +45,12 @@ export const EFFECTS: { id: EffectsLevel; name: string; note: string }[] = [
   { id: "balanced", name: "Balanced", note: "Solid panels and a 30 fps character" },
   { id: "minimal", name: "Minimal", note: "No blur or motion; best for older computers" },
 ];
+
+/**
+ * Settings → General → Window size: the common 16:9 sizes (pixels of the game's picture, as Minecraft counts them).
+ * Kept equal to gamewindow.rs `window_size`, which keeps a size larger than the monitor on it.
+ */
+export const GAME_WINDOW_SIZES = ["auto", "1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160"];
 
 /** Settings → Java and memory → Memory cleaner (Minecraft 1.21.x): Generational ZGC or the official launcher's G1. */
 export type MemoryCleaner = "smooth" | "official";
@@ -77,6 +83,11 @@ export type Settings = {
   gameStartBehavior: GameStartBehavior;
   /** Open the game maximized (windowed, not exclusive fullscreen) unless Minecraft's own fullscreen is on. */
   gameMaximized: boolean;
+  /**
+   * The size Minecraft's window opens at, in pixels ("1920x1080"), or "auto": as it was when the game last closed
+   * (maximized the first time, as gameMaximized asks). Minecraft's own fullscreen still wins.
+   */
+  gameWindowSize: string;
   /** Settings → Java and memory: extra Java arguments for every launch (checked by the launcher before saving). */
   jvmArgs: string;
   /**
@@ -151,6 +162,7 @@ export const DEFAULT_SETTINGS: Settings = {
   javaPath: "",
   gameStartBehavior: "minimize",
   gameMaximized: true,
+  gameWindowSize: "auto",
   jvmArgs: "",
   memoryCleaner: DEFAULT_MEMORY_CLEANER,
   performanceMods: true,
@@ -280,7 +292,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   if (raw.fontVersion !== 2) {
     s.font = (raw.font as string) === "pixel" ? "minecraft" : "default";
   }
-  // Editorial (modern) and Technical were retired; they fall back to Flint Default.
+  // Editorial (modern), Technical and Gothic (1.0.8, replaced by Sora) were retired; they fall back to Flint Default.
   if (!FONTS.some((f) => f.id === s.font)) s.font = "default";
   s.fontVersion = 2;
   s.volume = Math.min(1, Math.max(0, Number(s.volume) || 0));
@@ -290,6 +302,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   s.autoSync = s.autoSync !== false;
   if (!["minimize", "keep", "tray"].includes(s.gameStartBehavior)) s.gameStartBehavior = "minimize";
   s.gameMaximized = s.gameMaximized !== false;
+  if (!GAME_WINDOW_SIZES.includes(s.gameWindowSize)) s.gameWindowSize = "auto";
   s.sidebarProfilesOpen = s.sidebarProfilesOpen === true;
   s.importInSidebar = s.importInSidebar === true;
   s.friendsInSidebar = s.friendsInSidebar === true;
@@ -297,7 +310,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   s.jvmArgs = typeof s.jvmArgs === "string" ? s.jvmArgs : "";
   // The file stores the cleaner even when the player never touched it: only a picked one counts as theirs.
   s.memoryCleanerChosen = s.memoryCleanerChosen === true;
-  if (!s.memoryCleanerChosen) s.memoryCleaner = "smooth";
+  if (!s.memoryCleanerChosen) s.memoryCleaner = DEFAULT_MEMORY_CLEANER;
   else if (s.memoryCleaner !== "smooth" && s.memoryCleaner !== "official") s.memoryCleaner = DEFAULT_MEMORY_CLEANER;
   // Retired: the on/off minimize switch (now gameStartBehavior) and the AI gateway address.
   delete (s as Record<string, unknown>).minimizeOnLaunch;

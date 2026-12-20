@@ -122,9 +122,17 @@ export function buildModel(geometry: ParsedGeometry, texture: Texture | null, fa
     for (const cube of bone.cubes ?? []) {
       if (++cubes > MAX_CUBES) break;
       const size = vec(cube.size, [0, 0, 0]);
-      if (size.some((n) => n < 0 || n > 512)) continue;
-      const inflate = typeof cube.inflate === "number" && Math.abs(cube.inflate) <= 16 ? cube.inflate : 0;
       const origin = vec(cube.origin);
+      // The game's limits (CosmeticLimits): sides up to 1024 px, inflate up to 64. A cube dragged inside out (a negative
+      // size, as Blockbench writes it) is the same box from its other corner.
+      if (size.some((n) => Math.abs(n) > 1024)) continue;
+      for (let i = 0; i < 3; i++) {
+        if (size[i] < 0) {
+          origin[i] += size[i];
+          size[i] = -size[i];
+        }
+      }
+      const inflate = typeof cube.inflate === "number" && Math.abs(cube.inflate) <= 64 ? cube.inflate : 0;
       const box = new BoxGeometry(Math.max(0.001, size[0] + inflate * 2), Math.max(0.001, size[1] + inflate * 2), Math.max(0.001, size[2] + inflate * 2));
       setRects(box, cubeRects(cube, size, !!(cube.mirror ?? bone.mirror)), tw, th);
       geometries.push(box);
@@ -132,7 +140,8 @@ export function buildModel(geometry: ParsedGeometry, texture: Texture | null, fa
       // The cube's centre in the skin's space (z turns around, so its far corner is −(z + depth)).
       const centre: Vec3 = [origin[0] + size[0] / 2, origin[1] + size[1] / 2 - 24, -(origin[2] + size[2] / 2)];
       if (cube.rotation) {
-        const cubePivot = toSkin(vec(cube.pivot, vec(bone.pivot)));
+        // Without a pivot a cube turns about its own centre (Bedrock's rule, and the game's).
+        const cubePivot = toSkin(vec(cube.pivot, [origin[0] + size[0] / 2, origin[1] + size[1] / 2, origin[2] + size[2] / 2]));
         const holder = new Group();
         holder.position.set(cubePivot[0] - pivot[0], cubePivot[1] - pivot[1], cubePivot[2] - pivot[2]);
         rotate(holder, vec(cube.rotation));

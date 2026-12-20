@@ -8,6 +8,11 @@ import java.lang.management.ManagementFactory;
  */
 public final class Features {
 	public static final CombatTracker COMBAT = new CombatTracker();
+
+	static {
+		// Fight Review's and Fight Highlights' log hears every fight event the version layer feeds the tracker.
+		COMBAT.listen(com.flintclient.client.control.feature.fight.FightLog.SHARED);
+	}
 	public static final MovementToggles MOVEMENT = new MovementToggles();
 	/** Toggle Sprint's Fly boost: the flying speed it raised, to put back. */
 	public static final FlyBoost FLY_BOOST = new FlyBoost();
@@ -107,6 +112,8 @@ public final class Features {
 			worldJoinedAt = nowMs();
 		}
 		COMBAT.reset();
+		com.flintclient.client.control.feature.fight.FightLog.SHARED.worldChanged(nowMs());
+		com.flintclient.client.control.feature.lag.LagSource.SHARED.worldChanged(nowMs());
 		// Toggle Sprint and Sneak stay latched through a world change (a portal, a respawn, a proxy moving you from the lobby to a
 		// duel): only a tap of the key, or the module turned off, lets go.
 		SPEED.reset();

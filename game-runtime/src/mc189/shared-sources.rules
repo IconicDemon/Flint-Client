@@ -9,6 +9,8 @@
 
 # Flint's log, without the 26.x entry point.
 include FlintLog.java
+# A first Play waits here for the assets the launcher is still downloading (pure JDK).
+include AssetGate.java
 # The launch attestation (anti-tamper): pure JDK, so it compiles into the 1.8.9 runtime like the other platform-free code.
 include integrity/**
 # Start-up timings for the log (ControlState times its steps with it).
@@ -25,6 +27,8 @@ include files/**
 include control/ControlState.java
 # The player's theme from the Flint app (and back), which the palette's accent follows.
 include control/ThemeSync.java
+# The game window's icon: Flint's flame pictures, read from the jar (pure JDK).
+include control/WindowIcon.java
 
 # The mod model: descriptors, settings, registry, migrations.
 include control/model/**
@@ -41,6 +45,8 @@ include control/recap/**
 include module/account/LauncherLink.java
 # Friends and the Flint Store through the same link (the Friends and Cosmetics windows), and the credential guard.
 include module/social/**
+# Host with friends: the router's port (UPnP, PCP, NAT-PMP), the public address (STUN), the session (platform/WorldHost is 1.8.9's own).
+include host/**
 # The count of what Flint keeps on the GPU (the mask atlas reports its textures).
 include graphics/GpuResourceTracker.java
 # The canvas: shapes, text, the mask atlas, icons, card pictures (FontPreload prepares 26.x's TrueType fonts).
@@ -57,11 +63,16 @@ include ui/MenuWallpaper.java
 include season/**
 # The Right Shift menu, as on every line.
 include control/rshift/**
-# Screens and panels of mods 1.8.9 doesn't have (Advancements, Keybind Search, Pack Organizer, Tier Tagger).
+# Essential's own pause menu on Flint's pause screen (reflection only; Essential has no 1.8.9 Fabric build: nothing there).
+include thirdparty/EssentialMenus.java
+# Screens and panels of mods 1.8.9 doesn't have (Advancements, Keybind Search, Pack Organizer), and Tier Tagger's panel, which is
+# 1.8.9's own (src/mc189/java: Search a player opens 1.8.9's own TierSearchScreen window; Refresh tiers).
 skip control/rshift/AdvancementsListScreen.java
 skip control/rshift/KeybindSearchScreen.java
 skip control/rshift/PacksPanel.java
 skip control/rshift/TierTaggerPanel.java
+# A sound saved under newer Minecraft's id (the shared defaults, a profile from another line) is named by its 1.8.9 twin.
+s-in control/rshift/IdCatalog.java if \(item\.id\(\)\.equals\(id\)\) \{ => if (item.id().equals(id) || kind == IdKind.SOUND && item.id().equals(Ids.sound(id))) {
 # The HUD, as on every line: its views and renderer, the HUD editor and the HUD page on it (src/mc189/java/.../platform has
 # 1.8.9's HudData, HudEffects, ItemPainter and HudMaps), the guard a failing path turns itself off with, and the frame times
 # FPS reads.
@@ -69,6 +80,11 @@ include control/hud/render/**
 include control/editor/**
 include control/platform/HookGuard.java
 include perf/FrameStats.java
+# Frames over half a second, logged with their likely cause (java.lang.management only).
+include perf/HitchRecorder.java
+include perf/ThreadPriority.java
+# Light settings for a new profile on a weak computer (the launcher marks new profiles).
+include perf/LightPreset.java
 # Smooth screen sharing (the game's GPU priority), with its Windows calls (JNA, which 1.8.9 ships too).
 include perf/GpuPriority.java
 include perf/WinNative.java

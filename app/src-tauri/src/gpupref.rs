@@ -9,18 +9,26 @@
 //! gone, or on uninstall. On by default on Windows.
 //!
 //! Linux: with two or more GPUs, PRIME render offload to the one that isn't driving the display (NVIDIA's offload trio on
-//! the nvidia driver, else Mesa's `DRI_PRIME`). Off unless the player turns it on.
+//! the nvidia driver, else Mesa's `DRI_PRIME`). On by default, where it is a sure win and can't stop the game starting: an
+//! integrated GPU drives the display and the other is a real discrete card (NVIDIA with its own GL library installed, or
+//! an AMD card with its own memory); a player who turns the setting on themselves gets the offload to any second GPU.
 
 use serde_json::Value;
 use std::path::Path;
 
 pub const PREFS_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 pub const HIGH_PERFORMANCE: &str = "GpuPreference=2;";
-/// The settings key; absent means the platform default (on for Windows, off elsewhere).
+/// The settings key; absent means the platform default (on for Windows and Linux, off elsewhere).
 pub const SETTING: &str = "fastGpu";
 
 pub fn enabled(settings: &Value) -> bool {
-    settings[SETTING].as_bool().unwrap_or(cfg!(windows))
+    settings[SETTING].as_bool().unwrap_or(cfg!(any(windows, target_os = "linux")))
+}
+
+/// The player turned the setting on themselves (not just the default).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn chosen(settings: &Value) -> bool {
+    settings[SETTING].as_bool() == Some(true)
 }
 
 /// Flint's record of the preferences it wrote: one value per exe path, under the product's own key (staging keeps its own).
@@ -121,7 +129,12 @@ pub fn prepare(settings: &Value, java: &Path, command: &mut tokio::process::Comm
     {
         let _ = java;
         if on {
-            for (key, value) in offload_env(&linux::cards(), |k| std::env::var_os(k).is_some()) {
+            let only_sure = !chosen(settings);
+            let env = offload_env(&linux::cards(), |k| std::env::var_os(k).is_some(), only_sure, linux::nvidia_gl_installed);
+            if !env.is_empty() {
+                eprintln!("[flint] the game will use the discrete graphics card (PRIME offload: {})", env[0].0);
+            }
+            for (key, value) in env {
                 command.env(key, value);
             }
         }
@@ -142,15 +155,45 @@ pub struct Card {
     pub driver: String,
     /// Drives the display at boot (the integrated GPU on a hybrid laptop).
     pub boot_vga: bool,
+    /// Its own memory in bytes as amdgpu reports it (`mem_info_vram_total`; an APU's is a small carve-out), 0 if unknown.
+    pub vram: u64,
 }
 
-/// The offload variables for `cards`: none with fewer than two GPUs, or when the player already set any of them.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn offload_env(cards: &[Card], already_set: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
+const GIB: u64 = 1 << 30;
+
+/// A GPU built into the processor: Intel's, or an AMD APU (amdgpu with under 2 GB of its own memory).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn integrated(card: &Card) -> bool {
+    matches!(card.driver.as_str(), "i915" | "xe") || (card.driver == "amdgpu" && card.vram > 0 && card.vram < 2 * GIB)
+}
+
+/// A sure discrete card next to the integrated `boot` one: NVIDIA on its own driver with its GL library installed (else
+/// the offload would leave the game without OpenGL), or an AMD card with its own memory (any AMD card beside an Intel GPU).
+/// NVIDIA on Mesa's nouveau is left out: on most NVIDIA cards it runs slower than the integrated GPU.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn sure_discrete(card: &Card, boot: &Card, nvidia_gl: bool) -> bool {
+    match card.driver.as_str() {
+        "nvidia" => nvidia_gl,
+        "amdgpu" | "radeon" => matches!(boot.driver.as_str(), "i915" | "xe") || card.vram >= 2 * GIB,
+        _ => false,
+    }
+}
+
+/// The offload variables for `cards`: none with fewer than two GPUs, or when the player already set any of them. With
+/// `only_sure` (the default, not the player's own choice) only from an integrated GPU to a sure discrete card.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn offload_env(cards: &[Card], already_set: impl Fn(&str) -> bool, only_sure: bool, nvidia_gl: impl Fn() -> bool) -> Vec<(&'static str, String)> {
     if cards.len() < 2 {
         return Vec::new();
     }
-    let Some(target) = cards.iter().find(|c| !c.boot_vga) else { return Vec::new() };
+    let target = if only_sure {
+        let Some(boot) = cards.iter().find(|c| c.boot_vga).filter(|b| integrated(b)) else { return Vec::new() };
+        cards.iter().find(|c| !c.boot_vga && sure_discrete(c, boot, c.driver == "nvidia" && nvidia_gl()))
+    } else {
+        cards.iter().find(|c| !c.boot_vga)
+    };
+    let Some(target) = target else { return Vec::new() };
     let env: Vec<(&'static str, String)> = if target.driver == "nvidia" {
         vec![
             ("__NV_PRIME_RENDER_OFFLOAD", "1".into()),
@@ -183,12 +226,21 @@ mod linux {
                     slot: name(device.clone())?,
                     driver: name(device.join("driver")).unwrap_or_default(),
                     boot_vga: std::fs::read_to_string(device.join("boot_vga")).is_ok_and(|v| v.trim() == "1"),
+                    vram: std::fs::read_to_string(device.join("mem_info_vram_total")).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0),
                 })
             })
             .collect();
         cards.sort_by(|a, b| a.slot.cmp(&b.slot));
         cards.dedup_by(|a, b| a.slot == b.slot);
         cards
+    }
+
+    /// NVIDIA's own GL library (what `__GLX_VENDOR_LIBRARY_NAME=nvidia` loads) is installed: the usual library folders of
+    /// Debian/Ubuntu, Fedora/openSUSE, Arch and NixOS.
+    pub fn nvidia_gl_installed() -> bool {
+        ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/lib/aarch64-linux-gnu", "/run/opengl-driver/lib"]
+            .iter()
+            .any(|dir| std::path::Path::new(dir).join("libGLX_nvidia.so.0").exists())
     }
 }
 
@@ -285,14 +337,6 @@ mod tests {
         assert_eq!(reg.names(OWNED), [JAVAW]);
     }
 
-    #[test]
-    fn on_by_default_on_windows_only_and_the_player_choice_wins() {
-        assert_eq!(enabled(&serde_json::json!({})), cfg!(windows));
-        assert!(!enabled(&serde_json::json!({ "fastGpu": false })));
-        assert!(enabled(&serde_json::json!({ "fastGpu": true })));
-        assert!(owned_key().ends_with(r"\GpuPreferences") && owned_key().starts_with(r"Software\Flint Client"));
-    }
-
     /// The real per-user registry adapter, on a scratch key of its own (never Windows' graphics preferences).
     #[cfg(windows)]
     #[test]
@@ -314,21 +358,70 @@ mod tests {
     }
 
     fn card(slot: &str, driver: &str, boot_vga: bool) -> Card {
-        Card { slot: slot.into(), driver: driver.into(), boot_vga }
+        Card { slot: slot.into(), driver: driver.into(), boot_vga, vram: 0 }
+    }
+
+    fn amd(slot: &str, boot_vga: bool, vram_gib: u64) -> Card {
+        Card { vram: vram_gib * GIB, ..card(slot, "amdgpu", boot_vga) }
+    }
+
+    const ANY: bool = false;
+    const SURE: bool = true;
+
+    #[test]
+    fn linux_offloads_to_the_gpu_that_isnt_driving_the_display_when_the_player_turns_it_on() {
+        let none = |_: &str| false;
+        let yes = || true;
+        assert!(offload_env(&[card("0000:00:02.0", "i915", true)], none, ANY, yes).is_empty(), "one GPU: nothing");
+        let nvidia = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:01:00.0", "nvidia", false)], none, ANY, yes);
+        let keys: HashSet<_> = nvidia.iter().map(|(k, _)| *k).collect();
+        assert!(keys.contains("__NV_PRIME_RENDER_OFFLOAD") && keys.contains("__GLX_VENDOR_LIBRARY_NAME") && !keys.contains("DRI_PRIME"));
+        let amd = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:c1:00.0", "amdgpu", false)], none, ANY, yes);
+        assert_eq!(amd, [("DRI_PRIME", "pci-0000_c1_00_0".to_owned())]);
+        let nouveau = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:01:00.0", "nouveau", false)], none, ANY, yes);
+        assert_eq!(nouveau, [("DRI_PRIME", "pci-0000_01_00_0".to_owned())], "NVIDIA on Mesa offloads like any Mesa card");
+        let theirs = |k: &str| k == "DRI_PRIME";
+        assert!(offload_env(&[card("0000:00:02.0", "i915", true), card("0000:c1:00.0", "amdgpu", false)], theirs, ANY, yes).is_empty(), "the player's own variables win");
     }
 
     #[test]
-    fn linux_offloads_to_the_gpu_that_isnt_driving_the_display() {
+    fn linux_by_default_offloads_only_from_an_integrated_gpu_to_a_sure_discrete_card() {
+        let yes = || true;
         let none = |_: &str| false;
-        assert!(offload_env(&[card("0000:00:02.0", "i915", true)], none).is_empty(), "one GPU: nothing");
-        let nvidia = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:01:00.0", "nvidia", false)], none);
-        let keys: HashSet<_> = nvidia.iter().map(|(k, _)| *k).collect();
-        assert!(keys.contains("__NV_PRIME_RENDER_OFFLOAD") && keys.contains("__GLX_VENDOR_LIBRARY_NAME") && !keys.contains("DRI_PRIME"));
-        let amd = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:c1:00.0", "amdgpu", false)], none);
-        assert_eq!(amd, [("DRI_PRIME", "pci-0000_c1_00_0".to_owned())]);
-        let nouveau = offload_env(&[card("0000:00:02.0", "i915", true), card("0000:01:00.0", "nouveau", false)], none);
-        assert_eq!(nouveau, [("DRI_PRIME", "pci-0000_01_00_0".to_owned())], "NVIDIA on Mesa offloads like any Mesa card");
-        let theirs = |k: &str| k == "DRI_PRIME";
-        assert!(offload_env(&[card("0000:00:02.0", "i915", true), card("0000:c1:00.0", "amdgpu", false)], theirs).is_empty(), "the player's own variables win");
+        let intel = card("0000:00:02.0", "i915", true);
+        // Intel + NVIDIA laptop: the offload trio, if NVIDIA's GL library is there (else the game would have no OpenGL).
+        let nvidia = card("0000:01:00.0", "nvidia", false);
+        assert_eq!(offload_env(&[intel.clone(), nvidia.clone()], none, SURE, yes)[0].0, "__NV_PRIME_RENDER_OFFLOAD");
+        assert!(offload_env(&[intel.clone(), nvidia.clone()], none, SURE, || false).is_empty(), "no NVIDIA GL library: no offload");
+        // Intel + AMD: an AMD card beside an Intel GPU is discrete.
+        assert_eq!(offload_env(&[intel.clone(), card("0000:03:00.0", "amdgpu", false)], none, SURE, yes), [("DRI_PRIME", "pci-0000_03_00_0".to_owned())]);
+        assert_eq!(offload_env(&[card("0000:00:02.0", "xe", true), amd("0000:03:00.0", false, 8)], none, SURE, yes).len(), 1, "Intel's xe driver too");
+        // AMD APU + AMD card: only by the card's own memory.
+        let apu = amd("0000:06:00.0", true, 1);
+        assert_eq!(offload_env(&[amd("0000:03:00.0", false, 8), apu.clone()], none, SURE, yes), [("DRI_PRIME", "pci-0000_03_00_0".to_owned())]);
+        assert!(offload_env(&[amd("0000:03:00.0", false, 0), apu.clone()], none, SURE, yes).is_empty(), "unknown memory: not sure");
+        assert_eq!(offload_env(&[apu.clone(), nvidia.clone()], none, SURE, yes).len(), 4, "AMD APU + NVIDIA");
+        // Never: nouveau (slower than the integrated GPU on most cards), a discrete card driving the display (a desktop PC: the
+        // second GPU is the weaker one), an unknown pair, or variables the player set.
+        assert!(offload_env(&[intel.clone(), card("0000:01:00.0", "nouveau", false)], none, SURE, yes).is_empty());
+        assert!(offload_env(&[amd("0000:03:00.0", true, 8), card("0000:00:02.0", "i915", false)], none, SURE, yes).is_empty());
+        assert!(offload_env(&[card("0000:01:00.0", "nvidia", true), intel_not_boot()], none, SURE, yes).is_empty());
+        assert!(offload_env(&[card("0000:00:02.0", "", true), card("0000:01:00.0", "nvidia", false)], none, SURE, yes).is_empty());
+        assert!(offload_env(&[intel.clone(), nvidia.clone()], |k| k == "__NV_PRIME_RENDER_OFFLOAD", SURE, yes).is_empty());
+        assert!(offload_env(&[intel, card("0000:03:00.0", "amdgpu", false)], |k| k == "DRI_PRIME", SURE, yes).is_empty());
+    }
+
+    fn intel_not_boot() -> Card {
+        card("0000:00:02.0", "i915", false)
+    }
+
+    #[test]
+    fn the_setting_is_on_by_default_on_windows_and_linux_and_the_players_own_choice_is_told_apart() {
+        assert_eq!(enabled(&serde_json::json!({})), cfg!(any(windows, target_os = "linux")));
+        assert!(!enabled(&serde_json::json!({ "fastGpu": false })));
+        assert!(enabled(&serde_json::json!({ "fastGpu": true })));
+        assert!(!chosen(&serde_json::json!({})), "the default is not the player's choice");
+        assert!(chosen(&serde_json::json!({ "fastGpu": true })));
+        assert!(owned_key().ends_with(r"\GpuPreferences") && owned_key().starts_with(r"Software\Flint Client"));
     }
 }

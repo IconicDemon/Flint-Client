@@ -98,6 +98,8 @@ public final class SeasonScene {
 			future.complete(pixels);
 		}, "Flint season panorama");
 		worker.setDaemon(true);
+		// Below the game: leaving a world through a proxy server switch starts one while the next world loads.
+		worker.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		worker.start();
 	}
 
@@ -469,6 +471,12 @@ public final class SeasonScene {
 			texture.release();
 			texture = null;
 			textureSet = null;
+		}
+		// A decoding no menu took (a world joined straight from start-up, or a server switch through a proxy, which leaves the
+		// world for a moment) isn't kept through the world: its 65 MB of pixels go now, and leaving the world decodes again.
+		synchronized (SeasonScene.class) {
+			decoding = null;
+			decodingSet = null;
 		}
 	}
 

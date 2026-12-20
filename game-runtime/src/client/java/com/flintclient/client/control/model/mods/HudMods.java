@@ -165,7 +165,7 @@ public final class HudMods {
 			"Slow Falling", "Wind Charged", "Weaving", "Oozing", "Infested"};
 		public static final BoolSetting[] SHOWN = shown();
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Potion Counter",
-				"Shows how many potions you have left in your inventory")
+				"Show how many potions you have left in your inventory")
 			.keywords("pots", "potions", "splash", "pvp", "potioncounter").icon(IconId.FLASK).category(Category.COMBAT)
 			.section("General", SHOW_UPGRADES).section("Toggle Individual Potions", SHOWN).drawnByMinecraft()
 			.hud(HudPlacement.of(Anchor.TOP_LEFT, 5, 5)).needs(Requirement.WORLD)

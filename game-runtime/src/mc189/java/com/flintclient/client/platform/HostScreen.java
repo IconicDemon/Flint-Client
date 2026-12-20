@@ -338,6 +338,11 @@ public abstract class HostScreen extends Screen {
 	protected final void hostSetLayer(@Nullable Object screen, double guiScale) {
 	}
 
+	/** Essential has no 1.8.9 Fabric build: no stand-ins for it (thirdparty/EssentialMenus). */
+	protected final boolean hostSetEssentialAnchors(String[] keys, float[] boxes) {
+		return false;
+	}
+
 	/** Each guest's place: its top left (GUI units) and its scale; a guest not placed is drawn where and as it is. */
 	private final java.util.Map<Object, float[]> guestAt = new java.util.IdentityHashMap<>();
 

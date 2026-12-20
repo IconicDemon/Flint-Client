@@ -297,7 +297,7 @@ public final class VisualMods {
 	}
 
 	/**
-	 * Motion Blur: two modes ({@code control/fx/BlurRules}), Smooth (AFKZ Motion Blur's frame blend, the trail Lunar Client draws,
+	 * Motion Blur: two modes ({@code control/fx/BlurRules}), Smooth (AFKZ Motion Blur's frame blend, the trail PvP clients draw,
 	 * the default) and Natural (Natural Motion Blur 1.4.5's velocity blur, {@code control/fx/NmbTiming}), and one strength for
 	 * both. Flint 1.0.2's six settings ({@code blurAlgorithm}, {@code motionBlurStrength}, {@code refreshRateScaling},
 	 * {@code blurProfile}, {@code quality}, {@code movementBlur}) are retired: the strength carries over
@@ -307,14 +307,14 @@ public final class VisualMods {
 	public static final class MotionBlur {
 		public static final String ID = "motion_blur";
 		public static final OptionSetting MODE = new OptionSetting("mode", "Mode",
-			"Smooth: each frame blends into the last, the smooth trail of Lunar Client and AFKZ Motion Blur; it adds a visible trail behind everything that moves. Natural: each pixel "
+			"Smooth: each frame blends into the last, the smooth trail of PvP clients and AFKZ Motion Blur; it adds a visible trail behind everything that moves. Natural: each pixel "
 				+ "blurs along its own motion, as Natural Motion Blur does; with a shader pack on it blurs as Smooth", 0,
 			"smooth", "Smooth", "natural", "Natural");
 		public static final IntSetting STRENGTH = new IntSetting("strength", "Strength",
 			"How long the trail lasts (Smooth) or how far each frame blurs (Natural). It looks the same at any frame rate",
 			com.flintclient.client.control.fx.BlurRules.DEFAULT_STRENGTH, 5, 100, 5, "%");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Motion Blur", "Blur your vision when you turn")
-			.keywords("motion blur", "blur", "smooth", "trail", "natural", "lunar", "afkz", "nmb").icon(IconId.GAUGE).category(Category.VISUAL)
+			.keywords("motion blur", "blur", "smooth", "trail", "natural", "afkz", "nmb").icon(IconId.GAUGE).category(Category.VISUAL)
 			.section("Motion Blur Options", MODE, STRENGTH)
 			.note("Smooth blends each frame into the last for a soft trail; Natural blurs each pixel along its motion. Both look the same "
 				+ "at any frame rate, keep your hand and HUD sharp, start over when you open a screen, respawn, resize or change "

@@ -9,7 +9,7 @@ public final class Util {
 	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(task -> {
 		Thread thread = new Thread(task, "Flint menu worker");
 		thread.setDaemon(true);
-		thread.setPriority(Thread.MIN_PRIORITY);
+		thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return thread;
 	});
 

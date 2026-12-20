@@ -171,4 +171,91 @@ class MenuWallpaperTest {
 		}
 		assertEquals(0, MenuWallpaper.PIXEL_ART_W < 1920 ? 0 : 1, "1920 wide is not pixel art");
 	}
+
+	@Test
+	void anAnimatedWallpaperIsNamedWithItsFrameRate(@TempDir Path dir) throws Exception {
+		Path config = dir.resolve("flint-performance.json");
+		assertEquals(0, MenuWallpaper.fps(config), "no config");
+		Files.writeString(config, "{\"ui\":{\"wallpaper\":\"03_moon_lake\"}}", StandardCharsets.UTF_8);
+		assertEquals(0, MenuWallpaper.fps(config), "a still wallpaper");
+		Files.writeString(config, "{\"ui\":{\"wallpaper\":\"03_moon_lake\",\"wallpaperFps\":12}}", StandardCharsets.UTF_8);
+		assertEquals(12, MenuWallpaper.fps(config));
+		Files.writeString(config, "{\"ui\":{\"wallpaperFps\":240}}", StandardCharsets.UTF_8);
+		assertEquals(MenuWallpaper.MAX_FPS, MenuWallpaper.fps(config), "capped");
+		Files.writeString(config, "{\"ui\":{\"wallpaperFps\":\"fast\"}}", StandardCharsets.UTF_8);
+		assertEquals(0, MenuWallpaper.fps(config), "not a number");
+	}
+
+	@Test
+	void framesArePackedIntoOneAtlasEveryGpuTakes() {
+		// The bundled grid: six 640-wide frames across a 4096 atlas.
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {6, 8, 3840, 2880}, MenuWallpaper.atlasLayout(640, 360, 48));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {5, 1, 3200, 360}, MenuWallpaper.atlasLayout(640, 360, 5));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {3, 2, 3840, 1440}, MenuWallpaper.atlasLayout(1280, 720, 6));
+		assertNull(MenuWallpaper.atlasLayout(640, 360, 1), "one frame is a still");
+		assertNull(MenuWallpaper.atlasLayout(640, 360, MenuWallpaper.MAX_FRAMES + 1), "too many");
+		assertNull(MenuWallpaper.atlasLayout(1280, 720, 30), "past the atlas");
+		assertNull(MenuWallpaper.atlasLayout(5000, 360, 2), "wider than the atlas");
+
+		// Seven 4 x 3 frames, each filled with its own colour, packed: frame i at its column and row, every pixel its own.
+		int pw = 4;
+		int ph = 3;
+		java.awt.image.BufferedImage strip = new java.awt.image.BufferedImage(pw, ph * 7, java.awt.image.BufferedImage.TYPE_INT_RGB);
+		for (int y = 0; y < ph * 7; y++) {
+			for (int x = 0; x < pw; x++) {
+				strip.setRGB(x, y, (y / ph) * 0x101010 + x * 0x010000 + y % ph);
+			}
+		}
+		MenuWallpaper.Frames frames = MenuWallpaper.pack(strip, pw, ph, 12);
+		org.junit.jupiter.api.Assertions.assertNotNull(frames);
+		assertEquals(7, frames.count());
+		int[] atlas = frames.atlas();
+		org.junit.jupiter.api.Assertions.assertNotNull(atlas);
+		assertEquals(frames.atlasW() * frames.atlasH(), atlas.length);
+		for (int i = 0; i < 7; i++) {
+			int ox = i % frames.cols() * pw;
+			int oy = i / frames.cols() * ph;
+			for (int y = 0; y < ph; y++) {
+				for (int x = 0; x < pw; x++) {
+					assertEquals(0xFF000000 | (i * 0x101010 + x * 0x010000 + y), atlas[(oy + y) * frames.atlasW() + ox + x], "frame " + i + " at " + x + "," + y);
+				}
+			}
+		}
+		assertNull(MenuWallpaper.pack(strip, 5, ph, 12), "not the still's width");
+		assertNull(MenuWallpaper.pack(strip, pw, 4, 12), "not whole frames");
+	}
+
+	@Test
+	void framesAreDrawnAtTheStillsWholeFactorAndCrop() {
+		// 1920 x 1080 is exactly 3x: drawn from the top left at 1920 x 1080.
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {0, 0, 1920, 1080}, MenuWallpaper.placement(1920, 1080, 640, 360));
+		// 1366 x 768 at 3x (1920 x 1080), centred: the crop the still's enlarge uses.
+		int[] laptop = MenuWallpaper.placement(1366, 768, 640, 360);
+		org.junit.jupiter.api.Assertions.assertNotNull(laptop);
+		assertEquals(-Math.floorDiv(1920 - 1366, 2), laptop[0]);
+		assertEquals(-Math.floorDiv(1080 - 768, 2), laptop[1]);
+		assertEquals(1920, laptop[2]);
+		// Ultrawide at 6x; a stray pixel past 3x is covered, never a gap at the edge.
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {-200, -360, 3840, 2160}, MenuWallpaper.placement(3440, 1440, 640, 360));
+		int[] stray = MenuWallpaper.placement(1921, 1081, 640, 360);
+		org.junit.jupiter.api.Assertions.assertNotNull(stray);
+		assertTrue(stray[0] <= 0 && stray[0] + stray[2] >= 1921 && stray[1] <= 0 && stray[1] + stray[3] >= 1081, "covers the window");
+		assertNull(MenuWallpaper.placement(600, 340, 640, 360), "smaller than a frame: the still");
+	}
+
+	@Test
+	void theAnimationRunsOnlyWhileItIsInView() {
+		long ms = 1_000_000L;
+		assertEquals(0.0, MenuWallpaper.advance(0.0, 0, 5_000 * ms, false), "the first frame");
+		assertEquals(0.016, MenuWallpaper.advance(0.0, 1_000 * ms, 1_016 * ms, false), 1e-9);
+		assertEquals(2.0, MenuWallpaper.advance(2.0, 1_000 * ms, 61_000 * ms, false), "a minute in a world: paused where it was");
+		assertEquals(2.0, MenuWallpaper.advance(2.0, 1_000 * ms, 1_016 * ms, true), "reduced motion: still");
+		assertEquals(0, MenuWallpaper.frameAt(0.0, 12, 48));
+		assertEquals(12, MenuWallpaper.frameAt(1.0, 12, 48));
+		assertEquals(0, MenuWallpaper.frameAt(4.0, 12, 48), "looped");
+		assertEquals(47, MenuWallpaper.frameAt(3.999, 12, 48));
+		assertTrue(MenuWallpaper.lowEnd(2, 4L << 30), "two cores");
+		assertTrue(MenuWallpaper.lowEnd(8, 1L << 30), "a 1 GB game");
+		assertTrue(!MenuWallpaper.lowEnd(4, 2L << 30));
+	}
 }

@@ -85,7 +85,7 @@ pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, pla
             // A window only hidden for a moment (SDL3/Vulkan re-creating its swapchain as it starts) is still the game's, so
             // this waits a few seconds for it rather than looking once; a crashed game has no window and Flint stays.
             let open = found.is_some()
-                && (matches!(place, Place::Leave | Place::Fullscreen { .. }) || windows::wait_for_game_window(pid, std::time::Duration::from_secs(5)).is_some());
+                && (matches!(place, Place::Leave | Place::Fullscreen { .. } | Place::Sized { fullscreen: true, .. }) || windows::wait_for_game_window(pid, std::time::Duration::from_secs(5)).is_some());
             done(if open { step_aside(&app, on_start) } else { SteppedAside::default() });
             if found.is_some() {
                 windows::keep_noting(pid, &game_dir);
@@ -203,16 +203,36 @@ pub fn hidden_in_tray(app: &AppHandle) -> bool {
     app.tray_by_id(TRAY_ID).is_some() && app.get_webview_window("main").is_some_and(|w| !w.is_visible().unwrap_or(true))
 }
 
-/// The settings for this launch, read once, and where the game's window goes: as it was when the game last closed
-/// (`flint-window.json`), else maximized as Settings asks. A saved state's fullscreen is also written into Minecraft's
-/// own options.txt (`fullscreen:`), which every version reads as it opens its window: call before the game starts.
+/// The settings for this launch, read once, and where the game's window goes: at the size Settings names (Window size),
+/// else as it was when the game last closed (`flint-window.json`), else maximized as Settings asks. A saved state's
+/// fullscreen is also written into Minecraft's own options.txt (`fullscreen:`), which every version reads as it opens its
+/// window: call before the game starts. Minecraft's fullscreen always wins; a named size is then the size it leaves to.
 pub fn launch_choices(state: &AppState, game_dir: &Path) -> (OnStart, Place) {
     let settings = load_settings(state);
     let saved = read_saved(game_dir);
     if let Some(saved) = saved {
         set_fullscreen_option(game_dir, saved.mode == Mode::Fullscreen);
     }
-    (OnStart::from_settings(&settings), plan(saved, should_maximize(&settings, game_dir)))
+    let place = match window_size(&settings) {
+        Some(size) => sized(saved, size, wants_fullscreen(&std::fs::read(game_dir.join("options.txt")).unwrap_or_default())),
+        None => plan(saved, should_maximize(&settings, game_dir)),
+    };
+    (OnStart::from_settings(&settings), place)
+}
+
+/// Settings' Window size (`gameWindowSize`, "1920x1080"): the game window's inner size in physical pixels, or `None` for
+/// Automatic (as it last was). The launcher offers a fixed list (settings.tsx GAME_WINDOW_SIZES); any sane "WxH" is taken.
+pub fn window_size(settings: &Value) -> Option<(i32, i32)> {
+    let (w, h) = settings["gameWindowSize"].as_str()?.split_once('x')?;
+    let (w, h) = (w.parse::<i32>().ok()?, h.parse::<i32>().ok()?);
+    ((MIN_W..=7680).contains(&w) && (MIN_H..=4320).contains(&h)).then_some((w, h))
+}
+
+/// Where the window goes at a named size: centered on the monitor it was last on (the primary one when nothing usable is
+/// saved), or fullscreen when Minecraft opens so (`fullscreen`: options.txt says so), which then leaves to that size.
+pub fn sized(saved: Option<Saved>, (w, h): (i32, i32), fullscreen: bool) -> Place {
+    let at = saved.filter(|s| s.w >= MIN_W && s.h >= MIN_H).map_or((0, 0), |s| (s.x + s.w / 2, s.y + s.h / 2));
+    Place::Sized { w, h, at, fullscreen }
 }
 
 /// The inner size (`--width`, `--height`) the game opens its window at for `place`: the saved window's, kept on its
@@ -223,9 +243,14 @@ pub fn opening_size(place: Place) -> Option<(i32, i32)> {
     windows::opening_size(place)
 }
 
+/// Elsewhere only a named size is passed (the game opens at it, and the system keeps it on the screen); otherwise the game
+/// opens at its own size.
 #[cfg(not(windows))]
-pub fn opening_size(_place: Place) -> Option<(i32, i32)> {
-    None
+pub fn opening_size(place: Place) -> Option<(i32, i32)> {
+    match place {
+        Place::Sized { w, h, .. } => Some((w, h)),
+        _ => None,
+    }
 }
 
 /// The file in a profile's game folder that keeps how its game window was when the game last closed.
@@ -266,6 +291,9 @@ pub enum Place {
     Maximize { normal: Option<(i32, i32, i32, i32)> },
     /// Windowed at this rectangle (kept on a monitor when placed).
     Window { x: i32, y: i32, w: i32, h: i32 },
+    /// Settings' Window size: an inner size in physical pixels, centered on the monitor around the point `at` and never
+    /// larger than its work area. `fullscreen`: Minecraft opens fullscreen itself, and leaving it gives this size.
+    Sized { w: i32, h: i32, at: (i32, i32), fullscreen: bool },
 }
 
 /// Where the window goes for a saved state (`None`: never played, or the file is unreadable) and the Settings choice.
@@ -373,7 +401,7 @@ mod windows {
     use super::{clamp, write_saved, Mode, Place, Saved};
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WAIT_TIMEOUT};
-    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY};
     use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
     use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForMonitor, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -510,9 +538,42 @@ mod windows {
         size
     }
 
+    /// A normal window's frame (title bar and borders: extra width, extra height) at the DPI of `monitor`.
+    fn frame_size(monitor: HMONITOR) -> (i32, i32) {
+        let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+        // SAFETY: the DPI out-parameters are plain integers.
+        let dpi = if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0 { dpi_y } else { 0 };
+        let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: a plain rectangle in, the same out.
+        if dpi == 0 || unsafe { AdjustWindowRectExForDpi(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0, dpi) } == 0 {
+            frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            // SAFETY: as above.
+            unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0) };
+        }
+        (frame.right - frame.left, frame.bottom - frame.top)
+    }
+
+    /// The outer rectangle of a window whose inner size is `w` x `h`, centered on the work area of the monitor nearest
+    /// `at` and never larger than it (a 4K size on a 1080p laptop opens as large as fits).
+    fn sized_rect(w: i32, h: i32, at: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: the struct is sized as the call is told.
+        let monitor = unsafe { MonitorFromPoint(POINT { x: at.0, y: at.1 }, MONITOR_DEFAULTTONEAREST) };
+        if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return None;
+        }
+        let work = info.rcWork;
+        let (fw, fh) = frame_size(monitor);
+        let (ww, wh) = (work.right - work.left, work.bottom - work.top);
+        let (ow, oh) = ((w + fw).min(ww), (h + fh).min(wh));
+        Some((work.left + (ww - ow) / 2, work.top + (wh - oh) / 2, ow, oh))
+    }
+
     fn opening_size_physical(place: Place) -> Option<(i32, i32)> {
         let (x, y, w, h) = match place {
             Place::Leave | Place::Fullscreen { normal: None } => return None,
+            Place::Sized { w, h, at, .. } => sized_rect(w, h, at)?,
             Place::Maximize { normal: Some(rect) } | Place::Fullscreen { normal: Some(rect) } => on_a_monitor(rect),
             Place::Window { x, y, w, h } => on_a_monitor((x, y, w, h)),
             Place::Maximize { normal: None } => {
@@ -527,18 +588,10 @@ mod windows {
                 (work.left, work.top, work.right - work.left, work.bottom - work.top)
             }
         };
-        // SAFETY: a plain rectangle in; the DPI out-parameters are plain integers.
+        // SAFETY: a plain rectangle in.
         let monitor = unsafe { MonitorFromRect(&RECT { left: x, top: y, right: x + w, bottom: y + h }, MONITOR_DEFAULTTONEAREST) };
-        let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
-        let dpi = if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0 { dpi_y } else { 0 };
-        let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        // SAFETY: a plain rectangle in, the same out.
-        if dpi == 0 || unsafe { AdjustWindowRectExForDpi(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0, dpi) } == 0 {
-            frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            // SAFETY: as above.
-            unsafe { AdjustWindowRectEx(&mut frame, WS_OVERLAPPEDWINDOW, 0, 0) };
-        }
-        Some(((w - (frame.right - frame.left)).max(super::MIN_W), (h - (frame.bottom - frame.top)).max(super::MIN_H)))
+        let (fw, fh) = frame_size(monitor);
+        Some(((w - fw).max(super::MIN_W), (h - fh).max(super::MIN_H)))
     }
 
     fn set_rect(hwnd: HWND, (x, y, w, h): (i32, i32, i32, i32)) {
@@ -550,9 +603,13 @@ mod windows {
     /// the placement is checked until it holds (unless the player minimized it meanwhile).
     pub fn place(hwnd: HWND, place: Place) {
         let (target, maximize) = match place {
-            Place::Leave | Place::Fullscreen { .. } => return,
+            Place::Leave | Place::Fullscreen { .. } | Place::Sized { fullscreen: true, .. } => return,
             Place::Maximize { normal } => (normal.map(on_a_monitor), true),
             Place::Window { x, y, w, h } => (Some(on_a_monitor((x, y, w, h))), false),
+            Place::Sized { w, h, at, .. } => match sized_rect(w, h, at) {
+                Some(rect) => (Some(rect), false),
+                None => return,
+            },
         };
         let apply = || {
             // The windowed rectangle first, so a maximized window is on that monitor and restores to that size.
@@ -735,6 +792,25 @@ mod tests {
     }
 
     #[test]
+    fn a_named_window_size_wins_over_the_saved_one() {
+        assert_eq!(window_size(&json!({})), None, "Automatic by default");
+        assert_eq!(window_size(&json!({ "gameWindowSize": "auto" })), None);
+        for (text, size) in [("1280x720", (1280, 720)), ("1366x768", (1366, 768)), ("1600x900", (1600, 900)), ("1920x1080", (1920, 1080)), ("2560x1440", (2560, 1440)), ("3840x2160", (3840, 2160))] {
+            assert_eq!(window_size(&json!({ "gameWindowSize": text })), Some(size), "{text}");
+        }
+        for bad in ["100x100", "99999x1080", "1920*1080", "x1080", "1920x", "-1920x1080", ""] {
+            assert_eq!(window_size(&json!({ "gameWindowSize": bad })), None, "{bad}");
+        }
+        assert_eq!(window_size(&json!({ "gameWindowSize": 1920 })), None, "not text");
+
+        let saved = |mode| Some(Saved { mode, x: -1920, y: 0, w: 1600, h: 900 });
+        assert_eq!(sized(None, (1920, 1080), false), Place::Sized { w: 1920, h: 1080, at: (0, 0), fullscreen: false }, "never played: the primary monitor");
+        assert_eq!(sized(saved(Mode::Maximized), (1280, 720), false), Place::Sized { w: 1280, h: 720, at: (-1120, 450), fullscreen: false }, "the monitor it was last on, not maximized");
+        assert_eq!(sized(saved(Mode::Fullscreen), (1280, 720), true), Place::Sized { w: 1280, h: 720, at: (-1120, 450), fullscreen: true }, "Minecraft's fullscreen wins");
+        assert_eq!(sized(Some(Saved { mode: Mode::Normal, x: 5000, y: 5000, w: 10, h: 10 }), (1280, 720), false), Place::Sized { w: 1280, h: 720, at: (0, 0), fullscreen: false }, "a broken record");
+    }
+
+    #[test]
     fn a_saved_window_stays_on_a_monitor() {
         let work = (0, 0, 1920, 1040);
         assert_eq!(clamp(100, 50, 1600, 900, work), (100, 50, 1600, 900), "fits: unchanged");
@@ -775,6 +851,10 @@ mod tests {
         assert!(w < 1280 && h < 760 && w >= 1280 - 120 && h >= 760 - 160, "a frame's worth less: {w}x{h}");
         assert_eq!(opening_size(Place::Leave), None);
         assert_eq!(opening_size(Place::Fullscreen { normal: None }), None);
+        let (w, h) = opening_size(Place::Sized { w: 1280, h: 720, at: (0, 0), fullscreen: false }).unwrap();
+        assert!((MIN_W..=1280).contains(&w) && (MIN_H..=720).contains(&h), "the named inner size, or as much as fits: {w}x{h}");
+        let (w, h) = opening_size(Place::Sized { w: 7680, h: 4320, at: (0, 0), fullscreen: true }).unwrap();
+        assert!(w < 7680 && h < 4320, "never larger than the monitor: {w}x{h}");
     }
 
     #[test]

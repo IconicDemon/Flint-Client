@@ -161,17 +161,26 @@ pub async fn season_refresh(state: State<'_, AppState>) -> CmdResult<Value> {
 
 // ---------- The Village loop's files ----------
 
-/// Home's winter video, served from the files installed beside Flint (`resources/season/`), never from the network.
-/// Byte ranges are answered, so the web view seeks and loops the file like a local one with no re-download.
+/// Home's looping wallpapers (the winter Village video, and animated wallpapers), served from the files installed beside
+/// Flint (`resources/season/`, `resources/wallpapers/live/`), never from the network. Byte ranges are answered, so the web
+/// view seeks and loops a file like a local one with no re-download.
 pub const MEDIA_SCHEME: &str = "flint-media";
-const MEDIA_FILES: [&str; 4] = ["village-loop.mp4", "village-loop.webm", "village-loop-720.mp4", "village-loop-720.webm"];
 /// The most one answer carries for an open-ended range; the player asks again for the rest.
 const MEDIA_CHUNK: u64 = 4 * 1024 * 1024;
 
-static MEDIA_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+static MEDIA_DIRS: std::sync::OnceLock<[std::path::PathBuf; 2]> = std::sync::OnceLock::new();
 
 pub fn set_resource_dir(resources: std::path::PathBuf) {
-    let _ = MEDIA_DIR.set(resources.join("season"));
+    let _ = MEDIA_DIRS.set([resources.join("season"), resources.join("wallpapers").join("live")]);
+}
+
+/// Whether `name` may be served: a plain loop file name (lowercase letters, digits, `-` and `_`, then `.mp4` or
+/// `.webm`), so nothing but a loop in the two media folders can ever be named (no path, no other file).
+pub fn media_name_ok(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    matches!(ext, "mp4" | "webm") && (1..=64).contains(&stem.len()) && stem.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 /// `bytes=a-b`, `bytes=a-` or `bytes=-n` against a file of `len` bytes: the first and last byte to send.
@@ -200,10 +209,10 @@ pub fn serve_media(path: &str, range: Option<&str>) -> tauri::http::Response<Vec
     use std::io::{Read, Seek, SeekFrom};
     let empty = |status: u16| tauri::http::Response::builder().status(status).body(Vec::new()).expect("static response is valid");
     let name = path.trim_start_matches('/');
-    let (Some(dir), true) = (MEDIA_DIR.get(), MEDIA_FILES.contains(&name)) else {
+    let Some(path) = MEDIA_DIRS.get().filter(|_| media_name_ok(name)).and_then(|dirs| dirs.iter().map(|dir| dir.join(name)).find(|p| p.is_file())) else {
         return empty(404);
     };
-    let Ok(mut file) = std::fs::File::open(dir.join(name)) else {
+    let Ok(mut file) = std::fs::File::open(path) else {
         return empty(404);
     };
     let len = file.metadata().map(|m| m.len()).unwrap_or(0);
@@ -426,6 +435,16 @@ mod tests {
         }
         assert_eq!(serve_media("/../secret.txt", None).status(), 404);
         assert_eq!(serve_media("/other.mp4", Some("bytes=0-1")).status(), 404);
+    }
+
+    #[test]
+    fn only_plain_loop_names_can_be_served() {
+        for ok in ["village-loop.mp4", "village-loop-720.webm", "aurora_night-1080.webm", "a.mp4"] {
+            assert!(media_name_ok(ok), "{ok}");
+        }
+        for bad in ["../secret.mp4", "..\\secret.mp4", "season/village-loop.mp4", "Village.mp4", "loop.mp4.exe", "loop.png", ".mp4", "loop", "loop.MP4", "a b.mp4", "c:loop.mp4"] {
+            assert!(!media_name_ok(bad), "{bad}");
+        }
     }
 
     #[test]

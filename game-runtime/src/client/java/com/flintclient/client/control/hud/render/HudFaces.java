@@ -30,7 +30,7 @@ final class HudFaces {
 	 * The HUD's faces in Flint's one font setting ({@link UiFont}, the Flint app's Settings › Appearance › Font), one per style
 	 * (its texts differ: "FPS", "FPS:", "fps"), so a change of font there changes every HUD module at once. A {@link ScaledFont}
 	 * of Flint's UI face sized so its capitals are 7 units, as Minecraft's: with the Minecraft font chosen it is drawn as
-	 * Minecraft's font at the HUD's own pixel scale (pixel for pixel as before), with Flint's or the gothic face it is that face
+	 * Minecraft's font at the HUD's own pixel scale (pixel for pixel as before), with Flint's face it is that face
 	 * at the same cap height ({@code PixelFace#shown}, {@code TextLine}). {@link HudPen} draws every HUD text in these.
 	 */
 	static final int UI = COUNT;
@@ -41,9 +41,8 @@ final class HudFaces {
 	private static final FontFace[] FACES = new FontFace[COUNT];
 	private static DigitRun vanillaDigits;
 	private static FontFace uiFace;
-	/** The UI face's digits per family (Flint's, gothic): a run caches its glyphs per scale in the family it was made in. */
+	/** The UI face's digits (Flint's face): a run caches its glyphs per scale. */
 	private static DigitRun uiDigits;
-	private static DigitRun gothicDigits;
 
 	private static FontFace uiFace() {
 		if (uiFace == null) {
@@ -97,12 +96,6 @@ final class HudFaces {
 	/** Tabular digits in this face (one run for every style and size: it caches each pixel scale). */
 	static DigitRun digits(int index) {
 		if (index >= COUNT && !UiFont.minecraft()) {
-			if (UiFont.gothic()) {
-				if (gothicDigits == null) {
-					gothicDigits = new DigitRun(uiFace());
-				}
-				return gothicDigits;
-			}
 			if (uiDigits == null) {
 				uiDigits = new DigitRun(uiFace());
 			}

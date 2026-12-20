@@ -256,10 +256,16 @@ fn sync_profile(state: &AppState, profile: &Profile, jar: Option<&[u8]>, tuning:
     sync_dir(&game_dir.join("mods"), jar)?;
     let config = jar.map(|_| {
         let config = crate::perfcore::runtime_config(profile, tuning, crate::perfcore::hardware(), crate::perfcore::frame_stats_log_requested());
-        let mut config = crate::perfcore::with_ui_theme(config, &crate::data::load_settings(state));
-        // This launch's menu wallpaper, already in the game folder when the game starts.
-        if let Some(name) = crate::wallpaper::prepare(&state.paths.root, &game_dir) {
-            config["ui"]["wallpaper"] = name.into();
+        let settings = crate::data::load_settings(state);
+        let mut config = crate::perfcore::with_ui_theme(config, &settings);
+        // This launch's menu wallpaper, already in the game folder when the game starts; an animated one only while Settings
+        // allows motion (not Minimal effects, animations on).
+        let animate = settings["effects"].as_str() != Some("minimal") && settings["animations"].as_bool() != Some(false);
+        if let Some(picked) = crate::wallpaper::prepare(&state.paths.root, &game_dir, animate) {
+            config["ui"]["wallpaper"] = picked.name.into();
+            if let Some(fps) = picked.fps {
+                config["ui"]["wallpaperFps"] = fps.into();
+            }
         }
         config
     });

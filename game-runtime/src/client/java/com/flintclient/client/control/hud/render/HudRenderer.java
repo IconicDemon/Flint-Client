@@ -208,6 +208,8 @@ public final class HudRenderer {
 			case com.flintclient.client.control.model.mods.ExtraHudMods.EnderChest.ID -> new ExtraViews.EnderView(surface);
 			case com.flintclient.client.control.model.mods.ExtraHudMods.PlayerHead.ID -> new ExtraViews.HeadView(surface);
 			case com.flintclient.client.control.model.mods.ExtraHudMods.Lyrics.ID -> new ExtraViews.LyricsView(surface);
+			case com.flintclient.client.control.model.mods.TrainingMods.FightReview.ID -> new TrainingViews.ReviewView(surface);
+			case com.flintclient.client.control.model.mods.TrainingMods.LagSource.ID -> new TrainingViews.LagView(surface);
 			default -> throw new IllegalStateException("No renderer for HUD module " + id);
 		};
 	}
@@ -245,6 +247,8 @@ public final class HudRenderer {
 		FpsMeter.maintain(now);
 		observeSession(now);
 		guardPreview(now);
+		// Fight Review's and Lag Source's engines (nothing when both are off).
+		TrainingViews.frame(now);
 		pass++;
 		if (HostScreen.current() instanceof HudPageScreen) {
 			return;

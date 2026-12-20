@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
 public final class WhatsNewScreen extends FlintPageScreen {
 	private static final int TEXT_W = 190;
 	private static final float WHEEL_STEP = 24;
+	/** The reading panel's inset around the notes, in menu units. */
+	private static final float PANEL_PAD = 8;
 	/** The bundled covers' size (the launcher's 480×270 copies of the owner's 1920×1080 art). */
 	private static final int COVER_W = 480;
 	private static final int COVER_H = 270;
@@ -106,42 +108,64 @@ public final class WhatsNewScreen extends FlintPageScreen {
 		int start = viewTop + c.px(4);
 		int y = start - Math.round(shown * c.unitScale());
 		try {
-			if (cover != null) {
-				// Whole, at the notes' width, 16:9 (its logo and text run down its left half).
-				int coverH = w * 9 / 16;
-				c.texture(cover, x, y, w, coverH, COVER_W, COVER_H, 0xFFFFFFFF);
-				y += coverH + c.px(8);
-			}
-			c.text(version, x, y + c.px(6), Palette.TEXT);
-			y += c.px(18);
-			c.text(title, x, y, Palette.ACCENT_TEXT);
-			y += c.px(8);
-			c.text(dated, x, y, Palette.MUTED);
-			y += c.px(13);
-			int bullet = c.px(1.6F);
-			int indent = c.px(6);
-			for (Paragraph point : points) {
-				int line = point.lineHeightPx(c);
-				boolean first = true;
-				for (TextLine text : point.lines(c, w - indent)) {
-					if (first) {
-						int capCenter = y - Math.round(text.capHeightPx(c.unitScale()) / 2.0F);
-						c.roundRect(x + c.px(1), capCenter - bullet / 2, bullet, bullet, bullet / 2, Palette.ACCENT);
-						first = false;
-					}
-					c.text(text, x + indent, y, Palette.TEXT_DIM);
-					// A line in Minecraft's font (a language name in its own script) can stand taller than the face's: it never
-					// runs into the next.
-					y += text.fallback() ? Math.max(line, Math.round(text.capHeightPx(c.unitScale()) * 1.6F)) : line;
-				}
-				y += c.px(3);
-			}
-			y += c.px(10);
+			// A reading panel behind the notes, in the news card's surface: the words stay readable over any menu wallpaper
+			// (white text straight on the winter village's snow was hard to read).
+			int pad = c.px(PANEL_PAD);
+			int inner = notes(c, x, 0, w, false);
+			int borderPx = Math.max(1, Math.round(c.scale() / 4.0F));
+			c.panel(x - pad, y, w + 2 * pad, inner + 2 * pad, c.px(3.2F), borderPx, Palette.BORDER, Palette.SURFACE);
+			y = notes(c, x, y + pad, w, true) + pad + c.px(10);
 		} finally {
 			c.popClip();
 		}
 		contentPx = y + Math.round(shown * c.unitScale()) - start;
 		paintBar(c, viewTop, viewBottom);
+	}
+
+	/** The notes from {@code top} (the cover, the version, the title and date, every point); returns where they end. */
+	private int notes(Canvas c, int x, int top, int w, boolean draw) {
+		int y = top;
+		if (cover != null) {
+			// Whole, at the notes' width, 16:9 (its logo and text run down its left half).
+			int coverH = w * 9 / 16;
+			if (draw) {
+				c.texture(cover, x, y, w, coverH, COVER_W, COVER_H, 0xFFFFFFFF);
+			}
+			y += coverH + c.px(8);
+		}
+		if (draw) {
+			c.text(version, x, y + c.px(6), Palette.TEXT);
+		}
+		y += c.px(18);
+		if (draw) {
+			c.text(title, x, y, Palette.ACCENT_TEXT);
+		}
+		y += c.px(8);
+		if (draw) {
+			c.text(dated, x, y, Palette.MUTED);
+		}
+		y += c.px(13);
+		int bullet = c.px(1.6F);
+		int indent = c.px(6);
+		for (Paragraph point : points) {
+			int line = point.lineHeightPx(c);
+			boolean first = true;
+			for (TextLine text : point.lines(c, w - indent)) {
+				if (draw) {
+					if (first) {
+						int capCenter = y - Math.round(text.capHeightPx(c.unitScale()) / 2.0F);
+						c.roundRect(x + c.px(1), capCenter - bullet / 2, bullet, bullet, bullet / 2, Palette.ACCENT);
+					}
+					c.text(text, x + indent, y, Palette.TEXT_DIM);
+				}
+				first = false;
+				// A line in Minecraft's font (a language name in its own script) can stand taller than the face's: it never
+				// runs into the next.
+				y += text.fallback() ? Math.max(line, Math.round(text.capHeightPx(c.unitScale()) * 1.6F)) : line;
+			}
+			y += c.px(3);
+		}
+		return y;
 	}
 
 	/** A thin bar at the right while there is more to scroll. */

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongPredicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,11 @@ import org.jspecify.annotations.Nullable;
  * (an offline one) isn't asked again this session. The players around are asked about every {@link #LOOKUP_NANOS}, and
  * {@link #LOOKUP_MIN_NANOS} after the last lookup when someone new is around (not while lookups fail); on another server,
  * whoever was known goes at once and an answer still on its way for the last one is dropped. Pure Java.
+ *
+ * <p>The proof is a join at Mojang's session server, and Mojang checks only an account's latest join: so it never lands where
+ * another join is being checked ({@link SessionJoins}): not in the first {@link SessionJoins#QUIET_NANOS} of an account (the
+ * game's first moments, when other mods prove the account to their own services), nor that long after Minecraft or a mod
+ * joined (a server the player joins). A mod's own sign-in, or the player's server login, then works as without Flint.
  */
 public final class FlintPresence {
 	static final long HEARTBEAT_NANOS = TimeUnit.MINUTES.toNanos(5);
@@ -56,6 +62,8 @@ public final class FlintPresence {
 	}
 
 	private final PresenceClient client;
+	private final long firstWait;
+	private final LongPredicate quiet;
 	// ---------- game thread ----------
 	private @Nullable Account account;
 	private @Nullable String token;
@@ -96,7 +104,14 @@ public final class FlintPresence {
 	}
 
 	public FlintPresence(PresenceClient client) {
+		this(client, SessionJoins.QUIET_NANOS, SessionJoins::quiet);
+	}
+
+	/** {@code firstWait}: how long a new account waits before its proof; {@code quiet}: whether no other join is being checked. */
+	FlintPresence(PresenceClient client, long firstWait, LongPredicate quiet) {
 		this.client = client;
+		this.firstWait = firstWait;
+		this.quiet = quiet;
 	}
 
 	private static volatile @Nullable FlintPresence shared;
@@ -143,7 +158,8 @@ public final class FlintPresence {
 			refused = false;
 			offline = false;
 			announceRetry = RETRY_NANOS;
-			nextAnnounce = now;
+			// Not in the account's first moments: other mods prove it to their own services then (SessionJoins).
+			nextAnnounce = now + firstWait;
 		}
 		if (share != visible) {
 			// Turned on or off: told at once (with a heartbeat, or the announce).
@@ -153,7 +169,7 @@ public final class FlintPresence {
 		if (playing == null) {
 			// Nothing to prove.
 		} else if (token == null) {
-			if (!announcing && !refused && now - nextAnnounce >= 0) {
+			if (!announcing && !refused && now - nextAnnounce >= 0 && quiet.test(now)) {
 				announcing = true;
 				visibilityChanged = false;
 				UUID id = playing.id();

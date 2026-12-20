@@ -9,7 +9,8 @@
     "PlayerInfoSkinMixin",
     "MouseHandlerMixin",
     "QaNoGrabMixin",
-    "ClientPacketListenerAccessor"
+    "ClientPacketListenerAccessor",
+    "QaBlurCostMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -86,12 +86,29 @@ export type PreviewModel = {
   anchor: import("../../lib/cosmeticTypes").Anchor;
   mirror: boolean;
   hidesCape: boolean;
+  /** Gloves: narrowed to a slim (3 px) arm, as the game does. */
+  gloves?: boolean;
   /** A pet: seated on top of the player's right shoulder (lib/petSeat.ts). */
   pet?: boolean;
   /** A pet's own idle animation (its Bedrock animation file), played in place; null without one. */
   animation?: BedrockAnimation | null;
 };
 const NO_MODELS: PreviewModel[] = [];
+
+/**
+ * Models are made on Steve's 4 px arms. On a slim (3 px) arm the game narrows gloves to it from the arm's inner side and moves
+ * anything else on an arm (a shield) in to its middle; the preview does the same, so they sit on the arm here too.
+ */
+function fitSlimArm(root: Group, anchor: string, gloves: boolean) {
+  const side = anchor === "anchor_right_arm" ? 1 : anchor === "anchor_left_arm" ? -1 : 0;
+  if (!side) return;
+  if (gloves) {
+    root.scale.x *= 0.75;
+    root.position.x += 0.25 * side;
+  } else {
+    root.position.x += 0.5 * side;
+  }
+}
 
 /** Blends the joints the idle pose moves toward rest: `s` = 1 keeps the pose, 0 is rest (as on the Skins page). */
 function blendToRest(player: PlayerObject, s: number) {
@@ -461,6 +478,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     const timers: { id: number }[] = [];
     const free: Group[] = [];
     const pets: Floater[] = [];
+    const slimArms = model === "slim";
     for (const m of models) {
       const texture = m.image ? modelTexture(m.image, m.frames) : null;
       let model: BuiltModel;
@@ -491,7 +509,10 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         model = pet.built;
       } else {
         model = buildModel(m.geometry, texture, m.anchor, m.mirror);
-        for (const root of model.roots) partFor(player, root.anchor).add(root.group);
+        for (const root of model.roots) {
+          partFor(player, root.anchor).add(root.group);
+          if (slimArms) fitSlimArm(root.group, root.anchor, !!m.gloves);
+        }
       }
       built.push(model);
       if (texture && m.frames > 1 && playing) {
@@ -532,7 +553,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       player.cape.visible = true;
       stage.current.wake();
     };
-  }, [models, playing, failed]);
+  }, [models, playing, failed, model]);
 
   useEffect(() => {
     const viewer = viewerRef.current;

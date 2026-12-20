@@ -1,6 +1,7 @@
 // Run with `npm test` (Node's built-in test runner; no extra dependencies).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Vector3 } from "three";
 import { buildModel, frameDurations, parseGeometry } from "./bedrockModel.ts";
 import { CATEGORIES, KIND_CATEGORIES, KIND_SLOT, STORE_SLOTS, categoryOf, categorySlot, kindOf, slotOf } from "./cosmeticTypes.ts";
 import type { StoreInventory, StoreItem } from "./storeSync.ts";
@@ -209,6 +210,41 @@ test("Bedrock geometry: parsed defensively, built on the anchors, frames within 
   assert.deepEqual(frameDurations(3, [20]), [50, 50, 50], "at least 50 ms a frame");
   assert.deepEqual(frameDurations(2, []), [100, 100]);
   assert.deepEqual(frameDurations(3, [80, 120]), [80, 120, 120]);
+});
+
+test("Bedrock geometry as the game reads it: a rotated cube without a pivot turns about its centre; inside-out cubes draw", () => {
+  const geometry = parseGeometry(
+    JSON.stringify({
+      format_version: "1.12.0",
+      "minecraft:geometry": [
+        {
+          description: { identifier: "geometry.t", texture_width: 16, texture_height: 16 },
+          bones: [
+            {
+              name: "anchor_body",
+              pivot: [0, 24, 0],
+              cubes: [
+                { origin: [2, 10, -1], size: [2, 2, 2], uv: [0, 0], rotation: [0, 0, 90] },
+                { origin: [0, 0, 0], size: [-2, 2, 2], uv: [0, 0] },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.ok(geometry);
+  const built = buildModel(geometry, null, "anchor_body");
+  const bone = built.roots[0].group.children[0];
+  assert.equal(bone.children.length, 2, "the inside-out cube is drawn too");
+  // Turned about its own centre (3, 11, 0) the cube stays there: its mesh's world centre is the cube's centre.
+  bone.updateMatrixWorld(true);
+  const holder = bone.children[0];
+  const mesh = holder.children[0];
+  const at = mesh.getWorldPosition(new Vector3());
+  const rootAt = bone.getWorldPosition(new Vector3());
+  assert.deepEqual([at.x - rootAt.x, at.y - rootAt.y, at.z - rootAt.z].map((n) => Math.round(n * 1000) / 1000 + 0), [3, 11 - 24, 0]);
+  built.dispose();
 });
 
 test("Add to emote wheel: the first empty place; a full wheel waits for a pick and replaces only that place", () => {

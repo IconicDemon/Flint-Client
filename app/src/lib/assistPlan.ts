@@ -6,6 +6,7 @@
  * one against Modrinth, the Minecraft version and the loader. Pure: no Tauri or API imports.
  */
 import { t, type MessageKey } from "./i18n.ts";
+import { builtinForProject, builtinForSlug, builtinWish, builtinWishes, namedInPrompt } from "./flintBuiltins.ts";
 import { CATEGORIES, GOALS, hasLookupCue, isPackFeature, lookupRequest, understand, type Category } from "./intents.ts";
 
 export type { Category };
@@ -25,8 +26,11 @@ export type PlanGoal = {
   kind?: Kind;
   /** Set for a forgotten-project lookup, which is answered by targeted discovery instead of requests. */
   lookup?: LookupGoal;
-  /** Smart-search goals that aren't recognised wishes: projects the player named, or a search for leftover words. */
-  role?: "named" | "leftover";
+  /**
+   * Smart-search goals that aren't recognised wishes: projects the player named, or a search for leftover words;
+   * "alternative": mods that repeat one of Flint's own (offered, never ticked by default).
+   */
+  role?: "named" | "leftover" | "alternative";
 };
 
 export type AiIntents = {
@@ -49,6 +53,10 @@ export type PlannedRequest = {
   kind: Kind;
   /** A lookup candidate's card line: what it matched ("matches low fire, no fog"), without "Possible match —". */
   match?: string;
+  /** The Flint mod this pick repeats (Zoom, Minimap…): it is offered, not ticked. */
+  builtIn?: string;
+  /** Asked for only in case the project before it in its `FALLBACKS` set has no build for this version. */
+  fallback?: boolean;
 };
 
 /**
@@ -70,6 +78,7 @@ export const GROUP = {
   picks: "Your picks",
   dependencies: "Required dependencies",
   optional: "Optional extras",
+  alsoMods: "Mods that do the same",
 } as const;
 
 const GROUP_KEY: Record<keyof typeof GROUP, MessageKey> = {
@@ -87,6 +96,7 @@ const GROUP_KEY: Record<keyof typeof GROUP, MessageKey> = {
   picks: "ai.goal.picks",
   dependencies: "ai.goal.dependencies",
   optional: "ai.goal.optional",
+  alsoMods: "ai.goal.builtinAlternatives",
 };
 
 const GROUP_OF: Partial<Record<Category, string>> = {
@@ -145,27 +155,86 @@ const SHADER_SUPPORT: ReadonlySet<string> = new Set(["iris", "sodium", "oculus",
 /** A search made only of generic words would return whatever is popular, not what was asked for. */
 export const isGenericSearch = (q: string) => q.toLowerCase().split(/[^a-z0-9-]+/).filter(Boolean).every((w) => GENERIC.has(w));
 
-/** Mods that do the same job: only the first one named in a plan is kept. */
+/**
+ * Mods that do the same job: only one of each set goes in a profile. A mod may do two jobs (JourneyMap is a
+ * minimap and a world map). Sodium is the renderer the others would fight (VulkanMod and OptiFabric replace it).
+ */
 const ALTERNATIVES: string[][] = [
-  ["xaeros-minimap", "journeymap"],
+  ["xaeros-minimap", "journeymap", "voxelmap-updated", "voxelmap"],
+  ["xaeros-world-map", "journeymap"],
   ["emi", "jei", "roughly-enough-items"],
+  ["replaymod", "flashback"],
+  ["zoomify", "ok-zoomer", "logical-zoom", "wi-zoom"],
+  ["inventory-profiles-next", "inventory-sorting", "clientsort"],
+  ["sodium", "vulkanmod", "optifabric"],
+  ["iris", "optifabric", "oculus"],
 ];
 
-/** Keeps the first of each set of interchangeable mods across all goals (two minimaps at once help nobody). */
-export function dropAlternatives(goals: PlanGoal[]): PlanGoal[] {
-  const chosen = new Map<number, string>();
-  return goals
-    .map((g) => ({
-      ...g,
-      projects: g.projects.filter((p) => {
-        const set = ALTERNATIVES.findIndex((a) => a.includes(p));
-        if (set < 0) return true;
-        if (!chosen.has(set)) chosen.set(set, p);
-        return chosen.get(set) === p;
-      }),
-    }))
-    .filter((g) => g.projects.length || g.searches.length || g.lookup);
+/**
+ * Renderer replacements that break Sodium, Iris and Flint's own rendering (its OpenGL features, the borderless window,
+ * Instant Swap): never suggested, only installed when the player names one (as the gateway does).
+ */
+const RENDERER_CLASH: Record<string, RegExp> = { optifine: /optifine/i, optifabric: /optifine|optifabric/i, vulkanmod: /vulkan/i };
+
+/** The interchangeable sets `slug` belongs to. */
+const jobsOf = (slug: string) => ALTERNATIVES.filter((a) => a.includes(slug));
+
+/** Keeps the first of each set of interchangeable mods across all goals (`keepOnePerJob`). */
+export function dropAlternatives(goals: PlanGoal[], installed: readonly string[] = []): PlanGoal[] {
+  return keepOnePerJob(goals, installed).goals;
 }
+
+/**
+ * Keeps one mod per job across all goals (two minimaps at once help nobody): the first planned, or the one
+ * already installed (`installed`, slugs), which leaves the planned one out. Projects the player named
+ * themselves always stay; renderer replacements go unless the request names them. Returns the goals and
+ * the installed mods that already do a job asked for again.
+ */
+export function keepOnePerJob(goals: PlanGoal[], installed: readonly string[] = [], prompt = ""): { goals: PlanGoal[]; alreadyHave: string[] } {
+  const chosen = new Map<number, string>();
+  const claim = (p: string) => jobsOf(p).forEach((set) => chosen.has(ALTERNATIVES.indexOf(set)) || chosen.set(ALTERNATIVES.indexOf(set), p));
+  installed.forEach(claim);
+  goals.filter((g) => g.role === "named").forEach((g) => g.projects.forEach(claim));
+  const alreadyHave = new Set<string>();
+  const kept = goals
+    .map((g) => {
+      if (g.role === "named") return g;
+      const projects = g.projects.filter((p) => {
+        if (Object.prototype.hasOwnProperty.call(RENDERER_CLASH, p) && !RENDERER_CLASH[p].test(prompt)) return false;
+        const sets = jobsOf(p).map((set) => ALTERNATIVES.indexOf(set));
+        const other = sets.map((s) => chosen.get(s)).find((c) => c !== undefined && c !== p);
+        if (other) {
+          if (installed.includes(other)) alreadyHave.add(other);
+          return false;
+        }
+        sets.forEach((s) => chosen.set(s, p));
+        return true;
+      });
+      return { ...g, projects };
+    })
+    .filter((g) => g.projects.length || g.searches.length || g.lookup);
+  return { goals: kept, alreadyHave: [...alreadyHave] };
+}
+
+/**
+ * Installed mods that do the same job (two minimaps, two recipe viewers) or replace the same part of the game (VulkanMod or
+ * OptiFabric next to Sodium or Iris): Fabric doesn't always refuse them together, but they often clash in the game. Read
+ * from the installed list only (no network), for a failed start handed over by Repair. One pair per job, in list order.
+ */
+export function sameJobPairs(installed: readonly string[]): [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const set of ALTERNATIVES) {
+    const have = set.filter((slug) => installed.includes(slug));
+    if (have.length >= 2 && !pairs.some(([a, b]) => have.includes(a) && have.includes(b))) pairs.push([have[0], have[1]]);
+  }
+  return pairs;
+}
+
+/** Minecraft versions as players write them ("1.8.9", "1.21.11", "26.4"). */
+const MC_VERSION = /\b(1\.\d{1,2}(?:\.\d{1,2})?|2\d\.\d{1,2}(?:\.\d{1,2})?)\b/;
+
+/** The Minecraft version a request names ("best PvP mods for 1.8.9"), if any. */
+export const askedVersion = (prompt: string): string | null => prompt.match(MC_VERSION)?.[1] ?? null;
 
 /** The display group a goal's picks are shown under. */
 export function groupTitle(goal: { category: Category; label: string; kind?: Kind; lookup?: LookupGoal; role?: PlanGoal["role"] }): string {
@@ -173,6 +242,7 @@ export function groupTitle(goal: { category: Category; label: string; kind?: Kin
   if (goal.kind === "resourcepack") return GROUP.packs;
   if (goal.kind === "shader") return GROUP.shaders;
   if (goal.role === "named") return GROUP.named;
+  if (goal.role === "alternative") return GROUP.alsoMods;
   return GROUP_OF[goal.category] ?? (goal.label || DEFAULT_LABEL[goal.category]);
 }
 
@@ -481,28 +551,212 @@ export function sanitizeAiGoals(prompt: string, intents: AiIntents): AiIntents {
   };
 }
 
-export function planRequests(prompt: string, intents: AiIntents | null, loader = "fabric"): { goals: PlanGoal[]; requests: PlannedRequest[]; needsFabric: string[]; lookup: LookupPlan | null } {
+/** Most mods offered next to one of Flint's own (Xaero's Minimap next to Flint's Minimap). */
+export const ALTERNATIVES_MAX = 2;
+
+/**
+ * Takes out what Flint already does itself (`flintBuiltins.ts`): searches for one of Flint's own mods
+ * ("toggle sprint", "keystrokes") are dropped, and well-known projects that only repeat one (Zoomify,
+ * Xaero's Minimap) move to one "Mods that do the same" goal, offered but never ticked. Projects the
+ * player named themselves stay where they were. Returns the names of Flint's mods the request touches,
+ * for the "Already in Flint" note. Mod goals only: a resource pack or shader pack is never a repeat.
+ */
+export function holdBuiltins(goals: PlanGoal[], prompt: string, gameVersion?: string): { goals: PlanGoal[]; builtIns: string[] } {
+  const names = new Set<string>(builtinWishes(prompt, gameVersion).map((b) => b.name));
+  const alternatives: string[] = [];
+  let from: PlanGoal["from"] = "smart";
+  const kept = goals
+    .map((g) => {
+      if (g.lookup || (g.kind ?? "mod") !== "mod" || g.role === "named") return g;
+      const searches = g.searches.filter((q) => {
+        const b = builtinWish(q, gameVersion);
+        if (b) names.add(b.name);
+        return !b;
+      });
+      const projects = g.projects.filter((p) => {
+        const b = builtinForSlug(p, gameVersion);
+        if (!b || namedInPrompt(prompt, { slug: p })) return true;
+        names.add(b.name);
+        if (!alternatives.includes(p)) alternatives.push(p);
+        from = g.from;
+        return false;
+      });
+      return { ...g, searches, projects };
+    })
+    .filter((g) => g.projects.length || g.searches.length || g.lookup);
+  // One alternative per Flint mod (Xaero's Minimap, not JourneyMap too), at most ALTERNATIVES_MAX.
+  const offered = alternatives.filter((p, i) => alternatives.findIndex((q) => builtinForSlug(q, gameVersion) === builtinForSlug(p, gameVersion)) === i).slice(0, ALTERNATIVES_MAX);
+  if (offered.length) kept.push({ category: "other", label: GROUP.alsoMods, projects: offered, searches: [], from, kind: "mod", role: "alternative" });
+  return { goals: kept, builtIns: [...names] };
+}
+
+/**
+ * Mods that do one job, in order of preference. When one is planned, the others are asked for too, and
+ * only the first with a build for the profile's Minecraft version is shown (`keepFirstAvailable`):
+ * Replay Mod has no build for 26.4, Flashback has.
+ */
+export const FALLBACKS: string[][] = [
+  ["replaymod", "flashback"],
+  ["emi", "jei", "roughly-enough-items"],
+  ["low-on-fire", "low-fire-pack"],
+  // Shader packs, light then high quality: MakeUp and BSL have no 26.4 build yet, Miniature and Complementary Unbound have.
+  ["makeup-ultra-fast-shaders", "miniature-shader"],
+  ["bsl-shaders", "complementary-unbound"],
+];
+
+/** The resource packs PvP players run on 1.8.9 (shorter swords, lower fire), both with 1.8.9 builds. */
+export const LEGACY_PVP_PACKS = ["short-pvp-swords", "low-on-fire"];
+
+/**
+ * On 1.8.9 (Fabric there is Ornithe) almost no PvP mod has a build, and Flint's own mods cover the usual ones
+ * (keystrokes, toggle sprint, zoom, old animations): a PvP wish also gets the resource packs PvP players run there.
+ */
+export function withLegacyPvpPacks(goals: PlanGoal[], gameVersion?: string): PlanGoal[] {
+  if (gameVersion !== "1.8.9") return goals;
+  const pvp = goals.find((g) => g.category === "pvp" && (g.kind ?? "mod") === "mod");
+  if (!pvp || goals.some((g) => g.kind === "resourcepack" && g.projects.some((p) => LEGACY_PVP_PACKS.includes(p)))) return goals;
+  return [...goals, { category: "pvp", label: pvp.label, projects: LEGACY_PVP_PACKS, searches: [], from: pvp.from, kind: "resourcepack" }];
+}
+
+/**
+ * The part of Flint's own 1.8.9 performance set (content.rs PERFORMANCE_SET_189) a request can pick: Ksyxis is marked
+ * server-only on Modrinth, which the resolver refuses for a client profile. The real FPS gain on 1.8.9 is Flint's Argentum
+ * renderer, a switch on the profile's page that Flint AI points to (FlintAI.tsx).
+ */
+export const LEGACY_PERFORMANCE = ["legacydynamicfps"];
+/** The modern performance mods, none of which has an Ornithe build for 1.8.9 (Modrinth, 2026-12-17). */
+const MODERN_PERFORMANCE = new Set(["sodium", "lithium", "ferrite-core", "immediatelyfast", "entityculling", "dynamic-fps", "modernfix", "moreculling", "c2me-fabric", "krypton"]);
+
+/**
+ * On 1.8.9 an FPS wish gets Flint's 1.8.9 performance set instead of the modern mods, which have no build there (Flint's
+ * Argentum renderer is the profile's Enhanced rendering switch, never a pick). Projects the player named stay.
+ */
+export function withLegacyPerformance(goals: PlanGoal[], gameVersion?: string): PlanGoal[] {
+  if (gameVersion !== "1.8.9") return goals;
+  return goals.map((g) => {
+    if ((g.category !== "performance" && g.category !== "lowEnd") || (g.kind ?? "mod") !== "mod" || g.role === "named") return g;
+    const kept = g.projects.filter((p) => !MODERN_PERFORMANCE.has(p));
+    return { ...g, projects: [...LEGACY_PERFORMANCE.filter((p) => !kept.includes(p)), ...kept] };
+  });
+}
+
+/** Adds each planned project's `FALLBACKS` right after it in its goal. */
+export function withFallbacks(goals: PlanGoal[]): PlanGoal[] {
+  const planned = new Set(goals.flatMap((g) => g.projects));
+  return goals.map((g) => {
+    if (g.role === "named") return g;
+    const projects: string[] = [];
+    for (const p of g.projects) {
+      projects.push(p);
+      const set = FALLBACKS.find((f) => f.includes(p));
+      if (!set) continue;
+      for (const other of set.slice(set.indexOf(p) + 1)) if (!planned.has(other) && !projects.includes(other)) projects.push(other);
+    }
+    return { ...g, projects };
+  });
+}
+
+/** The fallbacks `withFallbacks` added (projects in the plan that the goals before didn't name). */
+const fallbackSlugs = (before: PlanGoal[], after: PlanGoal[]) => {
+  const named = new Set(before.flatMap((g) => g.projects));
+  return new Set(after.flatMap((g) => g.projects).filter((p) => !named.has(p)));
+};
+
+type Resolved = { projectId: string; slug: string; title: string; status: string; source: string; requiredBy?: string | null; requiredByAll?: string[] | null };
+
+/**
+ * Of each `FALLBACKS` set that a fallback was asked for, keeps the first project with a build for the
+ * profile (or already installed) and drops the rest, with the dependencies only they needed.
+ * `fallbacks`: the slugs asked for as fallbacks (PlannedRequest.fallback).
+ */
+export function keepFirstAvailable<T extends Resolved>(items: T[], fallbacks: ReadonlySet<string>): T[] {
+  if (!fallbacks.size) return items;
+  const drop = new Set<string>();
+  for (const set of FALLBACKS) {
+    if (!set.some((slug) => fallbacks.has(slug))) continue;
+    const members = set.map((slug) => items.find((i) => i.slug === slug && (i.source === "user" || i.source === "assistant"))).filter((i): i is T => !!i);
+    if (members.length < 2) continue;
+    const keep = members.find((i) => i.status === "ok" || i.status === "installed") ?? members[0];
+    for (const m of members) if (m !== keep) drop.add(m.projectId);
+  }
+  return withoutPicks(items, drop);
+}
+
+/** `items` without the projects in `drop` (by id), and without the dependencies and extras only they brought. */
+function withoutPicks<T extends Resolved>(items: T[], drop: ReadonlySet<string>): T[] {
+  if (!drop.size) return items;
+  const gone = new Set(items.filter((i) => drop.has(i.projectId)).map((i) => i.title));
+  return items.filter((i) => {
+    if (drop.has(i.projectId)) return false;
+    if (i.source !== "dependency" && i.source !== "optional") return true;
+    const by = i.requiredByAll?.length ? i.requiredByAll : i.requiredBy ? [i.requiredBy] : [];
+    return !by.length || !by.every((t) => gone.has(t));
+  });
+}
+
+/**
+ * Marks picks that repeat one of Flint's own mods, found by a search or suggested (not named by the
+ * player): `builtIn` is the Flint mod's name, and the interface offers them unticked.
+ */
+export function markBuiltins<T extends Resolved & { builtIn?: string | null }>(items: T[], prompt: string, gameVersion?: string): T[] {
+  return items.map((i) => {
+    if (i.source !== "user" && i.source !== "assistant") return i;
+    const b = builtinForProject(i, gameVersion);
+    return b && !namedInPrompt(prompt, i) ? { ...i, builtIn: b.name } : i;
+  });
+}
+
+/**
+ * Drops Flint's own offers of a mod that repeats one of its built-ins (`builtIn`) when that mod can't go in here (no build,
+ * or a clash with the profile), with the dependencies only it brought: Flint already does the job, so the card is only noise.
+ */
+export function dropUnavailableAlternatives<T extends Resolved & { builtIn?: string | null }>(items: T[]): T[] {
+  const blocked = (i: T) => !!i.builtIn && (i.status === "unavailable" || i.status === "conflict") && (i.source === "user" || i.source === "assistant");
+  return withoutPicks(items, new Set(items.filter(blocked).map((i) => i.projectId)));
+}
+
+export function planRequests(
+  prompt: string,
+  intents: AiIntents | null,
+  loader = "fabric",
+  opts: { builtins?: boolean; installed?: readonly string[]; gameVersion?: string } = {},
+): { goals: PlanGoal[]; wished: PlanGoal[]; requests: PlannedRequest[]; needsFabric: string[]; lookup: LookupPlan | null; builtIns: string[]; alreadyHave: string[] } {
   const smart = smartGoals(prompt);
   const exclude = understand(prompt).exclude;
+  const installed = opts.installed ?? [];
   let goals: PlanGoal[];
+  let alreadyHave: string[] = [];
   if (!intents) {
-    goals = dropAlternatives(applyExclusions(smart, exclude));
+    ({ goals, alreadyHave } = keepOnePerJob(applyExclusions(smart, exclude), installed, prompt));
   } else {
     const ai = aiGoals(sanitizeAiGoals(prompt, intents));
     if (ai.some((g) => g.lookup)) goals = ai;
     else if (smart.some((g) => g.lookup)) goals = smart;
     else {
       const merged = mergeGoals(ai, smart, intents.constraints);
-      goals = dropAlternatives(applyExclusions(applyConstraints(merged, intents.constraints, smart.map((g) => g.category)), [...intents.exclude, ...exclude]));
+      const wanted = applyExclusions(applyConstraints(merged, intents.constraints, smart.map((g) => g.category)), [...intents.exclude, ...exclude]);
+      ({ goals, alreadyHave } = keepOnePerJob(wanted, installed, prompt));
     }
   }
   // With shader packs planned, the resolver adds Iris as their required loader (labelled as such), so it isn't a pick too.
   if (goals.some((g) => g.kind === "shader")) goals = goals.map((g) => (g.category === "shaders" && g.kind === "mod" ? { ...g, projects: g.projects.filter((p) => p !== "iris") } : g)).filter((g) => g.projects.length || g.searches.length || g.lookup);
+  // Flint's own mods exist only where its runtime runs: Fabric profiles with the in-game menu on.
+  goals = withLegacyPerformance(withLegacyPvpPacks(goals, opts.gameVersion), opts.gameVersion);
+  let builtIns: string[] = [];
+  // What was asked for, before Flint's own mods were taken out (a PvP wish Flint covers is still understood).
+  const wished = loader === "fabric" ? goals : goals.filter((g) => g.kind === "resourcepack");
+  if (opts.builtins && loader === "fabric") ({ goals, builtIns } = holdBuiltins(goals, prompt, opts.gameVersion));
   const usable = loader === "fabric" ? goals : goals.filter((g) => g.kind === "resourcepack");
   const needsFabric = loader === "fabric" ? [] : [...new Set(goals.filter((g) => g.kind !== "resourcepack" && g.role !== "leftover").map((g) => g.label))];
   const found = usable.find((g) => g.lookup);
   const lookup: LookupPlan | null = found?.lookup ? { ...found.lookup, kind: found.kind ?? "mod", from: found.from } : null;
-  return { goals: usable, requests: buildRequests(usable, lookup ? MAX_REQUESTS - LOOKUP_MAX : MAX_REQUESTS), needsFabric, lookup };
+  const planned = withFallbacks(usable);
+  const fallbacks = fallbackSlugs(usable, planned);
+  const requests = buildRequests(planned, lookup ? MAX_REQUESTS - LOOKUP_MAX : MAX_REQUESTS).map((r) => {
+    const b = r.group === GROUP.alsoMods && r.project ? builtinForSlug(r.project, opts.gameVersion) : null;
+    return { ...r, ...(b ? { builtIn: b.name } : {}), ...(r.project && fallbacks.has(r.project) ? { fallback: true } : {}) };
+  });
+  return { goals: usable, wished, requests, needsFabric, lookup, builtIns, alreadyHave };
 }
 
 // ---------- search relevance (the same rules as `matches_query` in content.rs) ----------

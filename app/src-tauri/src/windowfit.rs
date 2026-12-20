@@ -8,6 +8,8 @@
 //! On start the window takes a size that fits its monitor (`default_size`) and is centred there, instead of one
 //! fixed size that is large on a laptop and small on a big monitor. It is shown only after that, so it never jumps.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{LogicalSize, WebviewWindow, WindowEvent};
 
 const DESIGN_WIDTH: f64 = 1440.0;
@@ -22,6 +24,82 @@ const RATIO: f64 = 16.0 / 10.0;
 const MAX_ZOOM: f64 = 2.0;
 /// Zoom moves in steps this big, so dragging a window's edge doesn't re-zoom the page on every pixel.
 const ZOOM_STEP: f64 = 0.02;
+/// How long the window must have stood still (no move, no scale change) before it is fitted to the screen it ended on.
+/// Dragged from a 125% screen to a 100% one (the owner's 2560 × 1440 and portrait 1080 × 1920), the window gets its
+/// scale change in the middle of the drag; fitting it right then (shrinking and re-centring it) fought the pointer and
+/// pulled the window back, so it could hardly be moved to the second screen.
+const SETTLE_MS: u64 = 400;
+
+/// Whether a window that last moved `since_ms` ago may be fitted to its screen now: it has stood still for
+/// `SETTLE_MS` and the pointer isn't holding it (`dragging`: the system's move or size loop, on Windows).
+pub fn settled(since_ms: u64, dragging: bool) -> bool {
+    since_ms >= SETTLE_MS && !dragging
+}
+
+/// Whether the window is being moved or resized by the pointer right now (Windows' move/size loop). Elsewhere the
+/// window manager runs the drag and the stand-still time alone decides.
+#[cfg(windows)]
+fn in_move_loop(window: &WebviewWindow) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, GUI_INMOVESIZE};
+    let Ok(hwnd) = window.hwnd() else { return false };
+    // SAFETY: plain Win32 queries on our own window handle; the info struct is zeroed and sized as the call requires.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd.0 as _, std::ptr::null_mut());
+        if thread == 0 {
+            return false;
+        }
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        GetGUIThreadInfo(thread, &mut info) != 0 && info.flags & GUI_INMOVESIZE != 0
+    }
+}
+
+#[cfg(not(windows))]
+fn in_move_loop(_window: &WebviewWindow) -> bool {
+    false
+}
+
+/// Fitting the window to its screen after a move, put off until the window has settled there (`settled`).
+struct Settle {
+    epoch: std::time::Instant,
+    last_ms: AtomicU64,
+    shrink: AtomicBool,
+    waiting: AtomicBool,
+}
+
+impl Settle {
+    fn new() -> Self {
+        Settle { epoch: std::time::Instant::now(), last_ms: AtomicU64::new(0), shrink: AtomicBool::new(false), waiting: AtomicBool::new(false) }
+    }
+
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// The window moved, or its scale changed (`shrink`): fit it to its screen once it has settled there, from a short-lived
+    /// watcher thread (one at a time). Never moves or resizes a window that is still being dragged.
+    fn moved(self: &Arc<Self>, window: &WebviewWindow, last_min: &Arc<Mutex<(f64, f64)>>, shrink: bool) {
+        self.last_ms.store(self.now_ms(), Ordering::SeqCst);
+        if shrink {
+            self.shrink.store(true, Ordering::SeqCst);
+        }
+        if self.waiting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (settle, window, last_min) = (Arc::clone(self), window.clone(), Arc::clone(last_min));
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let since = settle.now_ms().saturating_sub(settle.last_ms.load(Ordering::SeqCst));
+            if !settled(since, in_move_loop(&window)) {
+                continue;
+            }
+            settle.waiting.store(false, Ordering::SeqCst);
+            let shrink = settle.shrink.swap(false, Ordering::SeqCst);
+            fit_monitor(&window, &last_min, shrink);
+            return;
+        });
+    }
+}
 
 /// A new window's size (logical pixels) for a monitor whose free area (without the taskbar or Dock) is `work_width`
 /// × `work_height` logical pixels: 78% of the width at 16:10, at most 90% of the height, never below Flint's minimum
@@ -79,7 +157,7 @@ fn fit_monitor(window: &WebviewWindow, last_min: &std::sync::Mutex<(f64, f64)>, 
 /// Where a `width` × `height` window goes to stand in the middle of a monitor's free area that starts at `work_x`,
 /// `work_y` and is `work_width` × `work_height` (all logical pixels; points on macOS). A window larger than the area
 /// starts at its top-left corner, never above or left of it (under the menu bar, or on the screen to its left).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub fn centred_in(work_x: f64, work_y: f64, work_width: f64, work_height: f64, width: f64, height: f64) -> (f64, f64) {
     (
         (work_x + ((work_width - width) / 2.0).max(0.0)).round(),
@@ -90,9 +168,12 @@ pub fn centred_in(work_x: f64, work_y: f64, work_width: f64, work_height: f64, w
 /// Centres a `width` × `height` (logical) window in `monitor`'s free area. On macOS the position is set in points
 /// from the screen's own visible frame (below the menu bar, beside the Dock), not through the hidden window's screen,
 /// which a window that hasn't been shown yet may not have: that left the window at the top-left of a MacBook's screen.
-/// Elsewhere the system's own centring (which knows the window's frame and the monitor's scale) is used.
+/// On Linux the same: the system's centring reads a hidden GTK window's size as 0 × 0 and asks for the screen's middle
+/// point, which the window manager then pushed back on screen flush with the bottom-right corner (under KDE's panel).
+/// The position is a request on X11; on Wayland the compositor places windows itself and ignores it.
+/// On Windows the system's own centring (which knows the window's frame and the monitor's scale) is used.
 fn centre(window: &WebviewWindow, monitor: &tauri::Monitor, width: f64, height: f64) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let scale = monitor.scale_factor();
         if scale.is_finite() && scale > 0.0 {
@@ -151,17 +232,24 @@ pub fn start(window: WebviewWindow, show: bool) {
         let _ = window.set_size(LogicalSize::new(width, height));
         centre(&window, &monitor, width, height);
     }
-    let current = std::sync::Arc::new(std::sync::Mutex::new(1.0));
-    let last_min = std::sync::Arc::new(std::sync::Mutex::new((MIN_WIDTH, MIN_HEIGHT)));
+    let current = Arc::new(Mutex::new(1.0));
+    let last_min = Arc::new(Mutex::new((MIN_WIDTH, MIN_HEIGHT)));
+    let settle = Arc::new(Settle::new());
     apply_zoom(&window, &current);
     let follower = window.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
             apply_zoom(&follower, &current);
         }
-        // Moved to another screen, its scale changed, or Windows moved or resized it after a desktop resolution change.
-        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
-            fit_monitor(&follower, &last_min, matches!(event, WindowEvent::ScaleFactorChanged { .. }));
+        match event {
+            // Moved to another screen or its scale changed: fitted once it has settled there, never mid-drag.
+            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                settle.moved(&follower, &last_min, matches!(event, WindowEvent::ScaleFactorChanged { .. }));
+            }
+            // Resized (by the player, or by Windows after a desktop resolution change): only the minimum size follows the
+            // screen, which never moves the window.
+            WindowEvent::Resized(_) if !in_move_loop(&follower) => fit_monitor(&follower, &last_min, false),
+            _ => {}
         }
     });
     if show {
@@ -230,5 +318,16 @@ mod tests {
         // Steps, so a drag doesn't re-zoom on every pixel.
         assert_eq!(zoom_for(1500.0, 950.0), zoom_for(1501.0, 951.0));
         assert_eq!(zoom_for(0.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn a_window_is_fitted_to_its_screen_only_after_the_drag() {
+        // Still held by the pointer: never, however long it has stood.
+        assert!(!settled(10_000, true));
+        // Just moved (a scale change in the middle of a drag between screens): not yet.
+        assert!(!settled(0, false));
+        assert!(!settled(SETTLE_MS - 1, false));
+        // Let go and still for the settle time: fitted on the screen it ended on.
+        assert!(settled(SETTLE_MS, false));
     }
 }

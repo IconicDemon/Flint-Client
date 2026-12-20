@@ -78,11 +78,21 @@ public final class Ids {
 		return id == null ? null : id.toString();
 	}
 
+	/**
+	 * 1.8.9's id for sound {@code id}: a newer Minecraft id saved on another line (or a shared default, such as Kill Sounds'
+	 * {@code minecraft:entity.experience_orb.pickup}) becomes its 1.8.9 twin ({@code minecraft:random.orb}); any other id stays.
+	 * The pickers name a saved sound by it (IdCatalog.name, src/mc189/shared-sources.rules).
+	 */
+	public static String sound(String id) {
+		String legacy = com.flintclient.legacy.mods.KillSounds.legacyName(id);
+		return legacy != null ? legacy : id;
+	}
+
 	/** Plays sound {@code id} once, as a menu sound (1.8.9's menu sounds play at one volume); nothing for an id that isn't one. */
 	public static void playSound(String id, float volume) {
 		if (id.isEmpty()) {
 			return;
 		}
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.of(new Identifier(id), 1.0F));
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.of(new Identifier(sound(id)), 1.0F));
 	}
 }

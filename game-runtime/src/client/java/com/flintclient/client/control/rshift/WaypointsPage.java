@@ -11,6 +11,7 @@ import com.flintclient.client.platform.World;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FontFace;
 import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.render.WaypointBadge;
 import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
@@ -43,7 +44,7 @@ final class WaypointsPage extends Node {
 	private final PageControls.TextButton settings;
 	private final Label title = new Label(Type.SENTENCE, "");
 	private final Label empty = new Label(Type.EMPTY, "");
-	private final Label emptyNote = new Label(Type.EMPTY_NOTE, "");
+	private final SocialParts.Lines emptyNote = new SocialParts.Lines(Type.EMPTY_NOTE, "");
 	private final Rows rows = new Rows();
 	private final ScrollView scroll;
 	private final com.flintclient.client.ui.kit.SearchField search = add(new com.flintclient.client.ui.kit.SearchField("Search waypoints", 40));
@@ -176,7 +177,13 @@ final class WaypointsPage extends Node {
 				+ "B unless you change it) while Waypoints is on.");
 			float mid = scroll.y() + Math.min(scroll.height(), r(500)) / 2;
 			MenuStyle.centered(c, empty, x + w / 2, mid - r(22), MenuStyle.EMPTY_TEXT, w - r(80));
-			MenuStyle.centered(c, emptyNote, x + w / 2, mid + r(26), MenuStyle.EMPTY_NOTE, w - r(80));
+			// Wrapped and centred: on a small window the sentence runs on to a second line instead of being cut short.
+			List<TextLine> noteLines = emptyNote.lines(c, w - r(80));
+			float pitch = SocialParts.Lines.pitch(c) * 14F / 12F * 1.2F; // the note's 14 (Lines' pitch is for 12), a little air between
+			for (int i = 0; i < noteLines.size(); i++) {
+				TextLine line = noteLines.get(i);
+				c.text(line, c.px(x + w / 2) - c.width(line) / 2, c.baselineFor(line, c.px(mid + r(26) + i * pitch)), MenuStyle.EMPTY_NOTE);
+			}
 		}
 	}
 

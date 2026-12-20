@@ -17,6 +17,18 @@ abstract class MinecraftMixin {
 		}
 	}
 
+	/**
+	 * QaHiRate: the window stays active (as the probe set it) while a run is on. Other QA games on the hidden desktop take the
+	 * focus back and forth, and a GLFW focus change would stop the camera turning for reasons that have nothing to do with the
+	 * input path being measured. 26.x keeps its focus in Window (no such method there).
+	 */
+	@Inject(method = "setWindowActive", at = @At("HEAD"), cancellable = true, require = 0)
+	private void flintqa$holdFocus(boolean active, CallbackInfo ci) {
+		if (com.flintclient.qa.QaHiRate.running()) {
+			ci.cancel();
+		}
+	}
+
 	/** Each rendered frame, for the "frames" step (QaFrames). */
 	@Inject(method = "runTick", at = @At("HEAD"), require = 0)
 	private void flintqa$frame(CallbackInfo ci) {

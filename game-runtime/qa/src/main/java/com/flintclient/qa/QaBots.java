@@ -131,6 +131,24 @@ public final class QaBots {
 		return "Flint icon on nametags " + on + " (changed: " + changed + ")";
 	}
 
+	/**
+	 * {@code id} as a Flint player wearing the mark {@code tag} ("default", "staff", "owner", ... as the Store names them), the
+	 * way Flint's presence service reports one; {@code none}: not on Flint. For the roles and badges tours.
+	 */
+	public static String mark(UUID id, String tag) throws ReflectiveOperationException {
+		Class<?> players = Class.forName("com.flintclient.client.control.feature.FlintPlayers");
+		if (tag.equals("none")) {
+			players.getMethod("remove", UUID.class).invoke(null, id);
+			return id + " not on Flint";
+		}
+		Object mark = players.getMethod("named", String.class).invoke(null, tag);
+		if (mark == null) {
+			return "no mark " + tag;
+		}
+		players.getMethod("set", UUID.class, mark.getClass()).invoke(null, id, mark);
+		return id + " wears " + mark;
+	}
+
 	/** Which players Flint knows to be on Flint now, with their marks (FlintPlayers). */
 	public static String known() throws ReflectiveOperationException {
 		Class<?> players = Class.forName("com.flintclient.client.control.feature.FlintPlayers");

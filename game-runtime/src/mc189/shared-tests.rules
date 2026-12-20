@@ -5,8 +5,11 @@ include control/store/**
 # The menus' sounds: what plays when, and the files and sound events 1.8.9 ships (its own sounds.json).
 include control/sound/**
 include control/hud/*.java
+include control/WindowIconTest.java
 include control/feature/**
 include module/account/LauncherLinkMediaTest.java
+# Host with friends: UPnP against a fake router, PCP / NAT-PMP / STUN answers, addresses.
+include host/**
 include control/rshift/CatalogTest.java
 include control/rshift/MenuMathTest.java
 include control/rshift/MenuCloseTest.java

@@ -539,7 +539,7 @@ fn snapshot(view: &View, cache: &mut BTreeMap<String, store::CachedPack>, strict
     for (rel, (mod_id, _class)) in mods::files(&view.dir, &view.mods) {
         let Some(bytes) = read_capped(&view.dir.join("config").join(&rel), mods::MAX_CONFIG) else { continue };
         let format = mods::format_of(&rel);
-        if !mods::well_formed(format, &bytes) {
+        if !mods::well_formed(format, &bytes) || mods::written_by_flint(&rel, &bytes) {
             continue;
         }
         // After a crash, only files that show they were written whole.

@@ -35,12 +35,33 @@ public final class QaFeel {
 		MouseHandler handler = mc.mouseHandler;
 		Field fx = QaNames.field(MouseHandler.class, "accumulatedDX");
 		Field fy = QaNames.field(MouseHandler.class, "accumulatedDY");
-		Method turn = QaNames.method(MouseHandler.class, "turnPlayer", double.class);
+		// 1.19.x's turnPlayer reads the frame time itself (no argument); later lines pass it in.
+		Method turn;
+		boolean noArg = false;
+		try {
+			turn = QaNames.method(MouseHandler.class, "turnPlayer", double.class);
+		} catch (NoSuchMethodException e) {
+			turn = QaNames.method(MouseHandler.class, "turnPlayer");
+			noArg = true;
+		}
 		float yaw = player.getYRot();
 		float pitch = player.getXRot();
 		fx.setDouble(handler, dx);
 		fy.setDouble(handler, dy);
-		turn.invoke(handler, 0.0);
+		if (noArg) {
+			// It also turns only while the mouse counts as grabbed, which a no-grab QA game never is: the flag alone, for this
+			// call (the cursor itself is never taken).
+			Field grabbed = QaNames.field(MouseHandler.class, "mouseGrabbed");
+			boolean was = grabbed.getBoolean(handler);
+			grabbed.setBoolean(handler, true);
+			try {
+				turn.invoke(handler);
+			} finally {
+				grabbed.setBoolean(handler, was);
+			}
+		} else {
+			turn.invoke(handler, 0.0);
+		}
 		float dYaw = player.getYRot() - yaw;
 		float dPitch = player.getXRot() - pitch;
 		double sens = mc.options.sensitivity().get();
@@ -54,6 +75,24 @@ public final class QaFeel {
 		boolean same = Float.compare(dYaw, wantYaw) == 0 && Float.compare(dPitch, wantPitch) == 0;
 		return String.format(Locale.ROOT, "feel mouse dx=%d dy=%d sens=%.6f smooth=%s dYaw=%.6f dPitch=%.6f vanilla dYaw=%.6f dPitch=%.6f %s", dx, dy,
 			sens, mc.options.smoothCamera, dYaw, dPitch, wantYaw, wantPitch, same ? "SAME" : "DIFFERENT");
+	}
+
+	/**
+	 * {@code call com.flintclient.qa.QaFeel.tap sneak} (or {@code sprint}): a press as short as a quick tap, counted by Minecraft
+	 * as its keyboard handler counts one, the key never seen held at a tick; {@code toggles} then says what Toggle Sneak/Sprint
+	 * holds.
+	 */
+	public static String tap(String which) {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.client.KeyMapping key = "sprint".equals(which) ? mc.options.keySprint : mc.options.keyShift;
+		net.minecraft.client.KeyMapping.click(com.mojang.blaze3d.platform.InputConstants.getKey(key.saveString()));
+		return "feel tap " + which;
+	}
+
+	public static String toggles() throws Exception {
+		// Flint's own classes through reflection, as everywhere in QA.
+		Object m = Class.forName("com.flintclient.client.control.feature.Features").getField("MOVEMENT").get(null);
+		return "feel toggles sprint=" + m.getClass().getMethod("holdSprint").invoke(m) + " sneak=" + m.getClass().getMethod("holdSneak").invoke(m);
 	}
 
 	public static String walkStart() {

@@ -412,6 +412,11 @@ public final class Mc263Nametags {
 	/** A player's render state is being filled: the chat bubbles it shows this frame, and where its nametag would sit. */
 	public static void extract(LivingEntity entity, LivingEntityRenderState state, float partialTick) {
 		NametagState tag = (NametagState) state;
+		// A hat taller than the gap under the name: the name (and its bubbles) moves up over it.
+		float lift = entity instanceof Player p ? com.flintclient.client.cosmetics.platform.Mc263Cosmetics.nameLift(p) : 0;
+		if (lift > 0 && state.nameTagAttachment != null) {
+			state.nameTagAttachment = state.nameTagAttachment.add(0, lift, 0);
+		}
 		if (!(entity instanceof Player player) || !bubblesOn()) {
 			if (!tag.flint$bubbles().isEmpty()) {
 				tag.flint$bubbles(List.of(), null);
@@ -422,7 +427,8 @@ public final class Mc263Nametags {
 			ModuleState s = Mods.state(MODULE);
 			List<ChatBubbles.Line> lines = BUBBLES.lines(player.getUUID(), System.currentTimeMillis(), s.integer(Nametags.BUBBLE_MAX),
 				s.integer(Nametags.BUBBLE_FADE_IN), Math.round(s.decimal(Nametags.BUBBLE_DELAY) * 1000), s.integer(Nametags.BUBBLE_FADE_OUT));
-			tag.flint$bubbles(lines, lines.isEmpty() ? null : entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getYRot(partialTick)));
+			Vec3 at = lines.isEmpty() ? null : entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getYRot(partialTick));
+			tag.flint$bubbles(lines, at == null || lift == 0 ? at : at.add(0, lift, 0));
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			tag.flint$bubbles(List.of(), null);

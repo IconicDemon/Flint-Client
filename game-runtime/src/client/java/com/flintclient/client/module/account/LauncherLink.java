@@ -222,7 +222,7 @@ public final class LauncherLink {
 		call(request, QUICK_MILLIS, 4096);
 	}
 
-	/** Makes {@code font} (one of the app's font ids: {@code default}, {@code minecraft}, {@code gothic}) the Flint app's font: the player chose it in the game. An older app without the op answers an error. */
+	/** Makes {@code font} (one of the app's font ids: {@code default}, {@code minecraft}, {@code sora}) the Flint app's font: the player chose it in the game. An older app without the op answers an error. */
 	public void setFont(String font) throws LinkException {
 		JsonObject request = op("setFont");
 		request.addProperty("font", font);

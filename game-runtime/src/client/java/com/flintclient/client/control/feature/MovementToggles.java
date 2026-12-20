@@ -2,8 +2,9 @@ package com.flintclient.client.control.feature;
 
 /**
  * Toggle Sprint and Toggle Sneak: a tap of the key latches it on, the next tap off. The version layer reports each
- * tick whether the physical key is down and asks whether to hold sprint or sneak; holding is exactly what the key would
- * do if you held it, nothing more. Pure Java.
+ * tick whether the physical key is down, and whether it was pressed since the last tick (Minecraft's own count of the key's
+ * presses: a quick tap can start and end between two ticks, 50 ms apart, and would be missed by looking at the key alone),
+ * and asks whether to hold sprint or sneak; holding is exactly what the key would do if you held it, nothing more. Pure Java.
  */
 public final class MovementToggles {
 	private boolean sprintLatched;
@@ -25,16 +26,25 @@ public final class MovementToggles {
 	 * latches sprint or sneak on (or off) by itself. When a toggle is off its latch clears.
 	 */
 	public void tick(boolean sprintKey, boolean sneakKey, boolean toggleSprint, boolean toggleSneak, boolean playing) {
+		tick(sprintKey, sneakKey, false, false, toggleSprint, toggleSneak, playing);
+	}
+
+	/**
+	 * {@link #tick(boolean, boolean, boolean, boolean, boolean)} with the presses since the last tick: a press that came and went
+	 * between two ticks ({@code sprintTapped} with the key up now) is a tap all the same. A press still held counts once.
+	 */
+	public void tick(boolean sprintKey, boolean sneakKey, boolean sprintTapped, boolean sneakTapped, boolean toggleSprint, boolean toggleSneak,
+		boolean playing) {
 		sprintDown = playing && sprintKey;
 		sneakDown = playing && sneakKey;
 		if (!toggleSprint) {
 			sprintLatched = false;
-		} else if (playing && sprintKey && !sprintWasDown) {
+		} else if (playing && (sprintKey && !sprintWasDown || sprintTapped)) {
 			sprintLatched = !sprintLatched;
 		}
 		if (!toggleSneak) {
 			sneakLatched = false;
-		} else if (playing && sneakKey && !sneakWasDown) {
+		} else if (playing && (sneakKey && !sneakWasDown || sneakTapped)) {
 			sneakLatched = !sneakLatched;
 		}
 		// The key's own state, screen or not: an edge needs it let go first.

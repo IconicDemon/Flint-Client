@@ -13,7 +13,7 @@ import net.minecraft.world.item.Items;
  * 3D cosmetics tours (the runtime's cosmetics/ and cosmetics/platform/), with {@link QaBots} players as the wearers. Dev-only.
  * <ul>
  * <li>{@code call com.flintclient.qa.QaCosmetics.hold uuid:UUID shield|none}: the bot's main hand.</li>
- * <li>{@code call com.flintclient.qa.QaCosmetics.pose uuid:UUID stand|crouch|swim YAW}: the bot's pose, facing YAW degrees.</li>
+ * <li>{@code call com.flintclient.qa.QaCosmetics.pose uuid:UUID stand|crouch|swim|sleep YAW}: the bot's pose, facing YAW degrees.</li>
  * <li>{@code call com.flintclient.qa.QaCosmetics.walk uuid:UUID SPEED}: the bot's legs swing as when walking (0 stops).</li>
  * <li>{@code call com.flintclient.qa.QaCosmetics.storeCapes on|off}: Flint's "Flint Store capes" setting (Store capes and the 3D
  * cosmetics), as the menu sets it.</li>
@@ -45,6 +45,22 @@ public final class QaCosmetics {
 		return "bot " + id + " holds " + item;
 	}
 
+	/** What the bot wears on its {@code head} or {@code chest}: diamond_helmet, diamond_chestplate, elytra, or none. */
+	public static String wear(UUID id, String slot, String item) {
+		RemotePlayer bot = bot(id);
+		if (bot == null) {
+			return "no bot " + id;
+		}
+		ItemStack stack = switch (item) {
+			case "diamond_helmet" -> new ItemStack(Items.DIAMOND_HELMET);
+			case "diamond_chestplate" -> new ItemStack(Items.DIAMOND_CHESTPLATE);
+			case "elytra" -> new ItemStack(Items.ELYTRA);
+			default -> ItemStack.EMPTY;
+		};
+		bot.setItemSlot(slot.equals("head") ? net.minecraft.world.entity.EquipmentSlot.HEAD : net.minecraft.world.entity.EquipmentSlot.CHEST, stack);
+		return "bot " + id + " wears " + item + " on " + slot;
+	}
+
 	public static String pose(UUID id, String pose, int yaw) {
 		RemotePlayer bot = bot(id);
 		if (bot == null) {
@@ -53,8 +69,15 @@ public final class QaCosmetics {
 		bot.setPose(switch (pose) {
 			case "crouch" -> Pose.CROUCHING;
 			case "swim" -> Pose.SWIMMING;
+			case "sleep" -> Pose.SLEEPING;
 			default -> Pose.STANDING;
 		});
+		// Lying where it stands (no bed: Minecraft lays the model down along its body's turn).
+		if (pose.equals("sleep")) {
+			bot.setSleepingPos(bot.blockPosition());
+		} else {
+			bot.clearSleepingPos();
+		}
 		bot.setShiftKeyDown(pose.equals("crouch"));
 		bot.setSwimming(pose.equals("swim"));
 		bot.setYRot(yaw);

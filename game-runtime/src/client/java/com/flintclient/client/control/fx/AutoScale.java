@@ -1,10 +1,13 @@
 package com.flintclient.client.control.fx;
 
 /**
- * Visual Polish's <b>Render quality: Auto</b>: how much larger than the window the world is drawn (1x, 1.25x, 1.5x or 2x),
- * chosen from the frame rate so it never costs the player frames below their target (Max Framerate, or the monitor's refresh
- * when it is unlimited or with VSync). Each change remakes the world's target and changes how fine the picture is, so Auto
- * changes as seldom as it can and never while the player is looking around:
+ * Visual Polish's <b>Render quality: Auto</b>: how much larger than the window the world is drawn (1x, 1.5x or 2x), chosen
+ * from the frame rate so it never costs the player frames below their target (Max Framerate, or the monitor's refresh when it
+ * is unlimited or with VSync). Never 1.25x: shrunk by the area filter, its uneven 1.25-texel footprint softened block textures
+ * below Minecraft's own picture even with Clarity (1.0.8, measured: 3-7% less texture detail than vanilla, while 1.5x with
+ * Clarity matched it and 1x with Clarity was 10% crisper); the fixed 1.25x choice is still there for whoever picks it. Each
+ * change remakes the world's target and changes how fine the picture is, so Auto changes as seldom as it can and never while
+ * the player is looking around:
  * <ul>
  * <li>Down: within half a second of falling under the target, straight to the largest scale that the frame time says still holds
  * it (one change, not one per step); with the camera turning it waits for a calm moment, up to 1.5 s.</li>
@@ -16,7 +19,7 @@ package com.flintclient.client.control.fx;
  * Platform-free; the render thread calls {@link #update} once per drawn world frame.
  */
 public final class AutoScale {
-	static final float[] STEPS = {1F, 1.25F, 1.5F, 2F};
+	static final float[] STEPS = {1F, 1.5F, 2F};
 	private static final long SECOND = 1_000_000_000L;
 	/** Steady seconds with room before stepping up. */
 	static final long UP_AFTER = 5 * SECOND;

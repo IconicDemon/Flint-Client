@@ -10,7 +10,7 @@
 //! own transaction), switch off what can't be fixed or clashes, adjust memory, use Flint's own (Mojang's) Java, re-check
 //! the game's files. Then the check runs again, and what is left is said plainly.
 //!
-//! Prism Launcher and the Modrinth App show Fabric's message and leave the fix to the player; Flint applies it, says what
+//! Other launchers show Fabric's message and leave the fix to the player; Flint applies it, says what
 //! it did, and each change can be undone. Deterministic rules only: nothing here guesses. A failure the rules can't read is
 //! shown as the log says it, with View logs and Ask Flint AI (the player confirms anything Flint AI suggests).
 
@@ -347,6 +347,10 @@ pub enum Action {
     /// `file` rules out `for_file`, which requires it (Sodium 0.9.3 and Iris 1.11.7): the build of it that `for_file` names
     /// on Modrinth goes in instead (Sodium 0.9.2), as switching either off would leave the other short.
     UseVersion { file: String, name: String, for_file: String, for_name: String, reason: String },
+    /// `file` is a mod Flint put in (its performance set) at a newer build than the player's `for_file` takes (Voxy takes
+    /// Sodium 0.8.4 to 0.8.12, the set had 0.8.15): the newest build of it that `predicate` takes goes in instead, as the
+    /// player's mod would have had it without Flint's set.
+    UseMatching { file: String, name: String, predicate: Value, for_file: String, for_name: String, reason: String },
     Install { id: String, needed_by: String },
     Memory { from: u64, to: u64, reason: String },
     /// Settings has a custom Java the game can't run on: Flint's own (Mojang's Java for this version) instead.
@@ -517,6 +521,13 @@ pub fn plan(input: &Input) -> (Vec<Action>, Vec<String>) {
                 let older = floor.zip(fabricver::Version::parse(&other.version)).is_some_and(|(f, v)| v < f);
                 if older {
                     update(&mut actions, other, format!("{} needs {}", m.name, fabricver::describe(p)), Some((m.file.clone(), m.name.clone())));
+                } else if input.flint_added.contains(&other.file) && !input.flint_added.contains(&m.file) {
+                    // Flint's performance set brought a newer build than the player's mod takes: that build changes, never
+                    // the player's mod.
+                    if !actions.iter().any(|a| matches!(a, Action::UseMatching { file, .. } if *file == other.file)) {
+                        let reason = format!("needs {} {}", other.name, fabricver::describe(p));
+                        actions.push(Action::UseMatching { file: other.file.clone(), name: other.name.clone(), predicate: p.clone(), for_file: m.file.clone(), for_name: m.name.clone(), reason });
+                    }
                 } else {
                     update(&mut actions, m, format!("needs {} {}", other.name, fabricver::describe(p)), Some((m.file.clone(), m.name.clone())));
                 }
@@ -645,7 +656,8 @@ fn gather(state: &AppState, profile: &Profile, loader_list: Vec<(String, bool)>,
     let mods: Vec<ModJar> = crate::perfcore::scan_mods(&mods_dir).into_iter().filter(|m| m.file != crate::runtime::FILE_NAME).collect();
     let settings = load_settings(state);
     let limits = crate::data::memory_limits(crate::data::memory());
-    let flint_added = crate::content::load(state, &profile.id).into_iter().filter(|e| e.kind == "mod" && e.source == "performance").map(|e| e.file_name).collect();
+    // Flint's record calls what Flint itself put in (the performance set, the Argentum renderer) "flint".
+    let flint_added = crate::content::load(state, &profile.id).into_iter().filter(|e| e.kind == "mod" && e.source == "flint").map(|e| e.file_name).collect();
     Input {
         game: profile.game_version.clone(),
         loader: profile.loader_version.clone(),
@@ -667,6 +679,7 @@ fn describe_left(action: &Action) -> String {
         Action::Update { name, reason, .. } => format!("{name}: {reason}."),
         Action::Disable { name, reason, .. } => format!("{name} {reason}."),
         Action::UseVersion { name, reason, .. } => format!("{name} {reason}."),
+        Action::UseMatching { for_name, reason, .. } => format!("{for_name} {reason}."),
         Action::Install { id, needed_by } => format!("{needed_by} needs {id}, which isn't in this profile."),
         Action::Memory { reason, .. } => format!("{reason}."),
         Action::UseFlintJava { .. } => "The custom Java in Settings can't run this version.".into(),
@@ -755,6 +768,18 @@ async fn repair(app: &AppHandle, id: &str) -> CmdResult<Value> {
                 }),
                 Ok(None) => remaining.push(format!("{} Remove {for_name} or {name}, or add the {name} version {for_name} is made for from the Library.", describe_left(action))),
                 Err(e) => remaining.push(format!("{} The {name} version {for_name} is made for couldn't be put in: {e}", describe_left(action))),
+            },
+            Action::UseMatching { file, name, predicate, for_name, .. } => match crate::content::use_matching_build(app, &state, id, file, predicate, for_name).await {
+                Ok(Some((title, from, to, project_id))) => fixed.push(Fix {
+                    kind: "updated",
+                    name: title,
+                    from: Some(from),
+                    to: Some(to),
+                    reason: Some(format!("the build {for_name} takes (Flint had put in a newer one)")),
+                    undo: Some(json!({ "kind": "rollback", "projectId": project_id })),
+                }),
+                Ok(None) => remaining.push(format!("{} Modrinth has no {name} build for this Minecraft that it takes: remove {for_name}, or add a {name} build it takes.", describe_left(action))),
+                Err(e) => remaining.push(format!("{} The {name} build it takes couldn't be put in: {e}", describe_left(action))),
             },
             Action::Install { id: dep, needed_by } => installs.push((dep.clone(), needed_by.clone())),
             Action::Memory { from, to, reason } => {
@@ -1097,6 +1122,35 @@ More details:
         p.loader = Some("0.19.5".into());
         let (actions, _) = plan(&p);
         assert!(matches!(&actions[0], Action::Update { file, otherwise: Some((off, _)), .. } if file == "sodium.jar" && off == "extra.jar"), "{actions:?}");
+    }
+
+    /// Voxy 0.2.16-beta (put in by the player) takes Sodium 0.8.4 to 0.8.12; Flint's performance set had brought Sodium
+    /// 0.8.15. Repair changes Flint's Sodium to a build Voxy takes; it never switches the player's Voxy off for it. A Sodium
+    /// the player put in is still left to the player's mod's update, as before.
+    #[test]
+    fn a_performance_set_mod_newer_than_the_players_mod_takes_changes_not_the_players_mod() {
+        let takes = json!(["=0.8.4", "=0.8.6", "=0.8.7", "=0.8.11", "=0.8.12"]);
+        let mods = vec![jar("sodium-fabric-0.8.15+mc1.21.11.jar", "sodium", "0.8.15+mc1.21.11", json!({})), jar("voxy-0.2.16-beta+1.21.11.jar", "voxy", "0.2.16-beta", json!({ "sodium": takes }))];
+        let mut p = profile(mods.clone(), vec![]);
+        p.loader = Some("0.19.5".into());
+        p.flint_added = vec!["sodium-fabric-0.8.15+mc1.21.11.jar".into()];
+        let (actions, left) = plan(&p);
+        assert_eq!(
+            actions,
+            [Action::UseMatching {
+                file: "sodium-fabric-0.8.15+mc1.21.11.jar".into(),
+                name: "SODIUM".into(),
+                predicate: takes.clone(),
+                for_file: "voxy-0.2.16-beta+1.21.11.jar".into(),
+                for_name: "VOXY".into(),
+                reason: format!("needs SODIUM {}", fabricver::describe(&takes)),
+            }],
+            "{left:?}"
+        );
+        let mut own = profile(mods, vec![]);
+        own.loader = Some("0.19.5".into());
+        let (actions, _) = plan(&own);
+        assert!(matches!(&actions[0], Action::Update { file, .. } if file == "voxy-0.2.16-beta+1.21.11.jar"), "{actions:?}");
     }
 
     #[test]

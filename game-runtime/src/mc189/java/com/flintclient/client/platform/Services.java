@@ -16,7 +16,7 @@ public final class Services {
 	private static final ExecutorService WORKERS = Executors.newFixedThreadPool(2, task -> {
 		Thread t = new Thread(task, "Flint worker");
 		t.setDaemon(true);
-		t.setPriority(Thread.MIN_PRIORITY + 1);
+		t.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return t;
 	});
 
@@ -72,7 +72,7 @@ public final class Services {
 	private static final java.util.concurrent.ExecutorService WARM_UP = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
 		Thread thread = new Thread(task, "Flint warm-up");
 		thread.setDaemon(true);
-		thread.setPriority(Thread.MIN_PRIORITY);
+		thread.setPriority(com.flintclient.client.perf.ThreadPriority.BACKGROUND);
 		return thread;
 	});
 
@@ -103,6 +103,18 @@ public final class Services {
 	/** {@code text} without what Minecraft doesn't allow in a text field (line breaks, control characters). */
 	public static String filterText(String text) {
 		return SharedConstants.stripInvalidChars(text);
+	}
+
+	/** The graphics card Minecraft draws with, as its driver names it. Render thread. */
+	public static String gpu() {
+		String name = org.lwjgl.opengl.GL11.glGetString(org.lwjgl.opengl.GL11.GL_RENDERER);
+		return name == null ? "" : name;
+	}
+
+	/** A short Flint notice (1.8.9's notice card). Render thread. */
+	public static void notice(String text) {
+		// One line on 1.8.9 (the shared text puts its second line after a middle dot).
+		com.flintclient.legacy.FriendNotices189.show(text.replace(" \u00b7 ", ": "));
 	}
 
 	/** A Shift key is held down right now. */

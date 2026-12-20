@@ -48,6 +48,8 @@ public final class QaFrames {
 			mc.player.turn(turning * ((now - turnLast) / 1e9) / 0.15, 0);
 		}
 		turnLast = now;
+		QaHiRate.frame(mc);
+		QaFocus.frame(mc);
 		QaCapes.frame();
 		QaCapeSwitch.frame();
 		QaFeel.frame(mc);
