@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Test;
 class FramePacerEventsTest {
 	@Test
 	void eventsArePolledOnceRightAfterAWait() {
-		FramePacer.limit(100);
 		AtomicInteger polls = new AtomicInteger();
 		AtomicLong polledAt = new AtomicLong();
+		// Start the frame now (no cap resets the deadline): another test's frame 10-20 ms ago would count as "a little
+		// late" and keep its cadence, leaving little or nothing of this frame to wait for on a slow machine.
+		FramePacer.limit(0);
 		long start = System.nanoTime();
 		FramePacer.limit(100, () -> {
 			polls.incrementAndGet();
