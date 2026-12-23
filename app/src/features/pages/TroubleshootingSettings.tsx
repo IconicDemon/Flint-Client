@@ -1,13 +1,12 @@
 // Settings → Troubleshooting: this copy of Flint and the computer, the details support asks for, Flint's folders and
 // backups, and what went wrong recently (src-tauri/src/troubleshoot.rs).
 import { useEffect, useState } from "react";
-import { api, errorText, releaseLabel, type EnvironmentInfo, type ErrorEntry } from "../../lib/api";
+import { api, errorText, type EnvironmentInfo, type ErrorEntry } from "../../lib/api";
 import { copyText } from "../../lib/clipboard";
-import { bytes, relativeTime } from "../../lib/format";
-import { formatLocale, useT, type MessageKey } from "../../lib/i18n";
+import { archName, bytes, fileTime, osName, relativeTime } from "../../lib/format";
+import { useT, type MessageKey } from "../../lib/i18n";
 import { useStore } from "../../lib/store";
 import { Button, Spinner } from "../../ui/controls";
-import { Icon, type IconName } from "../../ui/Icon";
 import { useToast } from "../../ui/overlays";
 import { useStorageOverview } from "./StorageSettings";
 
@@ -21,15 +20,15 @@ export function EnvironmentCard() {
   const { info } = store;
   const processor = env ? [env.cpu, t("settings.troubleshooting.env.threads", { count: env.threads })].filter(Boolean).join(" · ") : "…";
   const rows: { id: string; term: string; value: string; mono?: boolean }[] = [
-    { id: "flint", term: "Flint", value: releaseLabel(info) },
-    { id: "system", term: t("settings.troubleshooting.env.system"), value: env ? `${env.os} · ${env.arch}` : `${info.platform} · ${info.arch}` },
+    // The version and build people quote; the commit stays in Copy details, for Flint's developers.
+    { id: "flint", term: "Flint", value: info.build ? t("app.release.build", { version: info.version, build: info.build }) : t("app.release.development", { version: info.version }) },
+    { id: "system", term: t("settings.troubleshooting.env.system"), value: env ? `${env.os} · ${archName(env.arch)}` : `${osName(info.platform)} · ${archName(info.arch)}` },
     { id: "processor", term: t("settings.troubleshooting.env.processor"), value: processor },
     {
       id: "memory",
       term: t("settings.troubleshooting.env.memory"),
       value: env?.memoryMb ? t("settings.troubleshooting.env.memorySize", { gigabytes: Math.round(env.memoryMb / 1024) }) : env ? t("settings.troubleshooting.env.unknown") : "…",
     },
-    { id: "data", term: t("settings.troubleshooting.env.dataFolder"), value: info.dataDir, mono: true },
   ];
   return (
     <dl className="env-card">
@@ -63,7 +62,7 @@ export function CopyDetailsButton() {
     }
   };
   return (
-    <Button size="sm" icon="copy" onClick={() => void copy()} loading={busy}>
+    <Button size="sm" onClick={() => void copy()} loading={busy}>
       {t("settings.troubleshooting.copy.button")}
     </Button>
   );
@@ -92,7 +91,7 @@ export function ExportDiagnosticsButton() {
     }
   };
   return (
-    <Button size="sm" icon="download" onClick={() => void save()} loading={busy}>
+    <Button size="sm" onClick={() => void save()} loading={busy}>
       {t("settings.troubleshooting.diagnostics.save")}
     </Button>
   );
@@ -105,10 +104,10 @@ export function FolderButtons() {
     void api.revealFolder(which).catch((e) => toast({ tone: "danger", title: t("settings.troubleshooting.folders.openFailed"), body: errorText(e) }));
   return (
     <div className="row-inline">
-      <Button size="sm" icon="folder" onClick={() => open("data")}>
+      <Button size="sm" onClick={() => open("data")}>
         {t("settings.troubleshooting.folders.data")}
       </Button>
-      <Button size="sm" icon="folder" onClick={() => open("game")}>
+      <Button size="sm" onClick={() => open("game")}>
         {t("settings.troubleshooting.folders.game")}
       </Button>
     </div>
@@ -152,7 +151,7 @@ export function MachineStartupButton({ onRemoved }: { onRemoved: () => void }) {
     }
   };
   return (
-    <Button size="sm" icon="trash" onClick={() => void remove()} loading={busy}>
+    <Button size="sm" onClick={() => void remove()} loading={busy}>
       {t("settings.troubleshooting.machineStartup.remove")}
     </Button>
   );
@@ -188,7 +187,6 @@ export function BackupsList() {
             <Button
               size="sm"
               variant="ghost"
-              icon="folder"
               onClick={() => void api.revealFolder("backups", p.id!).catch((e) => toast({ tone: "danger", title: t("settings.troubleshooting.folders.openFailed"), body: errorText(e) }))}
             >
               {t("settings.troubleshooting.backups.open")}
@@ -201,16 +199,16 @@ export function BackupsList() {
 }
 
 /** How each kind of failure is introduced (a job's own title already says what it was doing). */
-const ERROR_KINDS: Record<ErrorEntry["kind"], { label: MessageKey | null; icon: IconName }> = {
-  job: { label: null, icon: "download" },
-  profile: { label: "settings.troubleshooting.errors.profile", icon: "alert" },
-  game: { label: "settings.troubleshooting.errors.game", icon: "stop" },
+const ERROR_KINDS: Record<ErrorEntry["kind"], { label: MessageKey | null }> = {
+  job: { label: null },
+  profile: { label: "settings.troubleshooting.errors.profile" },
+  game: { label: "settings.troubleshooting.errors.game" },
 };
 
-/** "Just now", "12 min ago", "3 h ago", then the date and time. */
+/** "Just now", "12 minutes ago", "3 hours ago", then "Yesterday, 9:05 AM" or the date. */
 function when(at: number) {
   if (Date.now() / 1000 - at < 6 * 3600) return relativeTime(at);
-  return new Date(at * 1000).toLocaleString(formatLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return fileTime(at);
 }
 
 export function ErrorHistory() {
@@ -246,7 +244,6 @@ export function ErrorHistory() {
       <ol className="errors-list">
         {entries.map((e, i) => (
           <li key={`${e.at}-${i}`}>
-            <Icon name={ERROR_KINDS[e.kind]?.icon ?? "alert"} size={15} />
             <div className="errors-text">
               <span className="errors-head">
                 {/* The title (a profile's name or a job's title) and the message come from the launcher. */}
@@ -264,7 +261,8 @@ export function ErrorHistory() {
           </li>
         ))}
       </ol>
-      <Button size="sm" variant="ghost" icon="trash" onClick={() => void clear()}>
+      {/* Bordered, so its edge lines up with the list's instead of floating on padding. */}
+      <Button size="sm" onClick={() => void clear()}>
         {t("settings.troubleshooting.errors.clear")}
       </Button>
     </div>

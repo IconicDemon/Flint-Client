@@ -1,10 +1,20 @@
 package com.flintclient.client.platform;
 
+
 import com.flintclient.client.compat.McCompat;
+import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.model.BackgroundLimits;
+import com.flintclient.client.control.model.FullscreenChoice;
+import com.flintclient.client.control.model.GameOptions;
+import com.flintclient.client.control.model.PerformancePreset;
 import com.flintclient.client.control.model.IntSetting;
 import com.flintclient.client.control.model.OptionSetting;
 import com.flintclient.client.control.model.SettingDescriptor;
 import com.flintclient.client.control.model.VideoOptions;
+import com.flintclient.client.control.platform.DynamicFps;
+import com.flintclient.client.control.platform.EntityCulling;
+import com.flintclient.client.control.platform.FullscreenSync;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
@@ -51,25 +61,84 @@ public final class MinecraftOptions {
 			case "biomeBlendRadius" -> o.biomeBlendRadius();
 			case "mipmapLevels" -> o.mipmapLevels();
 			case "prioritizeChunkUpdates" -> o.prioritizeChunkUpdates();
+			case "fovEffectScale" -> o.fovEffectScale();
+			case "screenEffectScale" -> o.screenEffectScale();
+			case "darknessEffectScale" -> o.darknessEffectScale();
+			case "hideLightningFlash" -> o.hideLightningFlash();
 			default -> null;
 		};
 	}
 
+	/** Options Minecraft keeps as 0 to 1 that the menu shows as percentages. */
+	private static final Set<SettingDescriptor<?>> PERCENT = Set.of(VideoOptions.BRIGHTNESS, VideoOptions.FOV_EFFECTS, VideoOptions.DISTORTION,
+		VideoOptions.DARKNESS_PULSING);
+
 	/** Whether this Minecraft has {@code option}. */
 	public static boolean has(SettingDescriptor<?> option) {
+		if (option == VideoOptions.FULLSCREEN_MODE || option == VideoOptions.PRESET) {
+			return options() != null;
+		}
+		if (EntityCulling.owns(option)) {
+			return EntityCulling.loaded();
+		}
+		if (DynamicFps.owns(option)) {
+			// Unfocused FPS and Idle after are Flint's own limiter without Dynamic FPS; the rest only it does.
+			return DynamicFps.loaded() || option == VideoOptions.UNFOCUSED_FPS || option == VideoOptions.IDLE_AFTER;
+		}
 		Options o = options();
 		return o != null && instance(o, option) != null;
 	}
 
+	/** Performance › In the background without Dynamic FPS: Flint's own limiter's value (menu units). */
+	private static Object flintBackground(SettingDescriptor<?> option) {
+		var s = ControlState.settings();
+		if (option == VideoOptions.UNFOCUSED_FPS) {
+			return s.gameBool(GameOptions.LIMIT_UNFOCUSED) ? BackgroundLimits.fpsStep(s.gameInt(GameOptions.INACTIVE_FPS), 0) : BackgroundLimits.SAME_AS_GAME;
+		}
+		return s.gameBool(GameOptions.LIMIT_IDLE) ? BackgroundLimits.idleStep(s.gameInt(GameOptions.IDLE_MINUTES) * 60 + s.gameInt(GameOptions.IDLE_SECONDS)) : 0;
+	}
+
+	/** Sets Flint's own limiter from a background row (no Dynamic FPS). */
+	private static void setFlintBackground(SettingDescriptor<?> option, int value) {
+		var s = ControlState.settings();
+		if (option == VideoOptions.UNFOCUSED_FPS) {
+			int fps = BackgroundLimits.fpsTarget(value);
+			s.setGame(GameOptions.LIMIT_UNFOCUSED, fps >= 0);
+			if (fps >= 0) {
+				s.setGame(GameOptions.INACTIVE_FPS, GameOptions.INACTIVE_FPS.coerce(fps));
+			}
+			return;
+		}
+		int seconds = BackgroundLimits.idleSeconds(value);
+		s.setGame(GameOptions.LIMIT_IDLE, seconds > 0);
+		if (seconds > 0) {
+			s.setGame(GameOptions.IDLE_MINUTES, seconds / 60);
+			s.setGame(GameOptions.IDLE_SECONDS, seconds % 60);
+		}
+	}
+
 	/** {@code option}'s value now, in the menu's units (its default when Minecraft has no such option). */
 	public static Object get(SettingDescriptor<?> option) {
+		if (option == VideoOptions.FULLSCREEN_MODE) {
+			Options o = options();
+			return o == null ? option.defaultValue() : FullscreenChoice.of(o.fullscreen().get(), ControlState.settings().gameBool(GameOptions.BORDERLESS_FULLSCREEN));
+		}
+		if (EntityCulling.owns(option)) {
+			return EntityCulling.get(option);
+		}
+		if (DynamicFps.owns(option)) {
+			return DynamicFps.loaded() ? DynamicFps.get(option) : has(option) ? flintBackground(option) : option.defaultValue();
+		}
+		if (option == VideoOptions.PRESET) {
+			return options() == null ? option.defaultValue() : PerformancePreset.match(MinecraftOptions::presetReads, MinecraftOptions::get, MinecraftOptions::fit);
+		}
 		Options o = options();
 		OptionInstance<?> instance = o == null ? null : instance(o, option);
 		if (instance == null) {
 			return option.defaultValue();
 		}
 		Object value = instance.get();
-		if (option == VideoOptions.BRIGHTNESS) {
+		if (PERCENT.contains(option)) {
 			return (int) Math.round(((Number) value).doubleValue() * 100);
 		}
 		if (option == VideoOptions.ENTITY_DISTANCE) {
@@ -105,6 +174,30 @@ public final class MinecraftOptions {
 	 */
 	@SuppressWarnings("unchecked")
 	public static boolean set(SettingDescriptor<?> option, Object value) {
+		if (option == VideoOptions.FULLSCREEN_MODE) {
+			return setFullscreenMode((Integer) value);
+		}
+		if (option == VideoOptions.PRESET) {
+			int preset = (Integer) value;
+			if (options() == null || value.equals(get(option)) || !PerformancePreset.apply(preset, MinecraftOptions::has, (o, v) -> set(o, fit(o, v)))) {
+				return false;
+			}
+			changed = true;
+			return true;
+		}
+		if (EntityCulling.owns(option)) {
+			return EntityCulling.set(option, value);
+		}
+		if (DynamicFps.owns(option)) {
+			if (DynamicFps.loaded()) {
+				return DynamicFps.set(option, value);
+			}
+			if (!has(option) || value.equals(get(option))) {
+				return false;
+			}
+			setFlintBackground(option, (Integer) value);
+			return true;
+		}
 		Options o = options();
 		OptionInstance<Object> instance = o == null ? null : (OptionInstance<Object>) instance(o, option);
 		if (instance == null || value.equals(get(option))) {
@@ -112,7 +205,7 @@ public final class MinecraftOptions {
 		}
 		Object now = instance.get();
 		Object next;
-		if (option == VideoOptions.BRIGHTNESS) {
+		if (PERCENT.contains(option)) {
 			next = Math.clamp((Integer) value / 100.0, 0.0, 1.0);
 		} else if (option == VideoOptions.ENTITY_DISTANCE) {
 			next = Math.clamp((Integer) value / 100.0, 0.5, 5.0);
@@ -178,10 +271,69 @@ public final class MinecraftOptions {
 		return option.labels().size();
 	}
 
+	/**
+	 * Fullscreen mode: Windowed, Borderless or Exclusive ({@link FullscreenChoice}). Flint's Borderless switch is set first, and on
+	 * 26.x Minecraft's Exclusive Fullscreen follows it at once ({@link FullscreenSync#now}), so the window is made the right kind
+	 * the first time; already fullscreen, a change of kind is made by the same code as a change of Flint's switch.
+	 */
+	private static boolean setFullscreenMode(int choice) {
+		Options o = options();
+		if (o == null || choice < FullscreenChoice.WINDOWED || choice > FullscreenChoice.EXCLUSIVE || get(VideoOptions.FULLSCREEN_MODE).equals(choice)) {
+			return false;
+		}
+		var s = ControlState.settings();
+		boolean borderless = FullscreenChoice.borderless(choice, s.gameBool(GameOptions.BORDERLESS_FULLSCREEN));
+		s.setGame(GameOptions.BORDERLESS_FULLSCREEN, borderless);
+		FullscreenSync.now(Minecraft.getInstance());
+		boolean fullscreen = FullscreenChoice.fullscreen(choice);
+		if (o.fullscreen().get() != fullscreen) {
+			o.fullscreen().set(fullscreen);
+		}
+		changed = true;
+		return true;
+	}
+
+	/**
+	 * The options a preset is read back from: those this Minecraft has, but Graphics where its preset turns Custom as soon as one
+	 * quality option is set on its own (1.21.11 and later: the preset still sets it first, for what it covers).
+	 */
+	private static boolean presetReads(SettingDescriptor<?> option) {
+		return has(option) && !(option == VideoOptions.GRAPHICS && choices(VideoOptions.GRAPHICS) > 3);
+	}
+
+	/** A preset's value as {@code option} can hold it here (a distance within what this Java's memory allows). */
+	private static Object fit(SettingDescriptor<?> option, Object value) {
+		if (option instanceof IntSetting number && value instanceof Integer v) {
+			return Math.max(number.min(), Math.min(v, max(number)));
+		}
+		return value;
+	}
+
 	/** Why {@code option} can't be used now, or null. */
 	public static @Nullable String unavailable(SettingDescriptor<?> option) {
+		if (option == VideoOptions.CHUNK_BUILDER && sodium()) {
+			// Sodium builds chunks with its own code; Minecraft's option does nothing beside it.
+			return "Sodium builds the world's chunks itself (its Chunk updates setting, in Video Settings › Performance)";
+		}
+		if (EntityCulling.owns(option) && !has(option)) {
+			return "Needs the Entity Culling mod (installed with Automatic optimization in the Flint app)";
+		}
+		if (DynamicFps.owns(option) && !has(option)) {
+			return "Needs the Dynamic FPS mod (installed with Automatic optimization in the Flint app)";
+		}
 		return has(option) ? null : "Not in this Minecraft version";
 	}
+
+	/** Whether Sodium (or a fork with its id) draws the world: Minecraft's Chunk builder does nothing then. */
+	public static boolean sodium() {
+		Boolean known = sodium;
+		if (known == null) {
+			sodium = known = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium");
+		}
+		return known;
+	}
+
+	private static @Nullable Boolean sodium;
 
 	/** The Right Shift menu opened: notes the texture options, to reload textures on close only if they change. */
 	public static void menuOpened() {
@@ -192,6 +344,8 @@ public final class MinecraftOptions {
 
 	/** The Right Shift menu closed: textures reloaded if mipmaps or filtering changed, then {@code options.txt} written. */
 	public static void menuClosed() {
+		DynamicFps.menuClosed();
+		EntityCulling.menuClosed();
 		Options o = options();
 		if (o == null) {
 			return;

@@ -18,17 +18,19 @@ import com.flintclient.client.platform.Keys;
 import com.flintclient.client.platform.MenuHost;
 import com.flintclient.client.platform.Services;
 import com.flintclient.client.control.store.LayoutStore;
+import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
-import com.flintclient.client.render.Icon;
-import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.ScaledFont;
 import com.flintclient.client.render.TextLine;
-import com.flintclient.client.ui.kit.Button;
-import com.flintclient.client.ui.kit.Dialog;
 import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
-import com.flintclient.client.ui.kit.Tokens2;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsDialog;
+import com.flintclient.client.ui.kit.ds.DsIcon;
+import com.flintclient.client.ui.kit.ds.DsIcons;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import java.util.function.IntFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,8 +41,8 @@ import org.jspecify.annotations.Nullable;
  * <p>The game stays visible under a light dim and a faint 16-unit dot grid; the modules are drawn live by
  * {@link HudRenderer#drawScene} exactly where the HUD draws them. A press on a module selects it and a drag
  * moves it (the pointer is held until release); edges and centres snap to the screen edges and centre, other
- * modules and Minecraft's own HUD within {@link Snapper#THRESHOLD} units, shown by ember guide lines, unless
- * Alt (Option) is held. Shift+click adds a module to the selection (or takes it out) and a right-button drag draws a box
+ * modules and Minecraft's own HUD within {@link Snapper#THRESHOLD} units, shown by guide lines in the theme's accent, unless
+ * Alt (Option) is held or the toolbar's Snap switch is off. Shift+click adds a module to the selection (or takes it out) and a right-button drag draws a box
  * that selects every module it touches; a selection of several moves, nudges and resets its size together. The corner
  * handle (one module selected), the wheel over a module and the {@code [} {@code ]} keys change the size step, and
  * Space resets it; arrow keys nudge by 1 unit (10 with Ctrl, half a unit with Shift), a burst of presses being one undo
@@ -56,12 +58,11 @@ import org.jspecify.annotations.Nullable;
 public final class HudEditor {
 	static final int NONE = -1;
 	private static final HookGuard GUARD = new HookGuard("hud editor", HudEditor::turnedOff);
-	/** A light dim over the game (14 % black): the world stays the stage. */
-	private static final int DIM = Palette.withAlpha(0xFF000000, 0.30F);
-	/** The dot grid: white at 4 %, every 16 units. */
-	private static final int DOT = 0x08FFFFFF;
-	private static final int OUTLINE = Palette.withAlpha(Tokens2.TEXT, 0.45F);
-	private static final int REASON = Palette.withAlpha(Tokens2.TEXT, 0.75F);
+	/** A light dim over the game: the world and its HUD stay the stage (the theme's scrim at a fraction, read each frame). */
+	private static final float DIM_SHARE = 0.32F;
+	/** The dot grid: the theme's text at a whisper, every 16 units (stronger while something is dragged). */
+	private static final float DOT_IDLE = 0.10F;
+	private static final float DOT_DRAG = 0.16F;
 	/** The scale handle's side and its (slightly larger) hit area, in GUI units. */
 	static final float HANDLE = 8.0F;
 	private static final float HANDLE_HIT = 11.0F;
@@ -86,8 +87,14 @@ public final class HudEditor {
 	private int selected = NONE;
 	/** A module to select once the first frame has placed it ("Edit position" in the Control Center). */
 	private int pendingSelect = NONE;
-	/** Snapping to edges, centres, other modules and Minecraft's HUD (Alt turns it off for one drag). */
+	/** Snapping to edges, centres, other modules and Minecraft's HUD (the toolbar's Snap switch; Alt turns it off for one drag). */
 	private boolean snapping = true;
+	/** The dot grid over the game (the toolbar's Grid switch). */
+	private boolean grid = true;
+	/** The page's open and close fade for the editor's own layers this frame (see {@link #paint(Canvas, int, int, float)}). */
+	private float chrome = 1;
+	/** A HUD mod's name as the menu shows it (the catalog's); the registry's name until the page sets one. */
+	private @Nullable IntFunction<String> namer;
 	private int hovered = NONE;
 	private boolean leaving;
 	/** Drawing failed: leave at the next tick. */
@@ -132,8 +139,11 @@ public final class HudEditor {
 	private float guideHFrom;
 	private float guideHTo;
 
-	/** The small type a module's reason is told in (also made ahead with the HUD page: control.rshift.MenuRehearsal). */
-	public static final ScaledFont REASON_FACE = ScaledFont.of(FlintFonts.LABEL, 5.0F);
+	/**
+	 * The small type a module's reason is told in: the kit's caption (Poppins 13 px), as every word of the editor (also made
+	 * ahead with the HUD page: control.rshift.MenuRehearsal).
+	 */
+	public static final ScaledFont REASON_FACE = ScaledFont.exact(FlintFonts.KIT_MEDIUM, 6.5F);
 
 	public HudEditor(KitScreen screen, @Nullable Object parent, Layout layout) {
 		this.screen = screen;
@@ -141,6 +151,18 @@ public final class HudEditor {
 		this.session = new EditorSession(layout);
 		for (int i = 0; i < reasons.length; i++) {
 			reasons[i] = new TextLine(REASON_FACE, "");
+		}
+		readSwitches();
+	}
+
+	/** The toolbar's Snap and Grid switches, from the saved settings. */
+	private void readSwitches() {
+		try {
+			snapping = ControlState.settings().gameBool(GameOptions.HUD_EDITOR_SNAP);
+			grid = ControlState.settings().gameBool(GameOptions.HUD_EDITOR_GRID);
+		} catch (RuntimeException e) {
+			snapping = true;
+			grid = true;
 		}
 	}
 
@@ -162,6 +184,7 @@ public final class HudEditor {
 	public void shown() {
 		if (leaving) {
 			leaving = false;
+			readSwitches();
 			cancelDrag();
 			Layout now = ControlState.layout();
 			if (now != session.layout()) {
@@ -181,12 +204,71 @@ public final class HudEditor {
 		pendingSelect = ModuleRegistry.indexOf(moduleId);
 	}
 
-	boolean snapping() {
+	/** Whether dragged HUD mods snap (the toolbar's Snap switch). */
+	public boolean snapping() {
 		return snapping;
 	}
 
-	void setSnapping(boolean on) {
+	/** The toolbar's Snap switch: kept in the settings (written with the layout when the editor leaves). */
+	public void setSnapping(boolean on) {
 		snapping = on;
+		ControlState.settings().setGame(GameOptions.HUD_EDITOR_SNAP, on);
+	}
+
+	/**
+	 * How near (GUI units) a dragged mod is pulled onto a guide: General's "Snap distance" when the settings have one (the
+	 * settings page wires it here); 0 keeps the editor's own 4.
+	 */
+	public void snapDistance(float units) {
+		snapper.threshold(units);
+	}
+
+	/** Whether the dot grid shows (the toolbar's Grid switch). */
+	public boolean grid() {
+		return grid;
+	}
+
+	public void setGrid(boolean on) {
+		grid = on;
+		ControlState.settings().setGame(GameOptions.HUD_EDITOR_GRID, on);
+	}
+
+	/** How the page names a HUD mod (the catalog's names); see {@link #displayName}. */
+	public void namer(@Nullable IntFunction<String> names) {
+		this.namer = names;
+	}
+
+	/** Module {@code index}'s name as the menu shows it. */
+	public String displayName(int index) {
+		IntFunction<String> names = namer;
+		String name = names != null ? names.apply(index) : null;
+		return name != null ? name : moduleName(index);
+	}
+
+	public boolean canUndo() {
+		return session.canUndo();
+	}
+
+	public boolean canRedo() {
+		return session.canRedo();
+	}
+
+	/** Whether module {@code index} is turned on (on screen, or waiting for something to show). */
+	public boolean enabled(int index) {
+		return index >= 0 && index < ModuleRegistry.size() && module(index).enabled();
+	}
+
+	/** Whether module {@code index} is drawn this frame (on, and not hidden by the game's state). */
+	public boolean shown(int index) {
+		return index >= 0 && index < scene.size() && scene.state(index) != HudScene.OFF;
+	}
+
+	/** The module's box on screen in UI units (the page places its card beside it): left, top, right, bottom into {@code out}. */
+	public void uiBox(int index, float[] out) {
+		out[0] = toUiX(scene.x(index));
+		out[1] = toUiY(scene.y(index));
+		out[2] = toUiX(scene.x(index) + scene.width(index));
+		out[3] = toUiY(scene.y(index) + scene.height(index));
 	}
 
 	/** Places the editing surface over a screen of {@code width × height} UI units. */
@@ -210,7 +292,7 @@ public final class HudEditor {
 		return scene;
 	}
 
-	int selected() {
+	public int selected() {
 		return selected;
 	}
 
@@ -231,24 +313,24 @@ public final class HudEditor {
 
 	/** UI units (the kit's) to GUI units (the HUD's), the inverse of {@code KitScreen.toUiX}. */
 	float toGuiX(float ui) {
-		return ui * screen.uiScale() * HudData.guiWidth() / Math.max(1, HudData.windowWidth());
+		return ui * screen.unitScale() * HudData.guiWidth() / Math.max(1, HudData.windowWidth());
 	}
 
 	float toGuiY(float ui) {
-		return ui * screen.uiScale() * HudData.guiHeight() / Math.max(1, HudData.windowHeight());
+		return ui * screen.unitScale() * HudData.guiHeight() / Math.max(1, HudData.windowHeight());
 	}
 
 	float toUiX(float gui) {
-		return gui * HudData.windowWidth() / Math.max(1, HudData.guiWidth()) / screen.uiScale();
+		return gui * HudData.windowWidth() / Math.max(1, HudData.guiWidth()) / screen.unitScale();
 	}
 
 	float toUiY(float gui) {
-		return gui * HudData.windowHeight() / Math.max(1, HudData.guiHeight()) / screen.uiScale();
+		return gui * HudData.windowHeight() / Math.max(1, HudData.guiHeight()) / screen.unitScale();
 	}
 
 	// ---------- selection ----------
 
-	void select(int index) {
+	public void select(int index) {
 		if (index != NONE && !module(index).enabled()) {
 			index = NONE;
 		}
@@ -270,12 +352,12 @@ public final class HudEditor {
 	}
 
 	/** Whether module {@code index} is selected (the primary or another in the group). */
-	boolean inGroup(int index) {
+	public boolean inGroup(int index) {
 		return index >= 0 && index < group.length && group[index];
 	}
 
 	/** How many modules are selected. */
-	int groupSize() {
+	public int groupSize() {
 		int n = 0;
 		for (boolean in : group) {
 			if (in) {
@@ -714,14 +796,14 @@ public final class HudEditor {
 
 	// ---------- actions ----------
 
-	void undo() {
+	public void undo() {
 		cancelDrag();
 		if (session.undo()) {
 			afterHistory();
 		}
 	}
 
-	void redo() {
+	public void redo() {
 		cancelDrag();
 		if (session.redo()) {
 			afterHistory();
@@ -755,7 +837,7 @@ public final class HudEditor {
 		setEnabled(ModuleRegistry.indexOf(moduleId), on);
 	}
 
-	void setEnabled(int index, boolean on) {
+	public void setEnabled(int index, boolean on) {
 		cancelDrag();
 		session.edit(() -> module(index).setEnabled(on));
 		if (on) {
@@ -811,8 +893,13 @@ public final class HudEditor {
 			}
 		}
 		String why = notice != null ? notice : "Flint couldn't write the layout file.";
-		screen.showModal(new Dialog("Couldn't save this layout", why + " Your changes still apply until you quit Minecraft.", "Close editor",
-			Button.Variant.PRIMARY, this::leave).cancelLabel("Keep editing"));
+		DsDialog dialog = new DsDialog("Couldn't save this layout", why + " Your changes still apply until you quit Minecraft.");
+		dialog.secondary("Keep editing", null);
+		dialog.primary("Close editor", () -> {
+			dialog.close();
+			leave();
+		});
+		dialog.show(screen);
 	}
 
 	void cancel() {
@@ -939,6 +1026,16 @@ public final class HudEditor {
 
 	/** Draws the editing surface on a canvas begun in GUI units, under the screen's controls. */
 	public void paint(Canvas c, int guiWidth, int guiHeight) {
+		paint(c, guiWidth, guiHeight, 1);
+	}
+
+	/**
+	 * {@link #paint(Canvas, int, int)} with the editor's own layers (the dim, the grid, the guides) at {@code chrome} (0..1, the
+	 * page's open and close fade), and the HUD mods always at full strength, so the HUD never blinks as the editor opens or
+	 * closes over it.
+	 */
+	public void paint(Canvas c, int guiWidth, int guiHeight, float chrome) {
+		this.chrome = Math.max(0, Math.min(1, chrome));
 		if (GUARD.on()) {
 			try {
 				paintSurface(c, guiWidth, guiHeight);
@@ -950,7 +1047,12 @@ public final class HudEditor {
 		// Off (now or earlier this session): only the dim, and the editor closes at the next tick.
 		failed = true;
 		int g = c.guiScale();
-		c.fill(0, 0, c.px(guiWidth) + g, c.px(guiHeight) + g, DIM);
+		c.fill(0, 0, c.px(guiWidth) + g, c.px(guiHeight) + g, dim());
+	}
+
+	/** The light dim over the game: the theme's darkest ink at about a third (read each frame: the theme can change). */
+	private static int dim() {
+		return DsTheme.alpha(DsTheme.SCRIM | 0xFF000000, DIM_SHARE);
 	}
 
 	private void paintSurface(Canvas c, int guiWidth, int guiHeight) {
@@ -962,14 +1064,24 @@ public final class HudEditor {
 		int g = c.guiScale();
 		int wPx = c.px(guiWidth) + g;
 		int hPx = c.px(guiHeight) + g;
-		c.fill(0, 0, wPx, hPx, DIM);
-		// The dot grid and Minecraft's HUD areas are snapping guides: they fade in only while something is dragged.
+		// Minecraft's HUD areas are snapping guides: they fade in only while something is dragged. The dot grid (the toolbar's
+		// Grid switch) shows while the editor is open, a little stronger while something is dragged.
 		guidesShown = com.flintclient.client.ui.kit.Kit.approach(guidesShown, drag != Drag.NONE ? 1 : 0, 0.05F);
 		guides.update(screenW, screenH, now);
-		if (guidesShown > 0.01F) {
-			int spacing = EditorMath.gridSpacingPx(g);
-			patterns.dots(c, spacing, spacing, wPx, hPx, spacing, Math.max(1, g / 2), Palette.withAlpha(DOT, 8 / 255F * guidesShown));
-			guides.paint(c, patterns, guidesShown);
+		float base = c.opacity();
+		c.setOpacity(base * chrome);
+		try {
+			c.fill(0, 0, wPx, hPx, dim());
+			if (grid) {
+				int spacing = EditorMath.gridSpacingPx(g);
+				float dots = DOT_IDLE + (DOT_DRAG - DOT_IDLE) * guidesShown;
+				patterns.dots(c, spacing, spacing, wPx, hPx, spacing, Math.max(1, g / 2), DsTheme.alpha(DsTheme.TEXT | 0xFF000000, dots));
+			}
+			if (guidesShown > 0.01F) {
+				guides.paint(c, patterns, guidesShown);
+			}
+		} finally {
+			c.setOpacity(base);
 		}
 		Layout layout = session.layout();
 		HudRenderer.drawScene(c, layout, screenW, screenH, scene);
@@ -1002,7 +1114,7 @@ public final class HudEditor {
 			// A module with nothing to show stays out of sight (the page stays clean) until it is pointed at or chosen: then
 			// its outline and why it is empty.
 			if (state == HudScene.OUTLINE && (i == hovered || i == selected || group[i])) {
-				patterns.dashed(c, x0, y0, x1, y1, line, VanillaGuides.dashFor(g), VanillaGuides.gapFor(g), OUTLINE);
+				patterns.dashed(c, x0, y0, x1, y1, line, VanillaGuides.dashFor(g), VanillaGuides.gapFor(g), DsTheme.alpha(DsTheme.TEXT | 0xFF000000, 0.45F));
 				int font = com.flintclient.client.render.UiFont.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 				try {
 					paintReason(c, i, x0, y0, x1, y1, g);
@@ -1012,9 +1124,9 @@ public final class HudEditor {
 			}
 			boolean warn = guides.overlap(scene.x(i), scene.y(i), scene.width(i), scene.height(i)) >= 0;
 			if (warn) {
-				outline(c, x0 - line, y0 - line, x1 + line, y1 + line, line, Tokens2.WARN);
-				int icon = Math.max(6, Math.round(6.0F * g));
-				c.icon(Icon.WARNING, x1 - icon / 2, y0 - icon / 2, icon, Tokens2.WARN);
+				outline(c, x0 - line, y0 - line, x1 + line, y1 + line, line, DsTheme.WARNING);
+				int icon = Math.round(Ds.ICON_SM * g);
+				DsIcons.drawPx(c, DsIcon.ALERT_TRIANGLE, x1 - icon / 2, y0 - icon / 2, icon, DsTheme.WARNING);
 			}
 		}
 		// The hover outline and the selection's marks are drawn by the stage, in the kit's units, over this; the editor's
@@ -1048,7 +1160,7 @@ public final class HudEditor {
 		if (left + width > screenRight) {
 			left = Math.max(g, Math.min(x1, screenRight) - width);
 		}
-		c.text(line, left, baseline, REASON);
+		c.text(line, left, baseline, DsTheme.TEXT_2);
 	}
 
 	/**
@@ -1062,19 +1174,19 @@ public final class HudEditor {
 		c.fill(x1 - line, y0 + line, x1, y1 - line, argb);
 	}
 
-	/** The snapping guides: one-pixel ember lines, only while a drag sits on them. */
+	/** The snapping guides: one-pixel lines in the theme's accent mark, only while a drag sits on them. */
 	private void paintGuides(Canvas c, int g) {
 		if (!dragging()) {
 			return;
 		}
+		int ink = DsTheme.ACCENT_MARK | 0xFF000000;
 		if (guideV) {
 			int x = Math.round(guideX * g);
-			// Snapping guides: the accent at 75 %, one pixel.
-			c.fill(x, Math.round(guideVFrom * g), x + 1, Math.round(guideVTo * g), Palette.withAlpha(Tokens2.EMBER, 0.75F));
+			c.fill(x, Math.round(guideVFrom * g), x + 1, Math.round(guideVTo * g), ink);
 		}
 		if (guideH) {
 			int y = Math.round(guideY * g);
-			c.fill(Math.round(guideHFrom * g), y, Math.round(guideHTo * g), y + 1, Palette.withAlpha(Tokens2.EMBER, 0.75F));
+			c.fill(Math.round(guideHFrom * g), y, Math.round(guideHTo * g), y + 1, ink);
 		}
 	}
 

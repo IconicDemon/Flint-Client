@@ -23,6 +23,9 @@ public class Node {
 	/** 0..1, eased each frame: the pointer over it, a press in progress, keyboard focus (ring shown). */
 	protected float hover;
 	protected float press;
+	/** Whether the pointer was over it (or pressing it) on the frame before: an arrival starts a step in (Motion.HOVER_LEAD). */
+	private boolean hoverWas;
+	private boolean pressWas;
 	protected float focus;
 
 	@Nullable Node parent;
@@ -32,6 +35,8 @@ public class Node {
 	/** Drawn but out of reach: no pointer or keyboard focus (a page fading out). */
 	private boolean inert;
 	private boolean enabled = true;
+	/** A state held on for a gallery or QA capture ({@link #DEMO_HOVER} and the rest); 0 in every real screen. */
+	private int demo;
 	private @Nullable String disabledReason;
 	private @Nullable String name;
 	private @Nullable String tooltip;
@@ -180,7 +185,7 @@ public class Node {
 
 	/** A canvas for measuring text at the screen's interface scale (inside or outside a frame). */
 	protected final Canvas measure() {
-		return Canvas.measuring(screen != null ? screen.uiScale() : 1);
+		return Canvas.measuring(screen != null ? screen.unitScale() : 1.0F);
 	}
 
 	// ---------- state ----------
@@ -219,6 +224,17 @@ public class Node {
 				screen.forget(this);
 			}
 		}
+	}
+
+	/** {@link #demoState}: drawn as if hovered, pressed, or focused from the keyboard. */
+	public static final int DEMO_HOVER = 1;
+	public static final int DEMO_PRESS = 2;
+	public static final int DEMO_FOCUS = 4;
+
+	/** Holds hover, press or keyboard focus on ({@code DEMO_*} flags) for the kit gallery and QA captures; never in a real screen. */
+	public Node demoState(int flags) {
+		demo = flags;
+		return this;
 	}
 
 	/** Enables the node (any disabled reason is dropped). */
@@ -308,6 +324,35 @@ public class Node {
 		return out;
 	}
 
+	/**
+	 * The colour drawn over everything below this node when it is shown as a modal ({@link KitScreen#showModal}): the kit's scrim
+	 * by default; 0 for none (a dropdown's menu, a popover).
+	 */
+	public int modalScrim() {
+		return Tokens.SCRIM;
+	}
+
+	/**
+	 * Esc while this node is the screen's top modal: true when it handled it (a dialog cancelling itself); false lets the screen
+	 * close it as it closes any modal.
+	 */
+	public boolean modalEscape() {
+		return false;
+	}
+
+	/**
+	 * Called once when this modal closes ({@link KitScreen#closeModal}), after input and focus have left it. True keeps it
+	 * painting over the screen (its exit motion) until {@link #modalGone()}; false (the default) removes it at once.
+	 */
+	public boolean modalLeave() {
+		return false;
+	}
+
+	/** While leaving ({@link #modalLeave()}): true once the exit motion has finished. */
+	public boolean modalGone() {
+		return true;
+	}
+
 	/** Takes pointer input (hit testing finds it). Containers and text don't. */
 	public boolean interactive() {
 		return false;
@@ -377,6 +422,12 @@ public class Node {
 	/** A wheel turn over the node ({@code amount} in notches, positive = up); false passes it to the parent. */
 	public boolean scroll(float mx, float my, double amount) {
 		return false;
+	}
+
+	/** Units a wheel notch moves on this node's screen: the one distance every Flint list uses ({@link WheelStep#notchFor}). */
+	public float wheelNotch() {
+		KitScreen s = screen;
+		return WheelStep.notchFor(s != null ? s.uiHeight() : 0);
 	}
 
 	/** A key while focused; by default Enter and Space activate. */
@@ -489,12 +540,23 @@ public class Node {
 	private static int sliceFrom = -1;
 	private static int sliceTo;
 	private static int sliceCount;
+	/** The slowest node a slice drew (its own paint, not its children's) and how long it took, for the readying's log. */
+	private static @Nullable String sliceSlowest;
+	private static long sliceSlowestNanos;
 
 	/** From now on only nodes {@code from} (inclusive) to {@code to} (exclusive) in drawing order draw. */
 	static void sliceOn(int from, int to) {
 		sliceFrom = Math.max(0, from);
 		sliceTo = to;
 		sliceCount = 0;
+		sliceSlowest = null;
+		sliceSlowestNanos = 0;
+	}
+
+	/** The slowest node the last slice drew: its class and milliseconds ("" when it drew none). */
+	static String sliceSlowest() {
+		String name = sliceSlowest;
+		return name == null ? "" : name + " " + String.format(java.util.Locale.ROOT, "%.1f", sliceSlowestNanos / 1_000_000.0) + " ms";
 	}
 
 	/** Every node draws again; returns how many nodes were walked since {@link #sliceOn}. */
@@ -508,20 +570,46 @@ public class Node {
 		if (!visible) {
 			return;
 		}
-		hover = Kit.approach(hover, enabled && hovered() ? 1.0F : 0.0F, Motion.HOVER);
-		focus = Kit.approach(focus, keyboardFocused() ? 1.0F : 0.0F, Motion.HOVER);
-		press = Kit.approach(press, held() && hovered() ? 1.0F : 0.0F, Motion.PRESS);
+		// Hover in ~90 ms, out ~140 ms; a press darkens in ~60 ms and lets go in ~180 ms (Motion.HOVER_IN and friends).
+		float hoverTo = enabled && (hovered() || (demo & DEMO_HOVER) != 0) ? 1.0F : 0.0F;
+		boolean hoverIn = hoverTo > 0 && !hoverWas;
+		hoverWas = hoverTo > 0;
+		if (hoverIn && !Kit.reduced()) {
+			// The frame the pointer arrives already shows part of the tint (as a click shows on its frame; review 12-22).
+			hover = Math.max(hover, Motion.HOVER_LEAD);
+		}
+		hover = Kit.approach(hover, hoverTo, Motion.tau(hover, hoverTo, Motion.HOVER_IN, Motion.HOVER_OUT));
+		focus = Kit.approach(focus, keyboardFocused() || (demo & DEMO_FOCUS) != 0 ? 1.0F : 0.0F, Motion.HOVER);
+		float pressTo = held() && hovered() || (demo & DEMO_PRESS) != 0 ? 1.0F : 0.0F;
+		boolean pressIn = pressTo > 0 && !pressWas;
+		pressWas = pressTo > 0;
+		if (pressIn && !Kit.reduced()) {
+			press = Math.max(press, Motion.PRESS_LEAD);
+		}
+		press = Kit.approach(press, pressTo, Motion.tau(press, pressTo, Motion.PRESS_IN, Motion.PRESS_OUT));
 		boolean draws = true;
+		boolean timed = false;
 		if (sliceFrom >= 0) {
 			int n = sliceCount++;
 			draws = n >= sliceFrom && n < sliceTo;
+			timed = draws;
 		}
+		long began = timed ? System.nanoTime() : 0L;
 		if (draws) {
 			paint(c);
 		}
+		long own = timed ? System.nanoTime() - began : 0L;
 		paintChildren(c);
 		if (draws) {
+			long over = timed ? System.nanoTime() : 0L;
 			paintOver(c);
+			if (timed) {
+				own += System.nanoTime() - over;
+				if (own > sliceSlowestNanos) {
+					sliceSlowestNanos = own;
+					sliceSlowest = getClass().getName().substring(getClass().getName().lastIndexOf('.') + 1);
+				}
+			}
 		}
 	}
 

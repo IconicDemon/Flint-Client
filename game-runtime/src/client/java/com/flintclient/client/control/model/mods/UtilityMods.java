@@ -616,7 +616,7 @@ public final class UtilityMods {
 
 	public static final class Reconnect {
 		public static final String ID = "reconnect";
-		public static final BoolSetting AUTO = new BoolSetting("auto", "Auto reconnect", "Off: a Reconnect button only", false);
+		public static final BoolSetting AUTO = new BoolSetting("auto", "Auto reconnect", "Rejoins the server by itself after a disconnect", false);
 		public static final IntSetting ATTEMPTS = new IntSetting("attempts", "Attempts", "Tries in a row before it stops (10 at most)", 3, 1, 10,
 			1, "");
 		public static final FloatSetting DELAY = new FloatSetting("delay", "Delay", "Before the first try (3 seconds at least)", 5, 3, 300,

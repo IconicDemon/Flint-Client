@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import en from "../locales/en.json" with { type: "json" };
-import { bytes, list, playTime, relativeTime, shortDate } from "./format.ts";
+import { bytes, fileTime, list, playTime, relativeInSentence, relativeTime, shortDate } from "./format.ts";
 import { LANGUAGES, LOCALES, resolveLanguage, searchable, setLanguage, t, translator, type Key } from "./i18n.ts";
 import { allowedForms, compactCatalog, coverageOf, expandCatalog, messageIds, placeholders, pluralBase, requiredForms, type Messages } from "./i18nCatalog.ts";
 
@@ -152,9 +152,23 @@ test("English formatting is unchanged; other languages format their own way", as
   assert.equal(bytes(1.234 * 1024 ** 3), "1.23 GB");
   assert.equal(relativeTime(null), "Never played");
   assert.equal(relativeTime(now - 30), "Just now");
-  assert.equal(relativeTime(now - 300), "5 min ago");
-  assert.equal(relativeTime(now - 3 * 3600), "3 h ago");
-  assert.equal(relativeTime(now - 2 * 86400), "2 d ago");
+  assert.equal(relativeTime(now - 300), "5 minutes ago");
+  // Fixed local times, so "today" and "yesterday" don't depend on when or where the test runs.
+  const evening = new Date(2026, 10, 20, 18, 30).getTime() / 1000;
+  assert.equal(relativeTime(evening - 3 * 3600, evening), "3 hours ago");
+  assert.equal(relativeTime(evening - 3600, evening), "1 hour ago");
+  assert.equal(relativeTime(evening - 20 * 3600, evening), "Yesterday", "yesterday afternoon, though under a day ago");
+  assert.equal(relativeTime(evening - 2 * 86400, evening), "2 days ago");
+  assert.equal(relativeTime(evening - 6 * 86400, evening), "6 days ago");
+  assert.equal(relativeTime(evening - 2 * 86400 - 5 * 86400, evening), "Nov 13");
+  assert.equal(relativeTime(new Date(2025, 10, 18, 9).getTime() / 1000, evening), "Nov 18, 2025");
+  assert.equal(fileTime(new Date(2026, 10, 20, 15, 40).getTime() / 1000, evening), "Today, 3:40 PM");
+  assert.equal(fileTime(new Date(2026, 10, 19, 9, 5).getTime() / 1000, evening), "Yesterday, 9:05 AM");
+  assert.equal(fileTime(new Date(2026, 10, 12, 9, 5).getTime() / 1000, evening), "Nov 12");
+  assert.equal(playTime(86 * 3600, true), "86 hours");
+  assert.equal(playTime(60, true), "1 minute");
+  assert.equal(relativeInSentence(evening - 20 * 3600, evening), "yesterday");
+  assert.equal(relativeInSentence(evening - 30, evening), "just now");
   assert.equal(list(["A", "B", "C"]), "A, B and C");
   assert.equal(playTime(0), null);
   assert.equal(playTime(59), null);
@@ -169,7 +183,7 @@ test("English formatting is unchanged; other languages format their own way", as
     assert.match(shortDate("2026-11-02T12:00:00Z"), /2\.? Nov\.? 2026/);
     await setLanguage("ru", readCatalog);
     assert.equal(bytes(1.234 * 1024 ** 3), "1,23 ГБ");
-    assert.equal(relativeTime(now - 300), "5 мин. назад");
+    assert.equal(relativeTime(now - 300), "5 минут назад");
   } finally {
     await setLanguage("en");
   }

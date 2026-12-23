@@ -179,6 +179,11 @@ public abstract class HostScreen extends Screen {
 
 	/** Behind a menu opened without a world: Flint's artwork, as on every line (its theme's colour until it is decoded). */
 	protected final void hostPaintMenuBackdrop(Canvas c) {
+		if (Frame.silent()) {
+			// A screen readied out of sight on the title screen (control.rshift.MenuRehearsal): the background is the title's own,
+			// drawn by it every frame; painting it again here would only run the background a second time in that frame.
+			return;
+		}
 		com.flintclient.client.ui.Backdrop.paintBehindWindow(c, width, height);
 	}
 
@@ -244,7 +249,7 @@ public abstract class HostScreen extends Screen {
 		com.flintclient.client.control.feature.Faults.screenFailed(screenLabel(title), "running", error);
 	}
 
-	/** How the player knows the screen, for the notice ("Flint menu closed · error"). */
+	/** How the player knows the screen, for the notice ("Flint menu closed" over "It ran into a problem"). */
 	static String screenLabel(@Nullable String title) {
 		return title == null || title.isBlank() || title.equals("Flint") ? "Flint menu" : title;
 	}
@@ -436,7 +441,8 @@ public abstract class HostScreen extends Screen {
 		lastY = ey;
 		int dWheel = Mouse.getEventDWheel();
 		if (dWheel != 0) {
-			wheel(x, y, Math.signum(dWheel));
+			// LWJGL 2 counts 120 a notch on every OS (less for a trackpad): notches, as the newer engines hand them over.
+			wheel(x, y, com.flintclient.client.ui.kit.WheelStep.fromLwjgl2(dWheel));
 		}
 	}
 

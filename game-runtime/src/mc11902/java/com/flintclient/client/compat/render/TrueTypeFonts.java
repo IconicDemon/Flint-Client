@@ -33,6 +33,17 @@ public final class TrueTypeFonts {
 	private TrueTypeFonts() {
 	}
 
+	/**
+	 * Its font set is made ({@code mixin.FontManagerMixin}): the glyphs {@code provider} kept for that are let go (see
+	 * {@link Measured}). Anything not made here is left alone.
+	 */
+	public static void settled(GlyphProvider provider) {
+		GlyphProvider made = provider instanceof OwnedGlyphProvider owned ? owned.wrapped() : provider;
+		if (made instanceof Measured measured) {
+			measured.settle();
+		}
+	}
+
 	/** Flint's font {@code location} (under font/) at em size {@code size}, rasterised {@code oversample} times. */
 	public static GlyphProvider load(ResourceManager resources, ResourceLocation location, float size, float oversample) throws IOException {
 		STBTTFontinfo info = STBTTFontinfo.malloc();
@@ -72,11 +83,22 @@ public final class TrueTypeFonts {
 	 * (which 1.19.2 adds to a bitmap box that already includes it).
 	 */
 	private static final class Measured implements GlyphProvider {
+		/** A glyph the font hasn't got, in {@link #warm}. */
+		private static final Object NONE = new Object();
 		private final GlyphProvider provider;
 		private final STBTTFontinfo info;
 		/** GUI units per font unit. */
 		private final float unitsPerFontUnit;
 		private final float down;
+		/**
+		 * Every glyph measured until the font set is made ({@link #settle}): 1.19.2's set asks for every glyph the font has as it is
+		 * made, and its provider measures one anew at each ask (1.20's keeps them), so preparing the font on a worker
+		 * ({@code platform.FontSets.Spec#loadWithGlyphs}) measured them for nothing and the set's making measured them all again
+		 * on the render thread (QA 12-21: an 8 ms step per font set while a menu was readied in a world). Kept here, the making
+		 * finds them measured. Any thread: a worker prepares, the render thread makes.
+		 */
+		private final java.util.concurrent.ConcurrentHashMap<Integer, Object> warm = new java.util.concurrent.ConcurrentHashMap<>();
+		private volatile boolean settled;
 
 		Measured(GlyphProvider provider, STBTTFontinfo info, float unitsPerFontUnit, float down) {
 			this.provider = provider;
@@ -85,8 +107,28 @@ public final class TrueTypeFonts {
 			this.down = down;
 		}
 
+		void settle() {
+			settled = true;
+			warm.clear();
+		}
+
 		@Override
 		public @Nullable GlyphInfo getGlyph(int codepoint) {
+			if (settled) {
+				return measure(codepoint);
+			}
+			Object known = warm.get(codepoint);
+			if (known != null) {
+				return known == NONE ? null : (GlyphInfo) known;
+			}
+			GlyphInfo made = measure(codepoint);
+			if (!settled) {
+				warm.put(codepoint, made == null ? NONE : made);
+			}
+			return made;
+		}
+
+		private @Nullable GlyphInfo measure(int codepoint) {
 			GlyphInfo glyph = provider.getGlyph(codepoint);
 			if (glyph == null) {
 				return null;

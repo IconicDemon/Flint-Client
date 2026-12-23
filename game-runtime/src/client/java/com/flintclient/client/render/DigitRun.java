@@ -21,9 +21,11 @@ public final class DigitRun {
 
 	private final FontFace face;
 	/** Per pixel scale (index), built the first time it is drawn at that scale. */
-	private final TextRun[][] glyphs = new TextRun[MAX_CACHED_SCALE + 1][];
-	private final int[][] widths = new int[MAX_CACHED_SCALE + 1][];
-	private final int[][] offsets = new int[MAX_CACHED_SCALE + 1][];
+	private final TextRun[][] glyphs = new TextRun[MAX_CACHED_SCALE + 2][];
+	private final int[][] widths = new int[MAX_CACHED_SCALE + 2][];
+	private final int[][] offsets = new int[MAX_CACHED_SCALE + 2][];
+	/** The index a silent readying frame draws from while its font isn't made: nothing drawn, no width (never cached). */
+	private static final int PENDING = MAX_CACHED_SCALE + 1;
 
 	public DigitRun(FontFace face) {
 		this.face = face;
@@ -112,6 +114,16 @@ public final class DigitRun {
 		}
 		TextEngine engine = c.text();
 		FontRef font = face.forScale(s);
+		if (com.flintclient.client.platform.Services.deferText(font, DigitCells.CHARS)) {
+			// A menu readied out of sight (control.rshift.MenuRehearsal): its font is made in a step of its own, not here (a 1-20 ms
+			// step); nothing is drawn meanwhile (the frame is silent), and these digits are built for real when next drawn.
+			if (glyphs[PENDING] == null) {
+				glyphs[PENDING] = new TextRun[DigitCells.SLOTS];
+				widths[PENDING] = new int[DigitCells.SLOTS];
+				offsets[PENDING] = new int[DigitCells.SLOTS];
+			}
+			return PENDING;
+		}
 		TextRun[] built = new TextRun[DigitCells.SLOTS];
 		int[] advances = new int[DigitCells.SLOTS];
 		for (int slot = 0; slot < DigitCells.SLOTS; slot++) {

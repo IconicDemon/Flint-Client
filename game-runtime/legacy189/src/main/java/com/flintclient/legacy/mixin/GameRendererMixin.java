@@ -59,6 +59,8 @@ public abstract class GameRendererMixin {
 		if (mc.screen != null) {
 			com.flintclient.legacy.Watermark189.draw(mc, mc.screen);
 			com.flintclient.legacy.GameFolders.drawNotice(mc, mc.screen);
+			// On the title screen, a step of readying the Right Shift menu out of sight (never throws).
+			com.flintclient.client.control.rshift.MenuRehearsal.screenDrawn(mc.screen, com.flintclient.client.platform.Frame.get());
 		}
 	}
 
@@ -160,5 +162,11 @@ public abstract class GameRendererMixin {
 				Flint.fault(Flint.modules().motionBlur, e);
 			}
 		}
+	}
+
+	/** Overlay's Night Vision: steady glow (no flicker in its last seconds) or no glow. */
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "getNightVisionScale(Lnet/minecraft/entity/living/LivingEntity;F)F", at = @At("RETURN"))
+	private float flint$nightVision(float vanilla) {
+		return Flint.ready() ? Flint.modules().overlay.nightVision(vanilla) : vanilla;
 	}
 }

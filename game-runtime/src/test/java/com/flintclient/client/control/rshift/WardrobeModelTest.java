@@ -142,7 +142,7 @@ class WardrobeModelTest {
 	}
 
 	@Test
-	void theFeatherWindowFitsEveryWindowFromSmallToUltrawideAndFourK() {
+	void theWardrobeWindowFitsEveryWindowFromSmallToUltrawideAndFourK() {
 		int[][] sizes = {{854, 480}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}, {5120, 2880},
 			{1024, 768}, {800, 600}};
 		for (int[] size : sizes) {
@@ -156,13 +156,13 @@ class WardrobeModelTest {
 			assertTrue(f.y() >= 0 && f.contentY() + f.contentH() <= h + 0.01F, at + ": the window is inside the screen down");
 			float used = 2 * f.u(24) + f.leftW() + f.u(24) + f.previewW();
 			assertTrue(Math.abs(used - f.w()) < 0.01F, at + ": the list and the preview fill the content exactly (" + used + " of " + f.w() + ")");
-			assertTrue(f.previewW() > 0.5F * f.leftW(), at + ": the preview keeps Feather's share");
+			assertTrue(f.previewW() > 0.5F * f.leftW(), at + ": the preview keeps the reference design's share");
 			assertTrue(f.tabsY() > f.y() && f.contentY() > f.tabsY(), at + ": title, tabs, content in order");
 		}
 	}
 
 	@Test
-	void fourTilesToARowAsFeathersGrid() {
+	void fourTilesToARowAsTheReferenceGrid() {
 		for (int[] size : new int[][] {{854, 480}, {1280, 720}, {1920, 1080}, {3440, 1440}, {3840, 2160}}) {
 			int s = MenuStyle.apply(size[0], size[1]);
 			WardrobePage.Frame f = WardrobePage.frame(0, 0, size[0] / (float) s, size[1] / (float) s);
@@ -173,20 +173,17 @@ class WardrobeModelTest {
 	}
 
 	@Test
-	void theStoreHasFourTilesToARowAt1080pAndFewerWhenNarrow() {
-		for (int[] size : new int[][] {{854, 480}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
-			int s = MenuStyle.apply(size[0], size[1]);
-			WardrobePage.Frame f = WardrobePage.frame(0, 0, size[0] / (float) s, size[1] / (float) s);
-			// The Store's grid: the content's whole width, less its padding and the grid's.
-			int px = Math.round((f.w() - 4 * f.u(24)) * s);
-			int per = WardrobePage.storePerRow(px);
-			String at = size[0] + "x" + size[1] + " (" + px + " px)";
-			if (size[0] >= 1920) {
-				assertEquals(4, per, at);
-			} else {
-				assertTrue(per >= 2 && per <= 4, at + ": " + per);
-			}
+	void theStoreHasFiveCardsToARowAt1080pAndFewerWhenNarrow() {
+		// v2 (10-store-v2): the Store's page (frameA) at GUI scale 2, 1 unit = 2 px; its grid is the content's width less the
+		// grid's inset and the scroll bar. Five product cards to a row at 1080p, four at 720p.
+		for (int[] at : new int[][] {{1920, 1080, 5}, {1280, 720, 4}}) {
+			MenuStyle.apply(at[0], at[1]);
+			WardrobePage.Frame f = WardrobePage.frameA(0, 0, at[0] / 2F, at[1] / 2F, true);
+			int px = Math.round((f.w() - 2 * com.flintclient.client.ui.kit.ds.Ds.S8) * 2) - 16;
+			assertEquals(at[2], WardrobePage.storePerRow(px), at[0] + "x" + at[1] + " (" + px + " px)");
 		}
+		assertEquals(5, WardrobePage.storePerRow(1400));
+		assertEquals(4, WardrobePage.storePerRow(1000));
 		assertEquals(3, WardrobePage.storePerRow(800));
 		assertEquals(2, WardrobePage.storePerRow(500));
 		assertEquals(1, WardrobePage.storePerRow(300));
@@ -237,21 +234,24 @@ class WardrobeModelTest {
 	@Test
 	void aLockedItemShowsItsMoneyInThePlayersLocaleThenItsMerit() {
 		Item monarch = priced(10, "Monarch's Cape", 1615, 594, "USD");
-		assertEquals("$5.94 · 1615 Merit", WardrobeModel.priceText(monarch, java.util.Locale.US));
-		assertEquals("$4.99 · 1615 Merit", WardrobeModel.priceText(priced(11, "x", 1615, 499, "USD"), WardrobeModel.locale("en_us")));
-		assertEquals("350 Merit", WardrobeModel.priceText(priced(12, "x", 350, -1, null), java.util.Locale.US), "Merit only without a money price");
+		assertEquals("$5.94 · 1,615 Merits", WardrobeModel.priceText(monarch, java.util.Locale.US));
+		assertEquals("$4.99 · 1,615 Merits", WardrobeModel.priceText(priced(11, "x", 1615, 499, "USD"), WardrobeModel.locale("en_us")));
+		assertEquals("350 Merits", WardrobeModel.priceText(priced(12, "x", 350, -1, null), java.util.Locale.US), "Merit only without a money price");
 		assertEquals("$9.99", WardrobeModel.priceText(priced(13, "x", -1, 999, "USD"), java.util.Locale.US), "money only");
 		assertNull(WardrobeModel.priceText(priced(14, "x", -1, -1, null), java.util.Locale.US), "neither: In the Store");
 		assertNull(WardrobeModel.priceText(ember, java.util.Locale.US), "owned: no price");
 		String fr = WardrobeModel.priceText(monarch, WardrobeModel.locale("fr_fr"));
-		assertTrue(fr.startsWith("5,94") && fr.contains("$") && fr.endsWith(" · 1615 Merit"), fr);
+		assertTrue(fr.startsWith("5,94") && fr.contains("$") && fr.endsWith(" · 1,615 Merits"), fr);
 		assertTrue(fr.chars().noneMatch(ch -> ch == 0xA0 || ch == 0x202F), "plain spaces only (Minecraft's font): " + fr);
 		assertTrue(WardrobeModel.priceText(monarch, WardrobeModel.locale("en_gb")).startsWith("US$5.94"), "another country's dollars say so");
 		assertEquals("€4.99", WardrobeModel.money(499, "EUR", java.util.Locale.US));
 		assertEquals("¥500", WardrobeModel.money(500, "JPY", java.util.Locale.US), "a currency without minor units");
 		assertNull(WardrobeModel.money(499, "XYZ1", java.util.Locale.US));
-		assertEquals("$5.94 · 1615 Merit", WardrobePage.lockedLine(monarch, java.util.Locale.US));
+		assertEquals("$5.94 · 1,615 Merits", WardrobePage.lockedLine(monarch, java.util.Locale.US));
 		assertEquals("In the Store", WardrobePage.lockedLine(priced(15, "x", -1, -1, null), java.util.Locale.US));
+		assertEquals("1 Merit", WardrobeModel.merits(1), "one: the singular");
+		assertEquals("0 Merits", WardrobeModel.merits(0));
+		assertEquals("12,500 Merits", WardrobeModel.merits(12500), "grouped");
 	}
 
 	@Test

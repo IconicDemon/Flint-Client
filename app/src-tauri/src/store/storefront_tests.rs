@@ -285,3 +285,38 @@ fn ids_handles_and_keys() {
     );
     assert_eq!(newest_buyable(&items, 1).len(), 1);
 }
+
+#[test]
+fn a_local_wall_clock_season_until_goes_to_the_app_as_written() {
+    // The Store's contract (backend 0d280b8): "YYYY-MM-DDTHH:MM:00", the player's LOCAL end, exclusive. No zone, so the
+    // launcher can't judge it here: the label stays and the time goes to the app (lib/season.ts reads it as local time).
+    let item = json!({ "seasonal": true, "season_label": "Winter 2026", "season_until": "2027-01-02T00:00:00", "future_key": [1, 2] });
+    let far = rfc3339_secs("2030-01-01T00:00:00Z").unwrap();
+    let listing = shop::listing_at(&item, far);
+    assert!(listing.seasonal);
+    assert_eq!(listing.season_label.as_deref(), Some("Winter 2026"));
+    assert_eq!(listing.season_until.as_deref(), Some("2027-01-02T00:00:00"));
+    // Missing key: no end. Junk: dropped, never passed on.
+    assert_eq!(shop::listing_at(&json!({ "seasonal": true }), far).season_until, None);
+    assert_eq!(shop::listing_at(&json!({ "seasonal": true, "season_until": "<script>" }), far).season_until, None);
+    assert_eq!(shop::listing_at(&json!({ "seasonal": true, "season_until": 20270102 }), far).season_until, None);
+}
+
+#[test]
+fn a_seasonal_label_ends_with_its_season_until_and_the_item_stays() {
+    let item = json!({ "seasonal": true, "season_label": "Winter 2026", "season_until": "2027-01-02T08:00:00Z", "limited_edition": true });
+    let until = rfc3339_secs("2027-01-02T08:00:00Z").unwrap();
+    let before = shop::listing_at(&item, until - 1);
+    assert!(before.seasonal);
+    assert_eq!(before.season_label.as_deref(), Some("Winter 2026"));
+    let after = shop::listing_at(&item, until);
+    assert!(!after.seasonal, "past season_until: no Seasonal badge");
+    assert_eq!(after.season_label, None, "past season_until: no season label");
+    assert!(after.limited, "the rest of the item is untouched");
+    // No season_until (an older Store): kept here; the app decides by the player's own winter dates.
+    let open = shop::listing_at(&json!({ "seasonal": true, "season_label": "Winter 2026" }), until + 86_400 * 60);
+    assert!(open.seasonal && open.season_label.is_some());
+    // Not a date: ignored, as if missing.
+    let bad = shop::listing_at(&json!({ "seasonal": true, "season_label": "Winter 2026", "season_until": "soon" }), until);
+    assert!(bad.seasonal);
+}

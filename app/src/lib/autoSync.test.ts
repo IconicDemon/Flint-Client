@@ -52,10 +52,15 @@ test("the status line shows a notice first, then waiting, then when it last sync
   assert.equal(syncStatusLine(overview({ enabled: false, notices: [notice] })), null, "nothing while off");
   assert.deepEqual(syncStatusLine(overview({ notices: [notice], waiting: true })), { text: notice.text, dismissId: notice.id });
   assert.deepEqual(syncStatusLine(overview({ waiting: true })), { text: WAITING_TEXT });
-  assert.deepEqual(syncStatusLine(overview({ lastSync: { at: NOW - 300, profile: "a" } }), NOW), { text: "Last synced 5 min ago, with ‘Survival’." });
+  assert.deepEqual(syncStatusLine(overview({ lastSync: { at: NOW - 300, profile: "a" } }), NOW), { text: "Last synced 5 minutes ago, with “Survival”." });
   assert.equal(syncStatusLine(overview({ lastSync: { at: NOW, profile: "gone" } }), NOW), null, "a profile that's gone isn't named");
-  assert.equal(since(NOW - 30, NOW), "just now");
-  assert.equal(since(NOW - 7200, NOW), "2 h ago");
+  // Noon on the test machine, so "earlier today" doesn't cross midnight in any time zone.
+  const noon = new Date(2027, 0, 15, 12).getTime() / 1000;
+  assert.equal(since(noon - 30, noon), "just now");
+  assert.equal(since(noon - 7200, noon), "2 hours ago");
+  assert.equal(since(noon - 26 * 3600, noon), "yesterday");
+  assert.equal(since(noon - 3 * 86400, noon), "3 days ago");
+  assert.equal(since(noon - 9 * 86400, noon), "on Jan 6");
 });
 
 test("the start-from list holds only profiles Auto Sync can read now, the one it would pick first", () => {
@@ -67,10 +72,10 @@ test("the start-from list holds only profiles Auto Sync can read now, the one it
 
 test("turning something on says where it starts and that nothing is overwritten", () => {
   const text = startExplainer("server list", "Survival");
-  assert.match(text, /New profiles start with the server list from ‘Survival’/);
+  assert.match(text, /New profiles start with the server list from “Survival”/);
   assert.match(text, /keep their own until you change it/);
   assert.match(startExplainer("settings", null), /starts empty/);
   const o = overview({ switches: [{ id: "servers", on: true, startedFrom: "a" }, { id: "hotbars", on: false, startedFrom: "a" }] });
-  assert.equal(startedLine(o, "servers"), "Started from ‘Survival’.");
+  assert.equal(startedLine(o, "servers"), "Started from “Survival”.");
   assert.equal(startedLine(o, "hotbars"), null, "only while it's on");
 });

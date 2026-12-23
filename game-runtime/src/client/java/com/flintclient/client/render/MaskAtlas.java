@@ -77,6 +77,19 @@ public final class MaskAtlas {
 	private final java.util.Set<Long> preparing = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	/** At most this many shapes wait made ahead (a bound on the memory they hold; a menu's shapes are a few dozen). */
 	private static final int PREPARED_MAX = 512;
+	/**
+	 * The shapes the atlas held when it was last released ({@link #release}: a world joined), made again on the warm-up thread:
+	 * a menu opened in the world before it was readied there adds them without rasterising any (QA 12-21: its first frame
+	 * right after a join rasterised every shape of it). Taken by {@link #add}, or moved to {@link #prepared} by a silent paint.
+	 */
+	private final java.util.concurrent.ConcurrentHashMap<Long, Shape> kept = new java.util.concurrent.ConcurrentHashMap<>();
+	/** Bumped as {@link #kept} is dropped: a shape still being made for an older one isn't kept. */
+	private volatile int keptGeneration;
+	/**
+	 * While shapes made ahead are added ({@link #adoptPrepared}), the rows waiting for the end-of-frame upload stop the step at
+	 * about this many bytes (a quarter of a megabyte: well under a millisecond's upload on a slow card).
+	 */
+	private static final long ADOPT_UPLOAD_BYTES = 256L * 1024L;
 	/** While on (and only while the frame is silent): a shape not in the atlas isn't rasterised here; see {@link #deferMissing}. */
 	private boolean deferring;
 	/** Shapes a deferring lookup sent to the warm-up thread since {@link #deferMissing} was switched on. */
@@ -116,6 +129,10 @@ public final class MaskAtlas {
 	public void beginFrame(int guiScale) {
 		freeRetired();
 		if (guiScale != scale) {
+			if (scale != -1) {
+				// Other sizes from now on: what was kept from a release is never asked for.
+				dropKept();
+			}
 			scale = guiScale;
 			generation++;
 			dropBlocks();
@@ -175,7 +192,16 @@ public final class MaskAtlas {
 	 */
 	public void release() {
 		generation++;
-		prepared.clear();
+		// Shapes are pure functions of their keys: what the atlas held is made again on the warm-up thread, so a menu opened in
+		// the world adds its shapes without rasterising them (at most the atlas's own shapes; what was made ahead stays too).
+		long[] held = new long[layout.size()];
+		int n = 0;
+		for (AtlasLayout.Slot slot : layout.slots()) {
+			if (n < held.length) {
+				held[n++] = slot.key;
+			}
+		}
+		keepAhead(held, n);
 		dropBlocks();
 		// The current texture goes last, as it always has.
 		retireCurrent();
@@ -232,7 +258,13 @@ public final class MaskAtlas {
 			for (var it = prepared.keySet().iterator(); it.hasNext(); ) {
 				long key = it.next();
 				if (layout.get(key) == null) {
+					int textures = version;
 					add(key);
+					// A new texture (the atlas grew or was repacked: made and, at the frame's end, uploaded whole) is a step's whole
+					// share, and so are rows enough for a long upload: the rest waits for the next step.
+					if (version != textures || pendingUploadBytes() >= ADOPT_UPLOAD_BYTES) {
+						return prepared.size() + preparing.size() + blocksPending.size();
+					}
 				} else {
 					it.remove();
 				}
@@ -257,6 +289,38 @@ public final class MaskAtlas {
 			}
 		}
 		return prepared.size() + preparing.size() + blocksPending.size();
+	}
+
+	/** The bytes the end-of-frame upload sends for the rows added so far (0 with none). */
+	private long pendingUploadBytes() {
+		return layout.dirty() ? (long) (layout.dirtyBottom() - layout.dirtyTop()) * layout.width() * 4L : 0L;
+	}
+
+	/** Makes {@code keys[0..n)} again on the warm-up thread into {@link #kept} (what was kept before is dropped). Render thread. */
+	private void keepAhead(long[] keys, int n) {
+		dropKept();
+		if (n == 0) {
+			return;
+		}
+		int keeping = keptGeneration;
+		long[] todo = java.util.Arrays.copyOf(keys, Math.min(n, PREPARED_MAX));
+		com.flintclient.client.platform.Services.warmUp(() -> {
+			for (long key : todo) {
+				if (keptGeneration != keeping) {
+					return;
+				}
+				try {
+					kept.put(key, rasterisePacked(key));
+				} catch (Throwable e) {
+					// Rasterised the usual way when a frame asks for it.
+				}
+			}
+		});
+	}
+
+	private void dropKept() {
+		keptGeneration++;
+		kept.clear();
 	}
 
 	/** Sends {@code key}'s shape to the warm-up thread (once), for {@link #adoptPrepared}. */
@@ -344,6 +408,15 @@ public final class MaskAtlas {
 
 	/** A finished block picture into a texture of its own, kept with the settled blocks. */
 	private Entry adoptBlock(BlockKey key, int[] argb) {
+		long began = System.nanoTime();
+		try {
+			return adoptBlockNow(key, argb);
+		} finally {
+			com.flintclient.client.ui.kit.OpenCost.atlasTexture(System.nanoTime() - began);
+		}
+	}
+
+	private Entry adoptBlockNow(BlockKey key, int[] argb) {
 		int w = key.w();
 		int h = key.h();
 		AtlasImage image = new AtlasImage(w, h);
@@ -502,7 +575,16 @@ public final class MaskAtlas {
 
 	/** The Flint mark, {@code heightPx} tall, in its own colours. */
 	public Entry mark(int heightPx) {
-		int theme = markTheme();
+		return mark(heightPx, false);
+	}
+
+	/**
+	 * The Flint mark rasterised from the brand vector at exactly {@code heightPx} device pixels ({@link #markWidth} wide), one texel
+	 * a pixel, cached per size and theme; {@code creamCore}: its core in the brand's cream whatever the theme (the title's lockup
+	 * over its dark night scene), else the theme's own core (ink on a light theme).
+	 */
+	public Entry mark(int heightPx, boolean creamCore) {
+		int theme = markTheme(creamCore);
 		return batching ? find(MaskKey.of(MaskKey.MARK, heightPx, theme, 0, 0)) : lookup(new Key("mark", heightPx, theme));
 	}
 
@@ -515,8 +597,10 @@ public final class MaskAtlas {
 		if (entry != null) {
 			return entry;
 		}
+		long began = System.nanoTime();
 		shapes.computeIfAbsent(key, MaskAtlas::rasterise);
 		rebuild();
+		com.flintclient.client.ui.kit.OpenCost.shape(System.nanoTime() - began);
 		return entries.get(key);
 	}
 
@@ -600,15 +684,32 @@ public final class MaskAtlas {
 		if (slot != null) {
 			return slot.entry;
 		}
-		if (deferring && !prepared.containsKey(key) && com.flintclient.client.platform.Frame.silent()) {
-			prepareAhead(key);
+		if (deferring && com.flintclient.client.platform.Frame.silent()) {
+			// Painted out of sight: nothing is rasterised or added here (an add can grow the texture, a step of its own), only asked
+			// for: made on the warm-up thread, or taken from what a release kept, and added by adoptPrepared.
+			Shape kept = this.kept.get(key);
+			if (kept != null) {
+				if (prepared.size() < PREPARED_MAX) {
+					this.kept.remove(key);
+					if (prepared.putIfAbsent(key, kept) == null) {
+						deferred++;
+					}
+				}
+			} else if (!prepared.containsKey(key)) {
+				prepareAhead(key);
+			}
 			return standIn(key);
 		}
 		return add(key);
 	}
 
 	private Entry add(long key) {
+		long began = System.nanoTime();
 		Shape shape = prepared.remove(key);
+		if (shape == null) {
+			shape = kept.remove(key);
+		}
+		boolean ready = shape != null;
 		if (shape == null) {
 			shape = rasterisePacked(key);
 		}
@@ -617,8 +718,12 @@ public final class MaskAtlas {
 		int pendingBottom = layout.dirtyBottom();
 		int usedBefore = layout.usedHeight();
 		AtlasLayout.Change change = layout.add(key, shape.width, shape.height);
+		long replacing = 0;
 		if (change != AtlasLayout.Change.NONE) {
+			long at = System.nanoTime();
 			replaceTexture(change, pendingTop, pendingBottom, usedBefore);
+			replacing = System.nanoTime() - at;
+			com.flintclient.client.ui.kit.OpenCost.atlasTexture(replacing);
 		}
 		AtlasLayout.Slot slot = layout.get(key);
 		AtlasImage pixels = texture;
@@ -631,6 +736,12 @@ public final class MaskAtlas {
 			}
 		}
 		slot.entry = new Entry(current, slot.u, slot.v, shape.width, shape.height, layout.width(), layout.height());
+		long took = System.nanoTime() - began - replacing;
+		if (ready) {
+			com.flintclient.client.ui.kit.OpenCost.shapeReady(took);
+		} else {
+			com.flintclient.client.ui.kit.OpenCost.shape(took);
+		}
 		if (!framing) {
 			flush();
 		}
@@ -667,7 +778,9 @@ public final class MaskAtlas {
 
 	private void flush() {
 		if (texture != null && layout.dirty()) {
+			long began = System.nanoTime();
 			upload(texture, layout.dirtyTop(), layout.dirtyBottom());
+			com.flintclient.client.ui.kit.OpenCost.upload(System.nanoTime() - began);
 		}
 		layout.clean();
 	}
@@ -880,13 +993,36 @@ public final class MaskAtlas {
 
 	/**
 	 * The mark's colours for the player's theme ({@link Palette}): the brand's amber on Ember; on another theme its facets in the
-	 * theme's accent (pressed and hover shades), the core as it is. Its index is part of the mark's cache key.
+	 * theme's accent (pressed and hover shades). Its index is part of the mark's cache key.
 	 */
 	static int markTheme() {
-		if (Palette.ember()) {
+		// Light if either half of the theme says so (the kit's DsTheme can be ahead of Palette for a frame, or alone in a QA hook):
+		// a light theme's core is ink, never the brand's cream.
+		boolean kitLight = com.flintclient.client.ui.kit.ds.DsTheme.light();
+		boolean light = Palette.light() || kitLight;
+		int text = Palette.light() ? Palette.TEXT : kitLight ? com.flintclient.client.ui.kit.ds.DsTheme.TEXT : Palette.TEXT;
+		int[] colours = markColoursFor(Palette.ember(), light, Palette.ACCENT_PRESS, Palette.ACCENT_HOVER, text);
+		if (colours == MARK_THEMES.get(0)) {
 			return 0;
 		}
-		int[] colours = {Palette.ACCENT_PRESS & 0xFFFFFF, Palette.ACCENT_HOVER & 0xFFFFFF, Logo.CORE};
+		return themeIndex(colours);
+	}
+
+	/** {@link #markTheme()}, with the core in the brand's cream when {@code creamCore} (the facets stay the theme's). */
+	static int markTheme(boolean creamCore) {
+		int theme = markTheme();
+		if (!creamCore) {
+			return theme;
+		}
+		return themeIndex(withCreamCore(MARK_THEMES.get(Math.clamp(theme, 0, MARK_THEMES.size() - 1))));
+	}
+
+	/** {@code colours} with the core in the brand's cream (a new array). Pure. */
+	static int[] withCreamCore(int[] colours) {
+		return new int[] {colours[0], colours[1], Logo.CORE};
+	}
+
+	private static int themeIndex(int[] colours) {
 		for (int i = 0; i < MARK_THEMES.size(); i++) {
 			if (java.util.Arrays.equals(MARK_THEMES.get(i), colours)) {
 				return i;
@@ -894,6 +1030,37 @@ public final class MaskAtlas {
 		}
 		MARK_THEMES.add(colours);
 		return MARK_THEMES.size() - 1;
+	}
+
+	/** The mark's raster for {@code heightPx}, {width, height}: what {@link #mark} uploads and draws one texel a pixel (tests). */
+	static int[] markRasterSize(int heightPx) {
+		Shape shape = markPixels(heightPx, 0);
+		return new int[] {shape.width(), shape.height()};
+	}
+
+	/**
+	 * The mark's facet colours (RGB) for the player's theme, the dark facet, the light one and the core: the cached array, never to be
+	 * written (title hook: its pixel mark, one call a frame as {@link #mark}).
+	 */
+	public static int[] markFacets() {
+		return MARK_THEMES.get(Math.clamp(markTheme(), 0, MARK_THEMES.size() - 1));
+	}
+
+	/**
+	 * The mark's colours for a theme: the brand's own (amber facets, cream core) only on a dark theme with Flint's orange accent;
+	 * otherwise {@link #markColours}, whose core is the theme's ink on a light theme. Pure.
+	 */
+	static int[] markColoursFor(boolean ember, boolean light, int accentPress, int accentHover, int text) {
+		return ember && !light ? MARK_THEMES.get(0) : markColours(light, accentPress, accentHover, text);
+	}
+
+	/**
+	 * A non-Ember theme's mark colours (RGB): the dark and light facets in the accent's pressed and hover shades, the core in the
+	 * brand's cream on a dark theme and in the theme's own text colour on a light one (a cream core vanishes on Ice Cream's
+	 * panels, as the launcher's {@code --logo-core} knows). Pure.
+	 */
+	static int[] markColours(boolean light, int accentPress, int accentHover, int text) {
+		return new int[] {accentPress & 0xFFFFFF, accentHover & 0xFFFFFF, light ? text & 0xFFFFFF : Logo.CORE};
 	}
 
 	private static Shape markPixels(int height, int theme) {

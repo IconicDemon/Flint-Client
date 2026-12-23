@@ -296,7 +296,7 @@ public final class TierSearchScreen extends KitScreen {
 			String region = profile.region() == null ? "?" : profile.region();
 			regionColor = 0xFF000000 | REGIONS.getOrDefault(region.toUpperCase(Locale.ROOT), 0xFFFFFF);
 			regionLabel.set(region);
-			status.set(profile.name() + "   ·   " + profile.points() + " points   ·   Global rank #" + profile.overall());
+			status.set(profile.name() + "   ·   " + profile.points() + (profile.points() == 1 ? " point" : " points") + "   ·   Global rank #" + profile.overall());
 			statusColor = 0;
 			name("Profile " + profile.name());
 			List<Named> sorted = sorted(profile);

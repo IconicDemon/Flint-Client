@@ -22,10 +22,15 @@ public final class CapeFrames {
 	/** The most pixels per atlas unit frames are kept and drawn at. */
 	public static final int MAX_SCALE = 32;
 	/**
-	 * The most one cape's frames may take (96 MiB): up to 65 frames at 32 px per unit (an HD animation at full size: 40 frames
-	 * take 58 MiB) or 260 at 16; a longer one is halved.
+	 * What one cape's frames may take at most: the longest animation the Store takes ({@link CapeAnimation#MAX_FRAMES} frames)
+	 * at {@link #MAX_SCALE}, about 175 MiB, so a worn HD cape is never halved for its length. Before 1.0.9 this was 96 MiB (65
+	 * frames at 32), and every HD cape of 66 frames or more (the Store's newer ones run 72 to 120) was worn at 16 px per unit
+	 * and magnified: the "blurry again" capes (owner 12-20). The game's own budget ({@code StoreCapes.MAX_FRAME_BYTES}, from the
+	 * heap) still caps it: on a small heap a long one is halved, as before.
 	 */
-	public static final long MAX_BYTES = 96L * 1024 * 1024;
+	public static final long MAX_BYTES = bytes(CapeAnimation.MAX_FRAMES, MAX_SCALE);
+	/** {@link #MAX_BYTES} before 1.0.9 (96 MiB), for QA's before/after ({@code -Dflint.qa.capes108=true}) and the smallest budget. */
+	public static final long MAX_BYTES_108 = 96L * 1024 * 1024;
 	private static final boolean LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
 
 	/** How frames are kept: the layout an engine's texture writes take. */

@@ -81,8 +81,9 @@ final class ModMenuWindow extends Node implements Host {
 		for (int i = 0; i < catalog.pages().size(); i++) {
 			int index = i;
 			Catalog.Page p = catalog.pages().get(i);
-			if (p.unavailable() != null) {
-				// A tab Flint can't offer at all (it needs an outside service) isn't shown.
+			if (p.unavailable() != null || p.key().equals(Catalog.THEME)) {
+				// A tab Flint can't offer at all (it needs an outside service) isn't shown; the Theme tab's own settings (1.0.9:
+				// Dark Mode's) belong to the Theme tab below, not a second one.
 				continue;
 			}
 			tabs.add(add(new Parts.Tab(p.name(), pageIcon(p.key()), () -> place == Place.PAGE && pageIndex == index,
@@ -105,9 +106,9 @@ final class ModMenuWindow extends Node implements Host {
 
 	/** Opens {@code where} ({@code index}: which settings tab). */
 	void show(Place where, int index) {
-		// Moving to another tab clicks (not the first page the window shows, nor the tab already shown).
+		// Moving to another tab sounds the page cue (not the first page the window shows, nor the tab already shown).
 		if (shownAt != 0 && (where != place || (where == Place.PAGE && index != pageIndex))) {
-			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
+			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.PAGE);
 		}
 		closePickers();
 		if (page != null) {
@@ -178,6 +179,25 @@ final class ModMenuWindow extends Node implements Host {
 	@Override
 	public void openTheme() {
 		show(Place.THEME, 0);
+	}
+
+	/** A settings row's way to another page ("Manage profiles", "Blur is in Graphics"). */
+	@Override
+	public void openPage(String key) {
+		if (key.equals(Catalog.THEME)) {
+			show(Place.THEME, 0);
+			return;
+		}
+		if (key.equals("profiles")) {
+			show(Place.PROFILES, 0);
+			return;
+		}
+		for (int i = 0; i < catalog.pages().size(); i++) {
+			if (catalog.pages().get(i).key().equals(key)) {
+				show(Place.PAGE, i);
+				return;
+			}
+		}
 	}
 
 	@Override
@@ -339,8 +359,6 @@ final class ModMenuWindow extends Node implements Host {
 		} else {
 			MenuStyle.block(c, winX, winY, winW, winH, MenuStyle.radius(), 0, 0);
 		}
-		// A season: frost along the window's top edge.
-		com.flintclient.client.season.SeasonScene.frostEdge(c, c.px(winX + MenuStyle.radius()), c.px(winY), c.px(winX + winW - MenuStyle.radius()), Math.max(1, c.px(1.0F)));
 	}
 
 	// ---------- over a live game ----------

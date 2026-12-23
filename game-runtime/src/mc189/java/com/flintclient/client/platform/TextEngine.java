@@ -54,6 +54,14 @@ public final class TextEngine {
 	}
 
 	/**
+	 * Whether a line is placed by its face's design advances ({@code render.TextLine}): yes here. Flint's faces are drawn by
+	 * {@link TrueTypeText}, whose glyphs keep their design widths (fitted up and down only, {@code VerticalFit}).
+	 */
+	public boolean designLayout() {
+		return true;
+	}
+
+	/**
 	 * A run's advance in font units: Minecraft's own measure (each glyph's width and its one-unit gap), or a TrueType run's
 	 * advances in GUI units.
 	 */

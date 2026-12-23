@@ -80,8 +80,8 @@ class MenuFitTest {
 		MenuSize[] sizes = MenuSize.values();
 		assertEquals(3, sizes.length);
 		assertEquals(MenuSize.MEDIUM, GameOptions.MENU_SIZE.defaultValue(), "a bit smaller than before by default");
-		assertEquals(1F, MenuSize.LARGE.zoom(), 1e-6, "Large is the size before 1.0.4");
-		assertEquals(0.54F, MenuStyle.factorFor(1920, 1080, MenuSize.LARGE.zoom()), 1e-6);
+		assertEquals(1.1F, MenuSize.LARGE.zoom(), 1e-6, "Large is a step past the size before 1.0.4");
+		assertEquals(0.59F, MenuStyle.factorFor(1920, 1080, MenuSize.LARGE.zoom()), 1e-6);
 		assertEquals(0.49F, MenuStyle.factorFor(1920, 1080, MenuSize.MEDIUM.zoom()), 1e-6);
 		assertEquals(MenuStyle.MIN_FACTOR, MenuStyle.factorFor(1920, 1080, MenuSize.SMALL.zoom()), 1e-6);
 		for (int[] size : new int[][] {{854, 480}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
@@ -96,5 +96,12 @@ class MenuFitTest {
 		}
 		assertTrue(MenuStyle.factorFor(2560, 1440, MenuSize.SMALL.zoom()) < MenuStyle.factorFor(2560, 1440, MenuSize.MEDIUM.zoom())
 			&& MenuStyle.factorFor(2560, 1440, MenuSize.MEDIUM.zoom()) < MenuStyle.factorFor(2560, 1440, MenuSize.LARGE.zoom()), "1440p: three sizes");
+		// Owner 12-21: each step plainly bigger than the last (at least 8 %) on the usual screens.
+		for (int[] size : new int[][] {{1920, 1080}, {2560, 1440}, {3840, 2160}}) {
+			float small = MenuStyle.factorFor(size[0], size[1], MenuSize.SMALL.zoom());
+			float medium = MenuStyle.factorFor(size[0], size[1], MenuSize.MEDIUM.zoom());
+			float large = MenuStyle.factorFor(size[0], size[1], MenuSize.LARGE.zoom());
+			assertTrue(medium >= small * 1.08F && large >= medium * 1.08F, size[0] + "x" + size[1] + ": " + small + " " + medium + " " + large);
+		}
 	}
 }

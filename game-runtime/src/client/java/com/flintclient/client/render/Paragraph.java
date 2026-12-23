@@ -4,16 +4,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Text wrapped to a pixel width in one {@link FlintFonts} role; lines are re-wrapped only when the width, scale or font (the font
+ * Text wrapped to a pixel width in one font role ({@link FlintFonts}, or a kit type from {@code ui.kit.ds.DsType}); lines are re-wrapped only when the width, scale or font (the font
  * setting, {@link PixelFace#everywhere}) changes.
  */
 public final class Paragraph {
-	private final FlintFonts role;
+	private final FontFace role;
 	private final String text;
 	private final List<TextLine> lines = new ArrayList<>();
 	private int wrappedFor = -1;
 
-	public Paragraph(FlintFonts role, String text) {
+	public Paragraph(FontFace role, String text) {
 		this.role = role;
 		this.text = text;
 	}
@@ -47,6 +47,6 @@ public final class Paragraph {
 
 	/** Line height in pixels (1.5× the em). */
 	public int lineHeightPx(Canvas c) {
-		return Math.round(role.size * 1.5F * c.unitScale());
+		return Math.round(role.size() * 1.5F * c.unitScale());
 	}
 }

@@ -12,21 +12,27 @@
  */
 import { ClampToEdgeWrapping, LinearFilter, LinearMipmapLinearFilter, NearestFilter, Texture, type Material, type WebGLRenderer } from "three";
 import type { SkinViewer } from "skinview3d";
-import { ATLAS, aimStrip, frameAt, framePlace, heldFrame, previewScale, textureSize, untilNextFrame } from "./capeAnimation";
+import { ATLAS, aimStrip, drawnScale, frameAt, framePlace, heldFrame, pixelsPerUnit, previewScale, untilNextFrame, wantsSharpSet } from "./capeAnimation";
 import { sameCape, type PlayableAnimation, type ShownCape } from "./capeSource";
 import { onWindowMinimized } from "./windowFocus";
 import { smoothSource } from "./capeSampling";
 
 export { decodeStrip, loadStrips, releaseStrips } from "./capeStrips";
 
-/** Draws frame `f` into `canvas` (64×32 per unit at the preview scale): the atlas only; the rest stays transparent. */
+/** Pixels per unit `anim`'s strips draw at: 16 for an HD set decoded halved, 32 for the stage's sharp set (bug 8). */
+export function setScale(anim: PlayableAnimation<ImageBitmap>): number {
+  const strip = anim.strips.find((s) => s && s.width > 0);
+  return strip ? drawnScale(anim.manifest, strip.width) : previewScale(anim.manifest);
+}
+
+/** Draws frame `f` into `canvas` (64×32 per unit at the set's scale): the atlas only; the rest stays transparent. */
 export function drawFrame(canvas: HTMLCanvasElement, anim: PlayableAnimation<ImageBitmap>, f: number) {
   const { manifest, strips } = anim;
-  const s = previewScale(manifest);
   const { strip, y } = framePlace(manifest, f);
   const source = strips[strip];
   // 1, or ½ for a strip decoded at half size.
   const k = source.width / manifest.width;
+  const s = manifest.scale * k;
   const g = canvas.getContext("2d")!;
   g.imageSmoothingEnabled = false;
   g.clearRect(0, 0, ATLAS.width * s, ATLAS.height * s);
@@ -97,7 +103,18 @@ function stripTexture(bitmap: ImageBitmap, renderer: WebGLRenderer, smooth: bool
 }
 
 
-export function createCapeDriver(viewer: SkinViewer, requestRender: () => void): CapeDriver {
+/** Device pixels per cape texel (at 1 px per unit) the viewer draws its player at now. */
+export function capePixelsPerUnit(viewer: SkinViewer): number {
+  const camera = viewer.camera;
+  return pixelsPerUnit(viewer.renderer.domElement.height, camera.fov, camera.position.length()) * (camera.zoom || 1);
+}
+
+/**
+ * `onSharpWanted` (bug 8, 1.0.9): told whenever it changes whether the preview plays and draws its cape big enough for an HD
+ * cape's full set (lib/capeAnimation.ts `wantsSharpSet`); checked as the cape steps and before each render, so a zoom, a
+ * resize or a pixel ratio change counts (features/store/storeCape.ts `useSharpCape` swaps the set).
+ */
+export function createCapeDriver(viewer: SkinViewer, requestRender: () => void, onSharpWanted?: (wanted: boolean) => void): CapeDriver {
   let shown: ShownCape<ImageBitmap> | null = null;
   let token = 0;
   /** The cape shown is HD art (lib/capeSampling.ts): its poster and strips are magnified smoothly. */
@@ -109,6 +126,14 @@ export function createCapeDriver(viewer: SkinViewer, requestRender: () => void):
   let minimized = false;
   let disposed = false;
   const playing = () => wanted && !minimized && !document.hidden && !disposed;
+  let sharpWanted = false;
+  const checkScale = () => {
+    if (!onSharpWanted) return;
+    const next = playing() && !viewer.disposed && wantsSharpSet(capePixelsPerUnit(viewer));
+    if (next === sharpWanted) return;
+    sharpWanted = next;
+    onSharpWanted(next);
+  };
 
   const stop = () => {
     if (timer) window.clearTimeout(timer);
@@ -182,12 +207,14 @@ export function createCapeDriver(viewer: SkinViewer, requestRender: () => void):
   const tick = () => {
     timer = 0;
     if (!anim || !playing()) return;
+    checkScale();
     if (apply()) requestRender();
     if (!anim) return;
     uploadAhead(anim);
     timer = window.setTimeout(tick, Math.max(MIN_STEP_MS, untilNextFrame(anim.data.manifest, Date.now())));
   };
   const sync = () => {
+    checkScale();
     if (playing() && anim) {
       if (!timer) tick();
     } else stop();
@@ -198,7 +225,8 @@ export function createCapeDriver(viewer: SkinViewer, requestRender: () => void):
     // Until its poster is read (lib/capeSampling.ts): the Store's painted animations are 16 px per unit or more.
     smooth = data.manifest.scale >= 16;
     if (data.strips[0]) {
-      const { width, height } = textureSize(data.manifest);
+      const s = setScale(data);
+      const { width, height } = { width: 64 * s, height: 32 * s };
       const poster = document.createElement("canvas");
       poster.width = width;
       poster.height = height;
@@ -291,6 +319,7 @@ export function createCapeDriver(viewer: SkinViewer, requestRender: () => void):
       );
     },
     prepare() {
+      checkScale();
       apply();
     },
     setPlaying(next) {

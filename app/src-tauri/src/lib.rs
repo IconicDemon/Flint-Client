@@ -1,4 +1,5 @@
 mod ai;
+mod appicon;
 mod assetgate;
 mod auth;
 mod browser;
@@ -9,6 +10,7 @@ mod core;
 mod curseforge;
 mod custommods;
 mod data;
+mod defaultskin;
 mod datadir;
 mod discord;
 mod fabricver;
@@ -18,9 +20,11 @@ mod game;
 mod gamelink;
 mod gamewindow;
 mod gpupref;
+mod hosting;
 mod gamesettings;
 mod import;
 mod integrity;
+mod invite;
 mod jobs;
 mod javaplan;
 mod jvmcache;
@@ -29,6 +33,7 @@ mod loginitem;
 mod logshare;
 mod lwjgl2_linux;
 mod lwjgl2_mac;
+mod mcnews;
 mod mcproof;
 mod media;
 mod modarchives;
@@ -44,6 +49,7 @@ mod playstats;
 mod recap_natives;
 mod profilefolder;
 mod profileicon;
+mod quickplay;
 mod redact;
 mod repair;
 mod resume;
@@ -52,6 +58,7 @@ mod runtime;
 mod runtime_pack;
 mod screenshots;
 mod season;
+mod servers;
 // Measurement builds (Cargo feature `perf`) too, so download and launch benchmarks run on optimized code.
 #[cfg(any(debug_assertions, feature = "perf"))]
 mod selftest;
@@ -176,13 +183,25 @@ pub fn run() {
                 responder.respond(response.expect("static response is valid"));
             });
         })
+        // Minecraft news pictures (mcnews.rs): Mojang's, fetched once by the launcher and kept on disk for offline.
+        .register_asynchronous_uri_scheme_protocol(mcnews::IMAGE_SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                let response = match mcnews::serve_image(&state, &path).await {
+                    Some((bytes, kind)) => tauri::http::Response::builder().header("Content-Type", kind).header("Cache-Control", "max-age=86400").body(bytes),
+                    None => tauri::http::Response::builder().status(404).body(Vec::new()),
+                };
+                responder.respond(response.expect("static response is valid"));
+            });
+        })
         .setup(move |app| {
             // Where the start-up's native part goes, as one log line (startup::setup_done).
             let (setup_began, steps) = (startup::since_start_ms(), timing::Steps::new());
-            // The in-game menu's wallpapers are installed beside the app (wallpaper.rs).
+            // Home's season loops are installed beside the app (season.rs).
             if let Ok(resources) = tauri::Manager::path(app).resource_dir() {
-                season::set_resource_dir(resources.clone());
-                wallpaper::set_resource_dir(resources);
+                season::set_resource_dir(resources);
             }
             let root = data::app_data_root(app.handle());
             std::fs::create_dir_all(&root)?;
@@ -215,6 +234,17 @@ pub fn run() {
                     if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
                         let _ = window.hide();
                     }
+                }
+                // A server joined from the Servers page, as one-click Play does it (servers/mod.rs).
+                if let Ok(spec) = std::env::var("FLINT_QA_JOIN") {
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                        let state = tauri::Manager::state::<AppState>(&handle);
+                        if let Err(error) = servers::qa_join(&handle, &state, &spec).await {
+                            eprintln!("[flint] QA join {spec} failed: {error}");
+                        }
+                    });
                 }
                 if let Ok(profile) = std::env::var("FLINT_QA_LAUNCH") {
                     let handle = app.handle().clone();
@@ -306,6 +336,8 @@ pub fn run() {
             });
             app.manage(presence);
             steps.step("discord");
+            // Settings → Appearance → App icon: the chosen icon on the window before it shows (and back on the shortcuts).
+            appicon::apply_at_start(app.handle(), &settings, isolated);
             // Home's sponsored card (showcase/): Flint Admin's launcher slides, kept for this run only.
             app.manage(showcase::ShowcaseState::default());
             let selftest = (cfg!(debug_assertions) || cfg!(feature = "perf")) && isolated && std::env::var_os("FLINT_SELFTEST").is_some();
@@ -320,6 +352,8 @@ pub fn run() {
                 game::prepare_first_play(app.handle());
                 // Friends keeps in sync in the background (only while an account is signed in).
                 social::start(app.handle());
+                // Minecraft news and patch notes: read shortly after start, then every 30 minutes (mcnews.rs).
+                mcnews::start(app.handle());
             }
             steps.step("background work");
             startup::setup_done(&steps, setup_began);
@@ -367,6 +401,7 @@ pub fn run() {
             data::profiles_create,
             data::profiles_rename,
             data::profiles_set_memory,
+            data::profiles_set_flint_in_game,
             profileicon::profiles_set_icon,
             profileicon::profiles_choose_icon_picture,
             profileicon::profiles_icon_picture,
@@ -384,7 +419,13 @@ pub fn run() {
             data::java_validate,
             data::version_catalog,
             data::skin_texture,
+            data::offline_skin,
             data::news_feed,
+            mcnews::mc_news,
+            mcnews::mc_patch_notes,
+            mcnews::mc_patch_note,
+            quickplay::quick_play_recent,
+            quickplay::quick_play_launch,
             season::season_get,
             season::season_refresh,
             season::season_media_base,
@@ -438,9 +479,17 @@ pub fn run() {
             content::profile_logs,
             content::profile_log_read,
             logshare::profile_log_share,
+            logshare::profile_log_save,
+            appicon::app_icon_set,
+            appicon::app_icon_taskbar,
+            appicon::app_icon_look,
             screenshots::profile_screenshots,
             screenshots::profile_screenshot_picture,
             screenshots::profile_screenshot_open,
+            screenshots::other_screenshots,
+            screenshots::other_screenshot_picture,
+            screenshots::other_screenshot_open,
+            screenshots::other_screenshot_copy,
             playstats::play_sessions,
             modpack::modpack_install,
             flintpack::flintpack_scan,
@@ -478,6 +527,16 @@ pub fn run() {
             partners::play::partners_play_preview,
             partners::play::partners_play,
             partners::play::partners_check_server,
+            servers::servers_list,
+            servers::servers_status,
+            servers::servers_favorite,
+            servers::servers_add,
+            servers::servers_remove,
+            servers::servers_play_plan,
+            servers::servers_play,
+            store::servers::servers_community,
+            store::servers::servers_rate,
+            store::servers::servers_report,
             showcase::showcase_slides,
             showcase::showcase_image,
             showcase::showcase_open,
@@ -544,6 +603,31 @@ pub fn run() {
             social::social_send,
             social::social_history,
             social::social_read,
+            social::attachments::social_attach_check,
+            social::attachments::social_attach_pick,
+            social::attachments::social_attach_send,
+            social::attachments::social_attach_cancel,
+            social::attachments::social_attach_available,
+            social::attachments::social_attachment_bytes,
+            social::attachments::social_attachment_save,
+            social::groups::social_groups_refresh,
+            social::groups::social_group_create,
+            social::groups::social_group_update,
+            social::groups::social_group_add,
+            social::groups::social_group_remove,
+            social::groups::social_group_role,
+            social::groups::social_group_leave,
+            social::groups::social_group_mute,
+            social::groups::social_group_history,
+            social::groups::social_group_send,
+            social::groups::social_group_attach_send,
+            social::groups::social_group_read,
+            social::groups::social_group_message_delete,
+            social::groups::social_invites,
+            social::groups::social_invite_claim,
+            social::groups::social_invite_redeem,
+            invite::invite_send,
+            invite::invite_join,
         ])
         .build(context)
         .expect("Flint Client failed to start")

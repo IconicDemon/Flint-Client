@@ -74,6 +74,10 @@ abstract class MouseHandlerFeatureMixin {
 	@WrapOperation(method = "onScroll", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/ScrollWheelHandler;getNextScrollWheelSelection(DII)I"))
 	private int flint$hotbarLooping(double scroll, int current, int size, Operation<Integer> original) {
 		int next = original.call(scroll, current, size);
+		if (next != current && ControlState.settings().gameBool(GameOptions.NO_HOTBAR_SCROLLING)) {
+			// Disable hotbar scrolling (1.0.9): the wheel never changes the slot.
+			return current;
+		}
 		next = Math.abs(next - current) > 1 && ControlState.settings().gameBool(GameOptions.NO_HOTBAR_LOOPING) ? current : next;
 		// Drop Prevention: it takes a few notches to scroll off a protected item.
 		return com.flintclient.client.control.platform.Mc263Tools.scroll(current, next);

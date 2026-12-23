@@ -84,10 +84,10 @@ public final class ControlState {
 		applyGameplayBlur();
 		// The theme the Flint app wrote for this launch, and the accent every Flint screen draws with.
 		ThemeSync.init(configDir);
-		// This launch's menu wallpaper, decoded on a worker while Minecraft loads.
-		com.flintclient.client.ui.MenuWallpaper.start(configDir);
 		// The season (winter, Christmas, New Year): its panorama decoded on a worker too, so the first menu is already it.
 		com.flintclient.client.season.SeasonScene.start();
+		// Flint Live, when it is the menu background: its scene built on low-priority workers while Minecraft loads.
+		com.flintclient.client.backdrop.LiveBackdrop.start(configDir);
 		StartupTrace.end("features", began);
 	}
 

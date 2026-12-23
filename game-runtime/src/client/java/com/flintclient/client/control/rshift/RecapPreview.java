@@ -8,13 +8,15 @@ import com.flintclient.client.control.feature.clips.ClipStatus;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.ClipMods.Recap;
 import com.flintclient.client.control.recap.Recaps;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.platform.Clock;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Icon;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsType;
 
 /**
  * Recap's page, kept in view at its top while the settings scroll: the recorder as it is now (a red dot while it keeps the last
@@ -23,10 +25,10 @@ import com.flintclient.client.ui.kit.Node;
  */
 final class RecapPreview extends Node {
 	private static final float HEIGHT = 112;
-	private final Label state = new Label(Type.SENTENCE, "");
-	private final Label detail = new Label(Type.ROW_NOTE, "");
-	private final Label estimate = new Label(Type.PILL_NOTE, "");
-	private final Label estimateNote = new Label(Type.ROW_NOTE, "");
+	private final TextLine state = DsType.line(DsType.STRONG, "");
+	private final TextLine detail = DsType.line(DsType.BODY, "");
+	private final TextLine estimate = DsType.line(DsType.STRONG, "");
+	private final TextLine estimateNote = DsType.line(DsType.CAPTION, "");
 	private int revision = -1;
 	private long nextState;
 	private boolean recording;
@@ -68,33 +70,34 @@ final class RecapPreview extends Node {
 	protected void paint(Canvas c) {
 		refresh();
 		float bh = d(HEIGHT);
-		MenuStyle.block(c, x, y, w, bh, MenuStyle.radius(), 0, 0);
+		// The same card surface as the other mods' previews; the icon on a plain raised tile (no tint).
+		DsPaint.surface(c, x, y, w, bh, Ds.rCard(), DsTheme.SURFACE_1, DsTheme.LINE);
 		float pad = d(24);
 		float cy = y + bh / 2;
 		float tile = d(56);
-		MenuStyle.box(c, x + pad, cy - tile / 2, tile, tile, MenuStyle.radius(), Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-		MenuStyle.icon(c, Icon.RECAP, x + pad + tile / 2, cy, d(30), MenuStyle.ACCENT);
+		DsPaint.surface(c, x + pad, cy - tile / 2, tile, tile, Ds.rControl(), DsTheme.SURFACE_2, DsTheme.LINE);
+		MenuStyle.icon(c, Icon.RECAP, x + pad + tile / 2, cy, d(30), DsTheme.TEXT_2);
 		float tx = x + pad + tile + d(18);
 		float right = x + w - pad;
-		float ew = Math.max(estimate.width(c), estimateNote.width(c));
+		float ew = Math.max(DsPaint.width(c, estimate), DsPaint.width(c, estimateNote));
 		float room = right - ew - d(32) - tx;
 		float sx = tx;
 		if (recording) {
 			float dot = d(9);
 			float blink = 0.775F + 0.225F * (float) Math.cos((Clock.millis() % 1600L) / 1600.0 * 2 * Math.PI);
-			MenuStyle.box(c, sx, cy - d(14) - dot / 2, dot, dot, dot / 2, Palette.withAlpha(MenuStyle.RED, blink));
+			DsPaint.surface(c, sx, cy - d(14) - dot / 2, dot, dot, dot / 2, DsTheme.alpha(DsTheme.DANGER | 0xFF000000, blink), 0);
 			sx += dot + d(10);
 		}
-		MenuStyle.fitted(c, state, sx, cy - d(14), MenuStyle.TEXT, room - (sx - tx));
-		MenuStyle.fitted(c, detail, tx, cy + d(8), MenuStyle.NEUTRAL, room);
+		DsPaint.text(c, state, sx, cy - d(14), room - (sx - tx), DsTheme.TEXT);
+		DsPaint.text(c, detail, tx, cy + d(8), room, DsTheme.TEXT_2);
 		// The buffer, filling up to the clip length.
 		float barW = Math.max(d(40), room);
 		float by = cy + d(28);
-		MenuStyle.box(c, tx, by, barW, d(4), d(2), Palette.withAlpha(MenuStyle.TEXT, 0.12F));
+		DsPaint.surface(c, tx, by, barW, d(4), d(2), DsTheme.WELL, 0);
 		if (buffered > 0) {
-			MenuStyle.box(c, tx, by, Math.max(d(4), barW * buffered), d(4), d(2), MenuStyle.ACCENT);
+			DsPaint.surface(c, tx, by, Math.max(d(4), barW * buffered), d(4), d(2), DsTheme.ACCENT | 0xFF000000, 0);
 		}
-		MenuStyle.text(c, estimate, right - estimate.width(c), cy - d(10), MenuStyle.TEXT);
-		MenuStyle.text(c, estimateNote, right - estimateNote.width(c), cy + d(14), MenuStyle.LABEL);
+		DsPaint.textRight(c, estimate, right, cy - d(10), ew + 1, DsTheme.TEXT);
+		DsPaint.textRight(c, estimateNote, right, cy + d(14), ew + 1, DsTheme.TEXT_3);
 	}
 }

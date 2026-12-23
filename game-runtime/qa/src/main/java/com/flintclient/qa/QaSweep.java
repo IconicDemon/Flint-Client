@@ -736,7 +736,7 @@ public final class QaSweep {
 	private static List<Object[]> nodes(Screen screen) throws Exception {
 		List<Object[]> out = new ArrayList<>();
 		Class<?> kit = cls("com.flintclient.client.ui.kit.KitScreen");
-		double perUi = (int) kit.getMethod("uiScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+		double perUi = (float) kit.getMethod("unitScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
 		walk(kit.getMethod("root").invoke(screen), perUi, out);
 		return out;
 	}
@@ -765,7 +765,13 @@ public final class QaSweep {
 			return 1.0;
 		}
 		try {
-			double pixels = ((Number) cls("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
+			// A screen that lays out at its own scale (the main menu) says so; the others draw at MenuScale.
+			double pixels;
+			try {
+				pixels = ((Number) screen.getClass().getMethod("menuPixels").invoke(screen)).doubleValue();
+			} catch (NoSuchMethodException e) {
+				pixels = ((Number) cls("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
+			}
 			return pixels / (double) Math.max(1, mc.getWindow().getGuiScale());
 		} catch (ReflectiveOperationException e) {
 			return 1.0;

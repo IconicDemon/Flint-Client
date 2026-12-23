@@ -13,6 +13,21 @@ public final class Motion {
 	public static final float HOVER = 0.075F;
 	/** The quick settle after a press. */
 	public static final float PRESS = 0.11F;
+	/**
+	 * The kit's pointer states, eased by the clock: a hover tint comes in over about 90 ms and goes over about 140 ms (95 % of the
+	 * way: three time constants), a press darkens over about 60 ms and lets go over about 180 ms.
+	 */
+	public static final float HOVER_IN = 0.030F;
+	public static final float HOVER_OUT = 0.047F;
+	public static final float PRESS_IN = 0.020F;
+	public static final float PRESS_OUT = 0.060F;
+	/**
+	 * How much of a hover tint (a press darken) is already there on the frame the pointer arrives (presses), before the ease
+	 * goes on by the clock: the first exponential step of a 60 FPS frame on the input frame itself (review 12-22; round 3: 0.45,
+	 * was 0.3, too faint to read on the frame the pointer arrives), so it shows on that very frame. Mod tiles take it too.
+	 */
+	public static final float HOVER_LEAD = 0.45F;
+	public static final float PRESS_LEAD = 0.4F;
 
 	private static long lastFrameNanos;
 	private static float frameSeconds;
@@ -35,6 +50,11 @@ public final class Motion {
 	/** Moves {@code current} towards {@code target}; {@code tau} is the time constant in seconds. */
 	public static float approach(float current, float target, float tau) {
 		return approach(current, target, tau, reduced());
+	}
+
+	/** The time constant for a move from {@code current} to {@code target}: {@code tauIn} going up (arriving), {@code tauOut} down. */
+	public static float tau(float current, float target, float tauIn, float tauOut) {
+		return target > current ? tauIn : tauOut;
 	}
 
 	/**

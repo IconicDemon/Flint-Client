@@ -7,6 +7,7 @@ import { Button, IconButton } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { useToast } from "../../ui/overlays";
 import { ItemArt } from "./ItemArt";
+import { StudioArt } from "./Studio";
 import { CardGrid } from "./WardrobeCard";
 
 /**
@@ -89,7 +90,7 @@ export function OutfitsView({
           <Button type="button" variant="ghost" onClick={() => setNaming(null)}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" icon="check">
+          <Button type="submit" variant="primary">
             {t("wardrobe.outfits.save")}
           </Button>
         </form>
@@ -116,11 +117,18 @@ export function OutfitsView({
             <div key={outfit.id} data-card className={`wd-card wd-outfit ${selected === outfit.id ? "is-selected" : ""} ${on ? "is-equipped" : ""}`}>
               <button type="button" className="wd-outfit-pick" aria-pressed={selected === outfit.id} onClick={() => onSelect(selected === outfit.id ? null : outfit)}>
                 <span className="wd-card-art wd-outfit-art">
-                  {items.slice(0, 4).map((item) => (
-                    <span key={item.cosmeticId}>
-                      <ItemArt uuid={uuid} item={item} motion={motion} small />
+                  {/* One picture: the player wearing the outfit's cape (owner, 12-20), else its items' own art. */}
+                  {items.some((i) => i.kind === "cape") ? (
+                    <span>
+                      <StudioArt uuid={uuid} item={items.find((i) => i.kind === "cape")!} kind="card" variant="well" motion={false} />
                     </span>
-                  ))}
+                  ) : (
+                    items.slice(0, 4).map((item) => (
+                      <span key={item.cosmeticId}>
+                        <ItemArt uuid={uuid} item={item} motion={motion} small />
+                      </span>
+                    ))
+                  )}
                   {!items.length && <Icon name="layers" size={20} />}
                 </span>
                 <span className="wd-card-body">

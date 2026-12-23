@@ -144,4 +144,22 @@ class FullscreenModeTest {
 		assertEquals(SpaceStep.DONE, FullscreenMode.spaceStep(true, false, false, false, false, false), "windowed while waiting for the front");
 		assertEquals(SpaceStep.DONE, FullscreenMode.spaceStep(true, false, true, true, true, false), "the green button clicked meanwhile");
 	}
+
+	@Test
+	void exclusiveFullscreenIsKeptOnALowModeOnWindowsOnly() {
+		assertTrue(FullscreenMode.holdExclusive("Windows 11"));
+		assertFalse(FullscreenMode.holdExclusive("Linux"));
+		assertFalse(FullscreenMode.holdExclusive("Mac OS X"));
+	}
+
+	@Test
+	void anExclusiveWindowOffItsModeIsFittedBack() {
+		assertFalse(FullscreenMode.exclusiveOff(0, 0, 1024, 576, 0, 0, 1024, 576), "exactly over the mode");
+		assertFalse(FullscreenMode.exclusiveOff(2560, 0, 800, 600, 2560, 0, 800, 600), "a second monitor's mode");
+		assertTrue(FullscreenMode.exclusiveOff(0, 0, 2560, 1440, 0, 0, 1024, 576), "still the desktop's size: one corner shows");
+		assertTrue(FullscreenMode.exclusiveOff(0, 0, 1080, 660, 0, 0, 1024, 576), "held at a larger minimum");
+		assertTrue(FullscreenMode.exclusiveOff(-8, -31, 1024, 576, 0, 0, 1024, 576), "moved off the monitor's corner");
+		assertFalse(FullscreenMode.exclusiveOff(0, 0, 0, 0, 0, 0, 1024, 576), "unknown size: left alone");
+		assertFalse(FullscreenMode.exclusiveOff(0, 0, 1024, 576, 0, 0, 0, 0), "unknown mode: left alone");
+	}
 }

@@ -27,15 +27,12 @@ final class SocialParts {
 
 	// ---------- statuses ----------
 
-	static final int ONLINE = 0xFF3FBF4A;
-	static final int BUSY = 0xFFE5534B;
-	static final int AWAY = 0xFFE3B23C;
-
+	/** A status as a colour: the kit's status tokens (online is the theme's one "on" colour, never a second green). */
 	static int statusColor(String status) {
 		return switch (status) {
-			case "online" -> ONLINE;
-			case "busy" -> BUSY;
-			case "away" -> AWAY;
+			case "online" -> com.flintclient.client.ui.kit.ds.DsTheme.STATUS_ONLINE;
+			case "busy" -> com.flintclient.client.ui.kit.ds.DsTheme.STATUS_BUSY;
+			case "away" -> com.flintclient.client.ui.kit.ds.DsTheme.STATUS_AWAY;
 			default -> MenuStyle.NEUTRAL;
 		};
 	}
@@ -58,7 +55,7 @@ final class SocialParts {
 		return inGame ? "In game" : statusWord(status);
 	}
 
-	/** "just now", "5 min ago", "2 h ago", "3 d ago". */
+	/** "just now", "5 min ago", "2 hours ago", "yesterday", "3 days ago", then the date ("Nov 14"). */
 	static String ago(long at, long now) {
 		long seconds = Math.max(0, (now - at) / 1000);
 		if (seconds < 60) {
@@ -67,10 +64,28 @@ final class SocialParts {
 		if (seconds < 3600) {
 			return seconds / 60 + " min ago";
 		}
-		if (seconds < 86_400) {
-			return seconds / 3600 + " h ago";
+		// Words, never "2 h" or "28 d" (audit C12): hours today (or within six hours), yesterday, days this week, then the date.
+		java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+		java.time.LocalDate then = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate();
+		java.time.LocalDate today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+		long days = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(then, today));
+		long hours = seconds / 3600;
+		if (seconds < 86_400 && (days == 0 || hours < 6)) {
+			return hours == 1 ? "1 hour ago" : hours + " hours ago";
 		}
-		return seconds / 86_400 + " d ago";
+		if (days <= 1) {
+			return "yesterday";
+		}
+		if (days < 7) {
+			return days + " days ago";
+		}
+		String pattern = then.getYear() == today.getYear() ? "MMM d" : "MMM d, yyyy";
+		return then.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH));
+	}
+
+	/** {@code text} with its first letter a capital ("yesterday" at the start of a line). */
+	static String capitalized(String text) {
+		return text.isEmpty() ? text : Character.toUpperCase(text.charAt(0)) + text.substring(1);
 	}
 
 	/** A dot of a status's colour, {@code size} units across, centred on ({@code cx}, {@code cy}). */
@@ -114,10 +129,15 @@ final class SocialParts {
 		int px = Math.max(8, Math.round(c.px(size) / 8.0F) * 8);
 		int ax = c.px(x + size / 2) - px / 2;
 		int ay = c.px(y + size / 2) - px / 2;
+		// Faded with the canvas and a scroll edge, as the kit's faces are (DsAvatar.paintFace).
+		int tint = com.flintclient.client.ui.kit.ds.DsAvatar.faceTint(c.opacity() * c.fadeAlpha(ay + px / 2.0F));
+		if (tint == 0) {
+			return;
+		}
 		if (uuid == null) {
-			Faces.own(c.frame(), ax, ay, px);
+			Faces.own(c.frame(), ax, ay, px, tint);
 		} else {
-			Faces.of(c.frame(), uuid, ax, ay, px);
+			Faces.of(c.frame(), uuid, ax, ay, px, tint);
 		}
 	}
 
@@ -286,7 +306,6 @@ final class SocialParts {
 				ink = Palette.withAlpha(MenuStyle.NEUTRAL, 0.6F);
 			} else if (look == PageControls.Look.DANGER) {
 				MenuStyle.box(c, x, y, w, h, rad, Palette.lerp(Palette.lerp(MenuStyle.RED, 0xFFFFFFFF, 0.08F * hover), 0xFF000000, press * 0.15F));
-				MenuStyle.halo(c, x, y, w, h, rad, hover, Palette.withAlpha(MenuStyle.RED, 0.30F));
 				ink = 0xFFFFFFFF;
 			} else {
 				boolean accent = look == PageControls.Look.ACCENT;

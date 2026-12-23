@@ -161,15 +161,23 @@ final class WardrobeModel {
 	}
 
 	/**
+	 * An amount of Merit as the Store, Rewards and the main menu's card say it: grouped, the plural for a count ("1,615 Merits",
+	 * "350 Merits", "1 Merit"). The currency is still named "Merit"; with no number the plural reads right ("Not enough Merits").
+	 */
+	static String merits(long n) {
+		return String.format(Locale.US, "%,d", n) + (n == 1 ? " Merit" : " Merits");
+	}
+
+	/**
 	 * A locked item's price in words, for its card and the detail panel: its money price in the player's {@code locale} and its
-	 * Merit price ("$4.99 · 1615 Merit"), either one alone when it has only that, or null when it has neither (or is owned).
+	 * Merit price ("$4.99 · 1,615 Merits"), either one alone when it has only that, or null when it has neither (or is owned).
 	 */
 	static @Nullable String priceText(Item item, Locale locale) {
 		if (item.owned()) {
 			return null;
 		}
 		String money = money(item.priceMinor(), item.currency(), locale);
-		String merit = item.price() >= 0 ? item.price() + " Merit" : null;
+		String merit = item.price() >= 0 ? merits(item.price()) : null;
 		if (money != null && merit != null) {
 			return money + " · " + merit;
 		}

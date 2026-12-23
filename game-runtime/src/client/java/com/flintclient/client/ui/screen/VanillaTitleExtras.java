@@ -1,12 +1,9 @@
 package com.flintclient.client.ui.screen;
 
 import com.flintclient.client.control.rshift.DailyRewardsScreen;
-import com.flintclient.client.module.news.WhatsNew;
 import com.flintclient.client.platform.Frame;
-import com.flintclient.client.ui.MenuScale;
 import com.flintclient.client.ui.widget.MenuScaled;
 import com.flintclient.client.ui.widget.MenuToggle;
-import com.flintclient.client.ui.widget.NewsCard;
 import com.flintclient.client.ui.widget.RewardsCard;
 import com.flintclient.client.ui.widget.WidgetVisibility;
 import java.util.ArrayList;
@@ -36,9 +33,10 @@ public final class VanillaTitleExtras {
 		Minecraft minecraft = Minecraft.getInstance();
 		BooleanSupplier drawn = () -> !MenuBlend.coveringVanilla() && !MenuBlend.drawingGhost();
 		List<MenuScaled> parts = new ArrayList<>();
-		float px = MenuScale.pixels();
-		int width = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawWidth() / px));
-		int height = Math.max(1, (int) (com.flintclient.client.platform.Frame.drawHeight() / px));
+		float px = MenuLayout.pixels();
+		// The title's own unit, as Flint's menu (fit audit 12-22: on the pages' unit the switch changed size between the modes).
+		int width = MenuGeometry.units(com.flintclient.client.platform.Frame.drawWidth(), px);
+		int height = MenuGeometry.units(com.flintclient.client.platform.Frame.drawHeight(), px);
 
 		MenuToggle toggle = new MenuToggle(Component.translatable("flintclient.menu.choice.open", Component.translatable("flintclient.menu.choice.vanilla")),
 			Component.translatable("flintclient.menu.choice.flint"), Component.translatable("flintclient.menu.choice.vanilla"), true, vanilla -> {
@@ -47,40 +45,28 @@ public final class VanillaTitleExtras {
 				}
 			});
 		toggle.tooltip(Component.translatable("flintclient.menu.choice.tooltip"));
-		MenuScaled switcher = new MenuScaled(toggle, drawn);
+		MenuScaled switcher = new MenuScaled(toggle, drawn, true, MenuLayout::pixels);
 		MenuGeometry.Box spot = MenuLayout.switchSpot(toggle, width, height);
 		switcher.place(spot.x(), spot.y(), spot.w(), spot.h());
 		toggle.drawScale(spot.scale());
 		parts.add(switcher);
 
-		WhatsNew.Note note = WhatsNew.current();
-		MenuScaled news = note == null ? null
-			: new MenuScaled(new NewsCard(note, () -> minecraft.gui.setScreen(new WhatsNewScreen(screen, note))), drawn);
-		MenuScaled rewards = new MenuScaled(new RewardsCard(() -> minecraft.gui.setScreen(new DailyRewardsScreen(screen))), drawn);
-		// Clear of Minecraft's buttons: their column's right edge, in menu units.
-		int columnRight = (int) Math.ceil((guiWidth / 2 + COLUMN_HALF) * Frame.windowGuiRatio() / px) + CLEAR;
-		int topBarBottom = spot.bottom();
-		MenuLayout.placeCards(news == null ? null : spot(news), spot(rewards), width, height, columnRight, topBarBottom);
-		if (news != null) {
-			parts.add(news);
-		}
-		parts.add(rewards);
+		// Minecraft's own title screen stays Minecraft's (owner 12-20): only the switch back to Flint's menu, no cards (What's new
+		// is in Flint's Utilities › About, the daily reward in Flint's top bar).
 		return parts;
 	}
 
 	/**
-	 * At the end of the screen's drawing: the tooltip one of the parts asked for (the switch's), drawn in menu units as Flint's
-	 * menu draws it. Without this it would wait for the next Flint screen and flash there.
+	 * At the end of the screen's drawing: the tooltip one of the parts asked for (the switch's), drawn as Flint's menu draws its
+	 * own: Flint's size whatever the game's GUI scale is, below the part (review 12-22, N4: it was drawn at the GUI scale, a third
+	 * of its size on 1.8.9, beside the switch). Without this it would wait for the next Flint screen and flash there.
 	 */
 	public static void paintTooltip(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
-		float px = MenuScale.pixels();
-		Minecraft minecraft = Minecraft.getInstance();
+		float px = MenuLayout.pixels();
 		com.flintclient.client.ui.FlintFrame.begin(graphics);
-		com.flintclient.client.render.Canvas frame = com.flintclient.client.render.Canvas.beginAtGuiScale(Frame.of(graphics), px);
 		try {
-			com.flintclient.client.ui.FlintTooltip.draw(graphics, (int) (com.flintclient.client.platform.Frame.drawWidth() / px), (int) (com.flintclient.client.platform.Frame.drawHeight() / px));
+			TitleTooltip.draw(graphics, MenuGeometry.units(Frame.drawWidth(), px), MenuGeometry.units(Frame.drawHeight(), px), 0, 0, 0, 0, px);
 		} finally {
-			frame.end();
 			com.flintclient.client.ui.FlintFrame.end();
 		}
 	}

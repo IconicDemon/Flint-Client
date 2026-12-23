@@ -5,21 +5,23 @@
 import type { LibraryKind, LibraryResults, LibrarySearchParams } from "./api";
 import { unavailableOf, type ContentSource } from "./contentSource.ts";
 
-/** Results per page of the Library. */
-export const LIBRARY_PAGE = 24;
+/** Results per page of the Library unless the player picks another size (Settings: libraryPerPage). */
+export const LIBRARY_PAGE = 20;
+/** CurseForge returns at most 50 results per page. */
+export const CURSEFORGE_MAX_PAGE = 50;
 /** How many result pages are kept (the least recently used go first). */
 const KEPT = 60;
 
 type ProfileLike = { gameVersion: string; loader: string } | null;
 
 /** What a search asks for: a profile's version and loader narrow every kind but modpacks (Fabric packs then). */
-export function searchParams(kind: LibraryKind, profile: ProfileLike, query: string, index: LibrarySearchParams["index"], offset: number, categories: string[]): LibrarySearchParams {
+export function searchParams(kind: LibraryKind, profile: ProfileLike, query: string, index: LibrarySearchParams["index"], offset: number, categories: string[], limit: number = LIBRARY_PAGE): LibrarySearchParams {
   return {
     kind,
     query,
     index,
     offset,
-    limit: LIBRARY_PAGE,
+    limit,
     gameVersion: profile && kind !== "modpack" ? profile.gameVersion : null,
     loader: profile && kind !== "modpack" ? profile.loader : kind === "modpack" ? "fabric" : null,
     categories,
@@ -27,7 +29,7 @@ export function searchParams(kind: LibraryKind, profile: ProfileLike, query: str
 }
 
 export function resultsKey(source: ContentSource, p: LibrarySearchParams): string {
-  return [source, p.kind, p.query, p.index, p.offset, p.categories.join(","), p.gameVersion ?? "", p.loader ?? ""].join("|");
+  return [source, p.kind, p.query, p.index, p.offset, p.limit, p.categories.join(","), p.gameVersion ?? "", p.loader ?? ""].join("|");
 }
 
 export class ResultsCache {

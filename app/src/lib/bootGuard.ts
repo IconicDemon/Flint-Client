@@ -9,7 +9,7 @@
  * lists (bootGuard.test.ts keeps them equal).
  */
 
-export const UI_CACHE_KEYS: readonly string[] = ["flint-library-view"];
+export const UI_CACHE_KEYS: readonly string[] = ["flint-library-view", "flint.servers.icons.v1"];
 export const UI_CACHE_PREFIXES: readonly string[] = ["flint.store.kept.v1:"];
 
 /** The longest error message shown on a recovery screen. */

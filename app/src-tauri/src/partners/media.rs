@@ -113,7 +113,7 @@ pub async fn fetch(http: &reqwest::Client, cache: &Path, sha: &str, url: &Url) -
 }
 
 /// Marks a cached picture as used now (its modification time), so pruning keeps the ones still shown.
-fn touch(path: &Path) {
+pub(crate) fn touch(path: &Path) {
     if let Ok(file) = std::fs::File::options().append(true).open(path) {
         let _ = file.set_modified(std::time::SystemTime::now());
     }

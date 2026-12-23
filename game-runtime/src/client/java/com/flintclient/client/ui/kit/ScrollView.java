@@ -18,20 +18,28 @@ import org.jspecify.annotations.Nullable;
  * over a see-through glass window as on a solid surface, costs next to nothing (everything is still drawn once), and needs no
  * GL of its own (VulkanMod and 1.8.9 alike). The fade at an edge grows in over the first band of scrolling that way.
  *
- * <p>The content is always laid out {@link #GUTTER} narrower than the view: the bar never covers a control at
- * its right edge, a press in that strip always reaches the bar, and nothing reflows (a grid losing a column,
- * say) when the content grows long enough to scroll. Pages make the view {@code GUTTER} wider than their
- * content column, so rows line up with the page header either way.
+ * <p>One scroll bar rule everywhere (owner-eye #11): a {@link #BAR} (6 px) bar centred in its own {@link #BAR_SLOT} (8 px) strip
+ * at the view's right edge, inside the view, with the content ending {@link #BAR_GAP} (16 px) before that strip, so the bar
+ * never jams against a card, a tile or text. The content is always laid out {@link #GUTTER} narrower than the view: the bar
+ * never covers a control at its right edge, a press in that strip always reaches the bar, and nothing reflows (a grid losing
+ * a column, say) when the content grows long enough to scroll. Pages make the view {@code GUTTER} wider than their content
+ * column, so rows line up with the page header either way. A {@link #flatBar} keeps at least the same gutter.
  */
 public class ScrollView extends Node {
-	private static final float BAR = 3;
+	/** The bar's width: 6 px (units are half a design pixel). */
+	public static final float BAR = 3;
+	/** The bar's own strip at the view's right edge, the bar centred in it: 8 px. */
+	public static final float BAR_SLOT = 4;
+	/** The clear space between the content's right edge and the bar's strip: 16 px. */
+	public static final float BAR_GAP = 8;
+	/** The strip at the right kept for the bar (units): the gap and the bar's strip, 24 px. */
+	public static final float GUTTER = BAR_GAP + BAR_SLOT;
+	/** The track's inset from the view's top and bottom. */
 	private static final float BAR_INSET = 1.5F;
-	/** The strip at the right kept for the bar (units). */
-	public static final float GUTTER = BAR + 2 * BAR_INSET;
 	private static final float MIN_THUMB = 16;
-	/** Units per wheel notch. */
+	/** The fade band's old reference step (the band is a share of it when no band is set; the wheel itself uses WheelStep). */
 	private static final float WHEEL = 28;
-	private static final float EASE_TAU = 0.075F;
+
 	private static final long BAR_LINGER_MILLIS = 900;
 
 	private final ScrollModel model = new ScrollModel();
@@ -44,11 +52,17 @@ public class ScrollView extends Node {
 	private float grabOffset;
 	/**
 	 * A fixed-colour thumb (0: the kit's own white, shown only around scrolling); with one, the bar shows whenever the content
-	 * overflows, the gutter is kept only then, and the wheel moves {@link #flatWheel} units per notch.
+	 * overflows, and the gutter is kept only then.
 	 */
 	private int flatThumb;
 	private float flatWheel = WHEEL;
 	private float flatGutter;
+	/**
+	 * Whether a flat bar's gutter is kept whether or not the content overflows ({@link #steadyGutter}): the content is then the
+	 * same width (the view minus the gutter) either way, so a page that makes the view its column plus {@link #GUTTER} keeps its
+	 * rows on the column when the list is short.
+	 */
+	private boolean steadyGutter;
 	/** The band the content fades out over at an edge with more beyond it (units; -1: a share of the wheel step, 0: none). */
 	private float fadeUnits = -1;
 	/** A band as a share of the wheel step, when none is set. */
@@ -77,14 +91,36 @@ public class ScrollView extends Node {
 	}
 
 	/**
-	 * The Control Center's scroll bar: a {@code barWidth}-wide thumb in {@code thumb} {@code inset} units from the right edge,
-	 * shown only while there is overflow, {@code gutter} units kept for it only then, {@code wheel} units per wheel notch.
+	 * A flat scroll bar: the thumb in {@code thumb}, shown only while there is overflow, {@code gutter} units kept for it only
+	 * then (never less than {@link #GUTTER}: the kit's one bar rule); {@code wheel} only sizes the edge fade when no band is set
+	 * (every wheel notch is {@link WheelStep}'s, the same everywhere). The bar sits where
+	 * every bar does ({@link #barLeft}).
 	 */
 	public ScrollView flatBar(int thumb, float gutter, float wheel) {
 		this.flatThumb = thumb;
-		this.flatGutter = gutter;
+		this.flatGutter = Math.max(gutter, GUTTER);
 		this.flatWheel = wheel;
 		return this;
+	}
+
+	/**
+	 * Keeps a flat bar's gutter even when nothing overflows (the bar itself still shows only then): the content is laid out at
+	 * the view's width minus the gutter, the same whether the list scrolls or not. The kit's {@code DsScroll} always does.
+	 */
+	public ScrollView steadyGutter(boolean on) {
+		if (steadyGutter != on) {
+			steadyGutter = on;
+			invalidate();
+		}
+		return this;
+	}
+
+	/** The content's width in a view {@code viewW} wide that does ({@code overflows}) or doesn't scroll. Pure. */
+	float contentWidth(float viewW, boolean overflows) {
+		if (flatThumb == 0) {
+			return Math.max(0, viewW - GUTTER);
+		}
+		return Math.max(0, viewW - (overflows || steadyGutter ? flatGutter : 0));
 	}
 
 	public ScrollModel model() {
@@ -109,11 +145,11 @@ public class ScrollView extends Node {
 
 	@Override
 	protected void layout() {
-		float contentWidth = Math.max(0, w - (flatThumb != 0 ? 0 : GUTTER));
+		float contentWidth = contentWidth(w, false);
 		float contentHeight = content.prefHeight(contentWidth);
-		if (flatThumb != 0 && contentHeight > h + 0.5F) {
+		if (flatThumb != 0 && !steadyGutter && contentHeight > h + 0.5F) {
 			// Overflow: keep the gutter for the bar and measure again at the narrower width.
-			contentWidth = Math.max(0, w - flatGutter);
+			contentWidth = contentWidth(w, true);
 			contentHeight = content.prefHeight(contentWidth);
 		}
 		model.setSizes(contentHeight, h);
@@ -123,8 +159,8 @@ public class ScrollView extends Node {
 
 	/** {@code offset} rounded to whole pixels at the screen's scale. */
 	private float snap(float offset) {
-		int scale = screen != null ? screen.uiScale() : 1;
-		return Math.round(offset * scale) / (float) scale;
+		float scale = screen != null ? screen.unitScale() : 1.0F;
+		return Math.round(offset * scale) / scale;
 	}
 
 	@Override
@@ -132,7 +168,8 @@ public class ScrollView extends Node {
 		if (!model.scrollable()) {
 			return false;
 		}
-		model.scrollBy((float) (-amount * (flatThumb != 0 ? flatWheel : WHEEL)));
+		// One wheel feel everywhere (WheelStep): a notch is a ninth of the window, eased; a fine delta moves 1:1 at once.
+		WheelStep.apply(model, amount, wheelNotch(), h, WheelStep.fine(amount) || Kit.reduced());
 		scrolledAt = Clock.millis();
 		return true;
 	}
@@ -158,6 +195,16 @@ public class ScrollView extends Node {
 
 	private float trackLength() {
 		return h - 2 * BAR_INSET;
+	}
+
+	/** The bar's left edge: centred in its strip at the view's right edge. */
+	public float barLeft() {
+		return x + w - BAR_SLOT + (BAR_SLOT - BAR) / 2;
+	}
+
+	/** Where the content may end at most: {@link #BAR_GAP} before the bar's strip. */
+	public float contentRight() {
+		return x + w - GUTTER;
 	}
 
 	private boolean onBar(float mx) {
@@ -204,7 +251,7 @@ public class ScrollView extends Node {
 
 	@Override
 	protected void paintChildren(Canvas c) {
-		float k = Kit.reduced() ? 1 : 1 - (float) Math.exp(-Motion.frameSeconds() / EASE_TAU);
+		float k = Kit.reduced() ? 1 : WheelStep.follow(Motion.frameSeconds());
 		model.step(k);
 		float next = snap(model.offset());
 		if (next != applied) {
@@ -241,6 +288,22 @@ public class ScrollView extends Node {
 		}
 	}
 
+	/**
+	 * The kit's scroll thumb for a list that scrolls itself rather than through a ScrollView (the one bar rule): a {@link #BAR}
+	 * wide bar centred in the {@link #BAR_SLOT} strip that starts at {@code slotLeft}, from {@code top} for {@code size} units,
+	 * in the text's tint ({@code hot}: under the pointer or held, a little stronger). Flat, no colour of its own.
+	 */
+	public static void paintThumb(Canvas c, float slotLeft, float top, float size, boolean hot) {
+		float left = slotLeft + (BAR_SLOT - BAR) / 2;
+		int tx = c.px(left);
+		int ty = c.px(top);
+		int tw = c.px(left + BAR) - tx;
+		int th = c.px(top + size) - ty;
+		if (tw > 0 && th > 0) {
+			c.roundRectCorners(tx, ty, tw, th, tw / 2, Palette.withAlpha(Tokens.TEXT, hot ? 0.45F : 0.28F));
+		}
+	}
+
 	@Override
 	protected void paintOver(Canvas c) {
 		if (!model.scrollable()) {
@@ -251,7 +314,7 @@ public class ScrollView extends Node {
 		if (flatThumb != 0) {
 			float size = model.thumbSize(trackLength(), MIN_THUMB);
 			float top = trackTop() + model.thumbPos(trackLength(), MIN_THUMB);
-			float left = x + w - BAR - 2;
+			float left = barLeft();
 			int tx = c.px(left);
 			int ty = c.px(top);
 			int tw = c.px(left + BAR) - tx;
@@ -266,7 +329,7 @@ public class ScrollView extends Node {
 		}
 		float size = model.thumbSize(trackLength(), MIN_THUMB);
 		float top = trackTop() + model.thumbPos(trackLength(), MIN_THUMB);
-		float left = x + w - BAR - BAR_INSET;
+		float left = barLeft();
 		int tx = c.px(left);
 		int ty = c.px(top);
 		int tw = c.px(left + BAR) - tx;

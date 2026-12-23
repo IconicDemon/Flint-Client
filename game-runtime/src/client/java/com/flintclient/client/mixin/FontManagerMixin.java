@@ -1,6 +1,7 @@
 package com.flintclient.client.mixin;
 
 import com.flintclient.client.FlintClient;
+import com.flintclient.client.platform.FontGamma;
 import com.flintclient.client.platform.FontSets;
 import com.flintclient.client.render.FontPreload;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
@@ -65,13 +66,15 @@ abstract class FontManagerMixin {
 			return found;
 		}
 		boolean timing = FontPreload.timing();
-		long start = timing ? System.nanoTime() : 0L;
+		long start = System.nanoTime();
+		int unpreparedBefore = FontPreload.unpreparedMakes();
 		try {
 			GlyphProvider provider = FontPreload.take(id);
 			if (provider == null) {
 				provider = spec.load(Minecraft.getInstance().getResourceManager());
 			}
 			providersToClose.add(provider);
+			FontGamma.register(id.getPath(), provider);
 			List<GlyphProvider.Conditional> providers = new java.util.ArrayList<>(2);
 			providers.add(new GlyphProvider.Conditional(provider, FontOption.Filter.ALWAYS_PASS));
 			// The prepared one when there is one (its glyphs already loaded on a worker), else loaded here as before.
@@ -81,10 +84,13 @@ abstract class FontManagerMixin {
 			}
 			if (fallback != null) {
 				providersToClose.add(fallback);
+				FontGamma.register(id.getPath(), fallback);
 				providers.add(new GlyphProvider.Conditional(fallback, FontOption.Filter.ALWAYS_PASS));
 			}
 			FontSet set = createFontSet(id, providers, Set.of());
 			fontSets.put(id, set);
+			// What a screen's opening spent on it (ui.kit.OpenCost: the first-frame log line).
+			com.flintclient.client.ui.kit.OpenCost.fontSet(System.nanoTime() - start, FontPreload.unpreparedMakes() == unpreparedBefore);
 			if (timing) {
 				FontPreload.logCreated(id, System.nanoTime() - start);
 			}
@@ -99,6 +105,7 @@ abstract class FontManagerMixin {
 	@Inject(method = "apply", at = @At("HEAD"))
 	private void flint$reloadStarting(CallbackInfo callback) {
 		FontPreload.reloadStarting();
+		FontGamma.clear();
 	}
 
 	@Inject(method = "apply", at = @At("RETURN"))

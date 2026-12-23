@@ -1,0 +1,241 @@
+/*
+ * Focus pages (Settings, Cosmetics): the shell's icon rail steps aside and the page shows its own 260 px labelled
+ * sidebar with a back arrow (ui/PageSidebar.tsx). The top bar then starts after the sidebar, so the back arrow and the
+ * title stay clickable and the window can still be dragged by the sidebar's head.
+ */
+.shell.is-focus {
+  --content-left: 0px;
+  --psb-w: 260px;
+}
+
+.shell.is-focus .topbar {
+  left: var(--psb-w);
+  padding-left: 8px;
+}
+
+.shell.is-focus .topbar::before {
+  display: none;
+}
+
+/* The page area of a focus page: sidebar | main. */
+.focus-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.focus-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.psb {
+  position: relative;
+  z-index: 26;
+  flex: 0 0 var(--psb-w, 260px);
+  width: var(--psb-w, 260px);
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px 14px;
+  background: color-mix(in srgb, var(--surface-1) 55%, var(--bg));
+  border-right: 1px solid var(--line);
+  animation: psb-in var(--t-panel) cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+/* macOS: the window's traffic lights sit at the top left, over this column; the back arrow and title start under them,
+   as the rail's logo does (--rail-top). */
+.platform-macos .psb {
+  padding-top: 44px;
+}
+
+@keyframes psb-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+.psb-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 6px;
+}
+
+.psb-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color var(--t-micro) var(--ease-out), color var(--t-micro) var(--ease-out);
+}
+
+.psb-back:hover {
+  background: var(--surface-4);
+  color: var(--text);
+}
+
+.psb-back:focus-visible,
+.psb-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.psb-title {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.psb-top {
+  margin: 14px 0 4px;
+}
+
+.psb-nav {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -14px;
+  padding: 0 14px 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.psb-group-label {
+  padding: 14px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.psb-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-micro) var(--ease-out), color var(--t-micro) var(--ease-out);
+}
+
+.psb-item.has-sub {
+  min-height: 46px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.psb-item + .psb-item {
+  margin-top: 2px;
+}
+
+.psb-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.psb-item.is-active {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* The accent marker sits on the window's edge, beside the active item. */
+.psb-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.psb-item.is-zero {
+  color: var(--text-3);
+}
+
+/* Short windows (1280 x 720 and below): a tighter list, so Settings' 13 sections and their 4 group names all fit. */
+@media (max-height: 760px) {
+  .psb-item:not(.has-sub) {
+    min-height: 32px;
+  }
+
+  .psb-group-label {
+    padding: 8px 10px 4px;
+  }
+
+  .psb-item.is-active::before {
+    top: 8px;
+    bottom: 8px;
+  }
+}
+
+.psb-item > svg {
+  flex: none;
+}
+
+.psb-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.psb-name {
+  line-height: 20px;
+}
+
+.psb-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 14px;
+  color: var(--text-4);
+  /* A long translation wraps to a second line rather than being cut. */
+  overflow-wrap: anywhere;
+}
+
+.psb-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.psb-foot {
+  margin-top: 10px;
+}
+
+
+.shell.is-focus .rail {
+  display: none;
+}

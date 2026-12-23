@@ -30,15 +30,15 @@ class CatalogTest {
 
 	@Test
 	void theTabsAndCategoriesAreTheReferences() {
-		assertEquals(List.of("General", "Performance", "Cosmetic", "Graphics", "Social"), catalog.pages().stream().map(Catalog.Page::name).toList());
+		assertEquals(List.of("General", "Performance", "Cosmetic", "Graphics", "Social", "Theme"), catalog.pages().stream().map(Catalog.Page::name).toList());
 		// The reference's 94, less Voice and Emotes (other companies' services), and Music Player.
-		// Plus Streamer Mode and Visual Polish, Flint's own.
-		assertEquals(95, catalog.mods().stream().filter(m -> !m.extra()).count());
+		// Plus Streamer Mode and Visual Polish, Flint's own. Less the eight that moved onto the settings pages in 1.0.9.
+		assertEquals(87, catalog.mods().stream().filter(m -> !m.extra()).count());
 		assertEquals(catalog.mods().size(), catalog.mods().stream().map(Catalog.Mod::key).distinct().count());
 		assertEquals("Animations", catalog.mods().stream().filter(m -> !m.extra()).findFirst().orElseThrow().name());
-		// Sorted by the reference's key: "Custom Crosshair" comes before "Cull Logs" (crosshair < culllogs).
+		// Sorted by the reference's key: "Custom Crosshair" comes before "Custom F3" (crosshair < customf3).
 		List<String> names = catalog.mods().stream().map(Catalog.Mod::name).toList();
-		assertTrue(names.indexOf("Custom Crosshair") < names.indexOf("Cull Logs"));
+		assertTrue(names.indexOf("Custom Crosshair") < names.indexOf("Custom F3"));
 		assertTrue(catalog.mod("keystrokes").in(Catalog.Category.HUD));
 		assertTrue(catalog.mod("armorstatus").in(Catalog.Category.PVP));
 		assertTrue(catalog.mod("hypixel").in(Catalog.Category.HYPIXEL));
@@ -96,16 +96,19 @@ class CatalogTest {
 		}
 		for (ModuleDescriptor module : ModuleRegistry.all()) {
 			for (com.flintclient.client.control.model.SettingSection section : module.sections()) {
-				// A module whose page is its own panel (Item Customizer) shows its settings there; only its Mod section is rows.
-				int expected = module.ownPage() && !section.title().equals("Mod") ? 0 : 1;
+				// A module whose page is its own panel (Item Customizer) shows its settings there; only its Mod section is rows. A module
+				// with nothing to do on this line (Model Gap Fix on 26.x) isn't listed here.
+				int expected = !Catalog.onLine(module) || module.ownPage() && !section.title().equals("Mod") ? 0 : 1;
 				for (SettingDescriptor<?> setting : section.settings()) {
 					assertEquals(expected, seen.getOrDefault(setting, 0), module.id() + "/" + setting.id());
 				}
 			}
 		}
 		for (SettingDescriptor<?> global : Catalog.GLOBALS) {
-			// The Theme page shows its sounds; General lists them only where a reference row names one.
-			int expected = Catalog.ON_THEME_PAGE.contains(global) && !seen.containsKey(global) ? 0 : 1;
+			// The Theme page shows its sounds; General lists them only where a reference row names one. A row only 1.8.9 needs
+			// (Modern key handling) is left out on every other line (the 1.8.9 ModulesTest checks it is there).
+			int expected = Catalog.ON_THEME_PAGE.contains(global) && !seen.containsKey(global)
+				|| com.flintclient.client.control.model.GameOptions.LEGACY_ONLY.contains(global) ? 0 : 1;
 			assertEquals(expected, seen.getOrDefault(global, 0), "global/" + global.id());
 		}
 	}
@@ -113,12 +116,14 @@ class CatalogTest {
 	@Test
 	void theGraphicsTabMirrorsEachOfMinecraftsVideoOptionsOnce() {
 		Catalog.Page graphics = catalog.pages().stream().filter(p -> p.key().equals("graphics")).findFirst().orElseThrow();
-		assertEquals(List.of("Display", "Quality", "Effects"), graphics.sections().stream().map(Catalog.Section::title).toList());
-		// Performance is a tab of its own (frame rate, distances, the inactive game), every row a real setting.
+		// 1.0.9: Display, Quality, Picture (Render quality; Model Gap Fix where it has gaps to fix), Clear view, one Blur group, Comfort.
+		assertEquals(List.of("Display", "Quality", "Picture", "Clear view", "Blur", "Comfort"), graphics.sections().stream().map(Catalog.Section::title).toList());
+		// Performance is a tab of its own (a preset, frame rate, distances, 1.0.9: Clumps' XP orbs, the background), every row a real
+		// setting or a mod's switch.
 		Catalog.Page performance = catalog.pages().stream().filter(p -> p.key().equals("performance")).findFirst().orElseThrow();
 		assertNull(performance.unavailable());
-		assertEquals(List.of("Frame Rate", "World", "Inactive Game"), performance.sections().stream().map(Catalog.Section::title).toList());
-		performance.sections().forEach(s -> s.rows().forEach(r -> assertTrue(r.global() && r.inFlint(), r.label())));
+		assertEquals(List.of("Preset", "Frame rate", "World", "Entities", "In the background"), performance.sections().stream().map(Catalog.Section::title).toList());
+		performance.sections().forEach(s -> s.rows().forEach(r -> assertTrue((r.global() || r.module() != null) && r.inFlint(), r.label())));
 		Map<SettingDescriptor<?>, Integer> seen = new IdentityHashMap<>();
 		for (Catalog.Section s : everySection()) {
 			for (Catalog.Row r : s.rows()) {
@@ -130,22 +135,105 @@ class CatalogTest {
 		for (SettingDescriptor<?> option : com.flintclient.client.control.model.VideoOptions.ALL) {
 			assertEquals(1, seen.getOrDefault(option, 0), option.id());
 		}
-		graphics.sections().forEach(s -> s.rows().forEach(r -> assertTrue(r.global(), r.label())));
+		// A Graphics row is a setting, or a way to the mod that does more (Lighting past 100 %, the GUI Scale mod's half steps).
+		graphics.sections().forEach(s -> s.rows().forEach(r -> assertTrue(r.global() || r.module() != null, r.label())));
+	}
+
+	@Test
+	void blurFullscreenAndTheBackgroundEachHaveOnePlace() {
+		Catalog.Page graphics = catalog.pages().stream().filter(p -> p.key().equals("graphics")).findFirst().orElseThrow();
+		Catalog.Page performance = catalog.pages().stream().filter(p -> p.key().equals("performance")).findFirst().orElseThrow();
+		// Fullscreen: one choice (Windowed / Borderless / Exclusive) in Graphics › Display; no Borderless switch anywhere.
+		Catalog.Section display = graphics.sections().get(0);
+		assertSame(com.flintclient.client.control.model.VideoOptions.FULLSCREEN_MODE, display.rows().get(0).setting());
+		for (Catalog.Section s : everySection()) {
+			for (Catalog.Row r : s.rows()) {
+				assertFalse(r.setting() == com.flintclient.client.control.model.GameOptions.BORDERLESS_FULLSCREEN, s.title() + ": " + r.label());
+				assertFalse(r.setting() == com.flintclient.client.control.model.VideoOptions.FULLSCREEN, s.title() + ": " + r.label());
+			}
+		}
+		// Blur: every blur control of the pages is in Graphics › Blur.
+		Catalog.Section blur = graphics.sections().stream().filter(s -> s.title().equals("Blur")).findFirst().orElseThrow();
+		List<Object> blurs = new java.util.ArrayList<>();
+		blur.rows().forEach(r -> blurs.add(r.setting() != null ? r.setting() : r.module()));
+		assertTrue(blurs.containsAll(List.of(com.flintclient.client.control.model.GameOptions.MENU_BLUR,
+			com.flintclient.client.control.store.ControlSettings.TRANSITION_BLUR, com.flintclient.client.control.store.ControlSettings.GAMEPLAY_BLUR,
+			ModuleRegistry.get(com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID))), blurs.toString());
+		for (Catalog.Page p : catalog.pages()) {
+			for (Catalog.Section s : p.sections()) {
+				if (s != blur) {
+					s.rows().forEach(r -> assertFalse(r.setting() == com.flintclient.client.control.model.GameOptions.MENU_BLUR
+						|| r.setting() == com.flintclient.client.control.store.ControlSettings.TRANSITION_BLUR, p.name() + " › " + s.title()));
+				}
+			}
+		}
+		// The background: one section, whose rows are Dynamic FPS's where it runs and Flint's own limiter where not.
+		Catalog.Section background = performance.sections().get(4);
+		assertEquals(List.of(com.flintclient.client.control.model.VideoOptions.UNFOCUSED_FPS, com.flintclient.client.control.model.VideoOptions.UNFOCUSED_VOLUME,
+			com.flintclient.client.control.model.VideoOptions.MINIMIZED_PAUSED, com.flintclient.client.control.model.VideoOptions.IDLE_AFTER,
+			com.flintclient.client.control.model.VideoOptions.IDLE_FPS), background.rows().stream().map(Catalog.Row::setting).toList());
+		for (Catalog.Section s : everySection()) {
+			for (Catalog.Row r : s.rows()) {
+				assertFalse(r.setting() == com.flintclient.client.control.model.GameOptions.LIMIT_UNFOCUSED || r.setting() == com.flintclient.client.control.model.GameOptions.IDLE_MINUTES
+					|| r.setting() == com.flintclient.client.control.model.GameOptions.INACTIVE_FPS, s.title() + ": " + r.label());
+			}
+		}
 	}
 
 	@Test
 	void theGeneralTabHasFlintsOwnSectionsAndItsButtonsAndShortcutsWork() {
 		Catalog.Page general = catalog.pages().get(0);
 		List<String> titles = general.sections().stream().map(Catalog.Section::title).toList();
-		assertEquals(List.of("Menu", "Gameplay", "HUD", "Social", "Folders"), titles.subList(0, 5));
+		// 1.0.9: General's sub-sections, in the Settings nav's order (the profile's HUD look right after HUD).
+		assertEquals(List.of("Menu", "Keys", "Gameplay", "Screens", "HUD", "HUD look", "Notifications", "Privacy", "Cosmetics", "Servers and worlds",
+			"Profiles", "Folders"), titles);
 		List<Catalog.Row> rows = general.sections().stream().flatMap(s -> s.rows().stream()).toList();
-		Catalog.Row discord = rows.stream().filter(r -> Catalog.LINK.equals(r.action())).findFirst().orElseThrow();
-		assertEquals("discord", discord.module().id());
-		// A shortcut is not the mod's switch: the Discord card keeps that.
-		assertFalse(discord.toggle());
+		// 1.0.9: Discord has no card; its switch is a row here (the Social shortcut to its card went with it).
+		Catalog.Row discord = rows.stream().filter(r -> r.module() != null && r.module().id().equals("discord") && r.toggle()).findFirst().orElseThrow();
+		assertEquals("Discord status", discord.label());
+		assertFalse(rows.stream().anyMatch(r -> Catalog.LINK.equals(r.action()) && r.module().id().equals("discord")));
 		assertTrue(rows.stream().anyMatch(r -> "screenshots".equals(r.action()) && r.inFlint()));
 		// Nothing on General is one of Minecraft's options (those are on Graphics).
 		assertFalse(rows.stream().anyMatch(Catalog.Row::minecraft));
+	}
+
+	/** 1.0.9: the eleven mods that don't need a card of their own are rows on the page players look for them on, every option kept. */
+	@Test
+	void theMovedModsLiveOnTheirPagesWithEveryOption() {
+		Map<String, String> moved = new java.util.LinkedHashMap<>();
+		moved.put("gui_scale", "graphics");
+		moved.put("menu_blur", "graphics");
+		moved.put("model_gap_fix", "graphics");
+		moved.put("dark_mode", "theme");
+		moved.put("keybind_search", "general");
+		moved.put("toast_control", "general");
+		moved.put("discord", "general");
+		moved.put("reconnect", "general");
+		moved.put("cull_logs", "general");
+		moved.put("pack_organizer", "general");
+		moved.put("clumps", "performance");
+		for (Map.Entry<String, String> e : moved.entrySet()) {
+			ModuleDescriptor module = ModuleRegistry.get(e.getKey());
+			assertTrue(catalog.mods().stream().noneMatch(m -> m.module() == module), e.getKey() + " has no card");
+			if (!Catalog.onLine(module)) {
+				assertNull(catalog.pageFor(e.getKey()), e.getKey() + " has nothing to do on this line");
+				continue;
+			}
+			Catalog.Page page = catalog.pageFor(e.getKey());
+			assertNotNull(page, e.getKey() + " is switched from a page");
+			assertEquals(e.getValue(), page.key(), e.getKey());
+			// Its switch and every one of its settings in the same section.
+			Catalog.Section home = page.sections().stream().filter(s -> s.rows().stream().anyMatch(r -> r.toggle() && r.module() == module))
+				.findFirst().orElseThrow();
+			for (SettingDescriptor<?> setting : module.settings()) {
+				assertTrue(home.rows().stream().anyMatch(r -> r.setting() == setting), e.getKey() + "/" + setting.id() + " in " + home.title());
+			}
+		}
+		// 1.0.9: Entities opens with Entity Culling's switches (hidden on 1.8.9), then Clumps' XP orbs.
+		List<String> entities = catalog.page("performance").sections().stream().filter(s -> s.title().equals("Entities")).findFirst()
+			.orElseThrow().rows().stream().map(Catalog.Row::label).toList();
+		assertEquals("Hide entities behind walls", entities.get(0));
+		assertTrue(entities.contains("Group XP orbs"), entities.toString());
 	}
 
 	@Test
@@ -164,8 +252,8 @@ class CatalogTest {
 			}
 		}
 		for (ModuleDescriptor module : ModuleRegistry.all()) {
-			// A module Flint keeps switched off isn't listed.
-			assertEquals(module.status().usable() ? 1 : 0, switches.getOrDefault(module.id(), 0), module.id());
+			// A module Flint keeps switched off isn't listed, nor one with nothing to do on this line.
+			assertEquals(module.status().usable() && Catalog.onLine(module) ? 1 : 0, switches.getOrDefault(module.id(), 0), module.id());
 		}
 	}
 

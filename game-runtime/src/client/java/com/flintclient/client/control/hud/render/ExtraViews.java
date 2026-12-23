@@ -68,6 +68,11 @@ final class ExtraViews {
 		}
 
 		@Override
+		String emptyReason() {
+			return "Write your text in its settings";
+		}
+
+		@Override
 		long refreshNanos() {
 			return 250_000_000L;
 		}
@@ -75,7 +80,9 @@ final class ExtraViews {
 		@Override
 		int compose(ModuleState state, int mode, long nowNanos, char[] out) {
 			String text = state.text(ExtraHudMods.CustomText.TEXT);
-			if (text.isBlank()) {
+			// Nothing on the HUD until the player writes their own (fit review 12-22: "Your text here" showed in the game); the
+			// HUD editor and the settings preview still show the example.
+			if (text.isBlank() || mode == HUD && text.equals(ExtraHudMods.CustomText.TEXT.defaultValue())) {
 				return -1;
 			}
 			o.start(out);
@@ -220,12 +227,13 @@ final class ExtraViews {
 				return -1;
 			}
 			o.start(out);
-			if (state.bool(ExtraHudMods.BlockAbove.LABEL)) {
-				o.text("Above ");
-			}
 			if (free < 0) {
-				o.text("—");
+				// Nothing within range: said in words (fit review 12-22: "Above —" meant nothing).
+				o.text(state.bool(ExtraHudMods.BlockAbove.LABEL) ? "Nothing above" : "—");
 			} else {
+				if (state.bool(ExtraHudMods.BlockAbove.LABEL)) {
+					o.text("Above ");
+				}
 				o.integer(free);
 				if (free <= state.integer(ExtraHudMods.BlockAbove.WARN_AT)) {
 					colors[0] = 0xFF000000 | state.rgb(ExtraHudMods.BlockAbove.WARN_COLOR);

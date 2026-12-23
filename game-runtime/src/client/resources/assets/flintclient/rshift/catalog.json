@@ -2,8 +2,12 @@
 	"categories": [
 		"New",
 		"HUD",
-		"Hypixel",
-		"PvP"
+		"PvP",
+		"Visual",
+		"Camera",
+		"World",
+		"Utility",
+		"Hypixel"
 	],
 	"pages": [
 		{
@@ -14,14 +18,9 @@
 					"title": "Menu",
 					"rows": [
 						{
-							"label": "Open Flint menu",
-							"kind": "key",
-							"bind": "global/menuKey"
-						},
-						{
-							"label": "Open HUD editor",
-							"kind": "key",
-							"bind": "global/hudEditorKey"
+							"label": "Theme",
+							"kind": "theme",
+							"bind": "action/theme"
 						},
 						{
 							"label": "Menu size",
@@ -31,18 +30,103 @@
 						{
 							"label": "Menu transparency",
 							"kind": "slider",
-							"bind": "global/menuTransparency"
+							"bind": "global/menuSeeThrough"
 						},
 						{
-							"label": "Menu blur strength",
-							"kind": "slider",
-							"bind": "global/menuBlurStrength"
+							"label": "Blur",
+							"kind": "action",
+							"bind": "action/graphics"
 						},
 						{
-							"label": "24-hour clock",
+							"label": "Menu animations",
 							"kind": "toggle",
-							"bind": "global/clock24h"
+							"bind": "global/animations"
+						}
+					]
+				},
+				{
+					"title": "Keys",
+					"rows": [
+						{
+							"label": "Open Flint menu",
+							"kind": "key",
+							"bind": "global/menuKey"
 						},
+						{
+							"label": "Right Shift opens",
+							"kind": "choice",
+							"bind": "global/menuKeyChoice"
+						},
+						{
+							"label": "Open HUD editor",
+							"kind": "key",
+							"bind": "global/hudEditorKey"
+						},
+						{
+							"label": "Leave server",
+							"kind": "key",
+							"bind": "global/leaveKey"
+						},
+						{
+							"label": "Mod keybinds",
+							"kind": "toggle",
+							"bind": "global/modKeys"
+						},
+						{
+							"label": "All keybinds",
+							"kind": "toggle",
+							"bind": "keybind_search/@enabled"
+						},
+						{
+							"label": "All keybinds search key",
+							"kind": "key",
+							"bind": "keybind_search/keybind"
+						},
+						{
+							"label": "Results shown",
+							"kind": "slider",
+							"bind": "keybind_search/entryCount"
+						},
+						{
+							"label": "Hide bound keys",
+							"kind": "toggle",
+							"bind": "keybind_search/hideBound"
+						},
+						{
+							"label": "Key to switch All keybinds",
+							"kind": "key",
+							"bind": "keybind_search/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "keybind_search/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Gameplay",
+					"rows": [
+						{
+							"label": "Disable hotbar looping",
+							"kind": "toggle",
+							"bind": "global/disableHotbarLooping"
+						},
+						{
+							"label": "Disable hotbar scrolling",
+							"kind": "toggle",
+							"bind": "global/disableHotbarScrolling"
+						},
+						{
+							"label": "Modern key handling",
+							"kind": "toggle",
+							"bind": "global/modernKeyHandling"
+						}
+					]
+				},
+				{
+					"title": "Screens",
+					"rows": [
 						{
 							"label": "Vanilla main menu",
 							"kind": "toggle",
@@ -59,34 +143,14 @@
 							"bind": "global/flintWatermark"
 						},
 						{
-							"label": "Menu animations",
+							"label": "24-hour clock",
 							"kind": "toggle",
-							"bind": "global/animations"
-						}
-					]
-				},
-				{
-					"title": "Gameplay",
-					"rows": [
-						{
-							"label": "Disable hotbar looping",
-							"kind": "toggle",
-							"bind": "global/disableHotbarLooping"
+							"bind": "global/clock24h"
 						},
 						{
-							"label": "Mod keybinds",
+							"label": "Quick loading screen",
 							"kind": "toggle",
-							"bind": "global/modKeys"
-						},
-						{
-							"label": "Leave server",
-							"kind": "key",
-							"bind": "global/leaveKey"
-						},
-						{
-							"label": "Confirm before leaving",
-							"kind": "toggle",
-							"bind": "global/leaveConfirmation"
+							"bind": "global/quickLoadingScreen"
 						}
 					]
 				},
@@ -106,22 +170,52 @@
 					]
 				},
 				{
-					"title": "Social",
+					"title": "Notifications",
 					"rows": [
 						{
-							"label": "Message notifications",
-							"kind": "toggle",
-							"bind": "global/friendMessageNotices"
-						},
-						{
-							"label": "Friend request notifications",
+							"label": "Friend requests",
 							"kind": "toggle",
 							"bind": "global/friendNotices"
 						},
 						{
-							"label": "Flint icon on nametags",
+							"label": "Friend comes online",
 							"kind": "toggle",
-							"bind": "global/flintBadge"
+							"bind": "global/friendOnlineNotices"
+						},
+						{
+							"label": "Messages",
+							"kind": "toggle",
+							"bind": "global/friendMessageNotices"
+						},
+						{
+							"label": "Mod on/off notice",
+							"kind": "toggle",
+							"bind": "global/modKeyNotices"
+						},
+						{
+							"label": "Minecraft pop-ups",
+							"kind": "toggle",
+							"bind": "toast_control/@enabled"
+						},
+						{
+							"label": "Key to switch Minecraft pop-ups",
+							"kind": "key",
+							"bind": "toast_control/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "toast_control/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Privacy",
+					"rows": [
+						{
+							"label": "Streamer mode",
+							"kind": "link",
+							"bind": "link/streamer_mode"
 						},
 						{
 							"label": "Show I'm on Flint",
@@ -129,9 +223,149 @@
 							"bind": "global/sharePresence"
 						},
 						{
-							"label": "Discord Rich Presence",
-							"kind": "link",
-							"bind": "link/discord"
+							"label": "Flint icon on nametags",
+							"kind": "toggle",
+							"bind": "global/flintBadge"
+						},
+						{
+							"label": "Discord status",
+							"kind": "toggle",
+							"bind": "discord/@enabled"
+						},
+						{
+							"label": "Show version",
+							"kind": "toggle",
+							"bind": "discord/showVersion"
+						},
+						{
+							"label": "Show singleplayer world name",
+							"kind": "toggle",
+							"bind": "discord/showWorldName"
+						},
+						{
+							"label": "Show dimension",
+							"kind": "toggle",
+							"bind": "discord/showDimension"
+						},
+						{
+							"label": "Show biome",
+							"kind": "toggle",
+							"bind": "discord/showBiome"
+						},
+						{
+							"label": "Show riding",
+							"kind": "toggle",
+							"bind": "discord/showRiding"
+						},
+						{
+							"label": "Show public server name",
+							"kind": "toggle",
+							"bind": "discord/showServerName"
+						},
+						{
+							"label": "Show Hypixel game modes",
+							"kind": "toggle",
+							"bind": "discord/hypixelGamemode"
+						},
+						{
+							"label": "Key to switch Discord status",
+							"kind": "key",
+							"bind": "discord/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "discord/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Cosmetics",
+					"rows": [
+						{
+							"label": "Flint Store capes",
+							"kind": "toggle",
+							"bind": "global/storeCapes"
+						},
+						{
+							"label": "Other players' cosmetics",
+							"kind": "toggle",
+							"bind": "global/othersCosmetics"
+						},
+						{
+							"label": "Cape design on elytra",
+							"kind": "toggle",
+							"bind": "global/capeElytra"
+						}
+					]
+				},
+				{
+					"title": "Servers and worlds",
+					"rows": [
+						{
+							"label": "Confirm before leaving",
+							"kind": "toggle",
+							"bind": "global/leaveConfirmation"
+						},
+						{
+							"label": "Reconnect button",
+							"kind": "toggle",
+							"bind": "reconnect/@enabled"
+						},
+						{
+							"label": "Auto reconnect",
+							"kind": "toggle",
+							"bind": "reconnect/auto"
+						},
+						{
+							"label": "Attempts",
+							"kind": "slider",
+							"bind": "reconnect/attempts"
+						},
+						{
+							"label": "Delay",
+							"kind": "slider",
+							"bind": "reconnect/delay"
+						},
+						{
+							"label": "Longer delay each try",
+							"kind": "toggle",
+							"bind": "reconnect/incrementDelay"
+						},
+						{
+							"label": "Delay added each try",
+							"kind": "slider",
+							"bind": "reconnect/increment"
+						},
+						{
+							"label": "Longest delay",
+							"kind": "slider",
+							"bind": "reconnect/maxDelay"
+						},
+						{
+							"label": "Key to switch the Reconnect button",
+							"kind": "key",
+							"bind": "reconnect/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "reconnect/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Profiles",
+					"rows": [
+						{
+							"label": "Manage profiles",
+							"kind": "action",
+							"bind": "action/profiles"
+						},
+						{
+							"label": "Next profile",
+							"kind": "key",
+							"bind": "global/nextProfileKey"
 						}
 					]
 				},
@@ -147,6 +381,66 @@
 							"label": "Resource packs",
 							"kind": "action",
 							"bind": "action/resourcepacks"
+						},
+						{
+							"label": "Flint folder",
+							"kind": "action",
+							"bind": "action/flint"
+						},
+						{
+							"label": "Logs",
+							"kind": "action",
+							"bind": "action/logs"
+						},
+						{
+							"label": "Delete old logs",
+							"kind": "toggle",
+							"bind": "cull_logs/@enabled"
+						},
+						{
+							"label": "Keep at least",
+							"kind": "slider",
+							"bind": "cull_logs/minLogsBeforeCull"
+						},
+						{
+							"label": "Delete logs older than",
+							"kind": "choice",
+							"bind": "cull_logs/cullDelayType"
+						},
+						{
+							"label": "Log age",
+							"kind": "slider",
+							"bind": "cull_logs/cullDelayAmount"
+						},
+						{
+							"label": "Say when logs are deleted",
+							"kind": "toggle",
+							"bind": "cull_logs/showNotification"
+						},
+						{
+							"label": "Key to switch deleting old logs",
+							"kind": "key",
+							"bind": "cull_logs/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "cull_logs/modKeyNotify"
+						},
+						{
+							"label": "Pack folders",
+							"kind": "toggle",
+							"bind": "pack_organizer/@enabled"
+						},
+						{
+							"label": "Key to switch Pack folders",
+							"kind": "key",
+							"bind": "pack_organizer/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "pack_organizer/modKeyNotify"
 						}
 					]
 				}
@@ -158,7 +452,17 @@
 			"name": "Performance",
 			"sections": [
 				{
-					"title": "Frame Rate",
+					"title": "Preset",
+					"rows": [
+						{
+							"label": "Preset",
+							"kind": "choice",
+							"bind": "minecraft/performancePreset"
+						}
+					]
+				},
+				{
+					"title": "Frame rate",
 					"rows": [
 						{
 							"label": "Max framerate",
@@ -171,14 +475,14 @@
 							"bind": "minecraft/enableVsync"
 						},
 						{
+							"label": "Menu frame rate",
+							"kind": "choice",
+							"bind": "minecraft/menuFrameRate"
+						},
+						{
 							"label": "Smooth screen sharing",
 							"kind": "toggle",
 							"bind": "global/smoothScreenSharing"
-						},
-						{
-							"label": "Borderless fullscreen",
-							"kind": "toggle",
-							"bind": "global/borderlessFullscreen"
 						}
 					]
 				},
@@ -208,32 +512,72 @@
 					]
 				},
 				{
-					"title": "Inactive Game",
+					"title": "Entities",
 					"rows": [
 						{
-							"label": "Limit FPS when unfocused",
+							"label": "Hide entities behind walls",
 							"kind": "toggle",
-							"bind": "global/limitUnfocused"
+							"bind": "minecraft/cullEntities"
 						},
 						{
-							"label": "Limit FPS when idle",
+							"label": "Hide chests and signs behind walls",
 							"kind": "toggle",
-							"bind": "global/limitIdle"
+							"bind": "minecraft/cullBlockEntities"
 						},
 						{
-							"label": "Idle after (minutes)",
-							"kind": "slider",
-							"bind": "global/idleMinutes"
+							"label": "Skip ticking hidden entities",
+							"kind": "toggle",
+							"bind": "minecraft/tickCulling"
 						},
 						{
-							"label": "Idle after (seconds)",
-							"kind": "slider",
-							"bind": "global/idleSeconds"
+							"label": "Nametags through walls",
+							"kind": "toggle",
+							"bind": "minecraft/nametagsThroughWalls"
 						},
 						{
-							"label": "Limited FPS",
+							"label": "Group XP orbs",
+							"kind": "toggle",
+							"bind": "clumps/@enabled"
+						},
+						{
+							"label": "Key to switch XP orb grouping",
+							"kind": "key",
+							"bind": "clumps/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "clumps/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "In the background",
+					"rows": [
+						{
+							"label": "Unfocused FPS",
 							"kind": "slider",
-							"bind": "global/inactiveFps"
+							"bind": "minecraft/unfocusedFps"
+						},
+						{
+							"label": "Unfocused volume",
+							"kind": "slider",
+							"bind": "minecraft/unfocusedVolume"
+						},
+						{
+							"label": "Minimized: stop drawing",
+							"kind": "toggle",
+							"bind": "minecraft/minimizedPaused"
+						},
+						{
+							"label": "Idle after",
+							"kind": "slider",
+							"bind": "minecraft/idleAfter"
+						},
+						{
+							"label": "Idle FPS",
+							"kind": "slider",
+							"bind": "minecraft/idleFps"
 						}
 					]
 				}
@@ -345,14 +689,29 @@
 					"title": "Display",
 					"rows": [
 						{
-							"label": "Fullscreen",
-							"kind": "toggle",
-							"bind": "minecraft/fullscreen"
+							"label": "Fullscreen mode",
+							"kind": "choice",
+							"bind": "minecraft/fullscreenMode"
 						},
 						{
 							"label": "GUI scale",
 							"kind": "slider",
 							"bind": "minecraft/guiScale"
+						},
+						{
+							"label": "Remember GUI scale per profile",
+							"kind": "toggle",
+							"bind": "gui_scale/@enabled"
+						},
+						{
+							"label": "Key to switch per-profile GUI scale",
+							"kind": "key",
+							"bind": "gui_scale/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "gui_scale/modKeyNotify"
 						},
 						{
 							"label": "Field of view",
@@ -363,6 +722,11 @@
 							"label": "Brightness",
 							"kind": "slider",
 							"bind": "minecraft/gamma"
+						},
+						{
+							"label": "More brightness",
+							"kind": "link",
+							"bind": "link/lighting"
 						},
 						{
 							"label": "View bobbing",
@@ -417,17 +781,112 @@
 					]
 				},
 				{
-					"title": "Effects",
+					"title": "Picture",
 					"rows": [
+						{
+							"label": "Render quality",
+							"kind": "link",
+							"bind": "link/visual_polish"
+						},
+						{
+							"label": "Model gap fix",
+							"kind": "toggle",
+							"bind": "model_gap_fix/@enabled"
+						},
+						{
+							"label": "Key to switch Model gap fix",
+							"kind": "key",
+							"bind": "model_gap_fix/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "model_gap_fix/modKeyNotify"
+						}
+					]
+				},
+				{
+					"title": "Clear view",
+					"rows": [
+						{
+							"label": "Fire and screen overlays",
+							"kind": "link",
+							"bind": "link/overlay"
+						},
+						{
+							"label": "Fog, clear water and lava",
+							"kind": "link",
+							"bind": "link/fog_customizer"
+						}
+					]
+				},
+				{
+					"title": "Blur",
+					"rows": [
+						{
+							"label": "Menu blur",
+							"kind": "toggle",
+							"bind": "menu_blur/@enabled"
+						},
+						{
+							"label": "Key to switch Menu blur",
+							"kind": "key",
+							"bind": "menu_blur/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "menu_blur/modKeyNotify"
+						},
 						{
 							"label": "Blur behind Flint menus",
 							"kind": "toggle",
 							"bind": "global/transitionBlur"
 						},
 						{
+							"label": "Flint menu blur strength",
+							"kind": "slider",
+							"bind": "global/menuBlurStrength"
+						},
+						{
+							"label": "Motion blur",
+							"kind": "link",
+							"bind": "link/motion_blur"
+						},
+						{
 							"label": "Gameplay motion blur",
 							"kind": "toggle",
 							"bind": "global/gameplayBlur"
+						}
+					]
+				},
+				{
+					"title": "Comfort",
+					"rows": [
+						{
+							"label": "FOV effects",
+							"kind": "slider",
+							"bind": "minecraft/fovEffectScale"
+						},
+						{
+							"label": "Distortion effects",
+							"kind": "slider",
+							"bind": "minecraft/screenEffectScale"
+						},
+						{
+							"label": "Darkness pulsing",
+							"kind": "slider",
+							"bind": "minecraft/darknessEffectScale"
+						},
+						{
+							"label": "Hide lightning flashes",
+							"kind": "toggle",
+							"bind": "minecraft/hideLightningFlash"
+						},
+						{
+							"label": "Damage tilt",
+							"kind": "link",
+							"bind": "link/hurt_cam"
 						}
 					]
 				}
@@ -500,6 +959,57 @@
 				}
 			],
 			"unavailable": "Needs the reference client's friends and messaging service"
+		},
+		{
+			"key": "theme",
+			"name": "Theme",
+			"sections": [
+				{
+					"title": "Minecraft menus",
+					"rows": [
+						{
+							"label": "Dark Minecraft menus",
+							"kind": "toggle",
+							"bind": "dark_mode/@enabled"
+						},
+						{
+							"label": "Dark mode on",
+							"kind": "toggle",
+							"bind": "dark_mode/darkModeEnabled"
+						},
+						{
+							"label": "Dark menus key",
+							"kind": "key",
+							"bind": "dark_mode/darkModeKeybind"
+						},
+						{
+							"label": "Dark shade",
+							"kind": "color",
+							"bind": "dark_mode/darkModeShade"
+						},
+						{
+							"label": "Dark accent",
+							"kind": "color",
+							"bind": "dark_mode/darkModeAccent"
+						},
+						{
+							"label": "Dark hotbar",
+							"kind": "toggle",
+							"bind": "dark_mode/darkModeHotbar"
+						},
+						{
+							"label": "Key to switch the Dark menus mod",
+							"kind": "key",
+							"bind": "dark_mode/modKey"
+						},
+						{
+							"label": "Notice when the key is pressed",
+							"kind": "toggle",
+							"bind": "dark_mode/modKeyNotify"
+						}
+					]
+				}
+			]
 		}
 	],
 	"mods": [
@@ -2245,51 +2755,6 @@
 			]
 		},
 		{
-			"key": "culllogs",
-			"name": "Cull Logs",
-			"description": "Remove old log files on their own",
-			"icon": "LIST",
-			"categories": [],
-			"flint": "cull_logs",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "cull_logs/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "cull_logs/modKeyNotify"
-						},
-						{
-							"label": "Keep At Least",
-							"kind": "slider",
-							"bind": "cull_logs/minLogsBeforeCull"
-						},
-						{
-							"label": "Cull Delay Type",
-							"kind": "choice",
-							"bind": "cull_logs/cullDelayType"
-						},
-						{
-							"label": "Cull Delay Amount",
-							"kind": "slider",
-							"bind": "cull_logs/cullDelayAmount"
-						},
-						{
-							"label": "Show Notification",
-							"kind": "toggle",
-							"bind": "cull_logs/showNotification"
-						}
-					]
-				}
-			]
-		},
-		{
 			"key": "customadvancementsscreen",
 			"name": "Custom Advancements Screen",
 			"description": "An advancements screen that lists what is still missing",
@@ -3189,61 +3654,6 @@
 			]
 		},
 		{
-			"key": "darkmode",
-			"name": "Dark Mode",
-			"description": "A darker look for Minecraft's menus",
-			"icon": "MOON",
-			"categories": [],
-			"flint": "dark_mode",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "dark_mode/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "dark_mode/modKeyNotify"
-						}
-					]
-				},
-				{
-					"title": "General",
-					"rows": [
-						{
-							"label": "Dark Mode Enabled",
-							"kind": "toggle",
-							"bind": "dark_mode/darkModeEnabled"
-						},
-						{
-							"label": "Dark Mode Keybind",
-							"kind": "key",
-							"bind": "dark_mode/darkModeKeybind"
-						},
-						{
-							"label": "Dark Shade",
-							"kind": "color",
-							"bind": "dark_mode/darkModeShade"
-						},
-						{
-							"label": "Dark Accent",
-							"kind": "color",
-							"bind": "dark_mode/darkModeAccent"
-						},
-						{
-							"label": "Dark Hotbar",
-							"kind": "toggle",
-							"bind": "dark_mode/darkModeHotbar"
-						}
-					]
-				}
-			]
-		},
-		{
 			"key": "deathinfo",
 			"name": "Death Info",
 			"description": "See where you died in chat or on the death screen",
@@ -3360,66 +3770,6 @@
 							"label": "Display Waypoint Markers",
 							"kind": "toggle",
 							"bind": "direction/displayWaypointDots"
-						}
-					]
-				}
-			]
-		},
-		{
-			"key": "discord",
-			"name": "Discord",
-			"description": "Show what you are doing on Discord",
-			"icon": "MESSAGE",
-			"categories": [],
-			"flint": "discord",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "discord/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "discord/modKeyNotify"
-						},
-						{
-							"label": "Show Version",
-							"kind": "toggle",
-							"bind": "discord/showVersion"
-						},
-						{
-							"label": "Show Singleplayer World Name",
-							"kind": "toggle",
-							"bind": "discord/showWorldName"
-						},
-						{
-							"label": "Show Dimension",
-							"kind": "toggle",
-							"bind": "discord/showDimension"
-						},
-						{
-							"label": "Show Biome",
-							"kind": "toggle",
-							"bind": "discord/showBiome"
-						},
-						{
-							"label": "Show Riding",
-							"kind": "toggle",
-							"bind": "discord/showRiding"
-						},
-						{
-							"label": "Show Public Server Name",
-							"kind": "toggle",
-							"bind": "discord/showServerName"
-						},
-						{
-							"label": "Show Hypixel Gamemodes",
-							"kind": "toggle",
-							"bind": "discord/hypixelGamemode"
 						}
 					]
 				}
@@ -6124,44 +6474,6 @@
 			]
 		},
 		{
-			"key": "packorganizer",
-			"name": "Pack Organizer",
-			"description": "Organize your resource packs into folders",
-			"icon": "HIERARCHY",
-			"categories": [],
-			"flint": "pack_organizer",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "pack_organizer/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "pack_organizer/modKeyNotify"
-						}
-					]
-				},
-				{
-					"title": "General",
-					"rows": [
-						{
-							"label": "Draggable Entries",
-							"kind": "toggle"
-						},
-						{
-							"label": "Search Bar",
-							"kind": "toggle"
-						}
-					]
-				}
-			]
-		},
-		{
 			"key": "perspective",
 			"name": "Perspective",
 			"description": "Look around without turning",
@@ -6200,8 +6512,14 @@
 							"bind": "freelook/invertYaw"
 						},
 						{
-							"label": "Return on Release",
-							"kind": "toggle"
+							"label": "Smoothness",
+							"kind": "choice",
+							"bind": "freelook/smoothness"
+						},
+						{
+							"label": "Return",
+							"kind": "choice",
+							"bind": "freelook/returnStyle"
 						},
 						{
 							"label": "Retain Orientation",
@@ -6732,66 +7050,6 @@
 			]
 		},
 		{
-			"key": "reconnect",
-			"name": "Reconnect",
-			"description": "Rejoin a server after you get disconnected",
-			"icon": "UNDO",
-			"categories": [],
-			"flint": "reconnect",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "reconnect/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "reconnect/modKeyNotify"
-						}
-					]
-				},
-				{
-					"title": "General",
-					"rows": [
-						{
-							"label": "Auto Reconnect",
-							"kind": "toggle",
-							"bind": "reconnect/auto"
-						},
-						{
-							"label": "Attempts",
-							"kind": "slider",
-							"bind": "reconnect/attempts"
-						},
-						{
-							"label": "Delay",
-							"kind": "slider",
-							"bind": "reconnect/delay"
-						},
-						{
-							"label": "Increment Delay",
-							"kind": "toggle",
-							"bind": "reconnect/incrementDelay"
-						},
-						{
-							"label": "Increment",
-							"kind": "slider",
-							"bind": "reconnect/increment"
-						},
-						{
-							"label": "Max Delay",
-							"kind": "slider",
-							"bind": "reconnect/maxDelay"
-						}
-					]
-				}
-			]
-		},
-		{
 			"key": "saturation",
 			"name": "Saturation",
 			"description": "See food saturation on the hunger bar and tooltips",
@@ -7198,46 +7456,6 @@
 						{
 							"label": "Chat Line Limit",
 							"kind": "slider"
-						}
-					]
-				}
-			]
-		},
-		{
-			"key": "searchkeybind",
-			"name": "Keybind Search",
-			"description": "Find and use any keybind from a search",
-			"icon": "KEYBOARD",
-			"categories": [],
-			"flint": "keybind_search",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "keybind_search/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "keybind_search/modKeyNotify"
-						},
-						{
-							"label": "Keybind",
-							"kind": "key",
-							"bind": "keybind_search/keybind"
-						},
-						{
-							"label": "Entry Count",
-							"kind": "slider",
-							"bind": "keybind_search/entryCount"
-						},
-						{
-							"label": "Hide Bound",
-							"kind": "toggle",
-							"bind": "keybind_search/hideBound"
 						}
 					]
 				}
@@ -8891,107 +9109,6 @@
 			]
 		},
 		{
-			"key": "toastcontrol",
-			"name": "Toast Control",
-			"description": "Choose which popup toasts show and how they move",
-			"icon": "INFO",
-			"categories": [
-				"HUD"
-			],
-			"flint": "toast_control",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "toast_control/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "toast_control/modKeyNotify"
-						}
-					]
-				},
-				{
-					"title": "Enabled Toasts",
-					"rows": [
-						{
-							"label": "Enabled",
-							"kind": "toggle"
-						},
-						{
-							"label": "Advancement Toasts",
-							"kind": "toggle"
-						},
-						{
-							"label": "Recipe Toasts",
-							"kind": "toggle"
-						},
-						{
-							"label": "System Toasts",
-							"kind": "toggle"
-						},
-						{
-							"label": "Tutorial Toasts",
-							"kind": "toggle"
-						}
-					]
-				},
-				{
-					"title": "Settings",
-					"rows": [
-						{
-							"label": "Play Animation",
-							"kind": "toggle"
-						},
-						{
-							"label": "Play Sound",
-							"kind": "toggle"
-						},
-						{
-							"label": "Animation Duration",
-							"kind": "slider"
-						},
-						{
-							"label": "Cycle Speed",
-							"kind": "slider"
-						},
-						{
-							"label": "Max Entries",
-							"kind": "slider"
-						},
-						{
-							"label": "Animate From Top",
-							"kind": "toggle"
-						},
-						{
-							"label": "Anchor to Left Side",
-							"kind": "toggle"
-						},
-						{
-							"label": "Render Background",
-							"kind": "toggle"
-						},
-						{
-							"label": "Scale",
-							"kind": "slider"
-						},
-						{
-							"label": "X Offset",
-							"kind": "slider"
-						},
-						{
-							"label": "Y Offset",
-							"kind": "slider"
-						}
-					]
-				}
-			]
-		},
-		{
 			"key": "togglesprint",
 			"name": "Toggle Sprint",
 			"description": "Keep sprinting or sneaking without holding the key",
@@ -9546,54 +9663,6 @@
 							"label": "Add item",
 							"kind": "list",
 							"bind": "uhc_overlay/customItems"
-						}
-					]
-				}
-			]
-		},
-		{
-			"key": "uiscaling",
-			"name": "UI Scaling",
-			"description": "Choose a GUI scale per profile",
-			"icon": "EXPAND",
-			"categories": [
-				"HUD"
-			],
-			"flint": "gui_scale",
-			"sections": [
-				{
-					"title": "Mod",
-					"rows": [
-						{
-							"label": "Toggle Mod Key",
-							"kind": "key",
-							"bind": "gui_scale/modKey"
-						},
-						{
-							"label": "Toggle Mod Notification",
-							"kind": "toggle",
-							"bind": "gui_scale/modKeyNotify"
-						}
-					]
-				},
-				{
-					"title": "General",
-					"rows": [
-						{
-							"label": "Use Flint Scaling",
-							"kind": "toggle"
-						},
-						{
-							"label": "GUI Scale",
-							"kind": "slider"
-						},
-						{
-							"label": "Override Container Scale",
-							"kind": "toggle"
-						},
-						{
-							"label": "Container Scale",
-							"kind": "slider"
 						}
 					]
 				}
@@ -10386,6 +10455,625 @@
 						}
 					]
 				}
+			]
+		},
+		{
+			"key": "stats",
+			"name": "Stats",
+			"description": "The numbers about your game: frame rate, latency, server speed, memory and more",
+			"tagline": "FPS, ping, TPS and memory",
+			"icon": "GAUGE",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"fps",
+				"ping",
+				"tps",
+				"memory_usage",
+				"chunk_counter",
+				"entity_counter",
+				"battery"
+			]
+		},
+		{
+			"key": "position",
+			"name": "Position",
+			"description": "Where you are and where you're going",
+			"tagline": "Coordinates, speed, facing",
+			"icon": "PIN",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"coordinates",
+				"direction",
+				"momentum",
+				"view_angles",
+				"height_limit",
+				"block_above",
+				"weather_display"
+			]
+		},
+		{
+			"key": "clocktimers",
+			"name": "Clock & Timers",
+			"description": "The time, the day, how long you've played and a stopwatch",
+			"tagline": "Time, playtime, stopwatch",
+			"icon": "CLOCK",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"clock",
+				"analog_clock",
+				"day_counter",
+				"playtime",
+				"stopwatch"
+			]
+		},
+		{
+			"key": "textinfo",
+			"name": "Text & Info",
+			"description": "Small text boxes: the server, your packs, the block you look at, your own text",
+			"tagline": "Server, packs, custom text",
+			"icon": "TITLE_T",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"server_address",
+				"pack_display",
+				"block_indicator",
+				"custom_text",
+				"hud_shape"
+			]
+		},
+		{
+			"key": "playermodelgroup",
+			"name": "Player Model",
+			"description": "Show your own player, or just its head, on the HUD",
+			"tagline": "Your player on the HUD",
+			"icon": "PLAYER",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"player_model",
+				"player_head"
+			]
+		},
+		{
+			"key": "minecrafthud",
+			"name": "Minecraft HUD",
+			"description": "Everything that changes Minecraft's own HUD",
+			"tagline": "Hotbar, hearts, scoreboard",
+			"icon": "HOTBAR",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"hotbar",
+				"hearts",
+				"saturation",
+				"boss_bar",
+				"scoreboard",
+				"tab_editor",
+				"titles",
+				"autohide_hud"
+			]
+		},
+		{
+			"key": "armor",
+			"name": "Armor",
+			"description": "Your armor, its durability, and the armor bar's colors",
+			"tagline": "Armor status and armor bar",
+			"icon": "CHESTPLATE",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"armor",
+				"armor_bar"
+			]
+		},
+		{
+			"key": "itemseffects",
+			"name": "Items & Effects",
+			"description": "Your effects, potions, cooldowns and the items you carry",
+			"tagline": "Potions, cooldowns, items",
+			"icon": "FLASK",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"effects",
+				"potion_counter",
+				"cooldowns",
+				"item_counter",
+				"item_info"
+			]
+		},
+		{
+			"key": "inputdisplay",
+			"name": "Input Display",
+			"description": "Your keys, clicks per second and mouse movement on the HUD",
+			"tagline": "Keystrokes, CPS, mouse",
+			"icon": "KEYSTROKES",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"keystrokes",
+				"cps",
+				"mousestrokes"
+			]
+		},
+		{
+			"key": "combatstats",
+			"name": "Combat Stats",
+			"description": "How your fights go: reach, combos, jump resets and your target's health",
+			"tagline": "Reach, combos, jump resets",
+			"icon": "REACH",
+			"categories": [
+				"HUD"
+			],
+			"members": [
+				"reach_display",
+				"combo_counter",
+				"jump_reset",
+				"damage_indicator"
+			]
+		},
+		{
+			"key": "musicplayergroup",
+			"name": "Music Player",
+			"description": "Your music on the HUD, with its controls and lyrics",
+			"tagline": "Now playing and lyrics",
+			"icon": "MUSIC",
+			"categories": [
+				"New",
+				"HUD"
+			],
+			"members": [
+				"music_player",
+				"lyrics",
+				"winter_music"
+			]
+		},
+		{
+			"key": "viewmodel",
+			"name": "View Model",
+			"description": "Your hands and items, swing animations, shield, fire and screen overlays",
+			"tagline": "Hands, swing, fire, shield",
+			"icon": "SWORD",
+			"categories": [
+				"New",
+				"PvP"
+			],
+			"members": [
+				"view_model",
+				"animations",
+				"shield_status",
+				"overlay"
+			],
+			"titles": {
+				"view_model": "Hand & Items",
+				"animations": "Swing & Animations",
+				"shield_status": "Shield",
+				"overlay/Fire": "Fire",
+				"overlay/Overlays": "Screen Overlays"
+			},
+			"expand": [
+				"overlay"
+			],
+			"links": [
+				{
+					"title": "Totem",
+					"label": "Totem pop and in-hand size",
+					"bind": "link/totem"
+				}
+			]
+		},
+		{
+			"key": "crosshairgroup",
+			"name": "Crosshair",
+			"description": "Your crosshair's shape, size and color, and the attack cooldown",
+			"tagline": "Shape, color, cooldown",
+			"icon": "CROSSHAIR",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"crosshair",
+				"attack_indicator"
+			]
+		},
+		{
+			"key": "hitfeedback",
+			"name": "Hit Feedback",
+			"description": "See and hear your hits land",
+			"tagline": "Hit colors, tint, sounds",
+			"icon": "HIT_MARKER",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"hit_color",
+				"damage_tint",
+				"kill_sounds"
+			]
+		},
+		{
+			"key": "hitbox",
+			"name": "Hitbox",
+			"tagline": "Entity hitboxes",
+			"icon": "CUBE",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"hitbox"
+			]
+		},
+		{
+			"key": "nametagsgroup",
+			"name": "Nametags",
+			"description": "How nametags look, players' health and their PvP tiers",
+			"tagline": "Names, health and tiers",
+			"icon": "TAG",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"nametags",
+				"health_indicators",
+				"tier_tagger"
+			]
+		},
+		{
+			"key": "teamtracker",
+			"name": "Team Tracker",
+			"tagline": "Where your teammates are",
+			"icon": "USERS",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"team_tracker"
+			]
+		},
+		{
+			"key": "totem",
+			"name": "Totem",
+			"tagline": "Pops, counter, animation",
+			"icon": "SHIELD_STAR",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"totem"
+			]
+		},
+		{
+			"key": "togglesprint",
+			"name": "Toggle Sprint",
+			"tagline": "Sprint and sneak toggles",
+			"icon": "RUNNER",
+			"categories": [
+				"PvP"
+			],
+			"members": [
+				"toggle_sneak_sprint"
+			]
+		},
+		{
+			"key": "zoom",
+			"name": "Zoom",
+			"tagline": "Hold a key to zoom",
+			"icon": "ZOOM_IN",
+			"categories": [
+				"PvP",
+				"Camera"
+			],
+			"members": [
+				"zoom"
+			]
+		},
+		{
+			"key": "cameragroup",
+			"name": "Camera",
+			"description": "Freelook, quick views, the third-person camera, field of view and hurt camera",
+			"tagline": "Freelook, FOV, hurt cam",
+			"icon": "CAMERA",
+			"categories": [
+				"Camera"
+			],
+			"members": [
+				"freelook",
+				"snaplook",
+				"auto_perspective",
+				"camera",
+				"hurt_cam",
+				"fov_changer"
+			]
+		},
+		{
+			"key": "lighting",
+			"name": "Lighting",
+			"tagline": "Brightness and fullbright",
+			"icon": "BULB",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"lighting"
+			]
+		},
+		{
+			"key": "fogcustomizer",
+			"name": "Fog Customizer",
+			"tagline": "Fog distance and color",
+			"icon": "FOG",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"fog_customizer"
+			]
+		},
+		{
+			"key": "skyweather",
+			"name": "Sky & Weather",
+			"description": "The time and weather you see, and falling leaves",
+			"tagline": "Time, weather, leaves",
+			"icon": "CLOUD_RAIN",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"time_changer",
+				"weather_changer",
+				"falling_leaves"
+			]
+		},
+		{
+			"key": "picture",
+			"name": "Picture",
+			"description": "Crisper textures, motion blur and color",
+			"tagline": "Polish, blur, saturation",
+			"icon": "DROPLET",
+			"categories": [
+				"New",
+				"Visual"
+			],
+			"members": [
+				"visual_polish",
+				"motion_blur",
+				"color_saturation"
+			]
+		},
+		{
+			"key": "glint",
+			"name": "Glint",
+			"tagline": "Enchantment glint",
+			"icon": "SPARK",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"glint"
+			]
+		},
+		{
+			"key": "particles",
+			"name": "Particles",
+			"tagline": "Particle size and filters",
+			"icon": "PARTICLES",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"particle_changer"
+			]
+		},
+		{
+			"key": "droppeditems",
+			"name": "Dropped Items",
+			"description": "How items on the ground look and behave",
+			"tagline": "Physics, beams, 2D items",
+			"icon": "APPLE",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"item_physics",
+				"2d_items",
+				"loot_beams",
+				"item_despawn",
+				"uhc_overlay"
+			]
+		},
+		{
+			"key": "playerlook",
+			"name": "Player Look",
+			"description": "How players look: 3D skin layers, capes and elytras",
+			"tagline": "3D skins, capes, elytras",
+			"icon": "CAPE",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"3d_skins",
+				"wavy_capes",
+				"elytras"
+			]
+		},
+		{
+			"key": "worldoverlays",
+			"name": "World Overlays",
+			"description": "Block outlines, mob outlines, chunk borders and light levels",
+			"tagline": "Outlines, chunks, light",
+			"icon": "DASHED_SQUARE",
+			"categories": [
+				"Visual"
+			],
+			"members": [
+				"block_outline",
+				"mob_overlay",
+				"chunk_borders",
+				"light_overlay"
+			]
+		},
+		{
+			"key": "maps",
+			"name": "Maps",
+			"description": "Minimap, world map, waypoints and where you died",
+			"tagline": "Minimap, map, waypoints",
+			"icon": "COMPASS",
+			"categories": [
+				"World"
+			],
+			"members": [
+				"minimap",
+				"world_map",
+				"waypoints",
+				"death_info"
+			]
+		},
+		{
+			"key": "backups",
+			"name": "Backups",
+			"tagline": "Back up your worlds",
+			"icon": "FOLDER",
+			"categories": [
+				"World"
+			],
+			"members": [
+				"backups"
+			]
+		},
+		{
+			"key": "chat",
+			"name": "Chat",
+			"description": "How chat looks and works, quick messages and chat reports",
+			"tagline": "Chat look, auto text",
+			"icon": "CHAT",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"chat",
+				"auto_text",
+				"no_chat_reports"
+			]
+		},
+		{
+			"key": "streamermodegroup",
+			"name": "Streamer Mode",
+			"description": "Keep your name, server and location off stream",
+			"tagline": "Hide your name and server",
+			"icon": "BROADCAST",
+			"categories": [
+				"New",
+				"Utility"
+			],
+			"members": [
+				"streamer_mode",
+				"nick_hider"
+			]
+		},
+		{
+			"key": "inventorygroup",
+			"name": "Inventory",
+			"description": "Inventory tweaks, tooltips, shulker previews and horse stats",
+			"tagline": "Tooltips, shulkers, horses",
+			"icon": "SLOTS",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"inventory",
+				"drop_prevention",
+				"shulker_preview",
+				"scrollable_tooltips",
+				"ender_chest",
+				"horse_stats"
+			]
+		},
+		{
+			"key": "capture",
+			"name": "Capture",
+			"description": "Screenshots and your fight recaps",
+			"tagline": "Screenshots and recaps",
+			"icon": "UPLOAD_FRAME",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"screenshot_uploader",
+				"flint_clips"
+			]
+		},
+		{
+			"key": "screens",
+			"name": "Screens",
+			"description": "Better F3 and advancements screens",
+			"tagline": "F3 and advancements",
+			"icon": "LIST",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"custom_f3",
+				"advancements_screen"
+			]
+		},
+		{
+			"key": "sounds",
+			"name": "Sounds",
+			"description": "Better sounds, reverb, ambience and subtitles",
+			"tagline": "Sound filters, subtitles",
+			"icon": "SPEAKER",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"better_sounds",
+				"sound_filters",
+				"sound_physics",
+				"ambient_sounds",
+				"subtitles"
+			]
+		},
+		{
+			"key": "fightcoach",
+			"name": "Fight Coach",
+			"description": "Flint's training tools: highlights, progress, reviews and lag",
+			"tagline": "Highlights, reviews, lag",
+			"icon": "STAR",
+			"categories": [
+				"Utility"
+			],
+			"members": [
+				"fight_highlights",
+				"fight_progress",
+				"fight_review",
+				"lag_source"
+			]
+		},
+		{
+			"key": "hypixelgroup",
+			"name": "Hypixel",
+			"description": "Handy automations for Hypixel and the TNT fuse timer",
+			"tagline": "Automations, TNT timer",
+			"icon": "STAR",
+			"categories": [
+				"Hypixel"
+			],
+			"members": [
+				"hypixel",
+				"tnt_countdown"
 			]
 		}
 	],

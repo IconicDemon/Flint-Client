@@ -4,13 +4,13 @@ use super::*;
 use crate::core::build_clients;
 use std::collections::HashMap;
 
-const STEVE: &str = "8667ba71b85a4004af54457a9734eed7";
-const ALEX: &str = "ec561538f3fd461daff5086b22154bce";
+pub(super) const STEVE: &str = "8667ba71b85a4004af54457a9734eed7";
+pub(super) const ALEX: &str = "ec561538f3fd461daff5086b22154bce";
 
 /// A launcher's accounts: the active one and the Minecraft tokens it would get for each. `keeping` ones also keep what
 /// the app keeps on the computer (saved sessions, the friends view), shared by every `Social` made with them, as by every
 /// run of the app.
-struct TestMinecraft {
+pub(super) struct TestMinecraft {
     active: Mutex<Option<Identity>>,
     tokens: HashMap<String, String>,
     keeping: bool,
@@ -19,7 +19,7 @@ struct TestMinecraft {
 }
 
 impl TestMinecraft {
-    fn new(uuid: &str, name: &str) -> Self {
+    pub(super) fn new(uuid: &str, name: &str) -> Self {
         let tokens = HashMap::from([(STEVE.to_owned(), "mc-token-steve".to_owned()), (ALEX.to_owned(), "mc-token-alex".to_owned())]);
         Self { active: Mutex::new(Some(Identity { uuid: uuid.into(), name: name.into() })), tokens, keeping: false, sessions: Mutex::default(), views: Mutex::default() }
     }
@@ -61,7 +61,7 @@ impl Minecraft for TestMinecraft {
 }
 
 /// A launcher talking to the fake, unpaced so a test can step as fast as it likes (`paced` keeps the app's pacing).
-fn social(fake: &Fake) -> Social {
+pub(super) fn social(fake: &Fake) -> Social {
     let mut social = paced(fake);
     social.pacing = Pacing { min_gap: Duration::ZERO, resign_gap: Duration::ZERO };
     social
@@ -118,6 +118,8 @@ fn kinds(step: &Step) -> Vec<&'static str> {
             SocialEvent::Accepted { .. } => "accepted",
             SocialEvent::Message { .. } => "message",
             SocialEvent::Online { .. } => "online",
+            SocialEvent::GroupMessage { .. } => "group_message",
+            SocialEvent::Invite { .. } => "invite",
         })
         .collect()
 }
@@ -521,6 +523,23 @@ fn only_a_publishable_key_and_a_project_address_are_used() {
     assert!(!shown.contains("secretish"), "{shown}");
 }
 
+/// Owner 12-21: the 1.0.9 game jars were built without the services ("configured": false), so the game's Daily rewards said
+/// they weren't in this version. The app hands the game its own project at launch; the game's FlintServices reads it.
+#[test]
+fn the_game_gets_the_apps_own_project_at_launch() {
+    let endpoints = Endpoints::new("https://abcd.supabase.co/", " sb_publishable_x ").unwrap();
+    assert_eq!(
+        game_services_args(Some(&endpoints)),
+        ["-Dflint.services.url=https://abcd.supabase.co", "-Dflint.services.key=sb_publishable_x"]
+    );
+    let local = Endpoints::new("http://127.0.0.1:54321", "k").unwrap();
+    assert_eq!(game_services_args(Some(&local))[0], "-Dflint.services.url=http://127.0.0.1:54321");
+    assert!(game_services_args(None).is_empty(), "a build without the services passes nothing");
+    let social = Social::new(build_clients().0, Some(endpoints));
+    assert_eq!(social.game_args().len(), 2);
+    assert!(Social::new(build_clients().0, None).game_args().is_empty());
+}
+
 #[test]
 fn answers_are_checked_and_normalized() {
     let state = json!({
@@ -799,7 +818,10 @@ async fn the_game_sees_the_pages_state_trimmed_with_only_its_open_chat() {
     let json = serde_json::to_value(&list).unwrap();
     assert!(json.get("conversations").is_none() && json.get("focus").is_none() && json.get("account").is_none(), "{json}");
     assert_eq!(json["friends"][0]["inGame"], false);
-    assert!(!json.to_string().contains("hi 59"), "no message outside an open chat");
+    // Outside an open chat, a friend carries only their newest message's preview (the list's second line), never the chat.
+    assert!(!json.to_string().contains("hi 58"), "no conversation outside an open chat");
+    assert_eq!(json["friends"][0]["last"], json!({ "id": json["friends"][0]["last"]["id"], "mine": false, "body": "hi 59", "sensitive": false, "attachment": null, "at": json["friends"][0]["last"]["at"] }));
+    assert!(json["friends"][0]["last"]["id"].as_i64().is_some_and(|id| id > 0) && json["friends"][0]["last"]["at"].as_i64().is_some());
 
     let open = view(&snapshot, STEVE, Some(&dashed_alex()));
     assert_eq!(view(&rig.steve.game_snapshot(Some(&dashed_alex())), STEVE, Some(&dashed_alex())), open, "the game's lighter snapshot shows the same");
@@ -910,4 +932,60 @@ fn the_window_gets_only_the_open_chat_and_everything_else_as_is() {
 
     snapshot.focus = None;
     assert!(serde_json::to_value(snapshot.window_view()).unwrap()["conversations"].as_object().unwrap().is_empty(), "no chat open: none");
+}
+
+#[tokio::test]
+async fn a_conversation_without_the_socket_polls_every_second_then_slows_down() {
+    let rig = rig().await;
+    rig.friends().await;
+    // A chat open and quiet: the open chat's 4 s, as before.
+    rig.alex.set_focus(Some(STEVE.into()));
+    assert_eq!(rig.alex().await.wait, CHAT_POLL);
+    // A message comes: every second for a while.
+    rig.steve.send(&rig.steve_mc, ALEX, "you there?", false, None).await.unwrap();
+    let step = rig.alex().await;
+    assert_eq!(kinds(&step), ["message"]);
+    assert_eq!(step.wait, HOT_CHAT_POLL);
+    // The sender too, once its send went.
+    rig.steve.set_focus(Some(ALEX.into()));
+    assert_eq!(rig.steve.poll_interval(), HOT_CHAT_POLL);
+    // Quiet for a while: 2 s, then the open chat's 4 s again.
+    *rig.alex.talked_at.lock().unwrap() = Instant::now().checked_sub(HOT_FOR);
+    assert_eq!(rig.alex.poll_interval(), WARM_CHAT_POLL);
+    *rig.alex.talked_at.lock().unwrap() = Instant::now().checked_sub(WARM_FOR);
+    assert_eq!(rig.alex.poll_interval(), CHAT_POLL);
+    // No chat open: the idle poll, whatever was said.
+    rig.alex.talked();
+    rig.alex.set_focus(None);
+    assert_eq!(rig.alex.poll_interval(), IDLE_POLL);
+}
+
+#[tokio::test]
+async fn the_app_pacing_lets_a_conversation_poll_every_second() {
+    let rig = rig().await;
+    rig.friends().await;
+    let alex = paced(&rig.fake);
+    alex.set_focus(Some(STEVE.into()));
+    alex.step(&rig.alex_mc).await;
+    // Woken again at once with the chat quiet: held to the open chat's 4 s.
+    let woken = alex.step(&rig.alex_mc).await;
+    assert!(woken.wait > Duration::from_secs(3) && woken.wait <= CHAT_POLL, "{:?}", woken.wait);
+    // In a conversation: a second at most.
+    alex.talked();
+    let woken = alex.step(&rig.alex_mc).await;
+    assert!(woken.wait <= HOT_CHAT_POLL, "{:?}", woken.wait);
+}
+
+#[tokio::test]
+async fn a_sent_message_keeps_the_senders_id() {
+    let rig = rig().await;
+    rig.friends().await;
+    let id = "0b9f6c3e-6f1e-4c51-9a55-2d1f0e5a7c11";
+    let sent = rig.steve.send(&rig.steve_mc, ALEX, "hi", false, Some(id)).await.unwrap();
+    assert_eq!(sent.client_id.as_deref(), Some(id));
+    // A sync's copy of it doesn't lose it (the interface keeps the row in place by it).
+    rig.steve().await;
+    let snapshot = rig.steve.snapshot();
+    let kept = snapshot.conversations.get(ALEX).and_then(|c| c.messages.iter().find(|m| m.id == sent.id)).and_then(|m| m.client_id.clone());
+    assert_eq!(kept.as_deref(), Some(id));
 }

@@ -101,6 +101,7 @@ public final class AdvancementsListScreen extends KitScreen {
 		private static final float ROW_H = 92;
 		private static final float CRITERION_H = 46;
 		private static final float PAD = 30;
+		private final com.flintclient.client.ui.kit.WheelStep.Rows wheelRows = new com.flintclient.client.ui.kit.WheelStep.Rows();
 		private final List<Tab> tabs = new ArrayList<>();
 		private final Label title = new Label(Type.SECTION_TITLE, "Advancements");
 		private final Label total = new Label(Type.ROW_NOTE, "");
@@ -310,7 +311,7 @@ public final class AdvancementsListScreen extends KitScreen {
 
 		@Override
 		public boolean scroll(float mx, float my, double amount) {
-			int by = -(int) Math.signum(amount);
+			int by = wheelRows.rows(amount, r(ROW_H), wheelNotch());
 			if (mx >= listX + listW) {
 				firstCriterion = Math.max(0, firstCriterion + by);
 			} else {
@@ -355,8 +356,9 @@ public final class AdvancementsListScreen extends KitScreen {
 			MenuStyle.text(c, total, wx + r(PAD) + title.width(c) + r(24), wy + r(PAD) + r(30), MenuStyle.LABEL);
 			chipW = missingOnlyLabel.width(c) + r(60);
 			chipX = wx + ww - r(PAD) - chipW;
-			MenuStyle.box(c, chipX, wy + r(PAD), chipW, r(56), r(10), missingOnly ? MenuStyle.CHIP_SELECTED : MenuStyle.CHIP);
-			MenuStyle.centered(c, missingOnlyLabel, chipX + chipW / 2, wy + r(PAD) + r(28), missingOnly ? MenuStyle.CHIP_SELECTED_TEXT : MenuStyle.CHIP_TEXT,
+			// The filter chip: the menu's neutral chip, the accent-outline chip while on (the two chip faces).
+			MenuStyle.chip(c, chipX, wy + r(PAD), chipW, r(56), missingOnly ? 1 : 0, 0);
+			MenuStyle.centered(c, missingOnlyLabel, chipX + chipW / 2, wy + r(PAD) + r(28), missingOnly ? MenuStyle.CHIP_ACCENT_TEXT : MenuStyle.CHIP_TEXT,
 				chipW);
 			KitScreen screen = screen();
 			float mx = screen == null ? -1 : screen.mouseX();
@@ -417,8 +419,9 @@ public final class AdvancementsListScreen extends KitScreen {
 				status.set(entry.done() ? "Done" : entry.progress().isEmpty() ? "Missing" : entry.progress());
 				float statusW = status.width(c) + r(28);
 				float statusX = listX + listW - statusW - r(16);
-				MenuStyle.box(c, statusX, cy - r(22), statusW, r(44), r(9), Palette.withAlpha(entry.done() ? doneColor : missingColor, 0.16F));
-				MenuStyle.centered(c, status, statusX + statusW / 2, cy, entry.done() ? doneColor : missingColor, statusW);
+				// Done or missing as a state tag: the accent-outline chip when done, the neutral chip when not (the two chip faces).
+				MenuStyle.chip(c, statusX, cy - r(22), statusW, r(44), entry.done() ? 1 : 0, 0);
+				MenuStyle.centered(c, status, statusX + statusW / 2, cy, entry.done() ? MenuStyle.CHIP_ACCENT_TEXT : MenuStyle.CHIP_TEXT, statusW);
 				Label name = label(rowTitles, slot, Type.ROW_LABEL);
 				name.set(entry.title());
 				Label note = label(rowNotes, slot, Type.ROW_NOTE);
@@ -432,7 +435,7 @@ public final class AdvancementsListScreen extends KitScreen {
 				float trackH = rows * r(ROW_H);
 				float thumbH = Math.max(r(30), trackH * rows / shown.size());
 				float thumbY = bodyY + (trackH - thumbH) * firstRow / Math.max(1, shown.size() - rows);
-				MenuStyle.box(c, listX + listW + r(8), thumbY, r(6), thumbH, r(3), MenuStyle.SCROLL_THUMB);
+				com.flintclient.client.ui.kit.ScrollView.paintThumb(c, listX + listW + r(8), thumbY, thumbH, false);
 			}
 			// The chosen advancement: what it is and each of its criteria.
 			float ix = wx + ww - r(PAD) - infoW;

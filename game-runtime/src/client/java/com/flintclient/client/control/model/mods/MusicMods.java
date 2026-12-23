@@ -79,7 +79,7 @@ public final class MusicMods {
 		public static final int ACCENT_CUSTOM = 2;
 		public static final RgbSetting PROGRESS_COLOR = new RgbSetting("progressBarColor", "Accent color", null, 0xE7962F);
 		/** The text's colours: the HUD style's (its text and softer text), or the three below. */
-		public static final OptionSetting TEXT = new OptionSetting("textColors", "Text", "HUD style uses the HUD's text colours", 0, "style",
+		public static final OptionSetting TEXT = new OptionSetting("textColors", "Text", "HUD style uses the HUD's text colors", 0, "style",
 			"HUD style", "custom", "Custom");
 		public static final int TEXT_STYLE = 0;
 		public static final int TEXT_CUSTOM = 1;
@@ -118,7 +118,7 @@ public final class MusicMods {
 		public static final IntSetting OPEN_FOR = new IntSetting("islandOpenSeconds", "Open for", "How long Auto stays open on a new song", 4,
 			1, 10, 1, " s");
 		public static final BoolSetting EQUALIZER = new BoolSetting("equalizer", "Equalizer bars",
-			"Bars that move with the song, in the cover's colour", true);
+			"Bars that move with the song, in the cover's color", true);
 
 		/** Whether {@code module} draws an island theme (not the Flint card). */
 		public static boolean island(ModuleState module) {

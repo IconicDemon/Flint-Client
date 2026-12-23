@@ -16,16 +16,21 @@ base {
 version = appPackage.version
 group = project.maven_group
 
-// The Minecraft version this build is for: 26.4 by default, another with -Pminecraft_version=26.3 (or 26.1.2, built once for
-// every 26.1 release). The shared sources are the same for all; each version adds its own overlay of the few files that
-// differ (src/mc264, src/mc263, src/mc262, src/mc261). Versions other than 26.4 build in their own folder (build/mc-<version>), so
-// switching between them never mixes classes, and name their jar after the version: flint-game-runtime-<app>+26.3.jar.
+// The Minecraft version this build is for: 26.4.1 by default (the 26.4 line, built against its newest release and serving
+// 26.4 and 26.4.1, as one 26.1 jar built against 26.1.2 serves every 26.1 release), another with -Pminecraft_version=26.3.
+// The shared sources are the same for all; each line adds its own overlay of the few files that differ (src/mc264, src/mc263,
+// src/mc262, src/mc261). Lines other than 26.4 build in their own folder (build/mc-<line>), so switching between them never
+// mixes classes, and name their jar after the line: flint-game-runtime-<app>+26.3.jar. The 26.4 line built against another of
+// its releases (-Pminecraft_version=26.4, to check its mixins there) builds in build/mc-26.4 under the main jar's name.
+def mainVersion = "26.4.1"
 def mcVersion = project.minecraft_version
-def mainLine = mcVersion == "26.4"
-def mcLine = mcVersion.startsWith("26.1") ? "26.1" : mcVersion
+def mcLine = mcVersion.startsWith("26.1") ? "26.1" : mcVersion.startsWith("26.4") ? "26.4" : mcVersion
+def mainLine = mcLine == "26.4"
 def mcOverlay = "mc" + mcLine.replace(".", "")
 if (!mainLine) {
 	layout.buildDirectory = file("build/mc-${mcLine}")
+} else if (mcVersion != mainVersion) {
+	layout.buildDirectory = file("build/mc-${mcVersion}")
 }
 
 loom {

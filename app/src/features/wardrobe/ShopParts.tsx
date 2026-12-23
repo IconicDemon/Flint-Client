@@ -1,9 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import meritStar from "../../assets/brand/merit-star-23.png";
-import meritStar2x from "../../assets/brand/merit-star-46.png";
-import meritStar3x from "../../assets/brand/merit-star-69.png";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { balanceAfter, buyOutcome, giftItemLink, grouped, isNew, newIdempotencyKey, priceLine, type BuyOutcome } from "../../lib/cosmeticsShop";
-import { categoryById, categoryOf } from "../../lib/cosmeticTypes";
 import { useT } from "../../lib/i18n";
 import { shownName } from "../../lib/storePage";
 import type { StoreItem } from "../../lib/storeSync";
@@ -11,15 +7,14 @@ import { isAnimated, itemSource, type ItemSource } from "../../lib/wardrobe";
 import { storeBuy } from "../../lib/storeApi";
 import { Button, Checkbox, Spinner } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
+import { MeritIcon } from "../../ui/MeritIcon";
 import { Modal } from "../../ui/overlays";
 import { FriendHead } from "../friends/FriendHead";
 import { useFriends } from "../friends/FriendsProvider";
-import { ItemArt } from "./ItemArt";
+import { StudioArt } from "./Studio";
 
-/** Flint's Merit star (Flint's own art), sized to the text beside it. */
-export function MeritIcon({ size = 16 }: { size?: number }) {
-  return <img className="fc-merit-icon" src={meritStar} srcSet={`${meritStar} 1x, ${meritStar2x} 2x, ${meritStar3x} 3x`} width={size} height={size} alt="" draggable={false} />;
-}
+/** Flint's Merit mark (ui/MeritIcon.tsx), kept here for the Store and Wardrobe imports. */
+export { MeritIcon };
 
 /** "$5.94 · ◆ 1,615", a sale with its list prices struck through and the markdown; the Merit alone, or the money alone. */
 export function PriceTag({ item, size = "sm" }: { item: StoreItem; size?: "sm" | "lg" }) {
@@ -59,9 +54,9 @@ const SOURCE_ICON: Record<NonNullable<ItemSource>, { icon: IconName; label: "war
 };
 
 /**
- * One tile of the Feather-style grid: the item on a warm glow with a floor shadow, its chips in a row ABOVE the art (never
- * over it), a lock (closed: not owned; open: owned), NEW, the name, then the price (not owned) or Equip/Equipped (owned)
- * as a clear full-width button. Clicking the tile shows it on Your Player; the button views (shop) or equips (owned).
+ * One wardrobe tile: the item big and crisp (a cape at whole pixels per texel, never smoothed up), small neutral tags in
+ * the art's corner, then the name and ONE state line (Equipped in green, Updating, the price or lock, else who made it).
+ * A click tries it on in the preview, whose panel has Equip; a double click equips or takes it off at once.
  */
 export const CosmeticTile = memo(function CosmeticTile({
   uuid,
@@ -71,7 +66,6 @@ export const CosmeticTile = memo(function CosmeticTile({
   equipped,
   pending,
   motion,
-  readOnly,
   onSelect,
   onAction,
 }: {
@@ -90,85 +84,142 @@ export const CosmeticTile = memo(function CosmeticTile({
   const t = useT();
   const [hover, setHover] = useState(false);
   const source = itemSource(item);
-  const animated = isAnimated(item) || !!item.animated;
   const reward = !owned && !item.shop;
   const fresh = !owned && isNew(item);
   const name = shownName(item);
   const sourceLabel = source === "gift" && item.giftFrom ? t("store.tile.giftFrom", { name: item.giftFrom }) : source ? t(SOURCE_ICON[source].label) : null;
-  const chips = (
-    <span className="fc-tile-chips">
-      {item.test && <span className="fc-chip is-test">{t("store.tile.test")}</span>}
-      {animated && (
-        <span className="fc-chip" title={t("store.inventory.animated")}>
-          <Icon name="play" size={9} />
-        </span>
-      )}
-      {source && (
-        <span className={`fc-chip is-${source}`} title={sourceLabel ?? undefined}>
-          <Icon name={SOURCE_ICON[source].icon} size={11} />
-        </span>
-      )}
-      {item.limitedEdition && <span className="fc-chip is-limited">{t("cosm.fact.limited")}</span>}
-    </span>
-  );
+  // One state line under the name: Updating, the price or lock (not owned), else a gift's sender or a partner's name.
+  // Flint's own items carry no "by Flint" line (audit W5): only partner items name their maker.
+  const by = source === "gift" && sourceLabel ? sourceLabel : madeBy(item, t);
+  const stateKey = pending ? "busy" : reward ? "locked" : !owned ? "price" : by ? "by" : null;
+  const state =
+    stateKey === "busy" ? (
+      <>
+        <Spinner size={11} />
+        {t("store.inventory.updating")}
+      </>
+    ) : stateKey === "locked" ? (
+      <>
+        <Icon name="lock" size={11} />
+        {t("store.rewards.status.locked")}
+      </>
+    ) : stateKey === "price" ? (
+      <PriceTag item={item} />
+    ) : (
+      by
+    );
   return (
     <div
-      className={`wd-card fc-tile ${selected ? "is-selected" : ""} ${equipped ? "is-equipped" : ""} ${owned ? "is-owned" : "is-shop"}`}
+      className={`wd-card fc-tile cz-tile ${selected ? "is-selected" : ""} ${equipped ? "is-equipped" : ""} ${owned ? "is-owned" : "is-shop"}`}
       data-card
       data-id={item.cosmeticId}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
-      <button type="button" className="fc-tile-hit" aria-pressed={selected} aria-label={[name, equipped ? t("wardrobe.card.equipped") : null, sourceLabel].filter(Boolean).join(", ")} title={item.name} onClick={() => onSelect(item)} onDoubleClick={() => onAction(item)}>
-        <span className="fc-tile-top">
-          {chips}
-          <span className={`fc-tile-lock ${owned ? "is-open" : ""}`} aria-hidden>
-            <Icon name={owned ? "check" : "lock"} size={12} />
-          </span>
+      {/* A click tries it on in the preview (its panel has Equip); a double click equips or takes it off at once. */}
+      <button
+        type="button"
+        className="fc-tile-hit cz-tile-hit"
+        aria-pressed={selected}
+        aria-label={[name, equipped ? t("wardrobe.card.equipped") : null, sourceLabel].filter(Boolean).join(", ")}
+        aria-busy={pending || undefined}
+        title={item.name}
+        onClick={() => onSelect(item)}
+        onDoubleClick={() => onAction(item)}
+      >
+        <span className="cz-tile-art">
+          <StudioArt uuid={uuid} item={item} kind="card" motion={motion} play={hover || selected} />
+          <ItemTags item={item} sourceLabel={sourceLabel} fresh={fresh} equipped={equipped && !pending} />
         </span>
-        <span className="fc-tile-art">
-          <ItemArt uuid={uuid} item={item} motion={motion} play={hover || selected} />
+        <span className="cz-tile-foot">
+          <span className="cz-tile-name">{name}</span>
+          {stateKey && (
+            <span key={stateKey} className={`cz-tile-state is-${stateKey}`}>
+              {state}
+            </span>
+          )}
         </span>
-        {fresh && <span className="fc-new">{t("cosm.new")}</span>}
-        <span className="fc-tile-name">{name}</span>
-        {!owned && !reward && <PriceTag item={item} />}
-        {reward && (
-          <span className="fc-price is-none">
-            <Icon name="lock" size={11} />
-            {t("store.rewards.status.locked")}
-          </span>
-        )}
       </button>
-      {owned ? (
-        <button type="button" className={`fc-tile-btn ${equipped ? "is-on" : "is-equip"}`} disabled={readOnly || pending} onClick={() => onAction(item)}>
-          {pending ? <Spinner size={11} /> : equipped ? <Icon name="check" size={12} /> : null}
-          <span>{pending ? t("store.inventory.updating") : equipped ? t("wardrobe.card.equipped") : t("wardrobe.equip")}</span>
-        </button>
-      ) : (
-        <button type="button" className="fc-tile-btn is-view" onClick={() => onAction(item)}>
-          <span>{t("cosm.viewItem")}</span>
-          <Icon name="chevronRight" size={13} />
-        </button>
-      )}
     </div>
   );
 });
 
+/** "by NotZeox" for a partner's item; Flint's own items say nothing (it is Flint's store). */
+function madeBy(item: StoreItem, t: ReturnType<typeof useT>): string | null {
+  return item.creator ? t("cosm.byCreator", { name: item.creator.displayName }) : null;
+}
+
 /**
- * A Store tile: a clean tile (no watermark, glow or floor shadow, as in game), the item centred, its chips (sale, NEW,
- * animated, limited) top-left above the art, then the Merit price chip and the NAME (uppercase, one line, an ellipsis,
- * never split mid-word). Opens the item page.
+ * The one neutral tag in a tile's top-left corner: Equipped, New, Limited or where it came from, in that order. No
+ * "Animated" tag: the picture moves on hover (audit W5). A sale shows on the price line.
  */
-export const StoreTile = memo(function StoreTile({ uuid, item, owned, motion, onOpen, compact = false }: { uuid: string; item: StoreItem; owned: boolean; motion: boolean; onOpen: (item: StoreItem) => void; compact?: boolean }) {
+const MAX_TAGS = 1;
+
+export function ItemTags({ item, sourceLabel, fresh, equipped = false }: { item: StoreItem; sourceLabel?: string | null; fresh?: boolean; equipped?: boolean }) {
+  const t = useT();
+  const source = itemSource(item);
+  const tags: { key: string; node: ReactNode }[] = [];
+  if (equipped)
+    tags.push({
+      key: "equipped",
+      node: (
+        <span className="cz-tag is-equipped">
+          {t("wardrobe.card.equipped")}
+        </span>
+      ),
+    });
+  if (fresh) tags.push({ key: "new", node: <span className="cz-tag is-new">{t("cosm.new")}</span> });
+  if (source)
+    tags.push({
+      key: "source",
+      node: (
+        <span className="cz-tag">{sourceLabel}</span>
+      ),
+    });
+  if (item.limitedEdition) tags.push({ key: "limited", node: <span className="cz-tag">{t("cosm.fact.limited")}</span> });
+  if (!tags.length) return null;
+  // One chip per card (owner checklist 12-20): the one that matters most. A sale shows on the price line instead.
+  const order = ["equipped", "new", "limited", "source"];
+  const shown = [...tags].sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key)).slice(0, MAX_TAGS);
+  return (
+    <span className="cz-tags">
+      {shown.map((tag) => (
+        <Fragment key={tag.key}>{tag.node}</Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A Store tile: the item big and crisp on a calm surface, small neutral tags in the corner (sale, New, Animated, Limited),
+ * then its name, who made it, and the price line (the Merit price, the money price on the right) or Owned. A click tries
+ * it on in the preview beside the grid.
+ */
+export const StoreTile = memo(function StoreTile({
+  uuid,
+  item,
+  owned,
+  motion,
+  onOpen,
+  selected = false,
+  compact = false,
+}: {
+  uuid: string;
+  item: StoreItem;
+  owned: boolean;
+  motion: boolean;
+  onOpen: (item: StoreItem) => void;
+  selected?: boolean;
+  compact?: boolean;
+}) {
   const t = useT();
   const [hover, setHover] = useState(false);
-  const p = priceLine(item);
-  const animated = isAnimated(item) || !!item.animated;
   return (
     <button
       type="button"
-      className={`fc-stile ${compact ? "is-compact" : ""} ${owned ? "is-owned" : ""}`}
+      className={`fc-stile cz-tile cz-stile ${compact ? "is-compact" : ""} ${owned ? "is-owned" : ""} ${selected ? "is-selected" : ""}`}
       data-id={item.cosmeticId}
+      aria-pressed={selected}
       title={item.name}
       onClick={() => onOpen(item)}
       onPointerEnter={() => setHover(true)}
@@ -176,48 +227,68 @@ export const StoreTile = memo(function StoreTile({ uuid, item, owned, motion, on
       onFocus={() => setHover(true)}
       onBlur={() => setHover(false)}
     >
-      <span className="fc-stile-chips">
-        {p.markdown > 0 && <span className="fc-chip is-sale">−{p.markdown}%</span>}
-        {isNew(item) && !owned && <span className="fc-chip is-new">{t("cosm.new")}</span>}
-        {animated && (
-          <span className="fc-chip" title={t("store.inventory.animated")}>
-            <Icon name="play" size={9} />
-          </span>
-        )}
-        {item.limitedEdition && <span className="fc-chip is-limited">{t("cosm.fact.limited")}</span>}
-        {item.test && <span className="fc-chip is-test">{t("store.tile.test")}</span>}
+      <span className="cz-tile-art">
+        <StudioArt uuid={uuid} item={item} kind="card" motion={motion} play={hover || selected} />
+        <ItemTags item={item} fresh={isNew(item) && !owned} />
       </span>
-      <span className="fc-stile-art">
-        <ItemArt uuid={uuid} item={item} motion={motion} play={hover} />
-      </span>
-      <span className="fc-stile-foot">
-        {owned ? (
-          <span className="fc-owned-pill">
-            <Icon name="check" size={11} />
-            {t("cosm.item.owned")}
-          </span>
-        ) : !item.shop ? (
-          <span className="fc-price is-none">
-            <Icon name="lock" size={11} />
-            {t("store.rewards.status.locked")}
-          </span>
-        ) : (
-          <PriceTag item={item} />
-        )}
-        <span className="fc-stile-name">{shownName(item)}</span>
+      <span className="cz-tile-foot">
+        <span className="cz-tile-name">{shownName(item)}</span>
+        {(() => {
+          const line = selected && !owned ? t("cosm.tryingOn") : madeBy(item, t);
+          return line ? <span className="cz-tile-state is-by">{line}</span> : null;
+        })()}
+        <span className="cz-stile-price">
+          {owned ? (
+            <span className="cz-tag is-owned">
+              <Icon name="check" size={11} />
+              {t("cosm.item.owned")}
+            </span>
+          ) : !item.shop ? (
+            <span className="fc-price is-none">
+              <Icon name="lock" size={11} />
+              {t("store.rewards.status.locked")}
+            </span>
+          ) : (
+            <CardPrice item={item} hover={hover && !selected} />
+          )}
+        </span>
       </span>
     </button>
   );
 });
 
-/** The kind's chip ("Capes"). */
-export function KindChip({ item }: { item: StoreItem }) {
+/**
+ * A Store card's price row (1.0.9 v2): the real Merit star (23 px) and the price, the list price struck, and the money
+ * price on the right; hovering the card swaps the money price for a small "Try on", what a click does.
+ */
+function CardPrice({ item, hover }: { item: StoreItem; hover: boolean }) {
   const t = useT();
-  const c = categoryById(categoryOf(item));
+  const p = priceLine(item);
   return (
-    <span className="fc-kind-chip">
-      <Icon name={c.icon} size={12} />
-      {t(c.label)}
+    <span className="cz-cprice">
+      {p.merit !== null ? (
+        <span className="cz-cprice-merit" aria-label={t("store.merit.amount", { count: p.merit })}>
+          <MeritIcon size={23} />
+          <strong>{grouped(p.merit)}</strong>
+          {p.listMerit !== null && <s className="fc-price-was">{grouped(p.listMerit)}</s>}
+          {p.markdown > 0 && <span className="cz-cprice-off">−{p.markdown}%</span>}
+        </span>
+      ) : (
+        <span className="cz-cprice-merit">
+          <strong>{p.money}</strong>
+          {p.listMoney && <s className="fc-price-was">{p.listMoney}</s>}
+          {p.markdown > 0 && <span className="cz-cprice-off">−{p.markdown}%</span>}
+        </span>
+      )}
+      <span className="cz-cprice-end">
+        {hover ? (
+          <span className="cz-try" aria-hidden>
+            {t("cosm.tryOn")}
+          </span>
+        ) : (
+          p.merit !== null && p.money && <span className="cz-cprice-money">{p.money}</span>
+        )}
+      </span>
     </span>
   );
 }
@@ -240,18 +311,23 @@ export function FactChips({ item }: { item: StoreItem }) {
   );
 }
 
-/** A creator's 20px avatar and name; opens their storefront when there is one to open. */
+/** A partner creator's 20px avatar and name; opens their storefront when there is one to open. Nothing for Flint's own. */
 export function Byline({ item, onOpen }: { item: StoreItem; onOpen?: (handle: string) => void }) {
   const t = useT();
   // An avatar that can't load (changed or deleted) shows the creator's initial, never a broken picture.
   const [broken, setBroken] = useState<string | null>(null);
   const c = item.creator;
-  if (!c) return <span className="fc-byline is-flint">{t("cosm.byFlint")}</span>;
+  // Flint's own items name no maker (audit W5): only a partner's item has a byline.
+  if (!c) return null;
   const avatar = c.avatarUrl;
+  // "by [avatar] Name" in every language: the avatar goes where the name sits in the phrase.
+  const by = t("cosm.byCreator", { name: "\u0001" }).split("\u0001").map((part) => part.trim());
   const body = (
     <>
+      {by[0] && <span className="fc-byline-by">{by[0]}</span>}
       {avatar && broken !== avatar ? <img src={avatar} alt="" className="fc-byline-avatar" loading="lazy" onError={() => setBroken(avatar)} /> : <span className="fc-byline-avatar is-empty">{c.displayName.slice(0, 1)}</span>}
-      <span className="fc-byline-name">{t("cosm.byCreator", { name: c.displayName })}</span>
+      <span className="fc-byline-name">{c.displayName}</span>
+      {by[1] && <span className="fc-byline-by">{by[1]}</span>}
     </>
   );
   return onOpen ? (
@@ -260,64 +336,6 @@ export function Byline({ item, onOpen }: { item: StoreItem; onOpen?: (handle: st
     </button>
   ) : (
     <span className="fc-byline">{body}</span>
-  );
-}
-
-/**
- * The money and gift actions every not-owned item has: "Buy with Merit" (in the app, when it has a Merit price), "Get in
- * Flint Store" (money, the item's own page) and "Gift to Player".
- */
-export function ShopActions({
-  item,
-  balance,
-  layout,
-  readOnly,
-  onBuy,
-  onStore,
-  onGift,
-  extra,
-}: {
-  item: StoreItem;
-  balance: number | null;
-  layout: "panel" | "detail";
-  readOnly: boolean;
-  onBuy: (item: StoreItem) => void;
-  onStore: (item: StoreItem) => void;
-  onGift: (item: StoreItem) => void;
-  extra?: ReactNode;
-}) {
-  const t = useT();
-  const p = priceLine(item);
-  const after = balanceAfter(balance, p.merit);
-  const short = after !== null && after < 0;
-  return (
-    <div className={`fc-actions is-${layout}`}>
-      <div className="fc-actions-price">
-        <PriceTag item={item} size="lg" />
-        <span className="fc-actions-note">{p.merit !== null && after !== null ? (short ? t("cosm.buy.needMore", { amount: grouped(-after) }) : t("cosm.buy.afterLine", { before: grouped(balance ?? 0), after: grouped(after) })) : t("cosm.buy.addedNote")}</span>
-      </div>
-      <div className="fc-actions-row">
-        {p.merit !== null ? (
-          <Button variant="primary" className="fc-btn-buy" disabled={readOnly} onClick={() => onBuy(item)}>
-            <MeritIcon size={16} />
-            {short ? t("cosm.buy.lowBalance") : t("cosm.buy.withMerit")}
-          </Button>
-        ) : (
-          <Button variant="primary" className="fc-btn-buy" iconRight="external" onClick={() => onStore(item)}>
-            {t("cosm.getInStore")}
-          </Button>
-        )}
-        <Button variant="secondary" className="fc-btn-gift" icon="gift" onClick={() => onGift(item)}>
-          {t("cosm.gift.button")}
-        </Button>
-      </div>
-      {p.merit !== null && (
-        <Button variant="ghost" className="fc-btn-store" iconRight="external" onClick={() => onStore(item)}>
-          {p.money ? t("cosm.getInStoreFor", { price: p.money }) : t("cosm.getInStore")}
-        </Button>
-      )}
-      {extra}
-    </div>
   );
 }
 
@@ -397,7 +415,6 @@ export function BuyDialog({
       {onEquip && (
         <Button
           variant="primary"
-          icon="check"
           data-autofocus
           onClick={() => {
             onEquip(it);
@@ -441,7 +458,7 @@ export function BuyDialog({
       <div className={`fc-buy ${done ? "is-done" : ""}`}>
         <div className="fc-buy-item">
           <span className="fc-buy-art">
-            <ItemArt uuid={uuid} item={it} motion={false} small />
+            <StudioArt uuid={uuid} item={it} kind="card" variant="well" motion={false} />
           </span>
           <span className="fc-buy-name">
             <strong>{shownName(it)}</strong>
@@ -489,7 +506,7 @@ export function BuyDialog({
             </Checkbox>
           </div>
         )}
-        {done && shownBalance !== null && <p className="fc-buy-msg">{t("cosm.buy.newBalance", { amount: grouped(shownBalance) })}</p>}
+        {done && shownBalance !== null && <p className="fc-buy-msg">{t("cosm.buy.newBalance", { count: shownBalance })}</p>}
         {result && !done && (
           <p className={`fc-buy-msg ${result.state === "priceChanged" ? "is-warn" : "is-bad"}`} role="alert">
             {result.state === "short"

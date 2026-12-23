@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, subscribe, type Account, type AppInfo, type Job, type Profile, type ProfileState } from "./api";
+import { defaultSkin } from "./defaultSkin";
 
 /** A skin Flint couldn't get yet (Mojang slow or unreachable) is asked for again after these waits; the last repeats. */
 const SKIN_RETRY_MS = [3_000, 10_000, 30_000, 120_000, 600_000];
@@ -150,13 +151,24 @@ export function StoreProvider({ info, children }: { info: AppInfo; children: Rea
         }, SKIN_RETRY_MS[Math.min(attempt, SKIN_RETRY_MS.length - 1)]);
         skinTimers.current.add(timer);
       };
+      // Until the player's own skin arrives, the default skin the game gives that UUID (Steve or Alex) stands in, never a
+      // blank or Flint's mannequin; it is asked for once, after the first try fails.
+      const standIn = () =>
+        void defaultSkin(uuid).then(
+          (fallback) => setSkins((prev) => (prev[uuid]?.dataUrl ? prev : { ...prev, [uuid]: fallback })),
+          () => {},
+        );
+      const failed = (attempt: number) => {
+        if (attempt === 0) standIn();
+        retry(attempt);
+      };
       const load = (attempt: number) => {
         void api.skin(uuid).then(
           (skin) => {
             if (skin.dataUrl) setSkins((prev) => ({ ...prev, [uuid]: skin }));
-            else retry(attempt);
+            else failed(attempt);
           },
-          () => retry(attempt),
+          () => failed(attempt),
         );
       };
       load(0);

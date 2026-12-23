@@ -488,6 +488,11 @@ mod tests {
     /// themselves would say their module is missing.
     #[test]
     fn a_database_with_tables_of_left_out_extensions_still_reads() {
+        assert!(
+            env!("FLINT_SQLITE_FLAGS").contains("-USQLITE_ENABLE_FTS5"),
+            "this build's SQLite kept its extensions: cargo ran without .cargo/config.toml's LIBSQLITE3_FLAGS, which it reads \
+             from its working directory, not from --manifest-path. Run cargo from app/src-tauri."
+        );
         let dir = TestDir::new();
         let db = dir.0.join("app.db");
         let writer = rusqlite::Connection::open(&db).unwrap();

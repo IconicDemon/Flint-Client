@@ -13,11 +13,14 @@ final class MenuMotion {
 	private static final float OPEN_SECONDS = 0.22F;
 	private static final float CLOSE_SECONDS = 0.06F;
 
+	/** This close's length (CLOSE_SECONDS unless a screen asked for a longer one, see closeOver). */
+	private float closeSeconds = CLOSE_SECONDS;
 	/** 0 closed … 1 open, linear in time. */
 	private float t;
 	private boolean opening;
 
 	void open() {
+		closeSeconds = CLOSE_SECONDS;
 		turn(true);
 		if (instant()) {
 			t = 1;
@@ -28,6 +31,12 @@ final class MenuMotion {
 	void settle() {
 		opening = true;
 		t = 1;
+	}
+
+	/** Closes over {@code seconds} (a screen whose blur fades with it wants a little longer than the default). */
+	void closeOver(float seconds) {
+		closeSeconds = Math.max(CLOSE_SECONDS, seconds);
+		close();
 	}
 
 	void close() {
@@ -44,7 +53,7 @@ final class MenuMotion {
 		} else if (opening) {
 			t = Math.min(1, t + seconds / OPEN_SECONDS);
 		} else {
-			t = Math.max(0, t - seconds / CLOSE_SECONDS);
+			t = Math.max(0, t - seconds / closeSeconds);
 		}
 		return !opening && t <= 0;
 	}

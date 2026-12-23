@@ -32,6 +32,11 @@ export type FlintCape<S> = {
   key: string;
   poster: string;
   animation: PlayableAnimation<S> | null;
+  /**
+   * The art's own animation when `animation` is a lighter set of it (an HD cape: the Store's 16 px-per-unit copy, or its strips
+   * decoded halved): what a big preview swaps to (features/store/storeCape.ts `useSharpCape`, bug 8). Absent otherwise.
+   */
+  full?: CapeAnimation;
 };
 
 /** An animation with its strips decoded (`S`: an `ImageBitmap` in the app). */
@@ -50,7 +55,7 @@ export type FlintCapeState<S> =
 export type ShownCape<S> =
   | { source: "none" }
   | { source: "minecraft"; url: string }
-  | { source: "flint"; url: string; cosmeticId: string; key: string; animation: PlayableAnimation<S> | null };
+  | { source: "flint"; url: string; cosmeticId: string; key: string; animation: PlayableAnimation<S> | null; full?: CapeAnimation };
 
 /** What a preview shows; `pending` while part of the answer is still on its way (what's shown is then the last choice). */
 export type DisplayedCape<S = ImageBitmap> = ShownCape<S> & { pending: boolean };
@@ -64,7 +69,8 @@ export const NO_CAPE: ShownCape<never> = Object.freeze({ source: "none" });
 export function chooseCape<S>(flint: FlintCapeState<S>, minecraft: string | null | undefined): ShownCape<S> | null {
   if (flint.state === "ready") {
     const { cape } = flint;
-    return { source: "flint", url: cape.poster, cosmeticId: cape.cosmeticId, key: cape.key, animation: cape.animation };
+    const shown: ShownCape<S> = { source: "flint", url: cape.poster, cosmeticId: cape.cosmeticId, key: cape.key, animation: cape.animation };
+    return cape.full ? { ...shown, full: cape.full } : shown;
   }
   if (flint.state === "unknown" || flint.state === "loading" || minecraft === undefined) return null;
   return minecraft ? { source: "minecraft", url: minecraft } : NO_CAPE;
@@ -126,6 +132,8 @@ type Art<S> = {
   poster: string | null;
   failed: boolean;
   animation: PlayableAnimation<S> | null;
+  /** The art's own HD animation while `animation` is a lighter set of it ({@link FlintCape.full}). */
+  full?: CapeAnimation;
 };
 
 type Entry<S> = {
@@ -174,7 +182,8 @@ export function createCapeSource<S>(deps: CapeSourceDeps<S>) {
     const art = e.art;
     if (art.failed) return { state: "failed", key: art.key };
     if (!art.poster) return { state: "loading", key: art.key };
-    return { state: "ready", cape: { cosmeticId: art.cosmeticId, key: art.key, poster: art.poster, animation: art.animation } };
+    const cape: FlintCape<S> = { cosmeticId: art.cosmeticId, key: art.key, poster: art.poster, animation: art.animation };
+    return { state: "ready", cape: art.full && art.animation ? { ...cape, full: art.full } : cape };
   };
 
   /** Recomputes the account's state; listeners hear of it only when it changed. */
@@ -232,6 +241,8 @@ export function createCapeSource<S>(deps: CapeSourceDeps<S>) {
           (strips) => {
             if (!current()) return deps.release(strips);
             art.animation = { manifest, strips };
+            // HD art (more than 16 px per unit) plays a lighter set here: its own animation is kept for a big preview.
+            if (full.scale > 16) art.full = full;
             update(e);
           },
           // A strip that failed its checks: the poster stays, as a static cape (the game does the same).

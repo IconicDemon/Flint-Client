@@ -90,7 +90,10 @@ public abstract class CustomChat189Mixin implements Chat.Lines {
 	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
 	private void flint$hidden(int ticks, CallbackInfo ci) {
 		// Under the Right Shift HUD page chat stays hidden: its buttons and tiles sit where chat runs on a small window.
-		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen) {
+		// Under Flint's menus with their top bar (Right Shift, Cosmetics, Store, Social) too: no chat line reads through the page
+		// over its rows (fit review 12-22, as on the newer lines); it is back when the menu closes.
+		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen
+			|| com.flintclient.client.ui.kit.KitScreen.flintMenuOpen()) {
 			ci.cancel();
 			return;
 		}

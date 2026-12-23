@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "InputConstantsMixin",
+    "PresentWatchMixin",
     "FrameStampMixin"
   ],
   "injectors": {

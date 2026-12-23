@@ -10,30 +10,45 @@ import java.util.Map;
  * GUI scale, named {@code flintclient:<role>_<scale>} ({@link FontRef#bundled}): only the scale in use costs anything.
  */
 public enum FlintFonts implements FontFace {
-	/** Button labels and body text (Nunito Sans Bold, the main face of all of Flint's text but the wordmark; cap height 705 of 1000). */
-	LABEL("label", "nunitosans-bold.ttf", 4.6F, 0.705F, Coverage.INTER),
+	/**
+	 * Button labels and body text. 1.0.9: every role is Poppins, the Flint app's face (Medium for text, SemiBold for emphasis, Bold
+	 * for the heaviest; cap height 697 of 1000), so the game's menus and the app read as one product.
+	 */
+	LABEL("label", "poppins-medium.ttf", 4.6F, 0.697F, Coverage.INTER),
 	/** Emphasised labels: the username, card titles, STORE and QUIT GAME. */
-	STRONG("strong", "nunitosans-extrabold.ttf", 4.6F, 0.705F, Coverage.INTER),
+	STRONG("strong", "poppins-semibold.ttf", 4.6F, 0.697F, Coverage.INTER),
 	/** Secondary text: version line, card body, tooltips. */
-	SMALL("small", "nunitosans-bold.ttf", 3.6F, 0.705F, Coverage.INTER),
+	SMALL("small", "poppins-medium.ttf", 3.6F, 0.697F, Coverage.INTER),
 	/** Small emphasised text: shortcut slots. */
-	SMALL_BOLD("smallbold", "nunitosans-extrabold.ttf", 3.6F, 0.705F, Coverage.INTER),
+	SMALL_BOLD("smallbold", "poppins-semibold.ttf", 3.6F, 0.697F, Coverage.INTER),
 	/** Tiny tracked capitals: the "WHAT'S NEW" heading. */
-	CAPS("caps", "nunitosans-extrabold.ttf", 2.9F, 0.705F, Coverage.INTER),
+	CAPS("caps", "poppins-semibold.ttf", 2.9F, 0.697F, Coverage.INTER),
 	/** Page titles. */
-	HEADING("heading", "nunitosans-black.ttf", 7.0F, 0.705F, Coverage.INTER),
+	HEADING("heading", "poppins-bold.ttf", 7.0F, 0.697F, Coverage.INTER),
 	/** The FLINT wordmark (Outfit Bold). */
 	WORDMARK("wordmark", "outfit-bold.ttf", 8.0F, 0.7F, Coverage.LATIN1),
 	/** The Right Shift menu's quiet text: Nunito Sans Bold (700), for notes and captions. */
-	UI("ui", "nunitosans-bold.ttf", 6.0F, 0.705F, Coverage.INTER),
+	UI("ui", "poppins-medium.ttf", 6.0F, 0.697F, Coverage.INTER),
 	/** Nunito Sans Bold (700): the menu's body text, names, descriptions. */
-	UI_SEMI("uisemi", "nunitosans-bold.ttf", 6.0F, 0.705F, Coverage.INTER),
+	UI_SEMI("uisemi", "poppins-medium.ttf", 6.0F, 0.697F, Coverage.INTER),
 	/** Nunito Sans ExtraBold (800): setting labels, chips, buttons. */
-	UI_BOLD("uibold", "nunitosans-extrabold.ttf", 6.0F, 0.705F, Coverage.INTER),
+	UI_BOLD("uibold", "poppins-semibold.ttf", 6.0F, 0.697F, Coverage.INTER),
 	/** Nunito Sans Black (900): titles, tabs, the header. */
-	UI_HEAVY("uiheavy", "nunitosans-black.ttf", 6.0F, 0.705F, Coverage.INTER),
+	UI_HEAVY("uiheavy", "poppins-semibold.ttf", 6.0F, 0.697F, Coverage.INTER),
 	/** Nunito Sans Black (900): section titles and the tabs' names. */
-	UI_BLACK("uiblack", "nunitosans-black.ttf", 6.0F, 0.705F, Coverage.INTER);
+	UI_BLACK("uiblack", "poppins-bold.ttf", 6.0F, 0.697F, Coverage.INTER),
+	/** Poppins Regular (400), the Flint app's face: the 1.0.9 kit's body text ({@code ui.kit.ds.DsType}). */
+	KIT_REGULAR("kitregular", "poppins-regular.ttf", 7.5F, 0.697F, Coverage.INTER),
+	/** Poppins Medium (500): the kit's labels, controls, captions. */
+	KIT_MEDIUM("kitmedium", "poppins-medium.ttf", 7.5F, 0.697F, Coverage.INTER),
+	/** Poppins SemiBold (600): the kit's titles and emphasis. */
+	KIT_SEMIBOLD("kitsemibold", "poppins-semibold.ttf", 7.5F, 0.697F, Coverage.INTER),
+	/** Medium (500) in the font setting's face ({@link UiFont}): the title screen's links, tooltips, corner lines, "Client". */
+	TITLE_MEDIUM("titlemedium", "poppins-medium.ttf", 7.5F, 0.697F, Coverage.INTER),
+	/** SemiBold (600) in the font setting's face: the title screen's button words. */
+	TITLE_SEMIBOLD("titlesemibold", "poppins-semibold.ttf", 7.5F, 0.697F, Coverage.INTER),
+	/** SemiBold (600) in the font setting's face: "Flint" in the launcher's wordmark ({@code .wordmark}: display face, 600). */
+	TITLE_BOLD("titlebold", "poppins-semibold.ttf", 7.5F, 0.697F, Coverage.INTER);
 
 	/** Highest GUI scale with its own rasterisation (larger scales reuse it, slightly enlarged). */
 	public static final int MAX_SCALE = 16;
@@ -57,11 +72,18 @@ public enum FlintFonts implements FontFace {
 		this.coverage = coverage;
 	}
 
-	/** Render thread (the per-scale names are cached unsynchronised). */
+	/**
+	 * Render thread (the per-scale names are cached unsynchronised). In the font setting's face ({@link UiFont#fileFor}): under
+	 * Space Grotesk the same role and weight in that file, named apart ({@code <role>_g<scale>}).
+	 */
 	@Override
 	public FontRef forScale(int guiScale) {
 		int scale = Math.clamp(guiScale, 1, MAX_SCALE);
-		return perScale.computeIfAbsent(scale, s -> FontRef.bundled(id + "_" + s, file, size, s));
+		String shown = UiFont.fileFor(file);
+		if (shown.equals(file)) {
+			return perScale.computeIfAbsent(scale, s -> FontRef.bundled(id + "_" + s, file, size, s));
+		}
+		return perScale.computeIfAbsent(MAX_SCALE + scale, k -> FontRef.bundled(id + "_g" + scale, shown, size, scale));
 	}
 
 	@Override
@@ -75,6 +97,11 @@ public enum FlintFonts implements FontFace {
 	 */
 	public boolean menuRole() {
 		return compareTo(UI) < 0;
+	}
+
+	@Override
+	public String fontFile() {
+		return UiFont.fileFor(file);
 	}
 
 	/** The bundled font file this role uses. */

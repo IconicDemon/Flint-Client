@@ -11,6 +11,9 @@ import {
 import { sound } from "../lib/sound";
 import { Icon, type IconName } from "./Icon";
 
+/** The only icons a labelled button keeps (see Button). */
+const LABEL_ICONS = new Set<IconName>(["external", "microsoft", "discord"]);
+
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   size?: "sm" | "md" | "lg" | "xl";
@@ -22,9 +25,13 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", icon, iconRight, loading, silent, className = "", children, onClick, disabled, ...rest },
+  { variant = "secondary", size = "md", icon: iconIn, iconRight: iconRightIn, loading, silent, className = "", children, onClick, disabled, ...rest },
   ref,
 ) {
+  // A labelled button is its words: no decorative icon beside them. What stays says something the words don't:
+  // the ↗ of a link that leaves Flint, and the Microsoft or Discord mark of a sign-in with that service.
+  const icon = iconIn && (!children || LABEL_ICONS.has(iconIn)) ? iconIn : undefined;
+  const iconRight = iconRightIn && (!children || iconRightIn === "external") ? iconRightIn : undefined;
   const iconSize = size === "sm" ? 15 : 17;
   // While loading, nothing is added or removed, so the button never changes width: the spinner takes the
   // leading icon's slot, or (with no icon) sits over the label, which keeps its space but is hidden.
@@ -266,16 +273,19 @@ export function Segmented<T extends string>({
   onChange,
   options,
   label,
+  describedBy,
 }: {
   value: T;
   onChange: (value: T) => void;
   /** `count`: a quiet number after the label (how many items an option shows). */
   options: { value: T; label: string; count?: number }[];
   label: string;
+  /** The id of text that says more about the choice (a Tooltip's `describedId`). */
+  describedBy?: string;
 }) {
   const ref = useIndicator(`${value}|${options.map((o) => `${o.value}${o.count ?? ""}`).join(",")}`);
   return (
-    <div ref={ref} className="segmented" role="radiogroup" aria-label={label}>
+    <div ref={ref} className="segmented" role="radiogroup" aria-label={label} aria-describedby={describedBy}>
       <span className="seg-ind" aria-hidden />
       {options.map((o) => (
         <button
@@ -403,7 +413,8 @@ export function EmptyState({
   action,
   compact,
 }: {
-  icon: IconName;
+  /** Left out where the words say it all (text only). */
+  icon?: IconName;
   title: string;
   body?: ReactNode;
   action?: ReactNode;
@@ -411,9 +422,11 @@ export function EmptyState({
 }) {
   return (
     <div className={`empty ${compact ? "is-compact" : ""}`}>
-      <span className="empty-icon">
-        <Icon name={icon} size={22} />
-      </span>
+      {icon && (
+        <span className="empty-icon">
+          <Icon name={icon} size={22} />
+        </span>
+      )}
       <h3>{title}</h3>
       {body && <p>{body}</p>}
       {action}

@@ -88,7 +88,7 @@ final class ModsPage extends Node {
 				working++;
 			}
 		}
-		summary = working + " mods · hover a mod to read about it";
+		summary = working + (working == 1 ? " mod" : " mods") + " · hover a mod to read about it";
 		chips.add(add(new Parts.Chip("All", working, () -> category == null && !comingSoon, () -> select(null, false))));
 		for (Catalog.Category c : Catalog.Category.values()) {
 			int n = count(c);
@@ -216,7 +216,7 @@ final class ModsPage extends Node {
 
 	/** Opens {@code mod}'s settings page in place of the grid. */
 	void open(Catalog.Mod mod) {
-		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
+		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.PAGE);
 		closePage();
 		pageMod = mod;
 		scrolled = scroll.model().target();
@@ -706,7 +706,9 @@ final class ModsPage extends Node {
 				float ref = 10;
 				int refW = Math.max(1, c.width(new TextLine(com.flintclient.client.render.ScaledFont.of(com.flintclient.client.render.FlintFonts.UI_HEAVY, ref), PLAYTIME_SAMPLE, 0)));
 				float size = Math.min(fitH * 0.875F / (0.705F * c.scale()), ref * fitW / refW) * 0.97F;
-				line = new TextLine(com.flintclient.client.render.ScaledFont.of(com.flintclient.client.render.FlintFonts.UI_HEAVY, Math.max(0.5F, size)), PLAYTIME_SAMPLE, 0);
+				// Its em the whole pixels it is drawn at (the glyphs it gets anyway): one face for the card sizes that round alike.
+				line = new TextLine(com.flintclient.client.render.ScaledFont.atPixels(com.flintclient.client.render.FlintFonts.UI_HEAVY,
+					Math.max(0.5F, size), c.unitScale()), PLAYTIME_SAMPLE, 0);
 				playtimeLine = line;
 				playtimeKey = key;
 				int width = c.width(line);
@@ -737,6 +739,11 @@ final class ModsPage extends Node {
 	 */
 	static void drawModIcon(Canvas c, Catalog.Mod mod, float centerX, float centerY, float maxW, float maxH, int ink) {
 		int hPx = Math.max(1, c.px(maxH));
+		// Armor and Totem are the game's own items (their tiles' pictures), here too.
+		if (ModIcons.drawItem(c, mod, centerX, centerY, ItemArt.fitPx(hPx, hPx))
+			|| ItemArt.drawTexture(c, ItemArt.of(mod.key()), centerX, centerY, 16 * ItemArt.nearestScale(16, ItemArt.fitPx(hPx, hPx)))) {
+			return;
+		}
 		if (com.flintclient.client.render.ModIcons.draw(c, mod.key(), c.px(centerX), c.px(centerY), Math.max(hPx, c.px(maxW)), hPx, ink)) {
 			return;
 		}

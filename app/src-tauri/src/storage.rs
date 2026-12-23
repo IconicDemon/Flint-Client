@@ -139,6 +139,12 @@ enum Leftover {
     JavaCache,
 }
 
+/// Whether a name in Flint's own folders is something Flint left unfinished (a partial download, an interrupted save or
+/// install): Storage lists those as Temporary, so other sizes (Java's) leave them out and no byte is counted twice.
+pub(crate) fn is_flint_leftover(name: &str, is_dir: bool) -> bool {
+    Leftover::of(name, is_dir, Zone::Flint).is_some()
+}
+
 impl Leftover {
     fn label(self) -> &'static str {
         match self {
@@ -224,6 +230,8 @@ struct Walk {
     linked: u64,
     game: Tally,
     runtimes: Tally,
+    /// The Java runtimes' size as Settings → Minecraft states it (javaplan::runtimes_total), so both pages say one number.
+    java: u64,
     cache: Tally,
     sync: Tally,
     other: Tally,
@@ -306,6 +314,7 @@ impl Walk {
                 "runtimes" if meta.is_dir() => {
                     walk.tree(&path, &mut into, Zone::Flint);
                     walk.runtimes.add(into);
+                    walk.java = crate::javaplan::runtimes_total(&path);
                 }
                 "cache" if meta.is_dir() => {
                     walk.tree(&path, &mut into, Zone::Cache);
@@ -739,7 +748,8 @@ fn unused_game_plan(root: &Path, profiles: &[Profile], custom_java: Option<&str>
         let mut needed: HashSet<String> = HashSet::new();
         for (profile, meta) in profiles.iter().zip(profile_meta.iter().flatten()) {
             needed.insert(meta["javaVersion"]["component"].as_str().unwrap_or("jre-legacy").to_owned());
-            if let Some(choice) = crate::runtime::java_override(true, profile) {
+            // Kept for a profile with Flint turned off in it too: turning it back on needs no new download.
+            if let Some(choice) = crate::runtime::java_override(true, &crate::data::Profile { flint_in_game: None, ..profile.clone() }) {
                 needed.insert(choice.component.to_owned());
                 needed.insert(choice.fallback.to_owned());
             }
@@ -841,15 +851,20 @@ impl Survey {
         for temp in &walk.temps {
             temporary.add(temp.target.size);
         }
+        // Java is the one number Settings → Minecraft gives too; anything else in the runtimes folder (its index, a stray
+        // file) counts as other, so every byte is still in one place.
+        let runtimes = Tally { bytes: walk.java, files: walk.runtimes.files };
+        let mut other = walk.other;
+        other.bytes += walk.runtimes.bytes.saturating_sub(walk.java);
         let categories = [
             ("game", walk.game),
             ("profiles", profiles),
-            ("runtimes", walk.runtimes),
+            ("runtimes", runtimes),
             ("cache", walk.cache),
             ("rollback", rollback),
             ("sync", sync),
             ("temporary", temporary),
-            ("other", walk.other),
+            ("other", other),
         ];
         let total: u64 = categories.iter().map(|(_, t)| t.bytes).sum();
         json!({
@@ -1187,16 +1202,20 @@ mod tests {
     fn every_byte_is_counted_once_in_one_category() {
         let dir = TestDir::new();
         let profiles = data_folder(&dir.0);
+        // An interrupted Java download: Temporary, never Java too.
+        write(&dir.0.join("runtimes/java-runtime-delta/windows-x64/.lib.zip.flint-part"), 500);
         let survey = Survey::take(&dir.0, profiles, None, SystemTime::now());
         let view = survey.view();
         assert_eq!(view["total"].as_u64().unwrap(), total_on_disk(&dir.0), "the categories add up to the folder");
         assert_eq!(category(&view, "profiles"), 2 * (300 + 200 + 50 + 50), "profiles without their backups or leftovers");
         assert_eq!(category(&view, "rollback"), 280);
         assert_eq!(category(&view, "sync"), 50 + 25, "Auto Sync's store and its backups");
-        assert_eq!(category(&view, "temporary"), 70 + 90 + 40 + 60);
+        assert_eq!(category(&view, "temporary"), 70 + 90 + 40 + 60 + 500);
         assert_eq!(category(&view, "cache"), 30 + 20 + 600 + 15, "the cache without the unfinished build");
-        assert_eq!(category(&view, "runtimes"), 4000 + 3000 + 2000 + 20);
-        assert_eq!(category(&view, "other"), 10 + 10 + 100);
+        // Java is Settings → Minecraft's own figure (the runtimes themselves); the folder's index counts as other.
+        assert_eq!(category(&view, "runtimes"), 4000 + 3000 + 2000);
+        assert_eq!(category(&view, "runtimes"), crate::javaplan::runtimes_total(&dir.0.join("runtimes")));
+        assert_eq!(category(&view, "other"), 10 + 10 + 100 + 20);
         let list = view["profiles"].as_array().unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0]["name"], "Profile p1");

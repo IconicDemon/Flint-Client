@@ -71,16 +71,16 @@ class WatermarkTest {
 	}
 
 	@Test
-	void sizedToTheWindowAsFeathers() {
-		// Feather at about 1780 x 1000: capitals ~18 px, logo ~50 px, ~22 px from the edges.
-		assertEquals(18, Watermark.capPx(1000, 1));
-		assertEquals(50, Watermark.markPx(1000, 1));
+	void sizedToTheWindowAsTheReference() {
+		// The reference at about 1780 x 1000: capitals ~18 px, logo ~50 px, ~22 px from the edges.
+		assertEquals(12, Watermark.capPx(1000, 1));
+		assertEquals(22, Watermark.markPx(1000, 1));
 		assertEquals(22, Watermark.marginPx(1000, 1));
 		// 1080p, and the smaller size.
-		assertEquals(19, Watermark.capPx(1080, 1));
-		assertEquals(54, Watermark.markPx(1080, 1));
+		assertEquals(13, Watermark.capPx(1080, 1));
+		assertEquals(23, Watermark.markPx(1080, 1));
 		assertEquals(24, Watermark.marginPx(1080, 1));
-		assertEquals(41, Watermark.markPx(1080, 0.75F));
+		assertEquals(17, Watermark.markPx(1080, 0.75F));
 		// Never zero.
 		assertEquals(1, Watermark.capPx(10, 0.75F));
 	}
@@ -107,5 +107,18 @@ class WatermarkTest {
 	void eachSizeKeepsItsOwnMargin() {
 		int[] margins = {24, 18, 24};
 		assertEquals(0, Watermark.choose(1920, 1080, margins, 6, W, H, new int[0], 0));
+	}
+
+	@Test
+	void keepsItsSizeBesideMinecraftsButtonsAtALowGuiScale() {
+		// Auto GUI scales and 1080p at GUI 2: the window height, as before.
+		assertEquals(1080, Watermark.basisPx(1080, 4));
+		assertEquals(1080, Watermark.basisPx(1080, 2));
+		assertEquals(768, Watermark.basisPx(768, 3));
+		assertEquals(2160, Watermark.basisPx(2160, 9));
+		// 3840 x 2160 at GUI 1: sized as a 540 px window, its mark about half a vanilla button (20 px) tall, not 46 px.
+		assertEquals(540, Watermark.basisPx(2160, 1));
+		assertTrue(Watermark.markPx(Watermark.basisPx(2160, 1), 1) <= 12);
+		assertEquals(1080, Watermark.basisPx(2160, 2));
 	}
 }

@@ -107,7 +107,7 @@ public final class HudMods {
 		public static final BoolSetting OVERLAY = new BoolSetting("overlay", "Saturation overlay",
 			"Your current saturation level, outlined on the hunger bar", true);
 		public static final RgbSetting COLOR = new RgbSetting("color", "Saturation color",
-			"The colour of the outlines it is switched on for (off: AppleSkin's gold); Flint's look is red", 0xFF0000);
+			"The color of the outlines it is switched on for (off: AppleSkin's gold); Flint's look is red", 0xFF0000);
 		public static final BoolSetting COLOR_OVERLAY = new BoolSetting("colorOverlay", "Color the overlay",
 			"The saturation overlay in Saturation color", true);
 		public static final BoolSetting COLOR_GAIN = new BoolSetting("colorGain", "Color the gain overlay",
@@ -147,7 +147,7 @@ public final class HudMods {
 			.note("AppleSkin's overlays, with its look and timing. In single player and on your own LAN world Flint reads your "
 				+ "saturation and exhaustion from the game you host, as AppleSkin's server half sends them; on a server, saturation is "
 				+ "what the server sends and exhaustion stays at zero (servers don't send it). A food's values are the ones the game knows "
-				+ "for it; food that makes you sick shows in the hunger colours, and a golden apple's regeneration counts in its health "
+				+ "for it; food that makes you sick shows in the hunger colors, and a golden apple's regeneration counts in its health "
 				+ "gain.").build();
 	}
 
@@ -347,13 +347,13 @@ public final class HudMods {
 		public static final String ID = "clock";
 		public static final BoxStyle STYLE = new BoxStyle(70, 13);
 		public static final BoolSetting SHOW_TIME = new BoolSetting("showTime", "Show time", "Your computer's clock", true);
-		public static final OptionSetting TIME_FORMAT = new OptionSetting("timeFormat", "Time format", null, 0, "24h", "24-hour (14:05)", "24hs",
+		public static final OptionSetting TIME_FORMAT = new OptionSetting("timeFormat", "Time format", null, 2, "24h", "24-hour (14:05)", "24hs",
 			"24-hour with seconds", "12h", "12-hour (2:05 PM)", "12hs", "12-hour with seconds");
 		public static final OptionSetting DATE_FORMAT = new OptionSetting("dateFormat", "Date format", null, 0, "none", "No date", "ymd",
 			"2026/10/22", "dmy", "22/10/2026", "mdy", "10/22/2026", "text", "Thu 22 Oct");
 		public static final BoolSetting SHOW_WORLD_TIME = new BoolSetting("showWorldTime", "Show world time", "The time of day in this world",
 			false);
-		public static final OptionSetting WORLD_TIME_FORMAT = new OptionSetting("worldTimeFormat", "World time format", null, 0, "24h", "24-hour",
+		public static final OptionSetting WORLD_TIME_FORMAT = new OptionSetting("worldTimeFormat", "World time format", null, 1, "24h", "24-hour",
 			"12h", "12-hour");
 		public static final RgbSetting WORLD_TIME_COLOR = new RgbSetting("worldTimeColor", "World time color", null, 0xFFE7A0);
 		public static final OptionSetting ORIENTATION = new OptionSetting("orientation", "Orientation", "Each part on its own line, or one line",

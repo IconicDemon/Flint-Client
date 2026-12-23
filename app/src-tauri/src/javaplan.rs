@@ -133,12 +133,30 @@ fn fallback_major(component: &str) -> Option<u64> {
     }
 }
 
+/// A folder's size, links not followed, leaving out what Flint left unfinished in it (an interrupted Java download):
+/// Storage counts that as Temporary, so Java's size here and in Storage is the same and never overlaps it.
 fn dir_size(path: &Path) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
     if !meta.is_dir() {
         return meta.len();
     }
-    std::fs::read_dir(path).map(|entries| entries.flatten().map(|e| dir_size(&e.path())).sum()).unwrap_or(0)
+    std::fs::read_dir(path)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| !crate::storage::is_flint_leftover(&e.file_name().to_string_lossy(), e.file_type().is_ok_and(|t| t.is_dir())))
+                .map(|e| dir_size(&e.path()))
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// All of the Java runtimes' size: the one figure for both Settings → Minecraft ("… in all") and the storage legend.
+pub fn runtimes_total(root: &Path) -> u64 {
+    runtimes_on_disk(root).iter().map(|r| r.size).sum()
 }
 
 /// The runtimes under `runtimes/<component>/<platform>/`, with the version their `release` file states.
@@ -347,7 +365,7 @@ mod tests {
         let plans = plans();
         assert_eq!(plans.iter().map(|p| p.version.as_str()).collect::<Vec<_>>(), SUPPORTED_VERSIONS);
         let of = |v: &str| plans.iter().find(|p| p.version == v).unwrap().clone();
-        for v in ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"] {
+        for v in ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"] {
             let p = of(v);
             assert_eq!((p.with_menu.major, p.with_menu.minimum, p.without_menu.major), (25, 25, 25), "{v}");
             assert_eq!(p.with_menu.fallback, None);

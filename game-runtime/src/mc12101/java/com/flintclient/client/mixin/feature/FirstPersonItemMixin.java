@@ -93,4 +93,11 @@ abstract class FirstPersonItemMixin {
 	private float flint$legacyAttack(float attack, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) InteractionHand hand) {
 		return com.flintclient.client.control.platform.Mc263LegacyHands.attack(hand, attack);
 	}
+
+	/** View Model's Riptide shield fix: during a Riptide spin only the trident's hand spins; the other keeps its pose. */
+	@com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "renderArmWithItem", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/player/AbstractClientPlayer;isAutoSpinAttack()Z"))
+	private boolean flint$riptide(boolean spinning, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) ItemStack stack) {
+		return com.flintclient.client.control.platform.Mc263ViewModel.spins(spinning, stack);
+	}
 }

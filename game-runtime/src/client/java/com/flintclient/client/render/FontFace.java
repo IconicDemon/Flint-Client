@@ -28,6 +28,14 @@ public interface FontFace {
 		return scale;
 	}
 
+	/**
+	 * The bundled TrueType file this face draws in now (the font setting's face, {@code UiFont#fileFor}), for its design
+	 * metrics ({@link FontMetrics}); null for Minecraft's bitmap font, whose advances are whole pixels by design.
+	 */
+	default @org.jspecify.annotations.Nullable String fontFile() {
+		return null;
+	}
+
 	/** Whether this is Minecraft's own font already (it is drawn as it is whatever the font setting, {@code PixelFace#shown}). */
 	default boolean minecraft() {
 		return false;

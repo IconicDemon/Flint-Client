@@ -4,6 +4,7 @@ import { api, errorText, isOffline, type SkinProfile } from "../../lib/api";
 import type { ShownCape } from "../../lib/capeSource";
 import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
 import { useDisplayedCape } from "../../lib/displayedCape";
+import { useSharpCape } from "../store/storeCape";
 import { bytes } from "../../lib/format";
 import { useT, type Translate } from "../../lib/i18n";
 import { approach, createRenderLoop, motionWanted, pacedDelay, smoothstep, type Next } from "../../lib/renderLoop";
@@ -341,6 +342,7 @@ function SkinsPageRevamped({ navigate }: { navigate: Navigate }) {
           <SkinViewport
             skin={shownSkin}
             cape={shownCape}
+            uuid={accountUuid}
             model={shownVariant}
             animate={motionOk}
             showBack={capePreview !== undefined && !!capePreview}
@@ -597,7 +599,7 @@ type Stage = {
 };
 const INERT_STAGE: Stage = { request() {}, wake() {}, turnTo() {} };
 
-const SkinViewport = memo(function SkinViewport({ skin, cape, model, animate, showBack, label }: { skin: string | null; cape: ShownCape<ImageBitmap>; model: Variant; animate: boolean; showBack: boolean; label: string }) {
+const SkinViewport = memo(function SkinViewport({ skin, cape: given, uuid, model, animate, showBack, label }: { skin: string | null; cape: ShownCape<ImageBitmap>; uuid: string | null; model: Variant; animate: boolean; showBack: boolean; label: string }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
@@ -609,6 +611,9 @@ const SkinViewport = memo(function SkinViewport({ skin, cape, model, animate, sh
   const yaw = useRef(YAW);
   const [failed, setFailed] = useState(false);
   const [pose, setPose] = useState<Pose>("idle");
+  // Bug 8 (1.0.9): an HD cape's full set while the viewer draws it past one device pixel per texel of its 16 px copy (zoomed in).
+  const [sharpWanted, setSharpWanted] = useState(false);
+  const cape = useSharpCape(uuid, given, sharpWanted);
 
   useEffect(() => {
     const el = host.current;
@@ -624,7 +629,8 @@ const SkinViewport = memo(function SkinViewport({ skin, cape, model, animate, sh
         enableControls: true,
         // Rendering is driven by the loop below, never by skinview3d's own every-frame loop.
         renderPaused: true,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.75),
+        // The screen's full pixel density (up to 3x): drawn on demand only, and a lower ratio left the skin soft on 2x screens.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 3),
       });
     } catch {
       canvas.remove();
@@ -680,7 +686,7 @@ const SkinViewport = memo(function SkinViewport({ skin, cape, model, animate, sh
     };
     const loop = createRenderLoop(step);
     // The cape (an animated one draws its frames at their own timings; each asks for one render).
-    capeDriver.current = createCapeDriver(viewer, () => loop.request());
+    capeDriver.current = createCapeDriver(viewer, () => loop.request(), setSharpWanted);
 
     /** Any input resets the deep-idle clock and restarts ambient motion if it had come to rest. */
     const onInput = () => {
@@ -720,6 +726,9 @@ const SkinViewport = memo(function SkinViewport({ skin, cape, model, animate, sh
     const resize = new ResizeObserver(([entry]) => {
       const width = Math.max(1, Math.round(entry.contentRect.width));
       const height = Math.max(1, Math.round(entry.contentRect.height));
+      // The window's zoom (it follows the window's size) and a move to another monitor change the pixel density: follow it.
+      const ratio = Math.min(window.devicePixelRatio || 1, 3);
+      if (viewer.pixelRatio !== ratio) viewer.pixelRatio = ratio;
       viewer.setSize(width, height);
       // Resizing clears the canvas; draw again before this frame is painted.
       viewer.render();

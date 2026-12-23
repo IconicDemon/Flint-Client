@@ -52,7 +52,7 @@ abstract class WindowScreen extends KitScreen {
 	}
 
 	/**
-	 * Whether the content draws its own window (the Cosmetics wardrobe's Feather layout: its own title row, tabs and close
+	 * Whether the content draws its own window (the Cosmetics wardrobe's layout: its own title row, tabs and close
 	 * button): no block, no back button, the content gets the whole screen.
 	 */
 	protected boolean bare() {
@@ -113,11 +113,23 @@ abstract class WindowScreen extends KitScreen {
 		}
 		started = true;
 		try {
+			if (takeHandoff()) {
+				// A tab switch from another Flint menu: the window is there at once, only its content comes in (KitScreen.switchIn).
+				motion.settle();
+				return;
+			}
 			motion.open();
 			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.openCue(MenuParent.menu(parent)));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
+	}
+
+	/** Gone: the menu blur's full strength back (its fade set a share of it, paintBackdrop). */
+	@Override
+	protected void hidden() {
+		super.hidden();
+		com.flintclient.client.platform.Frame.blurShare(1.0F);
 	}
 
 	@Override
@@ -215,12 +227,12 @@ abstract class WindowScreen extends KitScreen {
 				c.frame().nextLayer();
 			}
 			if (ControlState.settings().transitionBlur() && MenuHost.menuBlurOn()) {
+				// The blur eases with the window's fade, as the dim does (full again once it is gone: hidden).
+				com.flintclient.client.platform.Frame.blurShare(shown);
 				c.frame().blurBehind();
 			}
-			float previous = c.opacity();
-			c.setOpacity(previous * shown);
-			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
-			c.setOpacity(previous);
+			// After a hand-over the dim goes on from the screen left's (KitScreen.backdropDim): no lighter frame between them.
+			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), backdropDim(MenuStyle.scrim(hostInWorld()), shown));
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}

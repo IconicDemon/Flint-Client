@@ -1,578 +1,1107 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.r;
-
-import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.editor.HudEditor;
+import com.flintclient.client.control.hud.ScaleSteps;
 import com.flintclient.client.control.model.ModuleDescriptor;
 import com.flintclient.client.control.model.ModuleRegistry;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
-import com.flintclient.client.platform.Clock;
-import com.flintclient.client.platform.MenuHost;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FontFace;
-import com.flintclient.client.render.Icon;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.Kit;
 import com.flintclient.client.ui.kit.Node;
 import com.flintclient.client.ui.kit.Pressable;
-import com.flintclient.client.ui.kit.ScrollView;
-import com.flintclient.client.ui.kit.SearchField;
 import com.flintclient.client.ui.kit.TextField;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsEmptyState;
+import com.flintclient.client.ui.kit.ds.DsIcon;
+import com.flintclient.client.ui.kit.ds.DsIconButton;
+import com.flintclient.client.ui.kit.ds.DsIcons;
+import com.flintclient.client.ui.kit.ds.DsMotion;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsScroll;
+import com.flintclient.client.ui.kit.ds.DsSearch;
+import com.flintclient.client.ui.kit.ds.DsSegmented;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsToggle;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The HUD page's own controls over the editing surface, laid out as the reference's: in the middle Flint's logo, EDIT
- * FLINT MODS and HUDS, with a row of shortcut tiles under them; "?" at the bottom left opens the list of controls; the
- * HUDs palette docks at the right. The middle steps back while a mod is dragged. Only tiles for things Flint has are
- * shown: Library (or Minecraft's settings), Store, Cosmetics, Social, Screenshots.
+ * The HUD editor's controls over the live game (design 62, direction A), all in the 1.0.9 kit: a floating toolbar at the top
+ * centre (HUD editor · Undo · Redo · Snap · Grid · Done, the one primary), the "HUD mods" panel at the right (On screen, each
+ * with an eye to hide or show it, and Add, the HUD mods this line runs that aren't on screen, searchable), the selected mod's
+ * card beside it (its name, Settings, and its X, Y and Scale to type), and the shortcuts panel ("?" or the hint pill's key).
+ * The controls step back while a mod is dragged or a box drawn, so the HUD under them can be seen. Panels never cover each
+ * other: at 1280 x 720 (GUI 2) the HUD mods list scrolls, and the shortcuts panel goes beside it when there is no room below.
  */
 final class HudPage extends Node {
+	/** The HUD mods panel and the selected mod's card: 304 px wide. */
+	private static final float PANEL_W = Ds.SIDE_W + Ds.S48;
+	/** The shortcuts panel: 400 px wide, so every line fits on one line. */
+	private static final float SHORTCUTS_W = 200;
+	/** The smallest the HUD mods panel gets with the shortcuts panel under it (else that goes beside it). */
+	private static final float MODS_MIN_H = 104;
+	private static final float ROW_H = Ds.H_MD;
+	/** The collapsed HUD mods panel: a tab 40 px wide (at 1080p) at the edge it docks to. */
+	private static final float TAB_W = 20;
+	private static final float TAB_H = Ds.S64;
+
 	private final HudPageScreen screen;
-	private final Hub hub;
-	private final Legend legend;
-	private final Huds huds;
-	private final Inspector inspector;
+	private final HudEditor editor;
+	private final Toolbar toolbar;
+	private final ModsPanel mods;
+	private final PanelTab tab;
+	private final ModCard card;
+	private final Shortcuts shortcuts;
+	/** How far the controls have stepped back for a drag (0..1). */
+	private float faded;
+	private final float[] sel = new float[4];
+	private final float[] spot = new float[2];
+	private final float[] box = new float[4];
+	/** The HUD mods panel docks at the right unless the widgets crowd that side more than the left (D76). */
+	private boolean dockRight = true;
+	/** The HUD mods panel folded to its tab. */
+	private boolean collapsed;
+	/** Where the player dragged the HUD mods panel by its title (this session), or NaN: docked. */
+	private float userX = Float.NaN;
+	private float userY = Float.NaN;
 
 	HudPage(HudPageScreen screen) {
 		this.screen = screen;
-		hub = add(new Hub());
-		legend = add(new Legend());
-		inspector = add(new Inspector());
-		huds = add(new Huds());
-		huds.setVisible(false);
+		this.editor = screen.editor();
+		editor.namer(HudPage::nameOf);
+		editor.keepHintBelow(0);
+		toolbar = add(new Toolbar());
+		mods = add(new ModsPanel());
+		tab = add(new PanelTab());
+		tab.setVisible(false);
+		shortcuts = add(new Shortcuts());
+		shortcuts.setVisible(false);
+		card = add(new ModCard());
+		card.setVisible(false);
 	}
 
-	private void toggleHuds() {
-		if (huds.visible()) {
-			huds.close();
-		} else {
-			huds.open();
+	/** Folds the HUD mods panel to its tab, or opens it again. */
+	private void setCollapsed(boolean value) {
+		if (collapsed == value) {
+			return;
 		}
+		collapsed = value;
+		if (value && screen.focused() != null && mods.contains(screen.focused())) {
+			screen.focus(null);
+		}
+		invalidate();
 	}
 
-	/** Escape: the palette, then the controls panel; false when neither was open. */
+	/** Whether the widgets on screen cover less of the panel's place at the right than at the left (ties: the right). */
+	private boolean rightIsClear(float top, float ph) {
+		float m = Ds.S32;
+		float rx = x + w - m - PANEL_W;
+		float lx = x + m;
+		float onRight = 0;
+		float onLeft = 0;
+		for (int index : mods.huds) {
+			if (editor.enabled(index)) {
+				editor.uiBox(index, box);
+				onRight += overlapArea(rx, top, PANEL_W, ph, box);
+				onLeft += overlapArea(lx, top, PANEL_W, ph, box);
+			}
+		}
+		return onRight <= onLeft;
+	}
+
+	private static float overlapArea(float ax, float ay, float aw, float ah, float[] b) {
+		float ow = Math.min(ax + aw, b[2]) - Math.max(ax, b[0]);
+		float oh = Math.min(ay + ah, b[3]) - Math.max(ay, b[1]);
+		return ow > 0 && oh > 0 ? ow * oh : 0;
+	}
+
+	/** A HUD mod's name as the menu shows it: the catalog's, else the registry's. */
+	static @Nullable String nameOf(int index) {
+		if (index < 0 || index >= ModuleRegistry.size()) {
+			return null;
+		}
+		ModuleDescriptor module = ModuleRegistry.all().get(index);
+		Catalog.Mod mod = Catalog.get().modFor(module.id());
+		return mod != null && mod.module() == module ? mod.name() : module.name();
+	}
+
+	/** Shown, first or again (back from the menu): the lists follow what is on screen now. */
+	void shown() {
+		mods.resync();
+	}
+
+	void toggleShortcuts() {
+		shortcuts.setVisible(!shortcuts.visible());
+		invalidate();
+	}
+
+	/** Escape: the shortcuts panel, then the Add list; false when neither was open. */
 	boolean escape() {
-		if (huds.visible()) {
-			huds.close();
+		if (shortcuts.visible()) {
+			toggleShortcuts();
 			return true;
 		}
-		if (legend.open) {
-			legend.open = false;
-			legend.invalidate();
-			return true;
-		}
-		return false;
-	}
-
-	/** The inspector shows while one HUD mod is selected (decided here: a hidden node isn't drawn, so it can't decide itself). */
-	@Override
-	protected void paint(Canvas c) {
-		boolean show = screen.editor().single() >= 0;
-		if (show != inspector.visible()) {
-			inspector.setVisible(show);
-		}
+		return mods.backToOnScreen();
 	}
 
 	@Override
 	protected void layout() {
-		hub.setBounds(x, y, w, h);
-		legend.setBounds(x, y, w, h);
-		float pw = Math.min(r(640), w * 0.4F);
-		huds.setBounds(x + w - pw - r(40), y + r(40), pw, h - 2 * r(40));
-		float iw = Math.min(r(1240), w - 2 * r(40));
-		// At the top, clear of Minecraft's hotbar and bars at the bottom.
-		inspector.setBounds(x + (w - iw) / 2, y + r(36), iw, r(96));
+		float m = Ds.S32;
+		float tw = toolbar.prefWidth();
+		toolbar.setBounds(x + (w - tw) / 2, y + Ds.S24, tw, toolbar.prefHeight(tw));
+		float top = toolbar.bottom() + Ds.S24;
+		float room = y + h - m - top;
+		float sh = shortcuts.prefHeight(SHORTCUTS_W);
+		float want = mods.prefHeight(PANEL_W);
+		// Docked on the side the widgets leave free (not while one is dragged, so the panel never jumps under the pointer).
+		if (!editor.busy()) {
+			dockRight = rightIsClear(top, Math.min(want, room));
+		}
+		float px = dockRight ? x + w - m - PANEL_W : x + m;
+		float py = top;
+		if (!Float.isNaN(userX)) {
+			// Where the player put it, kept on screen.
+			px = Math.max(x + Ds.S8, Math.min(userX, x + w - Ds.S8 - PANEL_W));
+			py = Math.max(y + Ds.S8, Math.min(userY, y + h - Ds.S8 - Ds.S64));
+			room = y + h - Ds.S8 - py;
+		}
+		boolean right = px + PANEL_W / 2 > x + w / 2;
+		mods.setVisible(!collapsed);
+		tab.setVisible(collapsed);
+		tab.setBounds(dockRight ? x + w - TAB_W : x, top, TAB_W, TAB_H);
+		if (collapsed) {
+			shortcuts.setBounds(dockRight ? x + w - m - SHORTCUTS_W : x + m, top, SHORTCUTS_W, Math.min(sh, y + h - m - top));
+		} else if (!shortcuts.visible()) {
+			mods.setBounds(px, py, PANEL_W, Math.min(want, room));
+		} else if (room - sh - Ds.S16 >= mods.minHeight(want)) {
+			// Under the HUD mods panel, which scrolls if it must.
+			float mh = Math.min(want, room - sh - Ds.S16);
+			mods.setBounds(px, py, PANEL_W, mh);
+			shortcuts.setBounds(right ? mods.right() - SHORTCUTS_W : mods.x(), mods.bottom() + Ds.S16, SHORTCUTS_W, sh);
+		} else {
+			// No room below (a short window): beside it, level with its top, on the screen's side of it.
+			mods.setBounds(px, py, PANEL_W, Math.min(want, room));
+			shortcuts.setBounds(right ? px - Ds.S16 - SHORTCUTS_W : mods.right() + Ds.S16, py, SHORTCUTS_W, Math.min(sh, room));
+		}
+		placeCard(true);
 	}
 
-	// ---------- the inspector ----------
-
 	/**
-	 * Over the HUD while one HUD mod is selected: its name and boxes to type its exact place (X and Y, in GUI pixels from the
-	 * top left) and size (0.25 to 4). Enter applies a box (one undo step); the boxes follow the mod when it is dragged.
+	 * The selected mod's card shows while exactly one is selected and nothing is dragged, beside the mod: to its right, else its
+	 * left, below or above, wherever it covers neither the toolbar, the panels nor the mod and its tag.
 	 */
-	private final class Inspector extends Node {
-		private final Label name = new Label(Type.CHIP, "");
-		private final Label xLabel = new Label(Type.CHIP, "X");
-		private final Label yLabel = new Label(Type.CHIP, "Y");
-		private final Label sLabel = new Label(Type.CHIP, "Scale");
-		private final TextField xField = add(field("X position"));
-		private final TextField yField = add(field("Y position"));
-		private final TextField sField = add(field("Scale"));
-		private @Nullable FontFace face;
-		private int shownFor = -1;
+	@Override
+	protected void paint(Canvas c) {
+		faded = DsMotion.hover(faded, editor.busy());
+		mods.poll();
+		int single = editor.single();
+		boolean show = single >= 0 && !editor.busy();
+		if (show != card.visible()) {
+			card.setVisible(show);
+			if (!show && screen.focused() != null && card.contains(screen.focused())) {
+				screen.focus(null);
+			}
+		}
+		if (show) {
+			card.follow(single);
+			placeCard(false);
+		}
+	}
 
-		Inspector() {
-			xField.onSubmit(text -> apply());
-			yField.onSubmit(text -> apply());
-			sField.onSubmit(text -> apply());
+	private void placeCard(boolean force) {
+		int single = editor.single();
+		if (single < 0) {
+			return;
+		}
+		editor.uiBox(single, sel);
+		float cw = PANEL_W;
+		float ch = card.prefHeight(cw);
+		// The mod with its outline and its name tag above it.
+		float l = sel[0] - Ds.S8;
+		float t = sel[1] - Ds.S8 - TAG_H;
+		float r = sel[2] + Ds.S8;
+		float b = sel[3] + Ds.S8;
+		float gap = Ds.S24;
+		boolean found = tryAt(r + gap, sel[1], cw, ch, l, t, r, b)
+			|| tryAt(l - gap - cw, sel[1], cw, ch, l, t, r, b)
+			|| tryAt(l, b + gap, cw, ch, l, t, r, b)
+			|| tryAt(l, t - gap - ch, cw, ch, l, t, r, b);
+		if (!found) {
+			clampInto(r + gap, sel[1], cw, ch);
+		}
+		if (force || Math.abs(spot[0] - card.x()) > 0.01F || Math.abs(spot[1] - card.y()) > 0.01F || card.width() != cw
+			|| Math.abs(card.height() - ch) > 0.01F) {
+			card.setBounds(spot[0], spot[1], cw, ch);
+		}
+	}
+
+	/** The card at ({@code cx}, {@code cy}), kept on screen: true (and {@link #spot} set) when it covers nothing it mustn't. */
+	private boolean tryAt(float cx, float cy, float cw, float ch, float l, float t, float r, float b) {
+		clampInto(cx, cy, cw, ch);
+		float ax = spot[0];
+		float ay = spot[1];
+		return !overlaps(ax, ay, cw, ch, l, t, r - l, b - t) && !overlaps(ax, ay, cw, ch, toolbar)
+			&& !(mods.visible() && overlaps(ax, ay, cw, ch, mods)) && !(tab.visible() && overlaps(ax, ay, cw, ch, tab))
+			&& !(shortcuts.visible() && overlaps(ax, ay, cw, ch, shortcuts));
+	}
+
+	private void clampInto(float cx, float cy, float cw, float ch) {
+		float m = Ds.S16;
+		spot[0] = Math.max(x + m, Math.min(cx, x + w - m - cw));
+		spot[1] = Math.max(y + m, Math.min(cy, y + h - m - ch));
+	}
+
+	private static boolean overlaps(float ax, float ay, float aw, float ah, Node n) {
+		return overlaps(ax, ay, aw, ah, n.x(), n.y(), n.width(), n.height());
+	}
+
+	private static boolean overlaps(float ax, float ay, float aw, float ah, float bx, float by, float bw, float bh) {
+		return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+	}
+
+	/** The controls step back (to a fifth) while a mod is dragged or a box drawn. */
+	@Override
+	protected void paintChildren(Canvas c) {
+		float opacity = c.opacity();
+		c.setOpacity(opacity * (1 - 0.8F * faded));
+		try {
+			super.paintChildren(c);
+		} finally {
+			c.setOpacity(opacity);
+		}
+	}
+
+	/** The selection's name tag over the mod (the editor's stage draws it a key cap tall): the card keeps clear of it. */
+	private static final float TAG_H = com.flintclient.client.ui.kit.ds.DsKeyCap.HEIGHT;
+
+	/** A floating surface: the card colour with its edge and the menus' elevation. */
+	private static void panel(Canvas c, float x, float y, float w, float h) {
+		float r = Ds.rCard();
+		DsPaint.elevation(c, x, y, w, h, r, 2);
+		DsPaint.surface(c, x, y, w, h, r, DsTheme.SURFACE_2, DsTheme.LINE);
+	}
+
+	// ---------- the toolbar ----------
+
+	/** HUD editor · Undo · Redo · Snap (a switch) · Grid · Done: one row, centred at the top. */
+	private final class Toolbar extends Node {
+		private final TextLine title = DsType.line(DsType.STRONG, "HUD editor");
+		private final DsButton undo;
+		private final DsButton redo;
+		private final LabelledSwitch snap;
+		private final LabelledSwitch grid;
+		private final DsButton done;
+		private boolean couldUndo = true;
+		private boolean couldRedo = true;
+
+		Toolbar() {
+			// Text only (D82), and Grid the same switch as Snap (D83).
+			undo = add(new DsButton("Undo", DsButton.Kind.GHOST, editor::undo).size(DsButton.Size.SM));
+			redo = add(new DsButton("Redo", DsButton.Kind.GHOST, editor::redo).size(DsButton.Size.SM));
+			undo.tooltip("Undo (Ctrl + Z)");
+			redo.tooltip("Redo (Ctrl + Shift + Z)");
+			snap = add(new LabelledSwitch("Snap", SNAP_ICON, editor.snapping(), editor::setSnapping));
+			snap.tooltip("Snap to edges, centers, other mods and Minecraft's bars (hold Alt to drag freely)");
+			grid = add(new LabelledSwitch("Grid", null, editor.grid(), editor::setGrid));
+			grid.tooltip("Show the dot grid");
+			done = add(new DsButton("Done", DsButton.Kind.PRIMARY, editor::saveAndClose).size(DsButton.Size.SM));
+			done.tooltip("Save and close (Esc)");
+			name("HUD editor toolbar");
 		}
 
-		private static TextField field(String what) {
-			TextField f = new TextField("", 6);
-			f.name(what);
-			return f;
+		private float pad() {
+			return Ds.S8;
+		}
+
+		@Override
+		public float prefWidth() {
+			Canvas c = measure();
+			float inner = DsPaint.width(c, title) + Ds.S16 + divider() + undo.prefWidth() + Ds.S4 + redo.prefWidth() + divider()
+				+ snap.prefWidth() + Ds.S4 + grid.prefWidth() + Ds.S8 + done.prefWidth();
+			return (float) Math.ceil(inner + 2 * pad() + Ds.S8);
+		}
+
+		/** A divider and the room either side of it. */
+		private float divider() {
+			return Ds.S8 * 2 + 1;
+		}
+
+		@Override
+		public float prefHeight(float width) {
+			return Ds.H_SM + 2 * Ds.S8;
+		}
+
+		@Override
+		public boolean interactive() {
+			return true;
+		}
+
+		@Override
+		public boolean mouseDown(float mx, float my, int button) {
+			return button == Kit.LEFT_BUTTON;
+		}
+
+		@Override
+		protected void layout() {
+			Canvas c = measure();
+			float bh = Ds.H_SM;
+			float by = y + (h - bh) / 2;
+			float at = x + pad() + Ds.S8 + DsPaint.width(c, title) + Ds.S16 + divider();
+			undo.setBounds(at, by, undo.prefWidth(), bh);
+			at = undo.right() + Ds.S4;
+			redo.setBounds(at, by, redo.prefWidth(), bh);
+			at = redo.right() + divider();
+			snap.setBounds(at, by, snap.prefWidth(), bh);
+			at = snap.right() + Ds.S4;
+			grid.setBounds(at, by, grid.prefWidth(), bh);
+			float dw = done.prefWidth();
+			done.setBounds(x + w - pad() - dw, by, dw, bh);
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			boolean cu = editor.canUndo();
+			if (cu != couldUndo) {
+				couldUndo = cu;
+				if (cu) {
+					undo.setEnabled(true);
+				} else {
+					undo.setDisabled("Nothing to undo");
+				}
+			}
+			boolean cr = editor.canRedo();
+			if (cr != couldRedo) {
+				couldRedo = cr;
+				if (cr) {
+					redo.setEnabled(true);
+				} else {
+					redo.setDisabled("Nothing to redo");
+				}
+			}
+			snap.sync(editor.snapping());
+			grid.sync(editor.grid());
+			panel(c, x, y, w, h);
+			DsPaint.text(c, title, x + pad() + Ds.S8, y + h / 2, 0, DsTheme.TEXT);
+			int line = DsTheme.LINE;
+			verticalLine(c, undo.x() - Ds.S8 - 1, line);
+			verticalLine(c, redo.right() + Ds.S8, line);
+		}
+
+		private void verticalLine(Canvas c, float at, int argb) {
+			int px = c.px(at);
+			c.fill(px, c.px(y + Ds.S8), px + DsPaint.hairline(c), c.px(y + h - Ds.S8), argb);
+		}
+	}
+
+	private static final @Nullable DsIcon SNAP_ICON = null;
+
+	/** A label with a switch after it, one control (the whole of it flips the switch): the toolbar's Snap. Silent. */
+	private static final class LabelledSwitch extends Pressable {
+		private final TextLine label;
+		private final @Nullable DsIcon icon;
+		private final DsMotion.Tween knob;
+		private final DsToggle.Listener listener;
+		private boolean on;
+
+		LabelledSwitch(String text, @Nullable DsIcon icon, boolean on, DsToggle.Listener listener) {
+			super(null);
+			this.label = DsType.line(DsType.LABEL, text);
+			this.icon = icon;
+			this.on = on;
+			this.listener = listener;
+			this.knob = new DsMotion.Tween(on ? 1 : 0).cubic();
+			name(text);
+			setAction(() -> {
+				this.on = !this.on;
+				// The kit switch's slide (DsToggle): 120 ms ease-out cubic, a third across on the click frame.
+				knob.to(this.on ? 1 : 0, DsMotion.KNOB).lead(DsMotion.KNOB_LEAD);
+				this.listener.changed(this.on);
+				if (screen() != null) {
+					screen().announce(this);
+				}
+			});
+		}
+
+		/** Follows a change made elsewhere (the knob jumps there). */
+		void sync(boolean value) {
+			if (value != on) {
+				on = value;
+				knob.snap(value ? 1 : 0);
+			}
+		}
+
+		@Override
+		public float prefWidth() {
+			Canvas c = measure();
+			return (float) Math.ceil(Ds.S12 + (icon != null ? Ds.ICON_SM + Ds.S8 : 0) + DsPaint.width(c, label) + Ds.S12 + DsToggle.TRACK_W + Ds.S12);
+		}
+
+		@Override
+		public float prefHeight(float width) {
+			return Ds.H_SM;
+		}
+
+		@Override
+		public String narration() {
+			return withReason(accessibleName() + ", switch, " + (on ? "on" : "off"));
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			float r = Ds.rControl();
+			DsPaint.surface(c, x, y, w, h, r, DsTheme.mix(DsTheme.alpha(DsTheme.HOVER, 0), DsTheme.HOVER, hover), 0);
+			int ink = DsTheme.mix(DsTheme.TEXT_2, DsTheme.TEXT, Math.max(hover, focus));
+			float at = x + Ds.S12;
+			if (icon != null) {
+				DsIcons.drawCentered(c, icon, at + Ds.ICON_SM / 2, y + h / 2, Ds.ICON_SM, ink);
+				at += Ds.ICON_SM + Ds.S8;
+			}
+			DsPaint.text(c, label, at, y + h / 2, 0, ink);
+			DsToggle.paintSwitch(c, x + w - Ds.S12 - DsToggle.TRACK_W, y + (h - DsToggle.TRACK_H) / 2, knob.value(), hover, enabled());
+			DsPaint.focusRing(c, x, y, w, h, r, focus);
+		}
+	}
+
+	// ---------- the HUD mods panel ----------
+
+	/**
+	 * "HUD mods" with On screen / Add. On screen: the HUD mods that were on when the editor opened or were turned on since, each
+	 * with an eye (hiding one keeps it in the list, dimmed, until the editor closes); a click selects it in the editor. Add: the
+	 * HUD mods this line runs that aren't on screen, searchable; a click turns it on and selects it. Every change is one undo
+	 * step of the editor. The list scrolls; empty, each tab says what to do next.
+	 */
+	private final class ModsPanel extends Node {
+		private final DsSegmented tabs;
+		private final DsSearch search;
+		private final Column onList = new Column();
+		private final Column addList = new Column();
+		private final DsScroll onScroll;
+		private final DsScroll addScroll;
+		private final DsEmptyState noneOn;
+		private final DsEmptyState allOn;
+		private final DsEmptyState noMatch;
+		/** Folds the panel to its tab at the screen's edge (D76). */
+		private final DsButton hide;
+		private final TextLine title = DsType.line(DsType.STRONG, "HUD mods");
+		/** The title row is the panel's handle: dragged, the panel goes where it is put (this session). */
+		private boolean moving;
+		private float grabX;
+		private float grabY;
+		/** The HUD mods this line runs, by registry index. */
+		private final int[] huds;
+		/** In the On screen list (on when the editor opened, or turned on since), by registry index. */
+		private final boolean[] listed = new boolean[ModuleRegistry.size()];
+		/** Whether each was on at the last look, by registry index (a change elsewhere, an undo say, re-sorts the lists). */
+		private final boolean[] wasOn = new boolean[ModuleRegistry.size()];
+		private final OnRow[] onRows;
+		private final AddRow[] addRows;
+		private String query = "";
+
+		ModsPanel() {
+			List<Integer> found = new ArrayList<>();
+			for (int i = 0; i < ModuleRegistry.size(); i++) {
+				ModuleDescriptor module = ModuleRegistry.all().get(i);
+				// Only the HUD mods this line runs (1.8.9 lists those it has a backend for).
+				if (module.hud() && module.status().usable() && Catalog.runs(module)) {
+					found.add(i);
+				}
+			}
+			huds = new int[found.size()];
+			onRows = new OnRow[found.size()];
+			addRows = new AddRow[found.size()];
+			for (int k = 0; k < huds.length; k++) {
+				int index = found.get(k);
+				huds[k] = index;
+				String name = nameOf(index);
+				onRows[k] = onList.add(new OnRow(index, name != null ? name : ""));
+				addRows[k] = addList.add(new AddRow(index, name != null ? name : ""));
+			}
+			tabs = add(new DsSegmented(new String[] {"On screen", "Add"}, 0, i -> refresh()));
+			tabs.name("HUD mods");
+			search = add(new DsSearch("Search HUD mods"));
+			search.name("Search HUD mods");
+			search.onChange(text -> {
+				query = text.toLowerCase(Locale.ROOT).trim();
+				refresh();
+			});
+			onScroll = add(new DsScroll(onList));
+			addScroll = add(new DsScroll(addList));
+			// Empty: one line and, where there is a next step, its button; no picture (D81).
+			noneOn = add(new DsEmptyState(null, "No HUD mods on screen", null).secondary("Add", this::showAdd));
+			allOn = add(new DsEmptyState(null, "Every HUD mod is on screen", null));
+			noMatch = add(new DsEmptyState(null, "No HUD mods match", null));
+			hide = add(new DsButton("Hide", DsButton.Kind.GHOST, () -> setCollapsed(true)).size(DsButton.Size.SM));
+			hide.tooltip("Fold to a tab at the edge (drag the title to move the panel)");
+			resync();
+		}
+
+		/** The empty On screen list's next step: the Add tab. */
+		private void showAdd() {
+			tabs.setSelected(1);
+			refresh();
+		}
+
+		/** The On screen list from what is on now (the editor opened, or came back from the menu). */
+		void resync() {
+			for (int index : huds) {
+				boolean on = editor.enabled(index);
+				listed[index] = on;
+				wasOn[index] = on;
+			}
+			refresh();
+		}
+
+		/** Each frame: a HUD mod turned on elsewhere (an undo, say) joins the On screen list. No allocation. */
+		void poll() {
+			boolean changed = false;
+			for (int index : huds) {
+				boolean on = editor.enabled(index);
+				if (on != wasOn[index]) {
+					wasOn[index] = on;
+					if (on && !listed[index]) {
+						listed[index] = true;
+					}
+					changed = true;
+				}
+			}
+			if (changed) {
+				refresh();
+			}
+		}
+
+		boolean onScreenTab() {
+			return tabs.selected() == 0;
+		}
+
+		/** Escape on the Add tab: back to On screen. */
+		boolean backToOnScreen() {
+			if (onScreenTab()) {
+				return false;
+			}
+			tabs.setSelected(0);
+			refresh();
+			return true;
+		}
+
+		/** Shows each row where it belongs and the empty state a tab needs. */
+		void refresh() {
+			int onCount = 0;
+			int addCount = 0;
+			int addTotal = 0;
+			for (int k = 0; k < huds.length; k++) {
+				int index = huds[k];
+				boolean inOn = listed[index];
+				onRows[k].setVisible(inOn);
+				onCount += inOn ? 1 : 0;
+				boolean addable = !inOn;
+				addTotal += addable ? 1 : 0;
+				boolean match = addable && (query.isEmpty() || addRows[k].lower.contains(query));
+				addRows[k].setVisible(match);
+				addCount += match ? 1 : 0;
+			}
+			boolean on = onScreenTab();
+			onScroll.setVisible(on && onCount > 0);
+			noneOn.setVisible(on && onCount == 0);
+			search.setVisible(!on && addTotal > 0);
+			addScroll.setVisible(!on && addCount > 0);
+			allOn.setVisible(!on && addTotal == 0);
+			noMatch.setVisible(!on && addTotal > 0 && addCount == 0);
+			if (!search.visible() && screen.focused() == search) {
+				screen.focus(null);
+			}
+			onList.invalidate();
+			addList.invalidate();
+			HudPage.this.invalidate();
+		}
+
+		/** The title row (the handle, with Hide), then On screen / Add across the panel, then the search (Add), then the list. */
+		private float titleH() {
+			return Ds.S8 + Ds.H_SM + Ds.S4;
+		}
+
+		private float headerH() {
+			return titleH() + Ds.H_SM + Ds.S8;
+		}
+
+		private float searchH() {
+			return search.visible() ? Ds.H_MD + Ds.S8 : 0;
+		}
+
+		/** The room under the list (the shortcuts are the bottom pill's "?" and the key: one hint, D78). */
+		private float footerH() {
+			return Ds.S8;
+		}
+
+		/** The least height it can have beside the shortcuts panel: a list scrolls; an empty state needs all of its room. */
+		float minHeight(float want) {
+			boolean list = onScroll.visible() || addScroll.visible();
+			return list ? Math.min(want, MODS_MIN_H) : want;
+		}
+
+		@Override
+		public float prefHeight(float width) {
+			float body;
+			if (noneOn.visible()) {
+				body = noneOn.prefHeight(width);
+			} else if (allOn.visible()) {
+				body = allOn.prefHeight(width);
+			} else if (noMatch.visible()) {
+				body = noMatch.prefHeight(width);
+			} else {
+				body = (onScreenTab() ? onList : addList).prefHeight(width - 2 * Ds.S8);
+			}
+			return headerH() + searchH() + body + footerH();
+		}
+
+		@Override
+		public boolean interactive() {
+			return true;
+		}
+
+		@Override
+		public boolean mouseDown(float mx, float my, int button) {
+			if (button != Kit.LEFT_BUTTON) {
+				return false;
+			}
+			if (my < y + titleH()) {
+				moving = true;
+				grabX = mx - x;
+				grabY = my - y;
+			}
+			return true;
+		}
+
+		@Override
+		public void mouseDrag(float mx, float my) {
+			if (moving) {
+				userX = mx - grabX;
+				userY = my - grabY;
+				HudPage.this.invalidate();
+			}
+		}
+
+		@Override
+		public void mouseUp(float mx, float my, int button) {
+			moving = false;
+		}
+
+		@Override
+		protected void layout() {
+			float in = Ds.S8;
+			float hw = hide.prefWidth();
+			hide.setBounds(x + w - in - hw, y + Ds.S8, hw, Ds.H_SM);
+			tabs.setBounds(x + in, y + titleH(), w - 2 * in, Ds.H_SM);
+			float top = y + headerH();
+			if (search.visible()) {
+				search.setBounds(x + in, top, w - 2 * in, Ds.H_MD);
+				top += searchH();
+			}
+			float bottom = y + h - footerH();
+			float bodyH = Math.max(0, bottom - top);
+			onScroll.setBounds(x + in, top, w - 2 * in, bodyH);
+			addScroll.setBounds(x + in, top, w - 2 * in, bodyH);
+			noneOn.setBounds(x, top, w, bodyH);
+			allOn.setBounds(x, top, w, bodyH);
+			noMatch.setBounds(x, top, w, bodyH);
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			panel(c, x, y, w, h);
+			DsPaint.text(c, title, x + Ds.S12, hide.y() + hide.height() / 2, hide.x() - x - Ds.S12 - Ds.S8, DsTheme.TEXT);
+		}
+	}
+
+	/** The folded HUD mods panel: a tab 40 px wide at the edge it docks to; pressed, the panel opens again. */
+	private final class PanelTab extends Pressable {
+		PanelTab() {
+			super(null);
+			setAction(() -> setCollapsed(false));
+			name("Show HUD mods");
+			tooltip("Show HUD mods");
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			float r = Ds.rControl();
+			DsPaint.elevation(c, x, y, w, h, r, 2);
+			DsPaint.surface(c, x, y, w, h, r, DsTheme.mix(DsTheme.SURFACE_2, DsTheme.SURFACE_3, hover), DsTheme.LINE);
+			int ink = DsTheme.mix(DsTheme.TEXT_2, DsTheme.TEXT, Math.max(hover, focus));
+			DsIcons.drawCentered(c, dockRight ? DsIcon.CHEVRON_LEFT : DsIcon.CHEVRON_RIGHT, x + w / 2, y + h / 2, Ds.ICON_SM, ink);
+			DsPaint.focusRing(c, x, y, w, h, r, focus);
+		}
+	}
+
+	/** Stacks its visible rows. */
+	private static final class Column extends Node {
+		@Override
+		public float prefHeight(float width) {
+			float n = 0;
+			for (int i = 0; i < childCount(); i++) {
+				if (child(i).visible()) {
+					n++;
+				}
+			}
+			return n * ROW_H;
+		}
+
+		@Override
+		protected void layout() {
+			float at = y;
+			for (int i = 0; i < childCount(); i++) {
+				Node e = child(i);
+				if (e.visible()) {
+					e.setBounds(x, at, w, ROW_H);
+					at += ROW_H;
+				}
+			}
+		}
+	}
+
+	/** One HUD mod on screen: its name (dimmed when hidden) and its eye; a click selects it in the editor. */
+	private final class OnRow extends Pressable {
+		private final int index;
+		private final TextLine label;
+		private final DsIconButton eye;
+		private boolean eyeOn = true;
+
+		OnRow(int index, String name) {
+			super(null);
+			this.index = index;
+			this.label = DsType.line(DsType.LABEL, name);
+			name(name);
+			setAction(() -> {
+				if (editor.enabled(index)) {
+					editor.select(index);
+				}
+			});
+			eye = add(new DsIconButton(DsIcon.EYE, "Hide " + name, () -> editor.setEnabled(index, !editor.enabled(index)))
+				.size(DsButton.Size.SM));
+		}
+
+		@Override
+		public String narration() {
+			boolean on = editor.enabled(index);
+			return accessibleName() + (on ? (editor.inGroup(index) ? ", selected" : "") : ", hidden");
+		}
+
+		@Override
+		protected void layout() {
+			float s = Ds.H_SM;
+			eye.setBounds(x + w - Ds.S4 - s, y + (h - s) / 2, s, s);
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			boolean on = editor.enabled(index);
+			if (on != eyeOn) {
+				eyeOn = on;
+				eye.setIcon(on ? DsIcon.EYE : DsIcon.EYE_OFF);
+				eye.tooltip((on ? "Hide " : "Show ") + accessibleName());
+				eye.name((on ? "Hide " : "Show ") + accessibleName());
+			}
+			boolean chosen = on && editor.inGroup(index);
+			int fill = chosen ? DsTheme.SELECTED : DsTheme.mix(DsTheme.alpha(DsTheme.HOVER, 0), DsTheme.HOVER, hover);
+			DsPaint.surface(c, x, y + 1, w, h - 2, Ds.rControl(), fill, 0);
+			int ink = !on ? DsTheme.TEXT_3 : chosen ? DsTheme.TEXT : DsTheme.mix(DsTheme.TEXT_2, DsTheme.TEXT, Math.max(hover, focus));
+			DsPaint.text(c, label, x + Ds.S8, y + h / 2, eye.x() - x - Ds.S8 - Ds.S4, ink);
+			DsPaint.focusRing(c, x, y + 1, w, h - 2, Ds.rControl(), focus);
+		}
+	}
+
+	/** One HUD mod that isn't on screen: its name and a plus; a click turns it on and selects it. */
+	private final class AddRow extends Pressable {
+		private final int index;
+		private final TextLine label;
+		final String lower;
+
+		AddRow(int index, String name) {
+			super(null);
+			this.index = index;
+			this.label = DsType.line(DsType.LABEL, name);
+			this.lower = name.toLowerCase(Locale.ROOT);
+			name("Add " + name);
+			setAction(this::addIt);
+		}
+
+		private void addIt() {
+			boolean keyboard = screen.focusVisible();
+			editor.setEnabled(index, true);
+			mods.listed[index] = true;
+			mods.wasOn[index] = editor.enabled(index);
+			mods.tabs.setSelected(0);
+			mods.refresh();
+			if (keyboard) {
+				// From the keyboard: the editing surface takes focus, so the arrow keys move the new mod straight away.
+				editor.focusStage();
+			} else {
+				screen.focus(null);
+			}
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			int fill = DsTheme.mix(DsTheme.alpha(DsTheme.HOVER, 0), DsTheme.HOVER, hover);
+			DsPaint.surface(c, x, y + 1, w, h - 2, Ds.rControl(), fill, 0);
+			int ink = DsTheme.mix(DsTheme.TEXT_2, DsTheme.TEXT, Math.max(hover, focus));
+			float icon = Ds.ICON_SM;
+			DsPaint.text(c, label, x + Ds.S8, y + h / 2, w - Ds.S8 - Ds.S16 - icon, ink);
+			DsIcons.drawCentered(c, DsIcon.PLUS, x + w - Ds.S8 - icon / 2, y + h / 2, icon, ink);
+			DsPaint.focusRing(c, x, y + 1, w, h - 2, Ds.rControl(), focus);
+		}
+	}
+
+	// ---------- the selected mod's card ----------
+
+	/**
+	 * Beside the one HUD mod selected: its name, Settings (its page in the menu) and boxes to type its exact place (X and Y, in
+	 * GUI pixels from the top left) and size (25 % to 400 %). Enter (or leaving a box) applies it, one undo step; the boxes follow
+	 * the mod as it moves.
+	 */
+	private final class ModCard extends Node {
+		private final TextLine name = DsType.line(DsType.STRONG, "");
+		private final DsButton settings;
+		private final NumberBox xBox;
+		private final NumberBox yBox;
+		private final NumberBox scaleBox;
+		private int shownFor = -1;
+
+		ModCard() {
+			settings = add(new DsButton("Settings", DsButton.Kind.GHOST, this::openSettings).size(DsButton.Size.SM)
+				.trailingIcon(DsIcon.CHEVRON_RIGHT));
+			xBox = add(new NumberBox("X", "X position", this::apply));
+			yBox = add(new NumberBox("Y", "Y position", this::apply));
+			scaleBox = add(new NumberBox("Scale", "Scale", this::apply));
+		}
+
+		/** Its page in the Flint menu (as today: the window opens on it); leaving the menu comes back here. */
+		private void openSettings() {
+			if (shownFor < 0) {
+				return;
+			}
+			ModMenuScreen.showModule(ModuleRegistry.all().get(shownFor).id());
+			screen.openWindow();
+		}
+
+		/** Follows the selection: its name, and the boxes (unless one is being typed in). */
+		void follow(int index) {
+			if (shownFor != index) {
+				shownFor = index;
+				String n = nameOf(index);
+				name.set(n != null ? n : "");
+				settings.name("Settings for " + name.text());
+			}
+			xBox.show(Math.round(editor.left(index)), false);
+			yBox.show(Math.round(editor.top(index)), false);
+			scaleBox.show(Math.round(ScaleSteps.snap(editor.scale(index)) * 100), true);
 		}
 
 		private void apply() {
-			HudEditorAccess e = editor();
-			int i = e.single();
+			int i = editor.single();
 			if (i < 0) {
 				return;
 			}
-			Float px = number(xField.text());
-			Float py = number(yField.text());
-			if (px != null && py != null) {
-				e.placeAt(i, px, py);
+			Float px = xBox.number(false);
+			Float py = yBox.number(false);
+			if (px != null && py != null && (Math.round(px) != Math.round(editor.left(i)) || Math.round(py) != Math.round(editor.top(i)))) {
+				editor.placeAt(i, px, py);
 			}
-			Float s = number(sField.text());
+			Float s = scaleBox.number(true);
 			if (s != null) {
-				e.sizeTo(i, s);
+				editor.sizeTo(i, s);
 			}
-			shownFor = -2;
+			xBox.forget();
+			yBox.forget();
+			scaleBox.forget();
 		}
 
-		private static @Nullable Float number(String text) {
+		@Override
+		public float prefHeight(float width) {
+			return Ds.S12 + Ds.H_SM + Ds.S8 + Ds.H_SM + Ds.S12;
+		}
+
+		@Override
+		public boolean interactive() {
+			return true;
+		}
+
+		@Override
+		public boolean mouseDown(float mx, float my, int button) {
+			return button == Kit.LEFT_BUTTON;
+		}
+
+		@Override
+		protected void layout() {
+			float in = Ds.S12;
+			float sw = settings.prefWidth();
+			settings.setBounds(x + w - Ds.S8 - sw, y + in, sw, Ds.H_SM);
+			float fy = y + in + Ds.H_SM + Ds.S8;
+			float gap = Ds.S8;
+			float inner = w - 2 * in - 2 * gap;
+			// X and Y share the room; Scale is a little wider for its word.
+			float scaleW = (float) Math.floor(inner * 0.38F);
+			float each = (float) Math.floor((inner - scaleW) / 2);
+			xBox.setBounds(x + in, fy, each, Ds.H_SM);
+			yBox.setBounds(xBox.right() + gap, fy, each, Ds.H_SM);
+			scaleBox.setBounds(yBox.right() + gap, fy, x + w - in - yBox.right() - gap, Ds.H_SM);
+		}
+
+		@Override
+		protected void paint(Canvas c) {
+			panel(c, x, y, w, h);
+			DsPaint.text(c, name, x + Ds.S12, settings.y() + settings.height() / 2, settings.x() - x - Ds.S12 - Ds.S4, DsTheme.TEXT);
+		}
+	}
+
+	/**
+	 * A small number box in a well with its name inside ("X 32", "Scale 100%"): the kit's text editing, its well drawn round
+	 * both. A click anywhere on it edits the number.
+	 */
+	private final class NumberBox extends Node {
+		private final TextLine prefix;
+		private final Field field;
+		private final Runnable apply;
+		private int value = Integer.MIN_VALUE;
+		private int lookVersion = -1;
+		private float prefixW = -1;
+
+		NumberBox(String prefix, String what, Runnable apply) {
+			this.prefix = DsType.line(DsType.CAPTION, prefix);
+			this.apply = apply;
+			this.field = add(new Field());
+			field.name(what);
+			field.onSubmit(text -> apply.run());
+		}
+
+		/** Shows {@code v} (a percent when {@code percent}) unless the box is being typed in. */
+		void show(int v, boolean percent) {
+			if (screen.focused() == field || v == value) {
+				return;
+			}
+			value = v;
+			field.setText(percent ? v + "%" : Integer.toString(v));
+		}
+
+		/** The next {@link #show} writes the box again (after an apply). */
+		void forget() {
+			value = Integer.MIN_VALUE;
+		}
+
+		/**
+		 * What was typed, or null when it isn't a number. A scale reads "125%", "125" or "1.25" (×): with a percent sign or over
+		 * 8, it is a percent.
+		 */
+		@Nullable Float number(boolean scale) {
+			String text = field.text().trim();
+			boolean percent = text.indexOf('%') >= 0;
+			String t = text.replace("%", "").replace("×", "").replace("x", "").replace("X", "").replace(",", ".").trim();
 			try {
-				String t = text.trim().replace("×", "").replace("x", "").replace(",", ".");
 				float v = Float.parseFloat(t);
-				return Float.isFinite(v) ? v : null;
+				if (!Float.isFinite(v)) {
+					return null;
+				}
+				if (scale && (percent || v > 8)) {
+					v = v / 100.0F;
+				}
+				return v;
 			} catch (NumberFormatException e) {
 				return null;
 			}
 		}
 
-		private HudEditorAccess editor() {
-			return new HudEditorAccess(screen.editor());
-		}
-
 		@Override
 		public boolean interactive() {
-			return visible();
+			return true;
 		}
 
 		@Override
 		public boolean mouseDown(float mx, float my, int button) {
-			return button == Kit.LEFT_BUTTON;
+			if (button == Kit.LEFT_BUTTON) {
+				screen.focus(field);
+			}
+			return false;
 		}
 
 		@Override
 		protected void layout() {
-			FontFace now = Type.SEARCH.face();
-			if (now != face) {
-				face = now;
-				TextField.Look look = new TextField.Look(now, MenuStyle.SEARCH, MenuStyle.SEARCH_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS,
-					r(12), r(16), 0, 0, MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT);
-				xField.look(look);
-				yField.look(look);
-				sField.look(look);
-			}
-			float fh = r(60);
-			float fw = r(150);
-			float fy = y + (h - fh) / 2;
-			float right = x + w - r(28);
-			sField.setBounds(right - fw, fy, fw, fh);
-			yField.setBounds(sField.x() - r(120) - fw, fy, fw, fh);
-			xField.setBounds(yField.x() - r(70) - fw, fy, fw, fh);
+			Canvas c = measure();
+			prefixW = DsPaint.width(c, prefix);
+			float left = Ds.S8 + prefixW + Ds.S4;
+			field.setBounds(x + left, y, Math.max(1, w - left - Ds.S4), h);
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			HudEditorAccess e = editor();
-			int i = e.single();
-			if (i < 0) {
-				return;
+			if (lookVersion != DsTheme.version()) {
+				lookVersion = DsTheme.version();
+				field.look(new TextField.Look(DsType.BODY, 0, 0, 0, 0, 0, 0, 0, 0, DsTheme.TEXT, DsTheme.TEXT_4, 0));
 			}
-			// The boxes show the mod's place and size, unless one is being typed in.
-			Node focus = screen.focused();
-			boolean typing = focus == xField || focus == yField || focus == sField;
-			if (!typing) {
-				String sx = Integer.toString(Math.round(e.left(i)));
-				String sy = Integer.toString(Math.round(e.top(i)));
-				String ss = com.flintclient.client.control.editor.HudEditor.scaleText(e.scale(i));
-				if (!sx.equals(xField.text())) {
-					xField.setText(sx);
-				}
-				if (!sy.equals(yField.text())) {
-					yField.setText(sy);
-				}
-				if (!ss.equals(sField.text())) {
-					sField.setText(ss);
+			boolean active = screen.focused() == field;
+			float r = Ds.rControl();
+			int edge = active ? DsTheme.LINE_FOCUS : DsTheme.mix(DsTheme.LINE_STRONG, DsTheme.LINE_FOCUS, hoverOf());
+			DsPaint.surface(c, x, y, w, h, r, DsTheme.WELL, edge);
+			DsPaint.text(c, prefix, x + Ds.S8, y + h / 2, 0, DsTheme.TEXT_3);
+		}
+
+		private float hoverOf() {
+			return screen.hovered() == field || screen.hovered() == this ? 1 : 0;
+		}
+
+		/** The editing part: no look of its own (the box draws the well); leaving it applies what was typed. */
+		private final class Field extends TextField {
+			Field() {
+				super("", 7);
+			}
+
+			@Override
+			protected void focusChanged(boolean focused) {
+				super.focusChanged(focused);
+				if (!focused) {
+					apply.run();
 				}
 			}
-			if (shownFor != i) {
-				shownFor = i;
-				name.set(e.name(i));
-			}
-			MenuStyle.block(c, x, y, w, h, MenuStyle.radius(), 0, 0);
-			float cy = y + h / 2;
-			MenuStyle.fitted(c, name, x + r(28), cy, MenuStyle.TAB_TEXT_SELECTED, xField.x() - r(90) - x - r(28));
-			MenuStyle.text(c, xLabel, xField.x() - r(40), cy, MenuStyle.LABEL);
-			MenuStyle.text(c, yLabel, yField.x() - r(40), cy, MenuStyle.LABEL);
-			MenuStyle.text(c, sLabel, sField.x() - r(96), cy, MenuStyle.LABEL);
 		}
 	}
 
-	/** The editor's typed-value calls, by name (the editor lives in another package). */
-	private record HudEditorAccess(com.flintclient.client.control.editor.HudEditor editor) {
-		int single() {
-			return editor.single();
-		}
+	// ---------- the shortcuts panel ----------
 
-		String name(int i) {
-			com.flintclient.client.control.model.ModuleDescriptor module = ModuleRegistry.all().get(i);
-			Catalog.Mod mod = Catalog.get().modFor(module.id());
-			return mod != null && mod.module() == module ? mod.name() : editor.moduleName(i);
-		}
-
-		float left(int i) {
-			return editor.left(i);
-		}
-
-		float top(int i) {
-			return editor.top(i);
-		}
-
-		float scale(int i) {
-			return editor.scale(i);
-		}
-
-		void placeAt(int i, float left, float top) {
-			editor.placeAt(i, left, top);
-		}
-
-		void sizeTo(int i, float scale) {
-			editor.sizeTo(i, scale);
-		}
-	}
-
-	// ---------- the middle ----------
-
-	/** The logo, EDIT FLINT MODS and HUDS, and the shortcut tiles under them. */
-	private final class Hub extends Node {
-		/** The page comes in over this long: everything fades in together, rising a few pixels. */
-		private static final float RISE_SECONDS = 0.2F;
-		private final Big mods;
-		private final Big widgets;
-		private final List<QuickTile> tiles = new ArrayList<>();
-		/** From one tile to the next, in layout units: the design's, or more when a name needs it (measured as it paints). */
-		private float pitch;
-		private float faded = -1;
-		/** When the page opened, for its fade in. */
-		private final long openedAt = Clock.millis();
-
-		Hub() {
-			mods = add(new Big("EDIT FLINT MODS", Glyph.GRID, true, screen::openWindow));
-			widgets = add(new Big("HUDS", Glyph.PLUS, false, HudPage.this::toggleHuds));
-			for (QuickTile.Entry entry : quickTiles()) {
-				tiles.add(add(new QuickTile(entry)));
-			}
-			// Its pictures and animations load now, so the Cosmetics window opens with them.
-			CosmeticShelf.warmUp();
-		}
-
-		/**
-		 * The shortcut tiles under EDIT FLINT MODS and HUDS, left to right; each is drawn by {@link QuickTile}, so a new one is
-		 * one entry here.
-		 */
-		private List<QuickTile.Entry> quickTiles() {
-			List<QuickTile.Entry> entries = new ArrayList<>();
-			if (MenuHost.libraryOffered()) {
-				// The in-game Library (as the launcher's): mods, resource packs and shaders for this profile, over the game.
-				// Minecraft's own settings stay a click away in the pause menu.
-				entries.add(new QuickTile.Entry("Library", Glyph.BOOK_OPEN, () -> screen.openScreen(new FlintLibraryScreen(screen))));
-			} else {
-				entries.add(new QuickTile.Entry("MC Settings", Glyph.GEAR, () -> screen.openScreen(MenuHost.optionsScreen(screen))));
-			}
-			// The Flint Store and the cosmetics you own, over the game (ui/FlintScreens, the one way in from every screen); closing
-			// either comes back here.
-			entries.add(new QuickTile.Entry("Store", Glyph.STORE, () -> {
-				screen.editor().prepareToLeave();
-				com.flintclient.client.ui.FlintScreens.openStore(screen);
-			}));
-			entries.add(new QuickTile.Entry("Cosmetics", Glyph.SHIRT, () -> {
-				screen.editor().prepareToLeave();
-				com.flintclient.client.ui.FlintScreens.openCosmetics(screen);
-			}));
-			// Flint Friends (Social).
-			entries.add(new QuickTile.Entry("Social", Glyph.COMMENTS, () -> screen.openScreen(FlintFriendsScreen.friends(screen))));
-			// Waypoints (owner round 5, in place of Screenshots, which the title screen and the pause screen keep): the window's
-			// waypoint list.
-			entries.add(new QuickTile.Entry("Waypoints", Glyph.PIN, () -> {
-				ModMenuScreen.showWaypoints();
-				screen.openWindow();
-			}));
-			return entries;
-		}
-
-		@Override
-		protected void layout() {
-			float cx = x + w / 2;
-			float cy = y + h / 2;
-			float bw = r(700);
-			float bh = r(118);
-			mods.setBounds(cx - bw / 2, cy - bh - r(12), bw, bh);
-			widgets.setBounds(cx - bw / 2, cy + r(12), bw, bh);
-			float tw = r(QuickTile.SIZE);
-			// Room for each name under its tile: the design's gap, or more when a name's longest word needs it.
-			float step = Math.max(tw + r(110), pitch);
-			float total = tiles.size() * tw + (tiles.size() - 1) * (step - tw);
-			float ty = cy + r(12) + bh + r(80);
-			for (int i = 0; i < tiles.size(); i++) {
-				QuickTile tile = tiles.get(i);
-				tile.setBounds(cx - total / 2 + i * step, ty, tw, tw);
-				// A name too wide for it breaks onto two lines (MINECRAFT / FOLDER).
-				tile.pitch(step);
-			}
-		}
-
-		@Override
-		protected void paint(Canvas c) {
-			CosmeticShelf.pumpShared();
-			measureTiles(c);
-			// Steps back while a mod is dragged or a box drawn, so the HUD under it can be seen.
-			faded = MenuStyle.ease(faded, screen.editor().busy());
-			// A soft dark fall from the top and bottom edges, so the page reads over any world (it leaves the middle clear).
-			float shade = 1 - 0.8F * faded;
-			c.gradient(c.px(x), c.px(y), c.px(x + w), c.px(y + h * 0.42F), Palette.withAlpha(0xFF000000, 0.62F * shade), 0x00000000);
-			c.gradient(c.px(x), c.px(y + h * 0.58F), c.px(x + w), c.px(y + h), 0x00000000, Palette.withAlpha(0xFF000000, 0.55F * shade));
-			if (faded < 0.05F) {
-				// A season: a light snowfall over the page (it steps away while a mod is dragged).
-				com.flintclient.client.season.SeasonScene.paintMenuSnow(c, c.px(x + w), c.px(y + h));
-			}
-			// The editor's first-open hint stays clear of the names under the tiles.
-			float namesBottom = 0;
-			for (QuickTile tile : tiles) {
-				namesBottom = Math.max(namesBottom, tile.nameBottom());
-			}
-			screen.editor().keepHintBelow(namesBottom);
-			float cx = x + w / 2;
-			int markH = Math.max(1, c.px(r(190)));
-			float top = mods.y() - r(70) - r(190);
-			float e = easeOut(Math.clamp(since() / RISE_SECONDS, 0, 1));
-			int rise = Math.round(c.px(MenuStyle.d(8)) * (1 - e));
-			c.mark(c.px(cx) - com.flintclient.client.render.MaskAtlas.markWidth(markH) / 2, c.px(top) + rise, markH, e * (1.0F - 0.8F * faded));
-		}
-
-		/**
-		 * The tiles' distance from the names they hold: every name's longest word fits across its room with a margin, so no name
-		 * is ever cut (Minecraft's font keeps its whole pixel size on a small window while the layout shrinks). Lays the row out
-		 * again when that changes (a new window size or font size).
-		 */
-		private void measureTiles(Canvas c) {
-			float wanted = 0;
-			for (QuickTile tile : tiles) {
-				wanted = Math.max(wanted, tile.neededPitch(c));
-			}
-			if (Math.abs(wanted - pitch) > 0.01F) {
-				pitch = wanted;
-				layout();
-			}
-		}
-
-		/** Seconds since the page opened; far along with animations off or reduced motion, so everything is in place. */
-		private float since() {
-			if (Kit.reduced() || !ControlState.settings().animations()) {
-				return 10;
-			}
-			return (Clock.millis() - openedAt) / 1000.0F;
-		}
-
-		@Override
-		protected void paintChildren(Canvas c) {
-			float opacity = c.opacity();
-			float base = opacity * (1 - 0.8F * Math.max(0, faded));
-			float t = since();
-			try {
-				rise(c, mods, base, t);
-				rise(c, widgets, base, t);
-				for (int i = 0; i < tiles.size(); i++) {
-					rise(c, tiles.get(i), base, t);
-				}
-			} finally {
-				c.setOpacity(opacity);
-			}
-		}
-
-		/** One button or tile, {@code t} seconds into its own rise: fading in as it comes up into place. */
-		private void rise(Canvas c, Node child, float opacity, float t) {
-			float e = easeOut(Math.clamp(t / RISE_SECONDS, 0, 1));
-			if (e <= 0) {
-				return;
-			}
-			c.setOpacity(opacity * e);
-			int dy = Math.round(c.px(MenuStyle.d(8)) * (1 - e));
-			c.pushOffset(0, dy);
-			try {
-				paintChild(c, child);
-			} finally {
-				c.popOffset();
-			}
-		}
-
-		private static float easeOut(float x) {
-			float u = 1 - x;
-			return 1 - u * u * u;
-		}
-
-	}
-
-	/** EDIT FLINT MODS (ember) or HUDS: a wide button with an icon before its label. */
-	private static final class Big extends Pressable {
-		private final Label label;
-		private final Glyph icon;
-		private final boolean primary;
-
-		Big(String text, Glyph icon, boolean primary, Runnable action) {
-			super(action);
-			this.label = new Label(Type.HUB_BUTTON, text);
-			this.icon = icon;
-			this.primary = primary;
-			name(text.charAt(0) + text.substring(1).toLowerCase(Locale.ROOT));
-		}
-
-		@Override
-		protected void paint(Canvas c) {
-			float rad = MenuStyle.radius();
-			if (primary) {
-				MenuStyle.button(c, x, y, w, h, true, hover, press);
-			} else {
-				MenuStyle.block(c, x, y, w, h, rad, hover, 0);
-			}
-			int ink = primary ? MenuStyle.ON_ACCENT : MenuStyle.ROW_TEXT;
-			float total = r(42) + r(20) + label.width(c);
-			float left = x + (w - total) / 2;
-			icon.draw(c, left + r(21), y + h / 2, r(42), ink);
-			MenuStyle.text(c, label, left + r(42) + r(20), y + h / 2, ink);
-			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
-		}
-	}
-
-	// ---------- "?" ----------
-
-	/** "?" at the bottom left; open, the controls of the HUD page above it (every one of them works). */
-	private final class Legend extends Node {
-		private static final String[][] ROWS = {
-			{"Mouse 1", "Hold: select and move a mod"},
-			{"Shift + Mouse 1", "Add a mod to the selection"},
-			{"Mouse 2 + Drag", "Select several mods"},
-			{"Scroll", "Scale the mod under the pointer"},
-			{"Ctrl + Arrow", "Large nudge (10)"},
-			{"Shift + Arrow", "Precise nudge (½)"},
-			{"Arrow", "Move the selection (1)"},
-			{"Tab", "Select the next mod"},
-			{"Space", "Reset the selection's size"},
+	/** Every key and gesture of the editor, each one working ("?" shows and hides it; Esc closes it). */
+	private final class Shortcuts extends Node {
+		private static final float LINE = 13;
+		private static final float KEY_W = 64;
+		private final String[][] rows = {
+			{"Drag", "Move; snaps to edges and mods"},
 			{"Alt", "Hold while dragging: no snapping"},
-			{"Ctrl + Z", "Undo (Ctrl + Shift + Z: redo)"}};
-		private final Label title = new Label(Type.CHIP, "SHORTCUTS & MOVEMENT");
-		private final Label[] keys = new Label[ROWS.length];
-		private final Label[] actions = new Label[ROWS.length];
-		private final Parts.Square button;
-		boolean open;
+			{"Shift + click", "Add to the selection"},
+			{"Right-drag", "Select several in a box"},
+			{"Arrows", "Nudge 1 · Shift ½ · Ctrl 10"},
+			{"Wheel or [ ]", "Scale"},
+			{"Space", "Reset size"},
+			{"Tab", "Select the next mod"},
+			{"Ctrl + Z", "Undo · with Shift: redo"}};
+		private final TextLine title = DsType.line(DsType.STRONG, "Shortcuts");
+		private final TextLine[] keys = new TextLine[rows.length];
+		private final TextLine[] actions = new TextLine[rows.length];
+		private final DsIconButton close;
 
-		Legend() {
-			for (int i = 0; i < ROWS.length; i++) {
-				keys[i] = new Label(Type.BADGE, ROWS[i][0].toUpperCase(Locale.ROOT));
-				actions[i] = new Label(Type.ROW_NOTE, ROWS[i][1]);
+		Shortcuts() {
+			for (int i = 0; i < rows.length; i++) {
+				keys[i] = DsType.line(DsType.LABEL, rows[i][0]);
+				actions[i] = DsType.line(DsType.BODY, rows[i][1]);
 			}
-			button = add(new Parts.Square(Glyph.INFO, "Shortcuts and movement", () -> {
-				open = !open;
-				invalidate();
-			}).active(() -> open));
+			close = add(new DsIconButton(DsIcon.X, "Close shortcuts (?)", HudPage.this::toggleShortcuts).size(DsButton.Size.SM));
+			name("Shortcuts");
 		}
 
 		@Override
-		protected void layout() {
-			button.setBounds(x + r(40), y + h - r(40) - r(84), r(84), r(84));
+		public float prefHeight(float width) {
+			return Ds.S12 + Ds.H_SM + Ds.S4 + rows.length * LINE + Ds.S12;
 		}
 
-		@Override
-		protected void paint(Canvas c) {
-			if (!open) {
-				return;
-			}
-			float rowH = r(52);
-			float pw = r(860);
-			float ph = r(90) + ROWS.length * rowH + r(30);
-			float px = button.x();
-			float py = button.y() - r(20) - ph;
-			MenuStyle.block(c, px, py, pw, ph, MenuStyle.radius(), 0, 0);
-			MenuStyle.text(c, title, px + r(34), py + r(50), MenuStyle.TAB_TEXT_SELECTED);
-			float keyW = r(300);
-			for (int i = 0; i < ROWS.length; i++) {
-				float ry = py + r(90) + i * rowH + rowH / 2;
-				float kw = Math.min(keyW - r(20), keys[i].width(c) + r(28));
-				MenuStyle.box(c, px + r(34), ry - r(18), kw, r(36), r(8), MenuStyle.HINT_KEY);
-				MenuStyle.centered(c, keys[i], px + r(34) + kw / 2, ry, MenuStyle.HINT_KEY_TEXT, kw);
-				MenuStyle.fitted(c, actions[i], px + r(34) + keyW, ry, MenuStyle.SENTENCE_TEXT, pw - keyW - r(60));
-			}
-		}
-	}
-
-	// ---------- HUDS ----------
-
-	/**
-	 * The HUDs palette: every HUD mod Flint has, searchable. A mod that isn't on screen is added (and selected) with a click;
-	 * one that is gets selected. Escape or Close closes it.
-	 */
-	private final class Huds extends Node {
-		private final Label title = new Label(Type.TAB, "HUDS");
-		private final Label hint = new Label(Type.ROW_NOTE, "Click to add · then drag it into place");
-		private final Label none = new Label(Type.EMPTY_NOTE, "No matching HUDs");
-		private final Parts.Square close;
-		private final SearchField search;
-		private final Column list = new Column();
-		private final ScrollView scroll;
-		private @Nullable FontFace searchFace;
-		/** The menu colours the search box was made with ({@link MenuStyle#version}): a change of theme remakes it. */
-		private int searchLook = -1;
-
-		Huds() {
-			close = add(new Parts.Square(Glyph.CLOSE, "Close", this::close));
-			search = add(new SearchField("Search HUDs...", 40));
-			search.name("Search HUDs");
-			search.onChange(text -> refilter());
-			Catalog catalog = Catalog.get();
-			for (ModuleDescriptor module : ModuleRegistry.all()) {
-				// Only the HUD mods this line runs (1.8.9 lists those it has a backend for).
-				if (module.hud() && module.status().usable() && Catalog.runs(module)) {
-					Catalog.Mod mod = catalog.modFor(module.id());
-					String name = mod != null && mod.module() == module ? mod.name() : module.name();
-					list.add(new Entry(module, name, mod != null ? mod.icon() : Icon.GAUGE));
-				}
-			}
-			scroll = add(new ScrollView(list));
-		}
-
-		void open() {
-			setVisible(true);
-			invalidate();
-			if (screen.focusVisible()) {
-				screen.focusFromKeyboard(search);
-			} else {
-				screen.focus(search);
-			}
-		}
-
-		void close() {
-			setVisible(false);
-			search.setText("");
-			screen.focus(null);
-		}
-
-		private void refilter() {
-			String q = search.text().toLowerCase(Locale.ROOT).trim();
-			for (int i = 0; i < list.childCount(); i++) {
-				Entry e = (Entry) list.child(i);
-				e.setVisible(q.isEmpty() || e.name.toLowerCase(Locale.ROOT).contains(q));
-			}
-			list.invalidate();
-		}
-
-		/** The panel takes the clicks on it, so they don't reach the HUD behind. */
 		@Override
 		public boolean interactive() {
 			return true;
@@ -585,107 +1114,23 @@ final class HudPage extends Node {
 
 		@Override
 		protected void layout() {
-			float sq = r(72);
-			close.setBounds(x + w - r(24) - sq, y + r(24), sq, sq);
-			search.setBounds(x + r(24), y + r(24) + sq + r(20), w - 2 * r(24), r(64));
-			FontFace face = Type.SEARCH.face();
-			if (face != searchFace || searchLook != MenuStyle.version()) {
-				searchLook = MenuStyle.version();
-				searchFace = face;
-				search.look(new TextField.Look(face, MenuStyle.SEARCH, MenuStyle.SEARCH_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS,
-					r(15), r(24), r(30), r(18), MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT));
-			}
-			float listY = search.bottom() + r(70);
-			scroll.flatBar(MenuStyle.SCROLL_THUMB, r(24), r(120));
-			scroll.setBounds(x, listY, w, Math.max(0, y + h - r(20) - listY));
+			float s = Ds.H_SM;
+			close.setBounds(x + w - Ds.S8 - s, y + Ds.S12, s, s);
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			MenuStyle.block(c, x, y, w, h, MenuStyle.radius(), 0, 0);
-			MenuStyle.text(c, title, x + r(34), close.y() + close.height() / 2, MenuStyle.TAB_TEXT_SELECTED);
-			MenuStyle.fitted(c, hint, x + r(34), search.bottom() + r(36), MenuStyle.LABEL, w - r(68));
-			boolean any = false;
-			for (int i = 0; i < list.childCount(); i++) {
-				any |= list.child(i).visible();
-			}
-			if (!any) {
-				MenuStyle.centered(c, none, x + w / 2, scroll.y() + r(80), MenuStyle.EMPTY_NOTE, w - r(40));
-			}
-		}
-
-		/** Stacks the visible entries. */
-		private static final class Column extends Node {
-			private static final float ROW = 92;
-
-			@Override
-			public float prefHeight(float width) {
-				float n = 0;
-				for (int i = 0; i < childCount(); i++) {
-					if (child(i).visible()) {
-						n++;
-					}
+			panel(c, x, y, w, h);
+			float in = Ds.S12;
+			DsPaint.text(c, title, x + in, close.y() + close.height() / 2, close.x() - x - in, DsTheme.TEXT);
+			float top = y + Ds.S12 + Ds.H_SM + Ds.S4;
+			for (int i = 0; i < rows.length; i++) {
+				float cy = top + i * LINE + LINE / 2;
+				if (cy + LINE / 2 > y + h) {
+					break;
 				}
-				return n * r(ROW);
-			}
-
-			@Override
-			protected void layout() {
-				float at = y;
-				for (int i = 0; i < childCount(); i++) {
-					Node e = child(i);
-					if (e.visible()) {
-						e.setBounds(x + r(24), at, w - 2 * r(24), r(ROW) - r(10));
-						at += r(ROW);
-					}
-				}
-			}
-		}
-
-		/** One HUD mod: its icon and name, and whether it's on screen. */
-		private final class Entry extends Pressable {
-			private final ModuleDescriptor module;
-			private final String name;
-			private final Label label;
-			private final Icon icon;
-			private final Label onScreen = new Label(Type.BADGE, "ON SCREEN");
-			private final Label add = new Label(Type.BADGE, "ADD");
-
-			Entry(ModuleDescriptor module, String name, Icon icon) {
-				super(null);
-				this.module = module;
-				this.name = name;
-				this.label = new Label(Type.NAME, name);
-				this.icon = icon;
-				name(name);
-				setAction(() -> {
-					// Adding turns it on and selects it in the editor; one already on screen is selected.
-					screen.editor().setEnabled(module.id(), true);
-					close();
-					screen.editor().focusStage();
-				});
-			}
-
-			private boolean on() {
-				return ControlState.layout().module(module).enabled();
-			}
-
-			@Override
-			public String narration() {
-				return name + (on() ? ", on screen, select it" : ", add it");
-			}
-
-			@Override
-			protected void paint(Canvas c) {
-				boolean shown = on();
-				MenuStyle.block(c, x, y, w, h, MenuStyle.radius(), hover, 0);
-				MenuStyle.icon(c, icon, x + r(44), y + h / 2, r(36), shown ? MenuStyle.ICON_ON : MenuStyle.ICON_OFF);
-				Label tag = shown ? onScreen : add;
-				float tw = tag.width(c) + r(28);
-				MenuStyle.box(c, x + w - r(20) - tw, y + h / 2 - r(18), tw, r(36), r(18), shown ? MenuStyle.BADGE : MenuStyle.DISABLED);
-				MenuStyle.centered(c, tag, x + w - r(20) - tw / 2, y + h / 2, shown ? MenuStyle.BADGE_TEXT : MenuStyle.DISABLED_TEXT, tw);
-				MenuStyle.fitted(c, label, x + r(84), y + h / 2, shown ? MenuStyle.NAME_ON : MenuStyle.NAME_OFF, w - r(84) - tw - r(40));
-				MenuStyle.focusRing(c, x, y, w, h, r(14), focus);
+				DsPaint.text(c, keys[i], x + in, cy, KEY_W - Ds.S4, DsTheme.TEXT);
+				DsPaint.text(c, actions[i], x + in + KEY_W, cy, w - 2 * in - KEY_W, DsTheme.TEXT_2);
 			}
 		}
 	}

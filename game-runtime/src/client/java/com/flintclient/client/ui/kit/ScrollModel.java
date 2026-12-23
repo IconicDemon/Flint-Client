@@ -50,6 +50,12 @@ public final class ScrollModel {
 		target = clamp(target + delta);
 	}
 
+	/** Moves the target and the shown offset together by {@code delta} (a fine trackpad delta: 1:1, no easing). */
+	public void scrollDirect(float delta) {
+		target = clamp(target + delta);
+		offset = clamp(offset + delta);
+	}
+
 	/** Sets the target; {@code instant} also jumps the shown offset there. */
 	public void scrollTo(float position, boolean instant) {
 		target = clamp(position);

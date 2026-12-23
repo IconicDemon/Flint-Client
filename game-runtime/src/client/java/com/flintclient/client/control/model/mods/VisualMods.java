@@ -247,7 +247,9 @@ public final class VisualMods {
 			.keywords("blur", "menu", "background", "screen").icon(IconId.GAUGE).category(Category.VISUAL)
 			.section("Blur", AMOUNT, INVENTORIES).section("Fade In", FADE_TIME, EASING)
 			.section("Gradient", GRADIENT, GRADIENT_TOP, GRADIENT_BOTTOM, GRADIENT_OPACITY).section("Screens", EXCLUDED)
-			.note("Sets Minecraft's own Menu Background Blur while on, and puts yours back when turned off.").build();
+			.note("Blurs the game behind every menu, inventories, chests and shops included (Minecraft leaves those sharp, and Minecraft "
+				+ "1.19 and 1.8.9 blur nothing). Where Minecraft has its own Menu Background Blur, the amount here takes its place while "
+				+ "on, and yours is back when turned off.").build();
 	}
 
 	public static final class Lighting {
@@ -552,8 +554,8 @@ public final class VisualMods {
 		public static final int SIMULATION_3D = 3;
 		public static final int DUNGEONS = 4;
 		// Wavey Capes (tr7zw; behaviour only, Flint's own code): its settings, with its ranges and defaults; and Realistic, the owner's
-		// Feather client's realistic cloaks (control/feature/CapeCloth), the default. Its gravity, height and strafe settings shape
-		// Realistic too, at Feather's own values by default.
+		// realistic cloaks (control/feature/CapeCloth), the default. Its gravity, height and strafe settings shape
+		// Realistic too, at its own values by default.
 		public static final OptionSetting STYLE = new OptionSetting("capeStyle", "Cape style", "Smooth bends like cloth; Blocky bends pixel by pixel",
 			0, "smooth", "Smooth", "blocky", "Blocky");
 		public static final OptionSetting WIND_MODE = new OptionSetting("windMode", "Wind mode", "Waves: ripples run down the cape", 0, "none",
@@ -672,7 +674,7 @@ public final class VisualMods {
 				ON_HIT, FREE_SPACE, WIND, WINDLESS)
 			.section("Leaf Settings", BLOCK_RATES, CONIFERS, VANILLA_BLOCKS, NO_BREAKING)
 			.section("Experimental", SPAWNERS, FALL_FACTOR, WINTER_FACTOR, START_RADIUS, DECAY_FACTOR, MAX_DECAY)
-			.note("Leaf blocks drop leaves coloured like the tree they fall from, which spin, drift on the wind and settle on the ground "
+			.note("Leaf blocks drop leaves colored like the tree they fall from, which spin, drift on the wind and settle on the ground "
 				+ "or float on water; snowy trees shed snowflakes. Only your own view changes. The fall and winter factors need a seasons "
 				+ "mod, which Flint doesn't detect, so they don't apply.").build();
 	}
@@ -700,19 +702,40 @@ public final class VisualMods {
 				+ "without these gaps themselves, so there the module has nothing to fix.").build();
 	}
 
+	/**
+	 * Overlay: what Minecraft draws over your own view. The fire's height and opacity replaced its Normal / Low / Hidden choice
+	 * ({@code fire}, Flint 1.0.9; {@code ModuleMigrations} reads it: Low is the default height). Its rows also show on the View
+	 * Model page ({@code rshift/ItemCustomizerPanel}: Fire and Screen Overlays), where its switch is theirs.
+	 */
 	public static final class Overlay {
 		public static final String ID = "overlay";
-		public static final OptionSetting FIRE = new OptionSetting("fire", "Fire overlay", "When you're burning", 1, "normal", "Normal", "low", "Low",
-			"hidden", "Hidden");
+		/** How far the old Low choice lowered the flames: the default height, so a fire looks as it did. */
+		public static final float LOW_FIRE = -0.3F;
+		public static final FloatSetting FIRE_HEIGHT = new FloatSetting("fireHeight", "Fire height",
+			"Below 0 moves the flames down your screen, so they cover less of it", LOW_FIRE, -1, 0.5F, 0.01F, "");
+		public static final IntSetting FIRE_OPACITY = new IntSetting("fireOpacity", "Fire opacity", "0% hides the flames", 100, 0, 100, 5, "%");
+		public static final BoolSetting FIRE_RESISTANCE = new BoolSetting("fireResistanceHides", "Hide with Fire Resistance",
+			"No flames on your screen while Fire Resistance protects you", false);
 		public static final BoolSetting PUMPKIN = new BoolSetting("hidePumpkin", "Hide pumpkin blur", "When you wear a carved pumpkin", true);
 		public static final BoolSetting POWDER_SNOW = new BoolSetting("hidePowderSnow", "Hide powder snow frost", false);
 		public static final BoolSetting UNDERWATER = new BoolSetting("hideUnderwater", "Hide underwater tint", false);
 		public static final BoolSetting PORTAL = new BoolSetting("hidePortal", "Hide portal swirl", "The purple screen in a nether portal", false);
 		public static final BoolSetting NAUSEA = new BoolSetting("hideNausea", "Hide nausea overlay", false);
+		public static final BoolSetting SPYGLASS = new BoolSetting("hideSpyglass", "Hide spyglass border",
+			"The black ring around your view while you look through a spyglass", false);
+		public static final BoolSetting ELDER_GUARDIAN = new BoolSetting("hideElderGuardian", "Hide Elder Guardian curse",
+			"The ghost that flies at your screen when an Elder Guardian gives you Mining Fatigue (the effect itself stays)", false);
+		/** Night Vision's glow: 0 as Minecraft (it flickers in its last 10 seconds), 1 steady to the end, 2 none. */
+		public static final OptionSetting NIGHT_VISION = new OptionSetting("nightVision", "Night Vision",
+			"Its brightness: Minecraft's flickers in the last 10 seconds; Steady stays bright until it ends; Off draws none", 0, "normal",
+			"Minecraft's", "steady", "Steady", "off", "Off");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Overlay", "Change the screen overlays")
-			.keywords("overlay", "fire", "pumpkin", "screen").icon(IconId.GAUGE).category(Category.VISUAL)
-			.section("Overlays", FIRE, PUMPKIN, POWDER_SNOW, UNDERWATER, PORTAL, NAUSEA)
-			.note("Changes only overlays drawn on your own screen; nothing hidden in the world is revealed.").build();
+			.keywords("overlay", "fire", "pumpkin", "screen", "spyglass", "scope", "elder guardian", "night vision", "flicker")
+			.icon(IconId.GAUGE).category(Category.VISUAL)
+			.section("Fire", FIRE_HEIGHT, FIRE_OPACITY, FIRE_RESISTANCE)
+			.section("Overlays", PUMPKIN, POWDER_SNOW, UNDERWATER, PORTAL, NAUSEA, SPYGLASS, ELDER_GUARDIAN, NIGHT_VISION)
+			.note("Changes only overlays drawn on your own screen; nothing hidden in the world is revealed. Blindness and Darkness "
+				+ "are left as they are: servers use them against you.").build();
 	}
 
 	public static final class LightOverlay {
@@ -815,6 +838,17 @@ public final class VisualMods {
 			HAND_ROTATION_Z, HAND_SCALE_X, HAND_SCALE_Y, HAND_SCALE_Z);
 		public static final HeldItemsSetting HELD = new HeldItemsSetting("heldItems", "Selected items",
 			"Items and kinds of item with a place of their own", POSITION_X, ROTATION_X, SCALE_X);
+		public static final BoolSetting MAP_IN_BOAT = new BoolSetting("mapInBoat", "Show map in boat",
+			"A map you hold stays in view while you row (Minecraft lowers your hands)", false);
+		// ---------- Shield (Flint 1.0.9) ----------
+		public static final BoolSetting SHIELD = new BoolSetting("shield", "Shield", "Where your shield sits in first person", true);
+		public static final FloatSetting SHIELD_HEIGHT = new FloatSetting("shieldIdleHeight", "Shield height",
+			"While you're not blocking; below 0 is lower", 0, -1, 0.5F, 0.01F, "");
+		public static final FloatSetting SHIELD_BLOCKING_HEIGHT = new FloatSetting("shieldBlockingHeight", "Height while blocking",
+			"Below 0 is lower, so a raised shield covers less of your view", 0, -1, 0.5F, 0.01F, "");
+		public static final BoolSetting RIPTIDE_SHIELD = new BoolSetting("riptideShieldFix", "Riptide shield fix",
+			"While you spin with Riptide, the shield (or anything) in your other hand stays in place instead of swinging across your view",
+			false);
 		// ---------- Animations ----------
 		public static final BoolSetting ANIMATIONS = new BoolSetting("animations", "Animations", "Your own arm's swing, eating and re-equip",
 			true);
@@ -843,13 +877,15 @@ public final class VisualMods {
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Item Customizer",
 				"Move, size and animate held and dropped items")
 			.keywords("item customizer", "viewmodel", "view model", "hand", "item", "position", "rotation", "scale", "size", "swing", "haste",
-				"fatigue", "eat", "drink", "re-equip", "reequip", "dropped", "shield")
+				"fatigue", "eat", "drink", "re-equip", "reequip", "dropped", "shield", "riptide", "map", "boat", "fire", "overlay", "totem",
+				"spyglass", "elder guardian", "night vision", "pumpkin")
 			.icon(IconId.GAUGE).category(Category.VISUAL)
 			.section("First Person Items", FIRST_PERSON, ITEMS, POSITION_X, POSITION_Y, POSITION_Z, ROTATION_X, ROTATION_Y, ROTATION_Z, SCALE_X,
 				SCALE_Y, SCALE_Z, EMPTY_HANDS, HAND_X, HAND_Y, HAND_Z, HAND_ROTATION_X, HAND_ROTATION_Y, HAND_ROTATION_Z, HAND_SCALE_X,
-				HAND_SCALE_Y, HAND_SCALE_Z, HELD)
+				HAND_SCALE_Y, HAND_SCALE_Z, HELD, MAP_IN_BOAT)
 			.section("Animations", ANIMATIONS, SWING_SCALE, IGNORE_HASTE, IGNORE_FATIGUE, ROTATIONLESS_EAT, CANCEL_REEQUIP, SWING_SPEED,
 				SWING_SPEED_VALUE)
+			.section("Shield", SHIELD, SHIELD_HEIGHT, SHIELD_BLOCKING_HEIGHT, RIPTIDE_SHIELD)
 			.section("Dropped Item Size", DROPPED, DROPPED_SCALE, DROPPED_SELECTED_SCALE, DROPPED_ITEMS)
 			.ownPage().needs(Requirement.WORLD)
 			.note("Only what you see: your reach, your attack speed and where items really are stay Minecraft's.").build();
@@ -923,14 +959,14 @@ public final class VisualMods {
 		public static final String ID = "visual_polish";
 		public static final BoolSetting SHARP = new BoolSetting("sharpTextures", "Sharp textures at a slant",
 			"Anisotropic filtering: the ground, walls and paths you see at a slant stay crisp instead of blurring a few blocks away. "
-				+ "Up close and the colours are exactly Minecraft's", true);
+				+ "Up close and the colors are exactly Minecraft's", true);
 		public static final OptionSetting SHARPNESS = new OptionSetting("sharpness", "Sharpness",
 			"How far along a slant textures stay sharp (your graphics card's limit applies)", 3, "2x", "2x", "4x", "4x", "8x", "8x", "16x", "16x");
 		public static final BoolSetting CRISP = new BoolSetting("crisperDistance", "Crisper distance",
 			"Distant blocks keep their detail instead of softening: the textures switch to their smaller copies a little later. "
-				+ "Colours are exactly Minecraft's", true);
+				+ "Colors are exactly Minecraft's", true);
 		public static final BoolSetting CLARITY = new BoolSetting("clarity", "Clarity",
-			"The whole picture sharpened: edges, textures, distant terrain and players stand out crisply. Colours stay Minecraft's", true);
+			"The whole picture sharpened: edges, textures, distant terrain and players stand out crisply. Colors stay Minecraft's", true);
 		public static final IntSetting CLARITY_STRENGTH = new IntSetting("clarityStrength", "Clarity strength",
 			"How strongly the picture is sharpened (40%: crisp and natural, as Minecraft drawn cleanly; higher: a harder edge)", 40, 0, 100, 5, "%");
 		public static final BoolSetting ANTI_ALIASING = new BoolSetting("antiAliasing", "Anti-aliasing",
@@ -950,7 +986,7 @@ public final class VisualMods {
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Visual Polish", "Crisper textures, same look")
 			.keywords("anisotropic", "filtering", "sharp", "textures", "quality", "polish").icon(IconId.GAUGE).category(Category.VISUAL)
 			.section("Clarity", CLARITY, CLARITY_STRENGTH, ANTI_ALIASING, RENDER_QUALITY).section("Textures", SHARP, SHARPNESS, CRISP).section("Smoothness", PACING)
-			.note("Keeps Minecraft's colours and art: it only samples the block textures more carefully, as OptiFine's Anisotropic "
+			.note("Keeps Minecraft's colors and art: it only samples the block textures more carefully, as OptiFine's Anisotropic "
 				+ "Filtering does. While it's on, it replaces the Texture Filtering picked in Video Settings (Minecraft 1.21.11 and newer); turn it off to get Minecraft's back. "
 				+ "Even frame pacing only changes how Minecraft waits for its Max Framerate, never the cap or your mouse.")
 			.build();

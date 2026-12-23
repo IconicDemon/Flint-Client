@@ -46,6 +46,8 @@ public final class HitchRecorder {
 
 	/** The time of the last frame boundary (System.nanoTime), written by the render thread every frame. */
 	private static volatile long frameEnd;
+	/** Frames finished this session (written by the render thread each frame; any thread reads it). */
+	private static volatile long frames;
 	private static volatile Thread renderThread;
 	/** A long frame waiting to be written: its start and end (nanos); end 0 when none. Render thread writes, watcher reads. */
 	private static volatile long hitchStart;
@@ -106,6 +108,7 @@ public final class HitchRecorder {
 		long now = System.nanoTime();
 		long previous = frameEnd;
 		frameEnd = now;
+		frames = frames + 1;
 		if (!started) {
 			start();
 		}
@@ -118,6 +121,14 @@ public final class HitchRecorder {
 	/** The screen hook: what the player is looking at, for the line ("in a world" with no screen, else the screen). */
 	public static void context(String what) {
 		context = what;
+	}
+
+	/**
+	 * Frames finished this session (0 before the first, and on a line whose frame hook never ran): a busy render thread adds
+	 * none, so another thread can tell a long frame from frames going by without something drawn. Any thread.
+	 */
+	public static long frames() {
+		return frames;
 	}
 
 	/** Long frames seen this session (written or not). */
@@ -295,6 +306,11 @@ public final class HitchRecorder {
 
 	/** Writes the line for the long frame from {@code start} to {@code end}. */
 	private static void report(long start, long end) {
+		if (samples > 0 && sampledFrame == start && frameCap(SAMPLE_INFO[0].getStackTrace()) && frameCap(SAMPLE_INFO[samples - 1].getStackTrace())) {
+			// held back on purpose by a frame-rate cap (a background or menu FPS limit, down to 1 FPS): long by design, not a freeze
+			samples = 0;
+			return;
+		}
 		total++;
 		long nanos = end - start;
 		long now = System.nanoTime();
@@ -454,6 +470,21 @@ public final class HitchRecorder {
 			return "unknown (no look; collection pauses were " + pauseMs + " ms of it)";
 		}
 		return "unknown (too short for a look)";
+	}
+
+	/**
+	 * Whether a look finds the render thread waiting in a frame-rate cap itself: Minecraft's limiter (limitDisplayFPS, which
+	 * background FPS limits such as Flint's or Dynamic FPS's drive) or LWJGL 2's Display.sync on 1.8.9. Only the top frames count,
+	 * so code a window callback runs from inside the limiter's wait is still a freeze.
+	 */
+	static boolean frameCap(StackTraceElement[] stack) {
+		for (int i = 0; i < Math.min(4, stack.length); i++) {
+			String c = stack[i].getClassName();
+			if ("limitDisplayFPS".equals(stack[i].getMethodName()) || c.endsWith(".FramerateLimiter") || "org.lwjgl.opengl.Sync".equals(c)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean sameTop(ThreadInfo a, ThreadInfo b) {

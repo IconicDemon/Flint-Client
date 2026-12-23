@@ -42,8 +42,10 @@
   padding-right: 160px;
 }
 
+/* The stepper keeps its width and never wraps ("8 / 9" on one line); a toast beside it in the header gives way first. */
 .ob-stepper {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 16px;
   margin-left: auto;
@@ -52,6 +54,7 @@
 .ob-stepper-text {
   display: flex;
   gap: 10px;
+  white-space: nowrap;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -292,6 +295,12 @@
 
 .ob[data-step="welcome"] > * {
   z-index: 1;
+}
+
+/* The window buttons stay above the header (a full-width drag region) on every step, the welcome one included: the
+   rule above would put them level with it, and the later header would take their clicks. */
+.ob > .win-controls {
+  z-index: 3;
 }
 
 @keyframes welcome-drift {

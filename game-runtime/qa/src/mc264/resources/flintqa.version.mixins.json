@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "com.flintclient.qa.mixin",
   "compatibilityLevel": "JAVA_25",
-  "client": ["CameraOrbitMixin", "CommandBoxAccessor", "FrameStampMixin"],
+  "client": ["CameraOrbitMixin", "CommandBoxAccessor", "FrameStampMixin", "PresentWatchMixin"],
   "injectors": {
     "defaultRequire": 1
   }

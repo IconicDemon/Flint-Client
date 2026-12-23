@@ -33,7 +33,7 @@ public final class FontSets {
 
 		/** The face behind this one in its font set, or null for none (Nunito leans on Inter for the few glyphs it lacks). */
 		public @Nullable GlyphProvider loadFallback(ResourceManager resources) throws IOException {
-			return file.startsWith("nunitosans") ? load(resources, FALLBACK) : null;
+			return file.startsWith("nunitosans") || file.startsWith("poppins") || file.startsWith("spacegrotesk") ? load(resources, FALLBACK) : null;
 		}
 
 		private GlyphProvider load(ResourceManager resources, String path) throws IOException {

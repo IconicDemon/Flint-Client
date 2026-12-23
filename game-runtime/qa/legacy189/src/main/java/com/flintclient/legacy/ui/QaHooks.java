@@ -105,8 +105,9 @@ public final class QaHooks {
 			if (w == null) {
 				return null;
 			}
-			// Flint's main menu and its pages lay out in menu units (MenuScale).
-			float px = com.flintclient.client.ui.MenuScale.pixels();
+			// Flint's main menu lays out at its own scale (menuPixels); its pages in menu units (MenuScale).
+			float px = menu instanceof com.flintclient.client.ui.screen.FlintTitleScreen title ? title.menuPixels()
+				: com.flintclient.client.ui.MenuScale.pixels();
 			return new int[] {Math.round(w.getX() * px), Math.round(w.getY() * px), Math.round(w.getWidth() * px), Math.round(w.getHeight() * px)};
 		}
 		if (screen instanceof KitScreen kit) {
@@ -114,7 +115,7 @@ public final class QaHooks {
 			if (node == null) {
 				return null;
 			}
-			int s = kit.uiScale();
+			float s = kit.unitScale(); // the real scale (a half step at 1280x720), not the rounded one
 			return new int[] {Math.round(node.x() * s), Math.round(node.y() * s), Math.round(node.width() * s), Math.round(node.height() * s)};
 		}
 		return Ui.bounds(name);

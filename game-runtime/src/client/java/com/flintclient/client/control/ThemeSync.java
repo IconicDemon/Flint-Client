@@ -6,6 +6,7 @@ import com.flintclient.client.control.store.ControlSettings;
 import com.flintclient.client.module.account.LauncherLink;
 import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.UiFont;
+import com.flintclient.client.ui.kit.ds.DsTheme;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -19,8 +20,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * One theme everywhere: the player's theme in the Flint app is the game's too (the Right Shift menu, the main menu, notices,
  * Friends, Cosmetics, every Flint screen), and a theme picked on the Right Shift menu's Theme page becomes the app's. The app's
- * font (Settings › Appearance › Font) is the app's own: inside the game every Flint screen, notice and HUD text is drawn in
- * Minecraft's font ({@link UiFont}), whatever the app shows, for the vanilla feel the owner asked for.
+ * font (Settings › Appearance › Font) is the game's too, between the two clean faces: Flint Default or Space Grotesk
+ * ({@link UiFont#forLauncher}). The app's Minecraft choice keeps Flint's menus in the default face (no pixel font in Flint's
+ * menus in 1.0.9), and the HUD seen while playing keeps Minecraft's font on its own.
  *
  * <ul>
  * <li>At start-up ({@link #init}) the theme the app wrote for this launch ({@code config/flint-performance.json},
@@ -38,35 +40,35 @@ public final class ThemeSync {
 	/** How often the app is asked while a Flint screen is open. */
 	static final long POLL_MILLIS = 2000;
 	private static final String CONFIG_FILE = "flint-performance.json";
-	/** The font of every Flint screen, notice and HUD text in the game: Minecraft's own, never the app's choice. */
-	static final UiFont.Family IN_GAME_FONT = UiFont.Family.MINECRAFT;
 
 	/** The look {@link Palette} was last given; null before the first. */
 	private static MenuTheme.@Nullable Look applied;
 	/** The app's theme as last seen (its own name), so only a change made there is taken. */
 	private static @Nullable String launcherTheme;
+	/** The app's font as last seen (its id: default, minecraft, grotesk), likewise. */
+	private static @Nullable String launcherFont;
 	private static long lastPoll = Long.MIN_VALUE / 2;
 	private static volatile boolean busy;
 	/** False once the app turned the question down (an older Flint): it isn't asked again this session. */
 	private static volatile boolean supported = true;
 	/** Bumped at each pick in the game, so an answer asked for before it is dropped. */
 	private static volatile int generation;
-	/** What the worker heard for the render thread: the app's theme, and whether to take it (or only note it). */
+	/** What the worker heard for the render thread: the app's theme and font, and whether to take the theme (or only note it). */
 	private static volatile @Nullable Heard heard;
 	private static @Nullable ExecutorService worker;
 
 	/**
 	 * What a worker heard. {@code take}: whether to apply the theme, or only note what the app shows (after an in-game pick the
-	 * app couldn't take).
+	 * app couldn't take). {@code font}: the app's font, or null when it didn't say (an older app); the game never picks one.
 	 */
-	private record Heard(String theme, boolean take, int generation) {
+	private record Heard(String theme, @Nullable String font, boolean take, int generation) {
 	}
 
 	private ThemeSync() {
 	}
 
 	/**
-	 * Takes the theme the app wrote for this launch, then gives {@link Palette} the look and {@link UiFont} Minecraft's font
+	 * Takes the theme and font the app wrote for this launch, then gives {@link Palette} the look and {@link UiFont} the face
 	 * (called by {@code ControlState.init}).
 	 */
 	static void init(Path configDir) {
@@ -76,6 +78,11 @@ public final class ThemeSync {
 			if (theme != null) {
 				launcherTheme = theme;
 				take(theme);
+			}
+			String font = launchFont(file);
+			if (font != null) {
+				launcherFont = font;
+				takeFont(font);
 			}
 		} catch (RuntimeException e) {
 			FlintLog.LOGGER.warn("Flint: couldn't read the app's theme for this launch", e);
@@ -97,6 +104,10 @@ public final class ThemeSync {
 					take(got.theme());
 				}
 			}
+			if (got.font() != null && !got.font().equals(launcherFont)) {
+				launcherFont = got.font();
+				takeFont(got.font());
+			}
 		}
 		apply();
 		long now = System.currentTimeMillis();
@@ -115,7 +126,7 @@ public final class ThemeSync {
 			try {
 				LauncherLink.Appearance shown = link.appearance();
 				if (shown.theme() != null) {
-					heard = new Heard(shown.theme(), true, asked);
+					heard = new Heard(shown.theme(), shown.font(), true, asked);
 				}
 			} catch (LauncherLink.LinkException e) {
 				if (!e.unreachable()) {
@@ -127,8 +138,15 @@ public final class ThemeSync {
 		});
 	}
 
-	/** The player picked {@code look} on the Theme page: the game shows it now and the app takes it too. */
+	/**
+	 * The player picked {@code look} on the Theme page: it is saved as the menu's look (when a caller hasn't already), the game
+	 * shows it now and the app takes it too.
+	 */
 	public static void chosenInGame(MenuTheme.Look look) {
+		ControlSettings settings = ControlState.settings();
+		if (settings.menuTheme().look() != look) {
+			settings.setMenuTheme(settings.menuTheme().withLook(look));
+		}
 		generation++;
 		heard = null;
 		String theme = look.launcherId();
@@ -147,7 +165,7 @@ public final class ThemeSync {
 				try {
 					String shown = link.theme();
 					if (shown != null) {
-						heard = new Heard(shown, false, picked);
+						heard = new Heard(shown, null, false, picked);
 					}
 				} catch (LauncherLink.LinkException again) {
 					supported = false;
@@ -169,12 +187,59 @@ public final class ThemeSync {
 	}
 
 	/**
-	 * Gives {@link Palette} the accent of the chosen look, when it changed, and {@link UiFont} Minecraft's font: in the game
-	 * Flint's text is always Minecraft's own, without a shadow (the app's font setting is for the app).
+	 * QA tours only ({@code -Dflint.menuQa=true}): the app's theme changed to {@code id} (flint, icecream, raspberry, ...) as the
+	 * game link would report it, taken the same way, so the kit and the menus' palette (and the Flint mark's colours) both
+	 * follow. Returns the look now shown; does nothing without the QA switch.
+	 */
+	public static String qaLook(String id) {
+		if (!Boolean.getBoolean("flint.menuQa")) {
+			return "off";
+		}
+		// The tour stands in for the app from now on: no more link polls, which would hand back the app's own look a moment later.
+		supported = false;
+		generation++;
+		heard = null;
+		launcherTheme = id;
+		take(id);
+		apply();
+		return ControlState.settings().menuTheme().look().name();
+	}
+
+	/**
+	 * QA tours only ({@code -Dflint.menuQa=true}): the app's font changed to {@code id} as the game link would report it, taken
+	 * the same way (no restart). Returns the face Flint's menus now draw in; does nothing without the QA switch.
+	 */
+	public static String qaFont(String id) {
+		if (!Boolean.getBoolean("flint.menuQa")) {
+			return "off";
+		}
+		supported = false;
+		launcherFont = id;
+		takeFont(id);
+		apply();
+		return UiFont.family().name();
+	}
+
+	/**
+	 * Makes the app's {@code font} (its id) the menu's saved font, so a launch without the app (or before it answers) still
+	 * draws in it; an id this game doesn't know (a newer app's, the retired Sora) is Flint's default.
+	 */
+	private static void takeFont(String font) {
+		MenuTheme.Font chosen = MenuTheme.Font.forLauncher(font);
+		ControlSettings settings = ControlState.settings();
+		MenuTheme.Font value = chosen == null ? MenuTheme.Font.DEFAULT : chosen;
+		if (settings.menuTheme().font() != value) {
+			settings.setMenuTheme(settings.menuTheme().withFont(value));
+		}
+	}
+
+	/**
+	 * Gives {@link Palette} the accent of the chosen look, when it changed, and {@link UiFont} the face of the saved font
+	 * ({@link #faceFor}); a change lays every Flint screen out again, at once.
 	 */
 	private static void apply() {
 		MenuTheme theme = ControlState.settings().menuTheme();
-		UiFont.setFamily(IN_GAME_FONT);
+		UiFont.setFamily(faceFor(theme.font()));
 		MenuTheme.Look look = theme.look();
 		if (look == applied) {
 			return;
@@ -185,6 +250,7 @@ public final class ThemeSync {
 
 	/** {@link Palette}'s accent for {@code look}: Flint's own orange for Ember, the app's colours for the others. */
 	static void useLook(MenuTheme.Look look) {
+		DsTheme.use(look.id());
 		Palette.useLight(look.light());
 		if (look == MenuTheme.Look.FLINT) {
 			Palette.useEmberAccent();
@@ -200,6 +266,26 @@ public final class ThemeSync {
 		}
 		try {
 			return themeIn(Files.readString(file, StandardCharsets.UTF_8));
+		} catch (java.io.IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * The face Flint's menus draw in for the saved font: Space Grotesk for the app's Space Grotesk, Flint's default face for
+	 * the rest, Minecraft's included (no pixel font in Flint's menus in 1.0.9; the HUD keeps Minecraft's on its own). Pure.
+	 */
+	static UiFont.Family faceFor(MenuTheme.Font font) {
+		return font == MenuTheme.Font.GROTESK ? UiFont.Family.GROTESK : UiFont.Family.DEFAULT;
+	}
+
+	/** The {@code ui.font} the app wrote into this launch's config; null when there is none (or the file can't be read). */
+	static @Nullable String launchFont(Path file) {
+		if (!Files.isRegularFile(file)) {
+			return null;
+		}
+		try {
+			return uiString(Files.readString(file, StandardCharsets.UTF_8), "font");
 		} catch (java.io.IOException | RuntimeException e) {
 			return null;
 		}

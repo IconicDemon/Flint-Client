@@ -21,6 +21,17 @@ import net.minecraft.util.RandomSource;
 import org.junit.jupiter.api.Test;
 
 class TextLineTest {
+	/** These tests measure with a fake font (every glyph 5 units), not the face's file: laid out by the engine's advances. */
+	@org.junit.jupiter.api.BeforeEach
+	void fakeFont() {
+		TextLine.byDesign = false;
+	}
+
+	@org.junit.jupiter.api.AfterEach
+	void realFont() {
+		TextLine.byDesign = true;
+	}
+
 	/** A font whose every glyph is 5 units wide, counting how often a width is looked up (each is measuring work). */
 	private static final class CountingFont implements Font.Provider, GlyphSource, BakedGlyph {
 		private final GlyphInfo info = GlyphInfo.simple(5);
@@ -56,6 +67,17 @@ class TextLineTest {
 		public TextRenderable.Styled createGlyph(float x, float y, int color, int shadowColor, Style style, float boldOffset, float shadowOffset) {
 			throw new UnsupportedOperationException("measuring only");
 		}
+	}
+
+	@Test
+	void minecraftsEngineLaysALineOutByItsOwnAdvancesNotTheDesign() {
+		// Its glyphs are hinted with their advances: placed by the face's design instead, words widened ("Skin s").
+		TextLine.byDesign = true;
+		TextEngine engine = TextEngine.of(new Font(new CountingFont()));
+		assertFalse(engine.designLayout());
+		TextLine line = new TextLine(FlintFonts.LABEL, "Skins");
+		line.prepare(3, engine);
+		assertEquals(75, line.widthPx(), "5 glyphs at the engine's 5 units, 3 pixels each; the design file's widths would differ");
 	}
 
 	@Test

@@ -15,7 +15,7 @@ public final class Wrap {
 	private final List<TextLine> lines = new ArrayList<>();
 	private String text;
 	private int wrappedFor = -1;
-	private int wrappedScale = -1;
+	private float wrappedScale = -1;
 	/** The font mode it was wrapped in ({@code PixelFace.everywhere}: the font setting, or the screen's own). */
 	private int wrappedFont = Integer.MIN_VALUE;
 
@@ -42,9 +42,9 @@ public final class Wrap {
 	/** The lines that fit {@code maxPx}; a word wider than that is left whole on its own line. */
 	public List<TextLine> lines(Canvas c, int maxPx) {
 		int font = com.flintclient.client.render.PixelFace.everywhere();
-		if (maxPx != wrappedFor || c.scale() != wrappedScale || font != wrappedFont) {
+		if (maxPx != wrappedFor || c.unitScale() != wrappedScale || font != wrappedFont) {
 			wrappedFor = maxPx;
-			wrappedScale = c.scale();
+			wrappedScale = c.unitScale();
 			wrappedFont = font;
 			lines.clear();
 			if (text.isEmpty()) {
@@ -78,13 +78,14 @@ public final class Wrap {
 
 	/** The height in units of the text wrapped to {@code widthUnits}. */
 	public float height(Canvas c, float widthUnits) {
-		int n = lines(c, Math.max(1, Math.round(widthUnits * c.scale()))).size();
+		int n = lines(c, Math.max(1, c.px(widthUnits))).size();
 		return n * lineHeight();
 	}
 
 	/** Draws the text from ({@code x}, {@code y}) units, wrapped to {@code widthUnits}. */
 	public void paint(Canvas c, float x, float y, float widthUnits, int argb) {
-		List<TextLine> shown = lines(c, Math.max(1, Math.round(widthUnits * c.scale())));
+		// The width in pixels at the frame's own scale (1.5 at 720p), the scale the words are measured at: never the rounded one.
+		List<TextLine> shown = lines(c, Math.max(1, c.px(widthUnits)));
 		float pitch = lineHeight();
 		for (int i = 0; i < shown.size(); i++) {
 			TextLine line = shown.get(i);

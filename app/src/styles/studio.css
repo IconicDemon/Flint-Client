@@ -1,0 +1,144 @@
+/* The studio stage (features/wardrobe/Studio.tsx; 1.0.9 v2, redesign-109 store-cosmetics-v2.md section 1): one backdrop
+ * for every player and product render. Owner rule 12-20 (redesign-109/NO-GLOW-RULE.md): one flat neutral surface and a
+ * plain contact shadow under the feet, nothing else: no colour taken from the item, no vignette, no pattern.
+ * Theme tokens only. No motion of its own. */
+
+.st-stage {
+  --st-feet: 92%;
+  --st-shadow-w: 40%;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--surface-3);
+}
+
+.st-shadow {
+  position: absolute;
+  top: var(--st-feet);
+  left: 50%;
+  width: var(--st-shadow-w);
+  aspect-ratio: 1 / 0.16;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.2) 50%, transparent);
+  pointer-events: none;
+}
+
+[data-theme="icecream"] .st-shadow {
+  background: radial-gradient(closest-side, rgba(var(--ink-rgb), 0.2), rgba(var(--ink-rgb), 0.08) 50%, transparent);
+}
+
+/* The render's box: the player stands with the feet on the floor line (a card: about 78% of the stage tall). */
+.st-render {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - var(--st-feet) - 1%);
+  height: 82%;
+}
+
+.st-shot-box {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.st-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: st-in var(--t-card, 220ms) var(--ease-out, ease-out) both;
+}
+
+@keyframes st-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A card (Store and Wardrobe tiles): the figure starts under the corner tags (about 36 px) with 8 px clear, at any size. */
+.st-stage.is-card.has-shot .st-render {
+  top: max(11%, 44px);
+  bottom: 7%;
+  height: auto;
+}
+
+/* Other items (wings, hats, pets…): their own art, centred a little smaller on the same stage. */
+.st-stage.has-art .st-render {
+  height: 74%;
+  bottom: calc(100% - var(--st-feet) + 4%);
+}
+
+/* The cape alone: a slab standing on the floor. */
+.st-stage.is-slab {
+  --st-feet: 90%;
+  --st-shadow-w: 34%;
+}
+
+.st-stage.is-slab .st-render {
+  /* A safe margin over the cape: it never touches the thumbnail's top or slides under a card's corner tags
+     (about 36 px tall), at any window size. */
+  top: max(9%, 34px);
+  bottom: 8%;
+  height: auto;
+}
+
+/* A small well (outfit slots): the slab alone, no floor. */
+.st-stage.is-well .st-shadow {
+  display: none;
+}
+
+.st-stage.is-well .st-render {
+  inset: 6%;
+  height: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-shot {
+    animation: none;
+  }
+}
+
+/* ---------- the featured hero (spec section 6, app 780 × 276) ---------- */
+
+.st-stage.st-hero {
+  --st-feet: 90%;
+}
+
+.st-stage.st-hero > .st-shadow {
+  display: none;
+}
+
+/* The hero's one render lives in the stage's render layer. */
+.st-stage.st-hero > .st-render {
+  inset: 0;
+  height: auto;
+}
+
+/* The worn figure, centred in the space right of the text (52% to 100%). */
+.st-hero-worn {
+  position: absolute;
+  bottom: calc(100% - var(--st-feet));
+  left: 64%;
+  display: block;
+  width: 24%;
+  height: 84%;
+}
+
+.st-hero-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 56%;
+  aspect-ratio: 1 / 0.16;
+  transform: translate(-50%, 50%);
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.2) 50%, transparent);
+}
+
+[data-theme="icecream"] .st-hero-shadow {
+  background: radial-gradient(closest-side, rgba(var(--ink-rgb), 0.2), rgba(var(--ink-rgb), 0.08) 50%, transparent);
+}

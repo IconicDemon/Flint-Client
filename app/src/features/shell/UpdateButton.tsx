@@ -85,13 +85,17 @@ export function UpdateButton() {
         style={share !== null ? ({ "--update-share": share } as CSSProperties) : undefined}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="update-chip-icon" aria-hidden="true">
-          {update.phase === "downloading" || update.phase === "installing" ? (
+        {/* Text only (audit G4); a spinner only while it works. */}
+        {update.phase === "downloading" || update.phase === "installing" ? (
+          <span className="update-chip-icon" aria-hidden="true">
             <Spinner size={12} />
-          ) : (
-            <Icon name={update.phase === "ready" ? "refresh" : update.phase === "error" ? "x" : "download"} size={13} />
-          )}
-        </span>
+          </span>
+        ) : (
+          // Shown only when the chip's word gives way to the toast rail (overlays.tsx squeeze, "chips").
+          <span className="update-chip-icon is-squeeze-only" aria-hidden="true">
+            <Icon name={update.phase === "error" ? "alert" : update.phase === "ready" ? "refresh" : "download"} size={13} />
+          </span>
+        )}
         <span className="update-chip-label">{label}</span>
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("shell.update.panelLabel")} className="update-pop">
@@ -99,7 +103,7 @@ export function UpdateButton() {
           // The update is one click: the big primary button first (download + apply, no scrolling), a compact line of what
           // it is, and the changelog tucked below as "See what's new".
           <>
-            <Button variant="primary" icon="download" size="lg" className="update-go update-go-primary" onClick={start} data-autofocus>
+            <Button variant="primary" size="lg" className="update-go update-go-primary" onClick={start} data-autofocus>
               {t("shell.update.updateTo", { version: update.version })}
             </Button>
             <div className="update-meta">

@@ -7,7 +7,6 @@
 .fc {
   --wd-card: 148px;
   --fc-h: clamp(500px, calc(100vh - 168px), 1400px);
-  --fc-glow: color-mix(in srgb, var(--accent) 26%, transparent);
   --fc-tile-bg: color-mix(in srgb, var(--surface-2) 88%, var(--accent) 3%);
   display: flex;
   flex-direction: column;
@@ -20,203 +19,10 @@
   --fc-h: clamp(420px, calc(100vh - 248px), 1400px);
 }
 
-/* ---------- header: COSMETICS | STORE, the page's title, the daily strip ---------- */
-
-.fc-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.fc-modes {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-}
-
-.fc-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: calc(var(--r-md) - 3px);
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  font-weight: 500;
-  font-size: var(--fs-md);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
-}
-
-.fc-mode:hover {
-  color: var(--fg);
-}
-
-.fc-mode.is-active {
-  background: var(--surface-4);
-  color: var(--fg);
-  box-shadow: var(--shadow-1);
-}
-
-.fc-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: var(--display-weight);
-  letter-spacing: var(--display-tracking);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fc-head-side {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-/* ---------- the tab row ---------- */
-
-.fc-tabs {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding-bottom: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.fc-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.fc-tabs-sep {
-  flex-shrink: 0;
-  width: 1px;
-  height: 20px;
-  margin: 0 8px;
-  background: var(--line-strong, var(--line));
-}
-
-.fc-tab {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 40px;
-  height: 38px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  font-size: var(--fs-md);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-micro) var(--ease);
-}
-
-.fc-tab:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-.fc-tab:active {
-  transform: scale(var(--press-scale-icon));
-  transition-duration: var(--t-press);
-}
-
-.fc-tab-label {
-  display: none;
-}
-
-.fc-tab.is-active {
-  padding: 0 16px 0 14px;
-  background: var(--surface-3);
-  color: var(--fg);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.fc-tab.is-active > svg {
-  color: var(--accent-text);
-}
-
-.fc-tab.is-active .fc-tab-label {
-  display: inline;
-}
-
-/* The count sits inside its tile (top right), never over the tile's edge: the row scrolls, which would clip it. */
-.fc-tab-count {
-  position: absolute;
-  top: 1px;
-  right: 0;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: var(--r-sm);
-  background: var(--surface-4);
-  color: var(--text-2);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  letter-spacing: 0;
-  text-align: center;
-  pointer-events: none;
-}
-
-.fc-tab.is-active .fc-tab-count {
-  position: static;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--r-sm);
-  background: var(--selected);
-  color: var(--text-2);
-  font-size: var(--fs-2xs);
-  line-height: 18px;
-}
-
-/* ---------- the panel ---------- */
-
-.fc-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  padding: var(--space-4);
-  border-radius: var(--r-lg);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px var(--line);
-  animation: fc-in 180ms var(--ease-out) both;
-}
-
 @keyframes fc-in {
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fc-panel {
-    animation: none;
   }
 }
 
@@ -320,75 +126,15 @@
   background: var(--surface-3);
 }
 
-/* ---------- shared: glow, watermark, chips, price ---------- */
-
-.fc-watermark {
-  position: absolute;
-  top: -12%;
-  left: 8%;
-  z-index: 0;
-  width: 78%;
-  aspect-ratio: 1;
-  pointer-events: none;
-  background: var(--fg);
-  opacity: 0.045;
-  transform: rotate(-14deg);
-  -webkit-mask: url("../assets/brand/flint-icon.svg") center / contain no-repeat;
-  mask: url("../assets/brand/flint-icon.svg") center / contain no-repeat;
-}
-
-.fc-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface-4) 80%, transparent);
-  color: var(--text-2);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
 .fc-chip.is-sale,
 .fc-sale {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.fc-chip.is-new {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.fc-chip.is-limited {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.fc-chip.is-test {
-  background: transparent;
-  color: var(--text-3);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-
-.fc-chip.is-discord {
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
-  color: var(--fg);
-}
-
-.fc-chip.is-gift {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 .fc-merit-icon {
   flex-shrink: 0;
-  image-rendering: auto;
+  image-rendering: pixelated;
 }
 
 .fc-price {
@@ -469,48 +215,6 @@
   display: none;
 }
 
-.fc-owned-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: var(--r-pill);
-  background: var(--success-soft);
-  color: var(--success);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* ---------- COSMETICS: owned tiles + YOUR PLAYER ---------- */
-
-.fc-cos {
-  display: grid;
-  flex: 1;
-  /* A slightly tighter YOUR PLAYER column leaves the owned grid room for a clean four across with smaller tiles. */
-  grid-template-columns: minmax(0, 1fr) clamp(280px, 27%, 420px);
-  gap: var(--space-4);
-  min-height: 0;
-}
-
-.fc-cos-list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.fc-cos-list > .empty-state,
-.fc-cos-list > .wd-outfits,
-.fc-cos-list > * {
-  min-height: 0;
-}
-
-.fc-cos-list > :not(.fc-controls):not(.store-inline-error):not(.fc-gridpanel) {
-  overflow-y: auto;
-}
-
 .fc-gridpanel {
   --wd-card: 148px;
   flex: 1;
@@ -563,135 +267,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-/* The chips and the lock sit in their own row ABOVE the art: never over it. */
-.fc-tile-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-height: 20px;
-}
-
-.fc-tile-chips {
-  display: flex;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.fc-tile-lock {
-  display: grid;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: var(--r-pill);
-  color: var(--text-4);
-}
-
-.fc-tile-lock.is-open {
-  color: var(--text-3);
-}
-
-.fc-tile.is-equipped .fc-tile-lock {
-  background: var(--accent-fill);
-  color: var(--accent-ink);
-}
-
-.fc-tile-art {
-  position: relative;
-  display: grid;
-  aspect-ratio: 1 / 1;
-  place-items: center;
-  overflow: hidden;
-  border-radius: var(--r-sm);
-  background: radial-gradient(80% 70% at 50% 45%, rgba(var(--ink-rgb), 0.035), transparent 70%), rgba(var(--bg-rgb), 0.28);
-  container-type: size;
-}
-
-/*
- * Every item at one size, whatever its kind or source resolution: the art is fitted by its aspect into one fixed box
- * (--box-w x --box-h of the tile's art area). A cape's front (10 x 16 units) fills the box's height; a square picture fills
- * the box. No glow, rings or floor shadow behind it.
- */
-.fc-tile-art,
-.fc-stile-art,
-.fc-banner-art {
-  --box-h: 74cqh;
-  --box-w: min(74cqw, 74cqh);
-}
-
-/* Store tiles: the item is the product, so it fills more of its tile. */
-.fc-stile-art {
-  --box-h: 84cqh;
-  --box-w: min(84cqw, 84cqh);
-}
-
-.fc-tile-art .store-art,
-.fc-stile-art .store-art,
-.fc-banner-art .store-art {
-  z-index: 1;
-  filter: none;
-}
-
-.fc-tile-art .store-art-cape,
-.fc-stile-art .store-art-cape,
-.fc-banner-art .store-art-cape,
-.fc-tile-art .store-art.is-missing,
-.fc-stile-art .store-art.is-missing {
-  --u: min(calc(var(--box-h) / 16), calc(var(--box-w) / 10));
-  position: relative;
-  inset: auto;
-  width: calc(10 * var(--u));
-  height: calc(16 * var(--u));
-}
-
-.fc-tile-art .store-art-thumb,
-.fc-stile-art .store-art-thumb,
-.fc-banner-art .store-art-thumb,
-.fc-tile-art .store-art-whole,
-.fc-stile-art .store-art-whole,
-.fc-banner-art .store-art-whole {
-  position: relative;
-  inset: auto;
-  width: var(--box-w);
-  max-width: none;
-  height: var(--box-h);
-  max-height: none;
-  object-fit: contain;
-}
-
-.fc-new {
-  position: absolute;
-  top: -8px;
-  left: 50%;
-  z-index: 3;
-  padding: 1px 8px;
-  border-radius: var(--r-sm);
-  background: var(--success);
-  color: #fff;
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  transform: translateX(-50%);
-}
-
-.fc-tile-name,
-.fc-stile-name {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-
-.fc-tile-name {
-  font-size: var(--fs-sm);
 }
 
 .fc-tile-btn {
@@ -758,39 +333,6 @@
   opacity: 0.7;
 }
 
-.fc-player {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--r-md);
-  background: radial-gradient(70% 55% at 50% 42%, rgba(var(--ink-rgb), 0.045), transparent 75%), var(--surface-2);
-}
-
-.fc-player-title {
-  flex-shrink: 0;
-  margin: 0;
-  padding: var(--space-4) var(--space-4) 0;
-  overflow: hidden;
-  color: var(--text-2);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fc-player-stage {
-  min-height: 260px;
-}
-
-.fc-player .wd-panel {
-  max-height: 42%;
-}
-
 /* ---------- STORE: tiles ---------- */
 
 .fc-store-page {
@@ -799,12 +341,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-
-.fc-store-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(230px, 30%, 440px), 1fr));
-  gap: 14px;
 }
 
 .fc-stile {
@@ -817,7 +353,7 @@
   overflow: hidden;
   border: 1px solid transparent;
   border-radius: var(--r-md);
-  background: radial-gradient(70% 60% at 50% 40%, rgba(var(--ink-rgb), 0.04), transparent 72%), var(--surface-2);
+  background: var(--surface-2);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -831,47 +367,6 @@
   background-color: var(--surface-3);
 }
 
-.fc-stile-chips {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-shrink: 0;
-  gap: 4px;
-  min-height: 20px;
-  padding: 10px 10px 0;
-}
-
-.fc-stile-art {
-  position: relative;
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  place-items: center;
-  overflow: hidden;
-  container-type: size;
-}
-
-.fc-stile-foot {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 0 14px 12px;
-  text-align: left;
-}
-
-.fc-stile-name {
-  order: -1;
-  max-width: 100%;
-  font-family: var(--font-display);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
 .fc-stile .fc-price {
   justify-content: flex-start;
 }
@@ -880,119 +375,10 @@
   aspect-ratio: 16 / 9.5;
 }
 
-.fc-stile.is-compact .fc-stile-name {
-  font-size: var(--fs-sm);
-}
-
-/* ---------- STORE: Home ---------- */
-
-.fc-home {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1fr) clamp(240px, 27%, 360px);
-  gap: var(--space-4);
-  min-height: 0;
-}
-
-.fc-home-hero {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 0;
-}
-
-.fc-banner {
-  position: relative;
-  display: block;
-  width: 100%;
-  max-height: 100%;
-  aspect-ratio: 16 / 9;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--surface-3);
-  color: #fff;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms var(--ease);
-}
-
-.fc-banner:hover {
-  border-color: var(--line-strong);
-}
-
-.fc-banner img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  animation: fc-fade 200ms var(--ease) both;
-}
-
 @keyframes fc-fade {
   from {
     opacity: 0;
   }
-}
-
-.fc-banner-title {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  padding: 48px 24px 20px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: var(--display-tracking);
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
-}
-
-.fc-banner-dots {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-}
-
-.fc-banner-dots button {
-  width: 6px;
-  height: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: var(--surface-4);
-  cursor: pointer;
-  transition: width var(--t-panel) var(--ease), background var(--t-fast) var(--ease);
-}
-
-.fc-banner-dots button[aria-selected="true"] {
-  width: 20px;
-  background: var(--text-2);
-}
-
-.fc-home-list {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.fc-home-scroll {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  padding: 2px 6px 6px 2px;
-  overflow-y: auto;
-}
-
-.fc-home-scroll .fc-stile {
-  flex-shrink: 0;
 }
 
 .fc-col-row {
@@ -1001,10 +387,6 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: var(--space-3);
-}
-
-.fc-home-hero .fc-col-row {
-  margin-bottom: 0;
 }
 
 .fc-col-chip {
@@ -1033,94 +415,6 @@
 .fc-col-desc {
   margin: 0 0 var(--space-3);
   color: var(--text-2);
-}
-
-/* ---------- STORE: the item page ---------- */
-
-.fc-item {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
-  gap: var(--space-5);
-  min-height: 0;
-}
-
-.fc-item-stage {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  background: radial-gradient(60% 55% at 50% 45%, rgba(var(--ink-rgb), 0.06), transparent 75%), var(--surface-2);
-}
-
-.fc-item-stage-head {
-  justify-content: flex-start !important;
-}
-
-.fc-item-stage-head,
-.fc-item-stage-foot {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
-.fc-item-stage-title {
-  font-family: var(--font-display);
-  font-size: var(--fs-lg);
-  font-weight: 500;
-  color: var(--text-2);
-}
-
-.fc-item-stage-foot .faint {
-  font-size: var(--fs-xs);
-}
-
-.fc-item-canvas {
-  min-height: 240px;
-}
-
-.fc-item-side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-2) 0;
-  overflow-y: auto;
-}
-
-.fc-kind-chip {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
-.fc-item-name {
-  margin: 4px 0 0;
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 600;
-  letter-spacing: var(--display-tracking);
-  line-height: 1.15;
-  overflow-wrap: normal;
-  word-break: normal;
-  hyphens: none;
 }
 
 .fc-byline {
@@ -1161,16 +455,6 @@ button.fc-byline:hover .fc-byline-name {
   font-weight: 600;
 }
 
-.fc-item-desc {
-  display: -webkit-box;
-  margin: 4px 0 0;
-  overflow: hidden;
-  color: var(--text-2);
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-
 .fc-facts {
   display: flex;
   flex-wrap: wrap;
@@ -1189,34 +473,6 @@ button.fc-byline:hover .fc-byline-name {
   font-weight: 500;
 }
 
-.fc-item-spacer {
-  flex: 1;
-  min-height: var(--space-3);
-}
-
-.fc-item-buy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.fc-item-buy > .fc-owned-pill {
-  align-self: flex-start;
-}
-
-.fc-item-price {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.fc-item-note {
-  color: var(--text-3);
-  font-size: var(--fs-2xs);
-}
-
 .fc-low {
   padding: 4px 10px;
   border-radius: var(--r-pill);
@@ -1227,76 +483,70 @@ button.fc-byline:hover .fc-byline-name {
   letter-spacing: 0;
 }
 
-.fc-item-balance {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-}
-
-.fc-item-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-}
-
-.fc-item-buttons .btn {
-  width: 100%;
-  min-width: 0;
-}
-
-.fc-item-buttons .btn > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .fc-btn-buy {
   font-weight: 600;
 }
 
 /* ---------- Partners ---------- */
 
-/* Creator cards four to a row (two in a narrow window); any number of creators scroll. */
+/* Three big cards to a row (owner 12-20), two in a narrow window, one at the narrowest; flat, 1 px line, the creator's own
+   banner and logo the only colour. Their logo overlaps the banner's lower edge; name, handle and count, their line and
+   newest items sit under it at the card's full width; Visit ends every card of a row on one line. */
+.fc-cr-wrap {
+  container-type: inline-size;
+}
+
 .fc-cr-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-@media (max-width: 900px) {
-  .fc-cr-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.fc-cr-tile {
-  --creator: var(--accent);
+.fc-cr-grid > li {
   display: flex;
+  min-width: 0;
+}
+
+.fc-cr-card {
+  --creator: var(--accent);
+  --cr-pad: 18px;
+  --cr-avatar: 64px;
+  display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: 0;
+  padding: 0 0 var(--cr-pad);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  background: var(--fc-tile-bg);
+  background: var(--surface-1);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms var(--ease), transform 120ms var(--ease);
+  transition:
+    border-color 140ms var(--ease),
+    background-color 140ms var(--ease);
 }
 
-.fc-cr-tile:hover {
-  border-color: var(--creator);
+.fc-cr-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
 }
 
+.fc-cr-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* No banner: a quiet band in the creator's own colour, never an empty grey box. */
 .fc-cr-banner {
   display: block;
-  aspect-ratio: 16 / 5;
-  background: linear-gradient(120deg, color-mix(in srgb, var(--creator) 55%, var(--surface-2)), var(--surface-3));
+  aspect-ratio: 3 / 1;
+  background: color-mix(in srgb, var(--creator) 22%, var(--surface-2));
 }
 
 .fc-cr-banner img {
@@ -1308,59 +558,83 @@ button.fc-byline:hover .fc-byline-name {
 
 .fc-cr-id {
   display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  margin-top: -26px;
-  padding: 0 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: calc(var(--cr-avatar) / -2);
+  padding: 0 var(--cr-pad);
+}
+
+.fc-cr-id > .fc-cr-avatar {
+  width: var(--cr-avatar);
+  height: var(--cr-avatar);
 }
 
 .fc-cr-avatar {
   flex-shrink: 0;
-  border: 3px solid var(--surface-2);
-  border-radius: var(--r-md);
+  border: 3px solid var(--surface-1);
+  border-radius: 14px;
   background: var(--surface-3);
   object-fit: cover;
+}
+
+.fc-cr-card:hover .fc-cr-avatar {
+  border-color: var(--surface-2);
 }
 
 .fc-cr-avatar.is-empty {
   display: grid;
   place-items: center;
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.fc-cr-names {
-  display: grid;
-  min-width: 0;
-  padding-top: 30px;
-  padding-bottom: 2px;
-}
-
-.fc-cr-names strong {
-  overflow: hidden;
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fc-cr-names .faint {
-  font-size: var(--fs-xs);
-}
-
-.fc-cr-count {
-  padding: 8px 14px 0;
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-family: var(--font-display);
+  font-size: 24px;
   font-weight: 700;
+}
+
+.fc-cr-text {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+}
+
+.fc-cr-text strong {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+.fc-cr-meta {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* Two lines of their own words; the space stays when there are none, so every card's items start on one line. */
+.fc-cr-line {
+  display: -webkit-box;
+  min-height: calc(13.5px * 1.45 * 2);
+  margin: 12px var(--cr-pad) 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .fc-cr-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 10px 14px 0;
+  gap: 8px;
+  margin: 14px var(--cr-pad) 0;
+}
+
+.fc-cr-strip:empty {
+  display: none;
 }
 
 .fc-cr-thumb {
@@ -1369,16 +643,86 @@ button.fc-byline:hover .fc-byline-name {
   aspect-ratio: 1;
   place-items: center;
   overflow: hidden;
-  border-radius: var(--r-sm);
-  background: rgba(var(--bg-rgb), 0.35);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.fc-cr-card:hover .fc-cr-thumb {
+  background: var(--surface-3);
 }
 
 .fc-cr-thumb .store-art {
   z-index: 1;
 }
 
-.fc-cr-tile > .fc-tile-btn {
-  margin: 12px 14px 14px;
+.fc-cr-go {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  height: 36px;
+  margin: auto var(--cr-pad) 0;
+  padding: 0 16px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease);
+}
+
+/* Room above Visit even in the row's tallest card (Visit itself takes the free space above it). */
+.fc-cr-strip,
+.fc-cr-line:has(+ .fc-cr-strip:empty) {
+  margin-bottom: 16px;
+}
+
+.fc-cr-card:hover .fc-cr-go {
+  background: var(--surface-4);
+}
+
+@container (max-width: 760px) {
+  .fc-cr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 460px) {
+  .fc-cr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A big window (a 4K screen at 100%, 1920 CSS px and up): bigger cards, so logos, names and items read from a
+   38-inch screen's distance. */
+@container (min-width: 1500px) {
+  .fc-cr-grid {
+    gap: 24px;
+  }
+
+  .fc-cr-card {
+    --cr-pad: 24px;
+    --cr-avatar: 88px;
+  }
+
+  .fc-cr-text strong {
+    font-size: 21px;
+  }
+
+  .fc-cr-meta {
+    font-size: 15px;
+  }
+
+  .fc-cr-line {
+    min-height: calc(15.5px * 1.45 * 2);
+    font-size: 15.5px;
+  }
+
+  .fc-cr-go {
+    height: 42px;
+    padding: 0 20px;
+    font-size: 15px;
+  }
 }
 
 .fc-cr-head {
@@ -1397,7 +741,7 @@ button.fc-byline:hover .fc-byline-name {
 
 .fc-cr-head-banner {
   height: clamp(110px, 18vh, 190px);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--creator, var(--accent)) 60%, var(--surface-2)), var(--surface-3));
+  background: var(--surface-3);
 }
 
 .fc-cr-head-banner img {
@@ -1405,6 +749,17 @@ button.fc-byline:hover .fc-byline-name {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* YouTube channel art: only its safe band (the middle 60% of its width) shows; the template's guides fall outside. */
+.fc-cr-banner,
+.fc-cr-head-banner {
+  overflow: hidden;
+}
+
+.fc-cr-banner img.is-channel-art,
+.fc-cr-head-banner img.is-channel-art {
+  transform: scale(1.656);
 }
 
 .fc-cr-head-body {
@@ -1416,6 +771,7 @@ button.fc-byline:hover .fc-byline-name {
 
 .fc-cr-head-body > .fc-cr-avatar {
   margin-top: -36px;
+  border-color: var(--surface-2);
 }
 
 .fc-cr-head-text {
@@ -1491,8 +847,6 @@ button.fc-byline:hover .fc-byline-name {
   font-family: var(--font-display);
   font-size: 15px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .fc-store-page > .fc-back {
@@ -1690,17 +1044,9 @@ button.fc-byline:hover .fc-byline-name {
 /* ---------- window sizes ---------- */
 
 @media (max-width: 1280px) {
-  .fc-cos {
-    grid-template-columns: minmax(0, 1fr) clamp(280px, 34%, 360px);
-  }
 
   .fc-gridpanel {
     --wd-card: 132px;
-  }
-
-  .fc-item {
-    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 1fr);
-    gap: var(--space-4);
   }
 
 }
@@ -1711,23 +1057,6 @@ button.fc-byline:hover .fc-byline-name {
     gap: var(--space-2);
   }
 
-  .fc-tab {
-    height: 40px;
-  }
-
-  .fc-panel {
-    padding: var(--space-3);
-  }
-
-  .fc-player-title {
-    padding-top: var(--space-3);
-    font-size: var(--fs-lg);
-  }
-
-  .fc-item-name {
-    font-size: 22px;
-  }
-
   .fc-price.is-lg .fc-price-merit {
     font-size: 24px;
   }
@@ -1736,15 +1065,6 @@ button.fc-byline:hover .fc-byline-name {
 @media (min-width: 2200px) {
   .fc-gridpanel {
     --wd-card: 176px;
-  }
-
-  .fc-tab {
-    height: 56px;
-    min-width: 60px;
-  }
-
-  .fc-title {
-    font-size: 30px;
   }
 }
 
@@ -1785,36 +1105,6 @@ button.fc-byline:hover .fc-byline-name {
   max-width: 520px;
   margin: clamp(16px, 6vh, 72px) auto 24px;
   text-align: center;
-}
-
-.fc-soon-cards {
-  display: grid;
-  grid-template-columns: repeat(4, 64px);
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.fc-soon-cards i {
-  height: 84px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background:
-    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 30%, var(--surface-2)) 0 34%, transparent 34%),
-    var(--surface-2);
-  opacity: 0.9;
-}
-
-.fc-soon-cards i:nth-child(2) {
-  transform: translateY(-8px);
-}
-
-.fc-soon-cards i:nth-child(3) {
-  transform: translateY(-4px);
-  opacity: 0.7;
-}
-
-.fc-soon-cards i:nth-child(4) {
-  opacity: 0.5;
 }
 
 .fc-soon-chip {
@@ -1879,31 +1169,2401 @@ button.fc-byline:hover .fc-byline-name {
   white-space: nowrap;
 }
 
-/* Emotes: the wheel beside the owned emotes' grid (picked there, then placed on the wheel); the grid scrolls. */
-.fc-cos-list.is-emotes {
+/* =====================================================================================================================
+ * 1.0.9: Cosmetics as a page of its own (Direction B). The page's sidebar (ui/PageSidebar) on the left, then the header
+ * (the category's name, one line about it, the streak chip, Support a creator, "⋯"), the content and the preview card.
+ * Theme tokens only; radii 8 (controls) and 12 (cards); motion is opacity and transform, 120 to 220 ms.
+ * ===================================================================================================================== */
+
+.page-body.store-page {
+  display: flex;
+  padding: 0 0 0 var(--content-left);
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.store-page > .cz {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cz {
+  /* The card size the Outfits, Skin Changer and Badges grids are built on (they lived in the old .fc frame). */
+  --wd-card: 196px;
+  --fc-tile-bg: color-mix(in srgb, var(--surface-2) 88%, var(--accent) 3%);
+  --cz-preview: 440px;
+  --cz-gap: 24px;
+  --cz-pad: 40px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
-  column-gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
 }
 
-.fc-cos-list.is-emotes > .wd-wheel-card {
-  grid-row: 1 / -1;
+.cz-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  min-height: 0;
+  /* The page title starts 24 px under the top bar's controls (they end at 50), like the Servers page. */
+  padding: 74px var(--cz-pad) 24px;
+}
+
+.cz-main > .callout {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+/* ---------- header ---------- */
+
+.cz-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  min-height: 60px;
+}
+
+/* Signed out, offline, test identity: the page alone, Back beside its title. */
+.cz.is-frame {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cz-head .cz-head-back {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.cz-head:has(.cz-head-back) .cz-head-text {
+  flex: 1 1 auto;
+}
+
+.cz-head-text {
+  min-width: 0;
+}
+
+.cz-head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cz-head-title h1 {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-page);
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-head-text > p {
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-head-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------- body: the content beside the preview ---------- */
+
+.cz-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) var(--cz-preview);
+  gap: var(--cz-gap);
+  min-height: 0;
+}
+
+.cz-body.is-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cz-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  animation: cz-in var(--t-fast) var(--ease-out) both;
+}
+
+@keyframes cz-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.cz-content > * {
+  min-height: 0;
+}
+
+.cz-content > :not(.fc-controls):not(.store-inline-error):not(.fc-gridpanel):not(.fc-store-page):not(.cz-scroll):not(.wd-wheel) {
+  overflow-y: auto;
+}
+
+.cz-content > .fc-controls {
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cz-content .fc-search,
+.cz-content .fc-select.dropdown-trigger {
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+.cz-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  padding: 2px 6px 8px;
+  overflow-y: auto;
+}
+
+/* Where the grid runs on below the window, its last row fades out instead of being cut by the window's edge; the extra
+   room at the end lets the last row scroll clear of the fade. */
+/* The wardrobe grid's scrollbar sits in the gap beside it (always reserved), so the tiles end exactly where the search
+   bar above them does. */
+.cz-content > .fc-gridpanel.cz-scroll {
+  margin-right: calc(-6px - var(--cz-scrollbar, 10px));
+  scrollbar-gutter: stable;
+}
+
+.cz-scroll,
+.cz-content > .fc-gridpanel {
+  padding-bottom: 32px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+
+.cz-content .wd-grid {
+  gap: 12px;
+}
+
+/* ---------- tiles: big crisp art, the name, one state line ---------- */
+
+.cz-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  transition: border-color var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease);
+}
+
+.cz-tile:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  transform: none;
+}
+
+/* Tried on (selected): the one accent ring. Equipped is said in words under the name; its tile only has a firmer edge. */
+.cz-tile.is-selected,
+.cz-tile.is-selected:hover {
+  border-color: transparent;
+}
+
+/* Drawn over the art, so the ring reads all the way round (an inset shadow on the tile would sit under the art). */
+.cz-tile.is-selected::after {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
+  content: "";
+  pointer-events: none;
+}
+
+.cz-tile.is-equipped:not(.is-selected) {
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+
+/* The older card edges stay off; a Wardrobe tile tried on keeps the same accent ring as a Store tile. */
+.fc-tile.cz-tile.wd-card:not(.is-selected)::after {
+  display: none;
+}
+
+.fc-tile.cz-tile.wd-card.is-selected::after {
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
+}
+
+.cz-tile-hit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+
+.cz-stile {
+  aspect-ratio: auto;
+  padding: 0;
+  background: var(--surface-1);
+}
+
+.cz-tile-hit:focus-visible,
+.cz-stile:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-tile-art {
+  position: relative;
+  display: grid;
+  height: 284px;
+  place-items: center;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-1) 55%, var(--bg));
+  container-type: size;
+  --box-h: 91cqh;
+  --box-w: min(91cqw, 91cqh);
+}
+
+.cz-stile .cz-tile-art {
+  height: 156px;
+  --box-h: 84cqh;
+  --box-w: min(84cqw, 84cqh);
+}
+
+.cz-tile-art .store-art {
+  z-index: 1;
+  filter: none;
+}
+
+/* A cape's front at whole pixels per texel unit: pixel art stays sharp (nearest neighbour), never smoothed up. */
+.cz-tile-art .store-art-cape,
+.cz-tile-art .store-art.is-missing {
+  --u: min(calc(var(--box-h) / 16), calc(var(--box-w) / 10));
+  position: relative;
+  inset: auto;
+  width: calc(10 * var(--u));
+  height: calc(16 * var(--u));
+  border-radius: 2px;
+  filter: none;
+}
+
+@supports (width: round(down, 10cqh, 1px)) {
+  .cz-tile-art .store-art-cape,
+  .cz-tile-art .store-art.is-missing {
+    --u: max(4px, round(down, min(calc(var(--box-h) / 16), calc(var(--box-w) / 10)), 1px));
+  }
+}
+
+.cz-tile-art .store-art-thumb,
+.cz-tile-art .store-art-whole {
+  position: relative;
+  inset: auto;
+  width: var(--box-w);
+  max-width: none;
+  height: var(--box-h);
+  max-height: none;
+  object-fit: contain;
+}
+
+.cz-tile-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px 12px;
+  text-align: left;
+}
+
+.cz-tile-name {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-tile-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 19px;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: cz-fade var(--t-micro) var(--ease-out) both;
+}
+
+@keyframes cz-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The "No cape" note is a sentence: two lines where a language needs them (de, pl at 940), then an ellipsis; never cut. */
+.cz-none .cz-tile-state:not(.is-busy) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.cz-tile-state.is-on {
+  color: var(--success);
+  font-weight: 500;
+}
+
+.cz-tile-state.is-locked {
+  color: var(--text-3);
+}
+
+.cz-tile-state.is-busy {
+  color: var(--text-2);
+}
+
+.cz-stile-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+
+.cz-stile-price .fc-price {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.cz-stile-price .fc-price-merit {
+  order: -1;
+}
+
+.cz-stile-price .fc-price-dot {
+  display: none;
+}
+
+/* ---------- tags: neutral (a sale is a fact, not an alarm) ---------- */
+
+.cz-tags {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+
+.cz-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cz-tag.is-sale {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cz-tag.is-new,
+.cz-tag.is-accent {
+  border-color: var(--accent-line);
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.cz-tag.is-icon {
+  width: 22px;
+  justify-content: center;
+  padding: 0;
+}
+
+.cz-tag.is-test {
+  border-style: dashed;
+}
+
+.cz-tag.is-owned {
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* ---------- "No cape" ---------- */
+
+.cz-none-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-4);
+  font-size: var(--fs-sm);
+}
+
+/* ---------- the preview card ---------- */
+
+.cz-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.cz-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 200px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+
+.cz-stage[data-swap="0"] .store-stage-canvas {
+  animation: cz-swap-0 180ms var(--ease-out);
+}
+
+.cz-stage[data-swap="1"] .store-stage-canvas {
+  animation: cz-swap-1 180ms var(--ease-out);
+}
+
+@keyframes cz-swap-0 {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@keyframes cz-swap-1 {
+  from {
+    opacity: 0.35;
+  }
+}
+
+.cz-stage > .store-stage {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* The stage's controls: always there, small, in the top right corner (turn, front/back, zoom, play). */
+.cz-stage .store-stage-tools,
+.cz-stage:hover .store-stage-tools,
+.cz-stage:focus-within .store-stage-tools {
+  top: 12px;
+  right: 12px;
+  bottom: auto;
+  left: auto;
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  backdrop-filter: none;
+}
+
+.cz-stage .store-stage-tools .icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: rgba(var(--bg-rgb), 0.55);
+  color: var(--text-2);
+}
+
+.cz-stage .store-stage-tools .icon-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.cz-stage .store-stage-sep {
+  display: none;
+}
+
+/* What the player has on, one text row per slot (owner, 12-20: one picture per item, the player on the stage wearing
+   it; never a flat thumbnail beside it). One 1 px line around and between the rows, as the Servers rows have. */
+.cz-slots-head {
+  flex-shrink: 0;
+  margin-bottom: -6px;
+}
+
+.cz-slots {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  list-style: none;
+}
+
+.cz-slots > li {
+  display: flex;
+  min-width: 0;
+}
+
+.cz-slots > li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* The tooltip wraps the button: the wrapper takes the row, the button the wrapper. */
+.cz-slots > li > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.cz-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: background-color var(--t-micro) var(--ease), color var(--t-micro) var(--ease);
+}
+
+.cz-slot:hover {
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.cz-slot.is-active {
+  background: var(--selected);
+}
+
+.cz-slot:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
+.cz-slot-label {
+  flex: none;
+}
+
+.cz-slot-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-slot.is-filled .cz-slot-value {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* ---------- the preview's info: what is shown, and its one action ---------- */
+
+.cz-info {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* One height whether it holds a label or a label and its × (30 px), so the panel never shifts on a selection. */
+.cz-info-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.cz-info-head > .cz-info-label {
+  flex: 1;
+}
+
+.cz-info-head .segmented {
+  flex-shrink: 0;
+}
+
+.cz-info-label {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  animation: cz-fade var(--t-micro) var(--ease-out) both;
+}
+
+.cz-info-label.is-on {
+  color: var(--text-2);
+}
+
+.cz-info-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-info-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-info-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cz-info-by .fc-byline {
+  font-size: var(--fs-sm);
+}
+
+.cz-info-desc {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* More / Less under a long description; open, the whole text with its own paragraphs. */
+.cz-info-descwrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.cz-info-descwrap.is-open .cz-info-desc {
+  display: block;
+  max-height: 132px;
+  overflow-y: auto;
+  white-space: pre-line;
+  -webkit-line-clamp: unset;
+}
+
+/* Open, the description takes the outfit wells' room (what the player wears is on the stage too), so the price and
+   Buy never leave the panel. */
+.cz-preview:has(.cz-info-descwrap.is-open) .cz-slots {
+  display: none;
+}
+
+.cz-info-more {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cz-info-more:hover {
+  color: var(--accent);
+}
+
+.cz-info-more:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cz-info .fc-facts {
+  margin-top: 4px;
+}
+
+.cz-info-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.cz-info-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cz-info-name strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.cz-info-art {
+  display: grid;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.cz-info-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.cz-info-actions > .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 46px;
+}
+
+.cz-info-actions > .btn:only-child {
+  flex-basis: 100%;
+}
+
+.cz-price-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.cz-price-line .fc-price.is-lg,
+.cz-feature-text .fc-price.is-lg {
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cz-price-line .fc-price.is-lg .fc-price-merit,
+.cz-feature-text .fc-price.is-lg .fc-price-merit {
+  order: -1;
+  align-self: center;
+  font-size: 21px;
+}
+
+.cz-price-line .fc-price.is-lg .fc-price-merit img,
+.cz-feature-text .fc-price.is-lg .fc-price-merit img {
+  width: 20px;
+  height: 20px;
+}
+
+.cz-price-line .fc-price.is-lg .fc-price-money,
+.cz-feature-text .fc-price.is-lg .fc-price-money {
+  order: 1;
+  width: auto;
+  font-size: var(--fs-sm);
+}
+
+.cz-price-line .fc-price.is-lg .fc-price-dot,
+.cz-feature-text .fc-price.is-lg .fc-price-dot {
+  display: inline;
+  order: 0;
+}
+
+.cz-price-line .fc-low {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--warning);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: right;
+}
+
+.cz-price-line .fc-sale,
+.cz-feature-text .fc-sale {
+  order: 2;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--text-2);
+}
+
+.cz-info-links {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.cz-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: color var(--t-micro) var(--ease);
+}
+
+.cz-link:hover {
+  color: var(--text);
+}
+
+/* ---------- the sidebar's top (Wardrobe | Store) and the Merit card ---------- */
+
+.cz-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-1);
+}
+
+.cz-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease), border-color var(--t-micro) var(--ease);
+}
+
+.cz-mode:hover {
+  color: var(--text);
+}
+
+.cz-mode.is-active {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.cz-mode:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-merits {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.cz-merits-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cz-merits-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.cz-merits-text strong {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.cz-merits-text strong.is-stale {
+  color: var(--text-3);
+}
+
+.cz-merits-text > span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.cz-merits-store {
+  width: 100%;
+  height: 38px;
+}
+
+/* ---------- Store: Featured ---------- */
+
+.cz-home {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cz-home > * {
+  flex-shrink: 0;
+}
+
+.cz-hero {
+  position: relative;
+}
+
+.cz-banner {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 756 / 288;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color var(--t-micro) var(--ease);
+}
+
+.cz-banner:hover {
+  border-color: var(--line-strong);
+}
+
+.cz-banner:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: cz-fade var(--t-panel) var(--ease-out) both;
+}
+
+.cz-banner-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 40px 24px 18px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), transparent);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  text-align: left;
+}
+
+.cz-banner-dots {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  gap: 6px;
+}
+
+.cz-banner-dots button {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.4);
+  cursor: pointer;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.cz-banner-dots button[aria-selected="true"] {
+  background: #fff;
+}
+
+.cz-section-title {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: var(--display-tracking);
+}
+
+/* A section's title with its quiet See all link at the right. */
+.cz-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.cz-section-head .cz-section-title {
+  margin: 0;
+}
+
+.cz-section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--t-micro) var(--ease);
+}
+
+.cz-section-link:hover {
+  color: var(--text);
+}
+
+.cz-section-link:focus-visible {
+  border-radius: var(--r-xs);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-home .fc-col-row {
+  margin: 0;
+}
+
+/* ---------- a kind with nothing owned: the Store's item of that kind ---------- */
+
+.cz-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cz-empty > * {
+  flex-shrink: 0;
+}
+
+.cz-feature {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.cz-feature-art {
+  display: grid;
+  min-height: 230px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-1) 55%, var(--bg));
+  cursor: pointer;
+  container-type: size;
+  --box-h: 80cqh;
+  --box-w: min(80cqw, 80cqh);
+}
+
+.cz-feature-art .store-art {
+  filter: none;
+}
+
+.cz-feature-art .store-art-cape {
+  --u: 10px;
+}
+
+.cz-feature-art .store-art-thumb,
+.cz-feature-art .store-art-whole {
+  position: relative;
+  width: var(--box-w);
+  height: var(--box-h);
+  object-fit: contain;
+}
+
+.cz-feature-art:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cz-feature-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 22px 24px;
+}
+
+.cz-feature-text h3 {
+  margin: 4px 0 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-feature-by {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.cz-feature-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.cz-feature-note.is-ok {
+  color: var(--success);
+}
+
+.cz-feature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.cz-feature-actions .btn {
+  height: 44px;
+}
+
+.cz-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+/* ---------- loading: the same frame, quiet blocks that pulse (and stand still with reduced motion) ---------- */
+
+.cz-body.store-skeleton {
+  display: grid;
+}
+
+.cz-sk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 14px;
+}
+
+.cz-sk-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.cz-sk-tile > .sk-line {
+  margin-left: 14px;
+}
+
+.cz-sk-art {
+  aspect-ratio: 244 / 282;
+  margin-bottom: 8px;
+  border-radius: 0;
+  opacity: 0.6;
+}
+
+.cz-body.store-skeleton .cz-stage {
+  display: flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cz-content,
+  .cz-tile-state,
+  .cz-info-label,
+  .cz-banner img,
+  .cz-stage .store-stage-canvas {
+    animation: none;
+  }
+}
+
+/* ---------- smaller windows: 1280 × 720 keeps two big tiles beside a narrower preview ---------- */
+
+@media (max-width: 1440px) {
+  .cz {
+    --cz-preview: 360px;
+    --cz-gap: 20px;
+    --cz-pad: 32px;
+  }
+
+  .cz-info-title {
+    font-size: 19px;
+  }
+}
+
+@media (max-height: 800px) {
+  .cz-main {
+    gap: 12px;
+    padding-top: 68px;
+    padding-bottom: 18px;
+  }
+
+  .cz-preview {
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .cz-slot {
+    height: 34px;
+  }
+
+  .cz-info-actions {
+    margin-top: 8px;
+  }
+
+  .cz-info-actions > .btn {
+    height: 42px;
+  }
+
+  /* A short window: the stage keeps its room; the controls show while the stage is pointed at, the facts (also on
+     the tile) step aside. */
+  .cz-stage .store-stage-tools {
+    opacity: 0;
+    transition: opacity var(--t-fast) var(--ease);
+  }
+
+  .cz-stage:hover .store-stage-tools,
+  .cz-stage:focus-within .store-stage-tools {
+    opacity: 1;
+  }
+
+  .cz-info .fc-facts,
+  .cz-info-descwrap {
+    display: none;
+  }
+}
+
+/* Art still on its way (or that couldn't load): a calm block where it will be, never an outlined box. */
+.cz-tile-art .store-art.is-missing,
+.cz-feature-art .store-art.is-missing {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: none;
+  color: var(--text-4);
+}
+
+/* ---------- 1.0.9 v2: the studio tiles (redesign-109 store-cosmetics-v2.md sections 5 and 9) ----------
+   Every tile's art is a studio stage (styles/studio.css) with one real 3D render: the cape alone as a slab in the
+   wardrobe, on the studio mannequin in the Store. Chips are glass, top-left; the Store card's price row carries the real
+   Merit star and the money price on the right, which a hover swaps for "Try on". */
+
+.cz-content .wd-grid {
+  gap: 16px;
+}
+
+.cz-tile-art {
+  height: auto;
+  aspect-ratio: 183 / 196;
+  background: none;
+  place-items: stretch;
+}
+
+.cz-stile .cz-tile-art {
+  height: auto;
+  aspect-ratio: 249 / 236;
+}
+
+.cz-tile-art > .st-stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* Other kinds' own art (thumbnails, flat textures) sits in the stage's render box at its own size. */
+.cz-tile-art .st-shot-box .store-art,
+.cz-tile-art .st-shot-box .store-art-thumb,
+.cz-tile-art .st-shot-box .store-art-whole {
+  position: relative;
+  inset: auto;
+  width: 78%;
+  height: 78%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+
+.cz-tile {
+  border-radius: 14px;
+  background: var(--surface-1);
+  transition:
+    border-color var(--t-micro) var(--ease),
+    background-color var(--t-micro) var(--ease);
+}
+
+/* Flat on hover: the line steps up, nothing lifts or casts a shadow (owner rule 12-20, the Servers page bar). */
+.cz-stile:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-1);
+}
+
+.cz-tags {
+  top: 12px;
+  left: 12px;
+  gap: 6px;
+}
+
+.cz-tag {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cz-tag.is-sale {
+  color: var(--accent-text);
+}
+
+/* New reads like the sale tag (accent text on the tag's own glass, never accent on accent: 1.5:1), with an accent edge. */
+.cz-tag.is-new {
+  border: 0;
+  background: color-mix(in srgb, var(--surface-1) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-text);
+}
+
+.cz-tag.is-icon {
+  width: 26px;
+}
+
+.cz-tag.is-equipped {
+  color: var(--text);
+}
+
+.cz-tag.is-equipped svg {
+  color: var(--success);
+}
+
+.cz-tile-foot {
+  gap: 1px;
+  padding: 12px 14px 14px;
+}
+
+.cz-stile .cz-tile-foot {
+  padding: 14px 16px 16px;
+}
+
+.cz-tile-name {
+  font-size: 14px;
+}
+
+.cz-stile .cz-tile-name {
+  font-size: 16px;
+}
+
+.cz-stile .cz-tile-state {
+  font-size: 13px;
+}
+
+.cz-stile .cz-stile-price {
+  min-height: 30px;
+  margin-top: 10px;
+}
+
+.cz-cprice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  container-type: inline-size;
+}
+
+/* The Merit price never shrinks under the money price: on a narrow card the extras step aside instead (below), so no
+   two prices ever overlap. */
+.cz-cprice-merit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.cz-cprice-merit .fc-merit-icon {
+  flex: none;
+}
+
+.cz-cprice-merit strong {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cz-cprice-merit .fc-price-was {
+  color: var(--text-4);
+  font-size: 13px;
+}
+
+.cz-cprice-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.cz-cprice-money {
+  color: var(--text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The discount, on the price line (one chip per card, owner checklist 12-20): plain text, no tint. */
+.cz-cprice-off {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Narrow cards: first the money price (and the hover "Try on") steps aside, then the discount; the Merit price and the
+   struck list price always stay. Widths are the price row's own. */
+@container (max-width: 239px) {
+  .cz-cprice-end {
+    display: none;
+  }
+}
+
+@container (max-width: 269px) {
+  .cz-stile:hover .cz-cprice-off,
+  .cz-stile:focus-visible .cz-cprice-off {
+    display: none;
+  }
+}
+
+@container (max-width: 179px) {
+  .cz-cprice-off {
+    display: none;
+  }
+}
+
+.cz-try {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--accent-fill);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  animation: cz-fade var(--t-micro) var(--ease-out) both;
+}
+
+/* ---------- 1.0.9 v2: the preview card (redesign-109 store-cosmetics-v2.md section 9) ----------
+   Content 780 + a 24 gap + a 416 card at 1560 × 940, ending 40 px from the window edge. The stage is the flat studio
+   stage (one neutral surface and a contact shadow) edge to edge in the card; one control bar; outfit wells. */
+
+.cz {
+  --cz-preview: 416px;
+}
+
+/* 1366 and 1280 wide: a narrower card, so three Store cards keep their names and prices whole. */
+@media (max-width: 1440px) {
+  .cz {
+    --cz-preview: 340px;
+  }
+}
+
+/* The launcher's smallest windows (1080 to 1199 wide): a narrower sidebar and player, so the Store keeps two readable
+   card columns and a spotlight whose name, price and buttons fit. */
+@media (max-width: 1199px) {
+  .cz {
+    --cz-preview: 300px;
+    --cz-gap: 16px;
+    --cz-pad: 28px;
+  }
+
+  /* on the shell, so the top bar starts where the narrower sidebar ends */
+  .shell.is-focus:has(.cz) {
+    --psb-w: 216px;
+  }
+}
+
+/* Half a screen and the 940 px minimum: a slimmer sidebar and preview, so the spotlight and the cards keep their words
+   on their lines. */
+@media (max-width: 1000px) {
+  .cz {
+    --cz-preview: 280px;
+    --cz-gap: 12px;
+    --cz-pad: 16px;
+  }
+}
+
+/* A narrow spotlight: a wider text side, the money price left to the item's page, a smaller maker line. */
+@container (max-width: 560px) {
+  .cz-hero2 .cz-hero2-text {
+    width: 62%;
+    padding: 0 22px;
+  }
+
+  .cz-hero2-money {
+    display: none;
+  }
+
+  .cz-hero2-by {
+    font-size: 13px;
+  }
+
+  .cz-hero2-chip {
+    margin-bottom: 6px;
+  }
+}
+
+/* The narrowest spotlight (940 px window): the text takes two thirds, the player the rest. */
+@container (max-width: 440px) {
+  .cz-hero2 .cz-hero2-text {
+    width: 68%;
+    padding: 0 18px;
+  }
+}
+
+.cz-preview {
+  gap: 12px;
+  padding: 4px 4px 16px;
+  border-radius: 16px;
+}
+
+.cz-preview > :not(.cz-stage) {
+  margin: 0 14px;
+}
+
+.cz-stage {
+  isolation: isolate;
+  border-radius: 12px;
+  background: var(--surface-3);
+}
+
+/* The stage keeps one height (430, the v2 spec) whatever the text under it says, so picking an item never nudges the bar
+   and the wells; the info takes the room left and its buttons stay at the panel's foot. The Store's item view (no wells)
+   gives the stage everything its text leaves. Short windows: the stage shares the height (below). */
+.cz-preview > .cz-stage {
+  flex: 0 0 430px;
+}
+
+.cz-preview:has(.cz-info2) > .cz-stage,
+.cz-preview.is-idle > .cz-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+@media (min-height: 801px) {
+  .cz-preview > .cz-info:not(.cz-info2):last-child {
+    flex: 1 1 auto;
+  }
+
+  .cz-preview > .cz-info:not(.cz-info2):last-child > .cz-info-actions {
+    margin-top: auto;
+  }
+}
+
+/* The Store's idle card: the player takes every pixel the short text leaves, so no empty panel sits under it. */
+.cz-preview.is-idle > .cz-info:last-child {
+  flex: none;
+}
+
+/* No glow, no colour from the cape, no vignette behind the player (owner rule 12-20, NO-GLOW-RULE.md): the only shadow is
+   the stage's own floor shadow, placed at the feet from the camera (store.css .store-stage-floor). */
+.cz-stage::before,
+.cz-stage::after {
+  display: none;
+}
+
+.cz-stage > .store-stage,
+.cz-stage .store-stage-canvas {
+  background: transparent;
+}
+
+.cz-stage .store-stage-canvas {
+  filter: none;
+}
+
+.cz-stage > .store-stage::after {
+  display: none;
+}
+
+/* One bar of text buttons: Back | Front, Turn, Pause. */
+.cz-stage .store-stage-tools,
+.cz-stage:hover .store-stage-tools,
+.cz-stage:focus-within .store-stage-tools {
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.store-stage-seg {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.store-stage-segbtn {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
+}
+
+.store-stage-segbtn:hover {
+  color: var(--text);
+}
+
+.store-stage-segbtn.is-on {
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text);
+}
+
+.store-stage-segbtn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Play and Pause share one width, so the bar never shifts when the label changes. */
+.store-stage-segbtn.is-play {
+  min-width: 62px;
+}
+
+/* ---------- 1.0.9 v2: the featured hero (spec section 6, app 780 × 276) ---------- */
+
+.cz-hero2 {
+  position: relative;
+  aspect-ratio: 780 / 276;
+  min-height: 236px;
+  /* A very wide, short window (32:9): never taller than about half the view, so the cards under it still show. */
+  max-height: max(236px, 55vh);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.cz-hero2 > .st-stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* The text side reads on the stage's top colour, fading out by the middle. */
+.cz-hero2-text {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  width: 56%;
+  padding: 0 32px;
+}
+
+.cz-hero2-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-bottom: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cz-hero2-title {
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 650;
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cz-hero2-by {
+  color: var(--text-3);
+  font-size: var(--fs-md);
+}
+
+.cz-hero2-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cz-hero2-price strong {
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cz-hero2-price s {
+  color: var(--text-4);
+  font-size: 15px;
+}
+
+.cz-hero2-money {
+  color: var(--text-3);
+  font-size: var(--fs-md);
+}
+
+.cz-hero2-owned {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--success);
+  font-weight: 600;
+}
+
+.cz-hero2-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.cz-hero2 .cz-banner-dots {
+  z-index: 3;
+}
+
+/* ---------- 1.0.9 v2: the Store item panel ---------- */
+
+
+.cz-info2 {
+  gap: 2px;
+  padding-top: 14px;
+}
+
+.cz-info2 .cz-info-head {
+  margin-bottom: 8px;
+}
+
+.cz-info-tags {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The panel's tags are the card's tags, in the flow instead of over art. */
+.cz-info-tags .cz-tags {
+  position: static;
+  max-width: none;
+}
+
+.cz-info-tags .cz-tag.is-sale {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.cz-info2 .cz-info-title {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.cz-info2 .cz-info-by {
+  font-size: 14px;
+}
+
+.cz-price2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.cz-price2-merit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cz-price2-merit strong {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.cz-price2-merit s,
+.cz-price2-money {
+  color: var(--text-3);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cz-price2-money {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* What the balance gets you, in words only (owner, 12-20: no progress bars). */
+.cz-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cz-meter-text {
+  color: var(--text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cz-buy-row {
+  margin-top: 16px;
+}
+
+.cz-buy-row > .btn {
+  height: 46px;
+}
+
+.cz-buy-row > .icon-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.cz-getmerit {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background var(--t-micro) var(--ease);
+}
+
+.cz-getmerit:hover {
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.cz-getmerit svg {
+  color: var(--text-3);
+}
+
+/* The hero's name fits its text side at every window size: it scales with the hero and wraps to two lines before it
+   would be cut. */
+.cz-hero2 {
+  container-type: inline-size;
+}
+
+.cz-hero2-title {
+  display: -webkit-box;
+  font-size: clamp(24px, 4.6cqi, 36px);
+  text-wrap: balance;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A short window with an item open in the Store: the stage keeps its room; the outfit wells (what the player wears,
+   also on the stage) step aside. */
+@media (max-height: 800px) {
+  .cz-preview > .cz-stage,
+  .cz-preview:has(.cz-info2) > .cz-stage {
+    flex: 1 1 0;
+    min-height: 200px;
+  }
+
+  .cz-info2 .cz-info-head {
+    margin-bottom: 2px;
+  }
+
+  .cz-info2 .cz-meter {
+    margin-top: 6px;
+  }
+
+  .cz-buy-row {
+    margin-top: 10px;
+  }
+
+  .cz-buy-row > .btn {
+    height: 42px;
+  }
+
+  .cz-buy-row > .icon-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .cz-getmerit {
+    height: 32px;
+    margin-top: 2px;
+  }
+}
+
+/* ---------- 1.0.9 v2: the bar under the stage ----------
+   On me / Item only (an item tried on in the Store) on the left, the view tools on the right; never over the player. */
+.cz-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.cz-stage-bar:not(:has(.segmented)) {
+  justify-content: center;
+}
+
+.cz-stage-bar-tools {
+  display: flex;
+}
+
+.store-stage-tools.is-docked {
+  position: static;
+  z-index: auto;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+  opacity: 1;
+  transform: none;
+  backdrop-filter: none;
+}
+
+/* Fit in any language (StorePreview measures it): tighter padding first, then two rows of equal halves, Back | Front
+   over Turn | Pause, the full width of the bar. Same type size in every step. */
+.store-stage-tools.is-docked .store-stage-segbtn {
+  white-space: nowrap;
+}
+
+.store-stage-tools.is-docked.is-snug .store-stage-segbtn {
+  padding: 0 7px;
+}
+
+.store-stage-tools.is-docked.is-snug .store-stage-segbtn.is-play {
+  min-width: 0;
+}
+
+.cz-stage-bar-tools:has(.is-tight) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.store-stage-tools.is-docked.is-tight {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.store-stage-tools.is-docked.is-tight .store-stage-seg {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+}
+
+.store-stage-tools.is-docked.is-tight .store-stage-segbtn {
+  min-width: 0;
+  padding: 0 6px;
+}
+
+.store-stage-tools.is-docked .icon-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+}
+
+.store-stage-tools.is-docked .icon-btn:hover:not(:disabled) {
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.cz-stage-bar .segmented {
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+}
+
+/* The top bar on Cosmetics starts where the page's title does (the season chip's left edge on the title's). */
+.shell.is-focus.page-store .topbar {
+  padding-left: 40px;
+}
+
+@media (max-width: 1440px) {
+  .shell.is-focus.page-store .topbar {
+    padding-left: 32px;
+  }
+}
+
+/* The hero's chip with a real fact beside it (limited, the season), and its dots in the art side's bottom corner, clear
+   of the buttons at every hero height. */
+.cz-hero2-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cz-hero2-meta .cz-hero2-chip {
+  margin-bottom: 0;
+}
+
+.cz-hero2-when {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.cz-hero2 .cz-banner-dots {
+  z-index: 3;
+  right: 22px;
+  bottom: 18px;
+  left: auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.cz-hero2 .cz-banner-dots button {
+  width: 6px;
+  height: 6px;
+  background: rgba(var(--ink-rgb), 0.28);
+  transition:
+    width var(--t-fast) var(--ease),
+    background-color var(--t-micro) var(--ease);
+}
+
+.cz-hero2 .cz-banner-dots button[aria-selected="true"] {
+  width: 18px;
+  background: var(--text);
+}
+
+/* ---------- Review 12-20: one tag style, one border colour, no fade (the Servers page is the bar) ---------- */
+
+/* One neutral tag, the Servers tags' own style (partners.css .p-label): Sale, New, Animated, Equipped and Owned say it in
+   words, never in a colour or a tint. */
+.cz .cz-tag,
+.cz .cz-tag.is-sale,
+.cz .cz-tag.is-new,
+.cz .cz-tag.is-accent,
+.cz .cz-tag.is-equipped,
+.cz .cz-tag.is-owned,
+.cz .cz-info-tags .cz-tag.is-sale,
+.cz .cz-hero2-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(var(--bg-rgb), 0.74);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.16);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* One border colour on every tile and the hero, on every theme: the Servers rows' line, laid over the page (the
+   background stops inside it), so the art under a tile's edge never tints it. */
+.cz .cz-tile,
+.cz .cz-stile,
+.cz .cz-hero.cz-hero2 {
+  border: 1px solid var(--line);
+  background-clip: padding-box;
+}
+
+.cz .cz-tile:hover,
+.cz .cz-stile:hover,
+.cz .cz-tile.is-equipped:not(.is-selected) {
+  border-color: var(--line-strong);
+}
+
+.cz .cz-tile.is-selected,
+.cz .cz-tile.is-selected:hover {
+  border-color: transparent;
+}
+
+/* Lists end where they end, cut off like the Servers list: no fade over the last row. */
+.cz .cz-scroll,
+.cz .cz-content > .fc-gridpanel {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* A Wardrobe tile's long name takes a second line instead of an ellipsis (Moon Dragon Ringtail at 1280). The foot keeps
+   room for two lines on every tile, so the grid's rows (WardrobeCard.tsx VirtualGrid: one measured height) stay even. */
+.cz .fc-tile .cz-tile-foot {
+  min-height: 84px;
+}
+
+.cz .fc-tile .cz-tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* A Store card's name and maker take a second line instead of an ellipsis ("by NotSpyKing's Store" at 1280, owner
+   checklist 12-20); the price stays on the card's foot, so cards in a row line up. */
+.cz .cz-stile .cz-tile-foot {
+  flex: 1 1 auto;
+}
+
+.cz .cz-stile .cz-tile-name,
+.cz .cz-stile .cz-tile-state.is-by {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.cz .cz-stile .cz-stile-price {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+/* A short window (a 1366 x 768 laptop at 125%, the 560 px minimum): with an item open the player gives up height
+   first (after the 800 px rule above), so its name, price and Buy stay in view; the info still scrolls if it must. */
+@media (max-height: 640px) {
+  .cz-preview > .cz-stage,
+  .cz-preview:has(.cz-info2) > .cz-stage {
+    min-height: 140px;
+  }
+
+  .cz-preview > .cz-info2 {
+    padding-top: 0;
+  }
+
+  .cz-info2 .cz-info-head {
+    min-height: 0;
+    margin-bottom: 0;
+  }
+}
+
+/* ---------- the Store item panel's budget (review v4, P0-1 and P0-2) ----------
+   The purchase block (price, balance, Buy + Gift, Get more Merit) is the panel's foot: it never scrolls or clips. Only
+   the stage and the text above the price give way. The stage is never taller than 1.28 x its width, so the camera can
+   frame the player at about 75% of its height; the height it can't use goes to the text (the stage grows first: 1000:1). */
+.cz-preview {
+  container-type: inline-size;
+}
+
+.cz-preview > .cz-stage {
+  max-height: 128cqw;
+}
+
+/* In the Store the card ends under what it holds (no empty card under the player on a tall, narrow window): the stage
+   starts at its full 1.28 x width and gives way first on a short window (shrink 1000:1, down to its minimum), then the
+   text; the card is never taller than the column. */
+.cz-preview:has(.cz-info2),
+.cz-preview.is-idle {
   align-self: start;
-  overflow: visible;
+  max-height: 100%;
 }
 
-.fc-cos-list.is-emotes > :not(.wd-wheel-card) {
-  grid-column: 2;
+.cz-preview:has(.cz-info2) > .cz-stage,
+.cz-preview.is-idle > .cz-stage {
+  flex: 0 1000 128cqw;
 }
 
-.fc-cos-list.is-emotes > .fc-gridpanel {
-  grid-row: 3;
+.cz-preview > .cz-info2 {
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 0;
+  padding-top: 12px;
+  overflow: hidden;
 }
 
-@media (max-width: 1240px) {
-  .fc-cos-list.is-emotes > .wd-wheel-card .wd-wheel {
-    --r: 84px;
-    --slot: 48px;
+.cz-info2-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: -2px;
+  padding: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.cz-info2-body .cz-info-head:not(:has(.cz-tag)) {
+  display: none;
+}
+
+.cz-info-titlerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cz-info-titlerow > .cz-info-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.cz-info2-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: auto;
+}
+
+/* A short window (600 px or less: 940 x 560, a 1366 x 768 laptop at 125%): the stage may shrink to a 100 px strip. */
+@media (max-height: 600px) {
+  .cz-preview:has(.cz-info2) > .cz-stage {
+    min-height: 100px;
+  }
+
+  .cz-preview > .cz-info2 {
+    padding-top: 6px;
+  }
+
+  .cz-info2 .cz-price2 {
+    margin-top: 8px;
+  }
+
+  /* The item's view buttons stay, in a compact row (owner, review v6), so the stage keeps a usable height; the name
+     wraps to a second line rather than being cut. */
+  .cz-preview:has(.cz-info2) > .cz-stage-bar {
+    min-height: 0;
+  }
+
+  .cz-preview:has(.cz-info2) .store-stage-tools.is-docked {
+    gap: 0;
+    padding: 2px;
+    border-radius: 10px;
+  }
+
+  .cz-preview:has(.cz-info2) .store-stage-tools.is-docked .icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .cz-info-titlerow > .cz-info-title {
+    display: -webkit-box;
+    font-size: 19px;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* The Spotlight's dots sit under its buttons, off the player. */
+  .cz-hero2 .cz-banner-dots {
+    right: auto;
+    bottom: 8px;
+    left: 18px;
   }
 }

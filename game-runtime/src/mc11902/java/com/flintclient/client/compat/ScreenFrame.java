@@ -14,6 +14,8 @@ public final class ScreenFrame {
 	private static int mouseX;
 	private static int mouseY;
 	private static float partialTick;
+	/** The pose the screen is drawn with this frame (Minecraft's dirt background, drawn without one, borrows it). */
+	private static @org.jspecify.annotations.Nullable PoseStack pose;
 
 	private ScreenFrame() {
 	}
@@ -27,6 +29,7 @@ public final class ScreenFrame {
 		mouseX = x;
 		mouseY = y;
 		partialTick = tick;
+		ScreenFrame.pose = pose;
 		if (flintScreen(screen)) {
 			screen.renderBackground(pose);
 		}
@@ -52,6 +55,11 @@ public final class ScreenFrame {
 			mouseY = beforeY;
 			partialTick = beforeTick;
 		}
+	}
+
+	/** The pose of the screen being drawn (null before the first screen frame). */
+	public static @org.jspecify.annotations.Nullable PoseStack pose() {
+		return pose;
 	}
 
 	public static int mouseX() {

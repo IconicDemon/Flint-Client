@@ -38,7 +38,7 @@ public final class PauseHost {
 	private PauseHost() {
 	}
 
-	/** True while Minecraft's pause screen is being laid out out of sight (Flint's switch isn't added to it then). */
+	/** True while Minecraft's pause screen is being laid out out of sight (Flint's strip isn't added to it then). */
 	public static boolean probing() {
 		return probing;
 	}
@@ -64,26 +64,12 @@ public final class PauseHost {
 	}
 
 	/**
-	 * The screen to show in place of {@code screen} (from {@code Gui.setScreen}): Minecraft's own pause menu (the class itself,
-	 * with its buttons: not the F3 + Esc pause without a menu) becomes Flint's pause screen, which presses that one's buttons;
-	 * anything else is shown as it is.
+	 * The screen to show in place of {@code screen} (from {@code Gui.setScreen}): always {@code screen} itself. Since 1.0.9
+	 * Minecraft's own pause menu stays Minecraft's on every line (its buttons, order, layout and sounds), with Flint's strip of
+	 * actions added to it ({@code ui.widget.PauseStrip}); Flint's own pause screen is no longer shown in its place.
 	 */
 	public static @Nullable Object swap(@Nullable Object screen) {
-		if (screen == null || screen.getClass() != PauseScreen.class || vanillaChosen() || failed) {
-			return screen;
-		}
-		PauseScreen pause = (PauseScreen) screen;
-		try {
-			// The pause without a menu (F3 + Esc) has no buttons: it stays Minecraft's.
-			prepare(pause);
-			if (find(pause, BACK) == null) {
-				return screen;
-			}
-			return new com.flintclient.client.control.rshift.FlintPauseScreen(pause);
-		} catch (RuntimeException | LinkageError e) {
-			fail(e);
-			return screen;
-		}
+		return screen;
 	}
 
 	private static boolean failed;
@@ -98,15 +84,12 @@ public final class PauseHost {
 	}
 
 	/**
-	 * Minecraft's pause menu laid out out of sight ({@link #prepare}) for Flint's pause screen to be readied over
-	 * ({@code control.rshift.MenuRehearsal}); null when Flint's isn't the one the player keeps. Render thread.
+	 * Minecraft's pause menu laid out out of sight for Flint's pause screen to be readied over ({@code control.rshift.MenuRehearsal}):
+	 * always null since 1.0.9, as Flint's pause screen is never shown (Minecraft's stays, see {@link #swap}) and nothing is readied
+	 * for it.
 	 */
 	public static @Nullable Object rehearsalVanilla(boolean prepared) {
-		if (vanillaChosen() || failed) {
-			return null;
-		}
-		PauseScreen pause = new PauseScreen(true);
-		return prepared ? rehearsalPrepare(pause) : pause;
+		return null;
 	}
 
 	/** {@link #prepare} for a menu from {@link #rehearsalVanilla}: itself, or null when it has no buttons to press. */
@@ -115,9 +98,8 @@ public final class PauseHost {
 		return find(pause, BACK) == null ? null : pause;
 	}
 
-	/** Looks up once, off the render thread, what the first pause opening would (whether Replay Mod's library is there). */
+	/** Loads Minecraft's pause menu class off the render thread, ahead of the first pause. */
 	public static void warmUp() {
-		jgui();
 		// Loaded (not initialised) here rather than on the render thread at the first pause.
 		try {
 			Class.forName(PauseScreen.class.getName(), false, PauseHost.class.getClassLoader());
@@ -267,6 +249,31 @@ public final class PauseHost {
 		return !Minecraft.getInstance().isLocalServer();
 	}
 
+	/**
+	 * The game's HUD under the pause menu, for Flint's dock to stay above it ({@code ui.widget.PauseDock}): how far up from the
+	 * window's bottom edge it reaches in GUI units (the hotbar in creative; the hearts, armor, food, air and experience rows too
+	 * in survival or adventure; nothing in spectator or without a player), and half its width (the off-hand slot beside the
+	 * hotbar while it holds something). The HUD stays drawn under the pause menu (blurred on the newer lines, plain on 1.19.x).
+	 * F1 isn't asked (whether the HUD still shows under a screen with it on differs by line): the dock keeps clear of the HUD
+	 * either way. Render thread.
+	 */
+	public static com.flintclient.client.ui.widget.PauseDock.HudBand hud() {
+		var player = Minecraft.getInstance().player;
+		if (player == null || player.isSpectator()) {
+			return com.flintclient.client.ui.widget.PauseDock.HudBand.NONE;
+		}
+		net.minecraft.world.entity.Entity vehicle = player.getVehicle();
+		boolean offhand = !player.getOffhandItem().isEmpty();
+		if (player.isCreative()) {
+			return com.flintclient.client.ui.widget.PauseDock.creative(vehicle != null, offhand);
+		}
+		int mount = vehicle instanceof net.minecraft.world.entity.LivingEntity living
+			? com.flintclient.client.ui.widget.PauseDock.mountHearts(living.getMaxHealth()) : 0;
+		boolean air = player.isUnderWater() || player.getAirSupply() < player.getMaxAirSupply();
+		return com.flintclient.client.ui.widget.PauseDock.survival(player.getMaxHealth(), player.getAbsorptionAmount(),
+			player.getArmorValue(), air, mount, offhand);
+	}
+
 	/** Minecraft's server list (Multiplayer), coming back to {@code parent}. */
 	public static Object serverList(Object parent) {
 		return new net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen((Screen) parent);
@@ -361,5 +368,13 @@ public final class PauseHost {
 		int[] top = com.flintclient.client.compat.McCompat.widgetBox(back);
 		int[] end = com.flintclient.client.compat.McCompat.widgetBox(quit);
 		return new int[] {top[0], top[1], top[2], end[1] + end[3] - top[1]};
+	}
+
+	/**
+	 * Whether Flint's HUD mods stay off the screen now: Minecraft's pause menu with Flint's parts on it is shown
+	 * ({@code ui.widget.PauseStrip#hidesHud}), so no blurred ghost box sits round the switch. For the shared HUD.
+	 */
+	public static boolean hidesHud() {
+		return com.flintclient.client.ui.widget.PauseStrip.hidesHud();
 	}
 }

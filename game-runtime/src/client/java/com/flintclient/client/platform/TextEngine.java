@@ -32,6 +32,15 @@ public final class TextEngine {
 		return new TextRun(Component.literal(text).withStyle(face.style()));
 	}
 
+	/**
+	 * Whether a line is placed by its face's design advances ({@code render.TextLine}): no here. Minecraft hints each glyph's
+	 * shape and advance together (FreeType) or lays glyphs out at fractional advances (stb_truetype on 1.19.x), so a line is
+	 * drawn as the engine lays it out.
+	 */
+	public boolean designLayout() {
+		return false;
+	}
+
 	/** A run's advance in font units. */
 	public float width(TextRun run) {
 		return font.getSplitter().stringWidth(run.component());

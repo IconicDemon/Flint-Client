@@ -12,7 +12,10 @@ import org.jspecify.annotations.Nullable;
  * @param font every Flint screen's typeface: Flint's own, or Minecraft's own font (the Flint app's font setting)
  */
 public record MenuTheme(Look look, Font font) {
-	/** The launcher's themes, colour for colour (app/src/styles/tokens.css). */
+	/**
+	 * The launcher's themes, colour for colour (app/src/styles/tokens.css, made from app/src/lib/themePalette.ts, whose test keeps these
+	 * rows equal: {@code node app/scripts/theme-tokens.mjs java} prints them). Orange keeps Dawn's own look in game.
+	 */
 	public enum Look implements Labelled {
 		/**
 		 * Shown as "Orange" (it was "Ember"). Its id stays {@code flint} so saved choices keep it; the older, near-identical Ember
@@ -22,25 +25,28 @@ public record MenuTheme(Look look, Font font) {
 			0xDB6410, 0xFFFFFF, 0xFB923C),
 		/**
 		 * The light theme (it replaced Obsidian, whose saved id {@code obsidian} reads as it): vanilla cream, cocoa text, a strawberry
-		 * accent. Its accent as text is deepened for contrast on cream.
+		 * accent. Balanced (12-21): a warm cream page a clear step under its cards, a deep strawberry with light words on it.
 		 */
-		ICE_CREAM("Ice Cream", "Strawberry & vanilla", 0xFBF6EE, 0xF4ECDF, 0xFFFDF9, 0xF8F1E6, 0xF4ECDF, 0xE6DACB, 0x2A211C, 0xE07A93, 0xD2667F,
-			0xC25570, 0x2A211C, 0xAE4159),
+		ICE_CREAM("Ice Cream", "Strawberry and vanilla", 0xE3DBCF, 0xDDD3C5, 0xFBF6F0, 0xEFE8DD, 0xE9E1D5, 0xCCC2B2, 0x2A211C, 0xBF4562, 0xB23353,
+			0xA41F44, 0xFFF4F5, 0xA22F46),
 		/** Shown as "Mint" (saved as {@code moss}, its old name): a cool mint green on a charcoal page with a hint of green. */
-		MOSS("Mint", "Cool mint on charcoal", 0x0A0E0D, 0x060908, 0x0F1513, 0x141B19, 0x1A2421, 0x24322D, 0xE4F2EC, 0x3EB489, 0x5CC6A0, 0x31986F,
-			0x04150E, 0x98E2C6),
+		MOSS("Mint", "Cool mint on charcoal", 0x080E0C, 0x040706, 0x0E1412, 0x141B19, 0x1B2220, 0x222A27, 0xE6F1EC, 0x46BB91, 0x5CC9A0,
+			0x34A47D, 0x031B12, 0x84D6B4),
 		/** Shown as "Cherry" (saved as {@code bloodstone}, its old name). */
-		BLOODSTONE("Cherry", "Deep crimson", 0x0D0A0A, 0x070505, 0x141010, 0x1A1515, 0x211B1B, 0x2B2323, 0xF0E5E3, 0xAC383E, 0xBF4A50, 0x93303A,
-			0xFFF4F2, 0xDC7F82),
+		BLOODSTONE("Cherry", "Deep crimson", 0x0E0A0A, 0x080505, 0x151010, 0x1C1717, 0x241E1D, 0x2B2525, 0xF3E8E7, 0xBC4148, 0xAE383F,
+			0xA22D36, 0xFFF4F3, 0xEC8688),
+		/** Shown as "Raspberry" (1.0.9): a raspberry-rose pink on a charcoal page with a hint of rose. */
+		RASPBERRY("Raspberry", "Raspberry pink on charcoal", 0x100A0D, 0x090507, 0x171113, 0x1E171A, 0x261E21, 0x2E2528, 0xF5EBEF, 0xDC74A4, 0xE983B2,
+			0xC1618F, 0x240D18, 0xF8A6CA),
 		/** Shown as "Passion Fruit" (saved as {@code dusk}, its old name). */
-		DUSK("Passion Fruit", "Plum violet", 0x0B0A0E, 0x060509, 0x131119, 0x19161F, 0x1F1B27, 0x292432, 0xE8E4F0, 0x9276BA, 0xA287C7, 0x7A619F, 0x120D1C,
-			0xB9A3DC),
+		DUSK("Passion Fruit", "Plum violet", 0x0D0B12, 0x07050B, 0x141119, 0x1B1821, 0x221E28, 0x292530, 0xEDE9F4, 0x9B7CC5, 0xA98BD2,
+			0x8569AB, 0x191222, 0xCDB5F1),
 		/**
 		 * Shown as "Blueberry" (saved as {@code aurora}, its old name): a soft blueberry accent on a deep indigo page, one solid colour
 		 * (no gradient).
 		 */
-		AURORA("Blueberry", "Blueberry on deep indigo", 0x0B0D1C, 0x070814, 0x111427, 0x161A31, 0x1E233F, 0x283052, 0xE6E9F7, 0x6B7FE3, 0x8396EA,
-			0x5568CC, 0x0A0E26, 0xA7B4F2);
+		AURORA("Blueberry", "Blueberry on deep indigo", 0x0A0C18, 0x050710, 0x11131F, 0x171928, 0x1E2030, 0x242839, 0xE8EAF8, 0x798AE6, 0x8698F3,
+			0x6675CB, 0x101429, 0xB0BFFF);
 
 		/** The id Obsidian was saved under; read as {@link #ICE_CREAM}, which replaced it. */
 		private static final String REMOVED_OBSIDIAN = "obsidian";
@@ -110,8 +116,9 @@ public record MenuTheme(Look look, Font font) {
 		}
 
 		/**
-		 * The look for a theme the Flint app names ({@code ember}, {@code icecream}, {@code moss}, {@code bloodstone}, {@code dusk}, {@code aurora},
-		 * and the older names it reads as Obsidian); null for one this game doesn't know (a newer app's), which leaves the look as it is.
+		 * The look for a theme the Flint app names ({@code ember}, {@code icecream}, {@code moss}, {@code bloodstone}, {@code raspberry},
+		 * {@code dusk}, {@code aurora}, and the older names it reads as Obsidian); null for one this game doesn't know (a newer app's),
+		 * which leaves the look as it is.
 		 */
 		public static @Nullable Look forLauncher(@Nullable String launcherId) {
 			if (launcherId == null) {
@@ -148,8 +155,11 @@ public record MenuTheme(Look look, Font font) {
 		/** The app's "Flint Default". */
 		DEFAULT("Default"),
 		MINECRAFT("Minecraft"),
-		/** The app's "Sora" (1.0.8; it replaced Gothic, whose saved value now reads as the default). */
-		SORA("Sora");
+		/**
+		 * The app's "Space Grotesk" (1.0.9; it replaced Sora, as Sora replaced Gothic: a saved {@code sora} or {@code gothic}
+		 * reads as the default).
+		 */
+		GROTESK("Space Grotesk");
 
 		private final String label;
 
@@ -175,7 +185,7 @@ public record MenuTheme(Look look, Font font) {
 			return null;
 		}
 
-		/** The font the Flint app names ({@code default}, {@code minecraft}); null for one this game doesn't know (a newer app's). */
+		/** The font the Flint app names ({@code default}, {@code minecraft}, {@code grotesk}); null for one this game doesn't know (a newer app's). */
 		public static @Nullable Font forLauncher(@Nullable String launcherId) {
 			return launcherId == null ? null : byId(launcherId.trim().toLowerCase(Locale.ROOT));
 		}

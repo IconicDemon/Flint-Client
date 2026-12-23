@@ -26,6 +26,8 @@ public final class Mc263FriendNotices {
 
 	/** Every client tick. */
 	public static void tick() {
+		// Friends' world invites (their toast, the app's joins): their own fault isolation.
+		com.flintclient.client.host.InviteInbox.tick();
 		if (!GUARD.on() || LauncherLink.get() == null) {
 			return;
 		}
@@ -63,6 +65,10 @@ public final class Mc263FriendNotices {
 	public static boolean post(FriendsClient.Notice notice) {
 		boolean friends = ControlState.settings().gameBool(GameOptions.FRIEND_NOTICES);
 		boolean messages = ControlState.settings().gameBool(GameOptions.FRIEND_MESSAGE_NOTICES);
+		if (notice.kind() == FriendsClient.Notice.Kind.ONLINE && !ControlState.settings().gameBool(GameOptions.FRIEND_ONLINE_NOTICES)) {
+			// Friend comes online (1.0.9): its own switch, under Friend requests.
+			return false;
+		}
 		if (!SocialNotices.shows(notice, friends, messages)) {
 			return false;
 		}

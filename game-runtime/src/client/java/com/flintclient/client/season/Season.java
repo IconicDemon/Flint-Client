@@ -57,7 +57,7 @@ public final class Season {
 
 	/** The built-in default, exactly the contract's JSON. */
 	public static final String DEFAULT_JSON = "{\"v\":1,\"enabled\":true,\"windows\":["
-		+ "{\"id\":\"winter\",\"from\":\"12-01T00:00\",\"until\":\"01-15T10:00\"},"
+		+ "{\"id\":\"winter\",\"from\":\"12-01T00:00\",\"until\":\"01-02T00:00\"},"
 		+ "{\"id\":\"christmas\",\"from\":\"12-24T00:00\",\"until\":\"12-27T00:00\"},"
 		+ "{\"id\":\"newyear\",\"from\":\"12-31T00:00\",\"until\":\"01-02T00:00\"}]}";
 	public static final Config DEFAULT = parse(DEFAULT_JSON);
@@ -196,46 +196,6 @@ public final class Season {
 		} catch (java.time.DateTimeException e) {
 			return null;
 		}
-	}
-
-	/**
-	 * The title screen's line for {@code id} at {@code now} (empty: none): Christmas Eve, Merry Christmas, the countdown to
-	 * local midnight on Dec 31 ("2027 in 3:04:05", the last minute in seconds), Happy New Year on Jan 1.
-	 */
-	public static String greeting(Id id, LocalDateTime now) {
-		int month = now.getMonthValue();
-		int day = now.getDayOfMonth();
-		if (id == Id.OFF) {
-			return "";
-		}
-		if (id == Id.CHRISTMAS && month == 12 && (day == 24 || day == 25)) {
-			return day == 24 ? "Christmas Eve" : "Merry Christmas";
-		}
-		if (id != Id.NEWYEAR) {
-			return WINTER_LINE;
-		}
-		if (month == 12 && day == 31) {
-			int left = 86400 - now.toLocalTime().toSecondOfDay();
-			int hours = left / 3600;
-			int minutes = left / 60 % 60;
-			int seconds = left % 60;
-			String year = String.valueOf(now.getYear() + 1);
-			if (hours == 0 && minutes == 0) {
-				return year + " in " + seconds;
-			}
-			return year + " in " + (hours > 0 ? hours + ":" + two(minutes) : String.valueOf(minutes)) + ":" + two(seconds);
-		}
-		if (month == 1 && day == 1) {
-			return "Happy New Year " + now.getYear();
-		}
-		return "Winter Event";
-	}
-
-	/** The line the rest of the season shows. */
-	static final String WINTER_LINE = "Winter Event";
-
-	private static String two(int n) {
-		return n < 10 ? "0" + n : String.valueOf(n);
 	}
 
 	// ---------- the running season ----------

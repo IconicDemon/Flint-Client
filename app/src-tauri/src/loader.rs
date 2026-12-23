@@ -105,10 +105,19 @@ pub async fn profile_loader_versions(state: State<'_, AppState>, id: String) -> 
     }
     let list = crate::game::loader_versions(&state, &profile.game_version).await?;
     let requirements = requirements(&state, &profile);
+    // Edit profile shows the list for its "Flint in game" choice as it stands in the dialog, before Save: with Flint's
+    // runtime asking too (On) and with only the profile's own mods asking (Launcher only).
+    let mods = crate::perfcore::scan_mods(&state.paths.profile_dir(&profile.id).join("mods"));
+    let flint_on = Profile { flint_in_game: None, ..profile.clone() };
+    let with_flint = requirements_from(crate::runtime::requirement(&state, &flint_on, "fabricloader"), &mods);
+    let without_flint = requirements_from(None, &mods);
+    let current = profile.loader_version.as_deref();
     Ok(json!({
         "loader": crate::game::loader_source_name(&profile.game_version),
         "current": profile.loader_version,
-        "versions": choices(&list, &requirements, profile.loader_version.as_deref()),
+        "versions": choices(&list, &requirements, current),
+        "versionsFlintOn": choices(&list, &with_flint, current),
+        "versionsFlintOff": choices(&list, &without_flint, current),
         "running": crate::game::is_running(&state, &id),
     }))
 }

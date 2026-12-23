@@ -35,12 +35,23 @@ public final class FlintCredits {
 			new Entry("Gson", "Apache License 2.0", "Google (included with Minecraft)", null),
 			new Entry("LWJGL", "BSD 3-Clause License", "Lightweight Java Game Library (included with Minecraft)", null),
 			new Entry("JOML", "MIT License", "JOML contributors (included with Minecraft)", null))),
+		// Hosting a world with friends: the Flint app installs e4mc (e4mc Retro on 1.8.9) from Modrinth (1.0.9). Checked against the
+		// pinned jars (hosting.rs PINS, 12-21): e4mc 6.2.3 says MIT, author skyevg, and carries no licence file (its MIT text is
+		// Flint's MIT-e4mc.txt, below); e4mc Retro 1.0.2 says Apache-2.0, authors skyevg and xhyrom, with its LICENSE inside.
+		new Section("Hosting with friends", List.of(
+			new Entry("e4mc", "MIT License", "Skye (skyevg)", null),
+			new Entry("e4mc Retro", "Apache License 2.0", "Skye (skyevg) and xhyrom", null))),
 		new Section("Fonts and icons", List.of(
+			new Entry("Poppins", "SIL Open Font License 1.1", "The Poppins Project Authors (Indian Type Foundry)", "OFL-Poppins.txt"),
+			new Entry("Tabler Icons", "MIT License", "Pawe\u0142 Kuna and the Tabler Icons contributors", "MIT-TablerIcons.txt"),
 			new Entry("Nunito Sans", "SIL Open Font License 1.1", "The Nunito Project Authors", "OFL-NunitoSans.txt"),
 			new Entry("Inter", "SIL Open Font License 1.1", "The Inter Project Authors", "OFL-Inter.txt"),
 			new Entry("Outfit", "SIL Open Font License 1.1", "The Outfit Project Authors", "OFL-Outfit.txt"),
+			new Entry("Space Grotesk", "SIL Open Font License 1.1", "The Space Grotesk Project Authors", "OFL-SpaceGrotesk.txt"),
 			new Entry("Font Awesome Free 6.5.2", "SIL Open Font License 1.1", "Fonticons, Inc.", "OFL-1.1-FontAwesome-Free-6.5.2.txt"),
-			new Entry("Lucide", "ISC License", "Lucide Icons and Contributors", "ISC-Lucide.txt"))),
+			new Entry("Lucide", "ISC License", "Lucide Icons and Contributors", "ISC-Lucide.txt"),
+			// The chat's colour emoji (render/EmojiAtlas).
+			new Entry("Noto Emoji", "Apache License 2.0", "Google LLC (flags: public domain)", "Apache-2.0-NotoEmoji.txt"))),
 		new Section("Features adapted from", List.of(
 			new Entry("AFKZ Motion Blur", "MIT License", "Neerajisafk", "MIT-AFKZMotionBlur.txt"),
 			new Entry("AmbientSounds", "LGPL-3.0", "CreativeMD and AriaFreeze", "LGPL-3.0-AmbientSounds.txt"),
@@ -56,6 +67,7 @@ public final class FlintCredits {
 				"CC0-1.0-CustomCrosshairMod.txt"),
 			new Entry("Custom Fog", "MIT License", "Setadokalo", "MIT-CustomFog.txt"),
 			new Entry("Dropped Item Tweaks", "LGPL-3.0", "Microcontrollers", "LGPL-3.0-DroppedItemTweaks.txt"),
+			new Entry("e4mc", "MIT License", "Skye", "MIT-e4mc.txt"),
 			new Entry("Falling Leaves", "MIT License", "RandomMcSomethin", "MIT-FallingLeaves.txt"),
 			new Entry("Loot Beams Refork", "CC0 1.0", "Clefal", "CC0-1.0-LootBeamsRefork.txt"),
 			new Entry("Model Gap Fix", "GPL-3.0", "MehVahdJukaar", "GPL-3.0-ModelGapFix.txt"),

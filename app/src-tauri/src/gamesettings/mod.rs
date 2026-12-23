@@ -70,7 +70,7 @@ pub mod testkit {
             4786 | 4788 | 4790 => serde_json::json!({ "resource_major": 84, "resource_minor": 0, "data_major": 101, "data_minor": 1 }),
             4903 => serde_json::json!({ "resource_major": 88, "resource_minor": 0, "data_major": 107, "data_minor": 1 }),
             5023 => serde_json::json!({ "resource_major": 97, "resource_minor": 1, "data_major": 121, "data_minor": 0 }),
-            5136 => serde_json::json!({ "resource_major": 104, "resource_minor": 0, "data_major": 129, "data_minor": 0 }),
+            5136 | 5141 => serde_json::json!({ "resource_major": 104, "resource_minor": 0, "data_major": 129, "data_minor": 0 }),
             _ => serde_json::Value::Null,
         };
         let json = serde_json::json!({ "id": version, "name": version, "world_version": data_version, "pack_version": pack, "java_version": 25, "stable": true });

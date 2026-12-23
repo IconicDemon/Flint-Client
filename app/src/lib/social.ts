@@ -2,16 +2,27 @@
  * Friends as the interface sees it: the backend's snapshot and events (src-tauri/src/social.rs), and the pure helpers
  * the Friends page and its notifications share. Times are milliseconds since the epoch; UUIDs are 32 lowercase hex.
  */
+import { attachmentPreviewKey, type Attachment, type CheckedFile } from "./attachments.ts";
+import { groupsUnread, type GroupMessage, type GroupsView } from "./groups.ts";
 import type { MessageKey } from "./i18n";
 
 export type FriendStatus = "online" | "busy" | "away" | "offline";
 export type MyStatus = "online" | "busy" | "away" | "invisible";
 
-export type Me = { uuid: string; name: string; status: MyStatus; allowRequests: boolean };
+/** Who sees when the player was last on, and who may send them Store gifts (src-tauri social.rs LAST_SEEN, GIFTS). */
+export type LastSeenRule = "friends" | "nobody";
+export type GiftsRule = "everyone" | "friends" | "nobody";
+export const LAST_SEEN_RULES: readonly LastSeenRule[] = ["friends", "nobody"];
+export const GIFTS_RULES: readonly GiftsRule[] = ["everyone", "friends", "nobody"];
+/** `lastSeen` and `gifts` come only from a Friends server that has those settings (none: the row isn't offered). */
+export type Me = { uuid: string; name: string; status: MyStatus; allowRequests: boolean; lastSeen?: LastSeenRule; gifts?: GiftsRule };
 export type Friend = { uuid: string; name: string; status: FriendStatus; inGame: boolean; lastSeen: number | null; pinned: boolean; since: number | null; unread: number };
 export type FriendRequest = { id: number | string; uuid: string; name: string; at: number | null };
-/** `clientId`: the sender's id for it, when the server says (the sender's "sending" copy is replaced by it). */
-export type ChatMessage = { id: number; from: string; to: string; body: string; sensitive: boolean; at: number | null; read: boolean; clientId?: string };
+/**
+ * `clientId`: the sender's id for it, when the server says (the sender's "sending" copy is replaced by it). `attachment`:
+ * the file sent with it (lib/attachments.ts); its `body` may then be empty.
+ */
+export type ChatMessage = { id: number; from: string; to: string; body: string; sensitive: boolean; at: number | null; read: boolean; clientId?: string; attachment?: Attachment | null };
 export type Conversation = { messages: ChatMessage[]; loaded: boolean };
 export type SocialPhase = "signed_out" | "connecting" | "unavailable" | "ready" | "error";
 
@@ -36,19 +47,37 @@ export type SocialSnapshot = {
   live: boolean;
   /** Friends typing to the player now. */
   typing: string[];
+  /** Group chats (lib/groups.ts): only the open group's chat is carried; `enabled` false while the server has them off. */
+  groups?: GroupsView;
 };
 
 export type SocialEvent =
   | { kind: "request"; id: number | string; uuid: string; name: string }
   | { kind: "accepted"; uuid: string; name: string }
   | { kind: "message"; name: string; message: ChatMessage }
-  | { kind: "online"; uuid: string; name: string; status: FriendStatus };
+  | { kind: "online"; uuid: string; name: string; status: FriendStatus }
+  | { kind: "groupMessage"; group: string; title: string; name: string; message: GroupMessage }
+  /** Someone used the player's invite: signed up with it ("joined"), played a while ("progress"), or counts now. */
+  | {
+      kind: "invite";
+      uuid: string;
+      name: string;
+      state: "joined" | "progress" | "counted" | "not_counted";
+      /** Where the player stands now (friends who count, and the 1 / 3 / 5 steps), when the server said. */
+      count?: number | null;
+      tiers?: { at: number; merit: number; state: "locked" | "ready" | "claimed" }[];
+    };
 
 export type SearchPlayer = { uuid: string; name: string; relation: "none" | "friend" | "incoming" | "outgoing" | "self"; accepts: boolean };
 
-/** A message on its way: shown at once, and replaced by the real one when the server has it. */
-/** A message on its way. `clientId` goes with every try, so a retry after a timeout is never stored twice. */
-export type PendingMessage = { key: string; clientId: string; to: string; body: string; sensitive: boolean; at: number; failed: boolean };
+/** A file on its way with a message: the checked file on this computer. */
+export type PendingFile = Required<Pick<CheckedFile, "path" | "name" | "size" | "kind" | "type">>;
+
+/**
+ * A message on its way: shown at once, and replaced by the real one when the server has it. `clientId` goes with every
+ * try, so a retry after a timeout is never stored twice (and a file already uploaded isn't uploaded again).
+ */
+export type PendingMessage = { key: string; clientId: string; to: string; body: string; sensitive: boolean; at: number; failed: boolean; file?: PendingFile; error?: string; /** To a group: `to` is its id. */ group?: boolean };
 
 export const EMPTY_SNAPSHOT: SocialSnapshot = {
   configured: true,
@@ -75,10 +104,10 @@ export const COUNTER_FROM = 900;
 /** A Minecraft name as Mojang allows it. */
 export const isPlayerName = (name: string) => /^[A-Za-z0-9_]{1,16}$/.test(name);
 
-/** Pending requests and unread messages: the number on the sidebar's Friends button. */
+/** Pending requests and unread messages (groups not muted too): the number on the sidebar's Friends button. */
 export function badgeCount(snapshot: SocialSnapshot | null): number {
   if (!snapshot || snapshot.phase === "signed_out") return 0;
-  return snapshot.incoming.length + snapshot.friends.reduce((sum, f) => sum + f.unread, 0);
+  return snapshot.incoming.length + snapshot.friends.reduce((sum, f) => sum + f.unread, 0) + groupsUnread(snapshot.groups);
 }
 
 const STATUS_ORDER: Record<FriendStatus, number> = { online: 0, busy: 1, away: 2, offline: 3 };
@@ -132,6 +161,17 @@ export const ERROR_KEYS: Record<string, MessageKey> = {
 
 export const errorKey = (code: unknown): MessageKey => (typeof code === "string" && ERROR_KEYS[code]) || "friends.errors.generic";
 
+/**
+ * What a note or a list says for a message: a private one never shows its text, one with a file and no text says what was
+ * sent ("Sent a picture"), else the text on one line (at most `max` characters).
+ */
+export function messagePreview(message: Pick<ChatMessage, "body" | "sensitive" | "attachment">, max = 120): { key: MessageKey } | { text: string } {
+  if (message.sensitive) return { key: "friends.toast.sentPrivate" };
+  const text = message.body.replace(/\s+/g, " ").trim();
+  if (!text && message.attachment) return { key: attachmentPreviewKey(message.attachment) };
+  return { text: Array.from(text).slice(0, max).join("") };
+}
+
 /** Where "Send a gift" goes: the Store's cosmetics, set up as a gift for this friend. */
 export function giftUrl(storeUrl: string, uuid: string, name: string): string {
   const base = storeUrl.replace(/\/+$/, "");
@@ -146,12 +186,12 @@ export function mergeMessages(...lists: ChatMessage[][]): ChatMessage[] {
 }
 
 /**
- * The sends to `to` still shown as on their way: one whose message arrived already (pushed back before its own answer came)
- * shows once, as the real message; a failed one stays, to retry or discard.
+ * The sends to `to` still shown as on their way: one whose message arrived already (pushed back before its own answer came,
+ * or stored although its answer never came) shows once, as the real message; a failed one stays, to retry or discard.
  */
 export function unsent(pending: PendingMessage[], messages: ChatMessage[], to: string): PendingMessage[] {
   const arrived = new Set(messages.map((m) => m.clientId).filter((id): id is string => !!id));
-  return pending.filter((p) => p.to === to && (p.failed || !arrived.has(p.clientId)));
+  return pending.filter((p) => p.to === to && !arrived.has(p.clientId));
 }
 
 /** Messages close together from one person form a group; their time shows once, under the last of them. */
@@ -169,6 +209,12 @@ const dayOf = (ms: number) => {
 const isPending = (m: ChatMessage | PendingMessage): m is PendingMessage => "key" in m;
 const senderOf = (m: ChatMessage | PendingMessage, me: string) => (isPending(m) ? me : m.from);
 const timeOf = (m: ChatMessage | PendingMessage, fallback: number) => m.at ?? fallback;
+
+/**
+ * A message row's key: the sender's id for a send (on its way, then the real message that replaces it), so the row stays
+ * the same row when the answer comes (no second entrance, no jump); else the message's id.
+ */
+export const rowKey = (m: ChatMessage | PendingMessage): string => (isPending(m) || m.clientId ? `c${m.clientId}` : `m${m.id}`);
 
 /** The chat as rows: a separator for each day, and each message with its place in its group. */
 export function chatItems(messages: (ChatMessage | PendingMessage)[], me: string): ChatItem[] {
@@ -190,7 +236,7 @@ export function chatItems(messages: (ChatMessage | PendingMessage)[], me: string
       const before = items[items.length - 1];
       if (before.type === "message") before.last = false;
     }
-    items.push({ type: "message", key: isPending(message) ? message.key : `m${message.id}`, message, mine: sender === me, first: !continues, last: true });
+    items.push({ type: "message", key: rowKey(message), message, mine: sender === me, first: !continues, last: true });
     previous = message;
     previousAt = at;
   }
@@ -232,9 +278,12 @@ export function sameChatRow(a: ChatItem, b: ChatItem): boolean {
     x.sensitive === y.sensitive &&
     x.at === y.at &&
     isPending(x) === isPending(y) &&
-    (!isPending(x) || x.failed === (y as PendingMessage).failed)
+    (!isPending(x) || (x.failed === (y as PendingMessage).failed && x.error === (y as PendingMessage).error && x.file === (y as PendingMessage).file)) &&
+    sameAttachment(isPending(x) ? undefined : x.attachment, isPending(y) ? undefined : y.attachment)
   );
 }
+
+const sameAttachment = (a: Attachment | null | undefined, b: Attachment | null | undefined) => a === b || (!!a && !!b && a.id === b.id && a.deleted === b.deleted && a.name === b.name);
 
 /** Same look, same row: a friend in the list re-renders only when what it shows changed. */
 export function sameFriend(a: Friend, b: Friend): boolean {

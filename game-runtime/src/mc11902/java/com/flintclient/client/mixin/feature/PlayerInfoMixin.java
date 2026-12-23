@@ -25,7 +25,7 @@ import org.spongepowered.asm.mixin.Unique;
  *
  * <p>Minecraft 1.19.x has no skin record: a player's skin, cape, elytra and model are four getters here, which everything that
  * draws a player reads (the renderer, the cape and elytra layers, the tab list), and which cape mods hook (the Capes mod puts its
- * OptiFine, LabyMod or MinecraftCapes cape in with a cancellable injection at the end of {@code getCapeLocation}, which returns
+ * OptiFine, MinecraftCapes or other cape in with a cancellable injection at the end of {@code getCapeLocation}, which returns
  * at once). Flint decides last, as on later versions: each getter is wrapped whole ({@code @WrapMethod} goes around every other
  * mod's injections into it, and this mixin's priority puts it outside other wrappers too), so Flint sees what the mods answered.
  * Those answers over Minecraft's own skin make the skin the mods made (kept, and remade only when a part changes, so drawing

@@ -39,8 +39,16 @@ final class SearchMatch {
 	SearchMatch(String name, String rest) {
 		this.name = name.toLowerCase(Locale.ROOT).trim();
 		this.nameWords = words(this.name);
-		this.rest = rest.toLowerCase(Locale.ROOT);
+		this.rest = bothSpellings(rest.toLowerCase(Locale.ROOT));
 		this.restWords = words(this.rest);
+	}
+
+	/** The shown text is in US spelling ("color"); "colour" still finds it. */
+	private static String bothSpellings(String text) {
+		if (!text.contains("color")) {
+			return text;
+		}
+		return text + " colour colours coloured";
 	}
 
 	/** The typed text as lower-case words (none for blank). */

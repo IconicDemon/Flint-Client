@@ -40,6 +40,12 @@ public final class FlintPauseScreen extends KitScreen {
 	private final MenuMotion motion = new MenuMotion();
 	private boolean framed;
 	private boolean failed;
+	/** Back to the game asked: the menu and its blur fade out together, then the game shows (0: not closing). */
+	private long closingSince;
+	/** The close fade: long enough that the blur eases away instead of snapping clear (owner 12-21). */
+	private static final float CLOSE_SECONDS = 0.16F;
+	/** A close can't outlast this (a frame that never came), then the game shows at once. */
+	private static final long CLOSE_LIMIT_MILLIS = 400;
 
 	/** Over Minecraft's pause menu {@code vanilla} (laid out out of sight: {@code PauseHost.prepare}), whose buttons it presses. */
 	public FlintPauseScreen(Object vanilla) {
@@ -63,6 +69,37 @@ public final class FlintPauseScreen extends KitScreen {
 		} catch (RuntimeException | LinkageError e) {
 			broken(e);
 		}
+	}
+
+	/**
+	 * Back to the game: the menu fades out and its blur eases away on the same curve, then the game shows (at once with
+	 * Flint's Animations off or reduced motion).
+	 */
+	private void backToGame() {
+		if (closingSince != 0) {
+			return;
+		}
+		motion.closeOver(CLOSE_SECONDS);
+		if (motion.advance(0) || !framed) {
+			com.flintclient.client.platform.Frame.blurShare(1.0F);
+			vanillaPress(PauseHost.BACK);
+			return;
+		}
+		closingSince = Math.max(1, System.currentTimeMillis());
+	}
+
+	/** The close fade ended (or ran too long): the game shows. */
+	private void closeNow() {
+		closingSince = 0;
+		com.flintclient.client.platform.Frame.blurShare(1.0F);
+		if (hostIsShown()) {
+			vanillaPress(PauseHost.BACK);
+		}
+	}
+
+	@Override
+	protected boolean acceptsInput() {
+		return closingSince == 0 && super.acceptsInput();
 	}
 
 	private void open(Object screen) {
@@ -182,6 +219,9 @@ public final class FlintPauseScreen extends KitScreen {
 	@Override
 	protected void hidden() {
 		com.flintclient.client.thirdparty.EssentialMenus.detach(this);
+		// Gone (closed, or another screen took its place mid-fade): the blur's strength is the menus' own again.
+		closingSince = 0;
+		com.flintclient.client.platform.Frame.blurShare(1.0F);
 		super.hidden();
 	}
 
@@ -189,15 +229,15 @@ public final class FlintPauseScreen extends KitScreen {
 	protected void initialFocus(boolean keyboard) {
 	}
 
-	/** Escape goes back to the game, as on Minecraft's pause menu. */
+	/** Escape goes back to the game, as on Minecraft's pause menu (after the close fade). */
 	@Override
 	protected void onEscape() {
-		vanillaPress(PauseHost.BACK);
+		backToGame();
 	}
 
 	@Override
 	protected void closeRequested() {
-		vanillaPress(PauseHost.BACK);
+		backToGame();
 	}
 
 	/** The live world, blurred where the menu blurs, dimmed, the accent rising faintly from the bottom. */
@@ -207,9 +247,15 @@ public final class FlintPauseScreen extends KitScreen {
 			boolean first = !framed;
 			framed = true;
 			MenuStyle.applyTheme(ControlState.settings().menuTheme());
-			motion.advance(first ? 0 : Motion.frameSeconds());
+			boolean gone = motion.advance(first ? 0 : Motion.frameSeconds());
+			if (closingSince != 0 && (gone || System.currentTimeMillis() - closingSince > CLOSE_LIMIT_MILLIS)) {
+				closeNow();
+				return;
+			}
 			float shown = motion.shown();
 			setOpacity(shown);
+			// The blur eases in and out with the menu (never full one frame and gone the next).
+			com.flintclient.client.platform.Frame.blurShare(shown);
 			setContentShift(motion.offset(MenuStyle.r(10), MenuStyle.r(6)));
 			if (!hostInWorld()) {
 				hostPaintMenuBackdrop(c);
@@ -224,10 +270,9 @@ public final class FlintPauseScreen extends KitScreen {
 			int ph = c.px(hostGuiHeight());
 			c.fill(0, 0, pw, ph, MenuStyle.SCRIM);
 			// Every theme shows the world the same (owner round 5: no cream veil in a light theme); FLINT CLIENT reads in light ink.
-			// A soft fall from the top, and the theme's accent rising faintly from the bottom edge: the middle stays the calm centre.
+			// A soft neutral fall from the top; flat otherwise (owner 12-20: no accent wash).
 			c.gradient(0, 0, pw, ph / 3, Palette.withAlpha(0xFF000000, 0.25F), 0x00000000);
-			c.gradient(0, ph * 2 / 3, pw, ph, 0x00000000, Palette.withAlpha(MenuStyle.ACCENT, 0.07F));
-			// A season: frost along the top and a light snowfall behind the menu.
+			// A season: a light snowfall over the world, in a layer of its own under the menu (never over a button or a word).
 			com.flintclient.client.season.SeasonScene.paintPauseSeason(c, pw, ph, FlintPauseScreen.this);
 			c.setOpacity(previous);
 		} catch (RuntimeException | LinkageError e) {
@@ -278,7 +323,7 @@ public final class FlintPauseScreen extends KitScreen {
 
 		Page() {
 			boolean server = PauseHost.onServer();
-			buttons.add(add(new Big(vanillaWords(PauseHost.BACK, "Back to Game"), Glyph.CHEVRON_LEFT, false, () -> vanillaPress(PauseHost.BACK))));
+			buttons.add(add(new Big(vanillaWords(PauseHost.BACK, "Back to Game"), Glyph.CHEVRON_LEFT, false, FlintPauseScreen.this::backToGame)));
 			buttons.add(add(new Big("Flint Settings", Glyph.SLIDERS, false, () -> MenuHost.openWindow(FlintPauseScreen.this))));
 			buttons.add(add(new Big("STORE", Glyph.STORE, true, () -> com.flintclient.client.ui.FlintScreens.openStore(FlintPauseScreen.this))));
 			buttons.add(add(new Big(vanillaWords(PauseHost.OPTIONS, "Options"), Glyph.GEAR, false, () -> vanillaPress(PauseHost.OPTIONS))));
@@ -307,7 +352,7 @@ public final class FlintPauseScreen extends KitScreen {
 			}
 			icons.add(add(new IconTile(Glyph.COMMENTS, "Social", () -> open(FlintFriendsScreen.friends(FlintPauseScreen.this)))));
 			icons.add(add(new IconTile(Glyph.SERVER, "Server List", () -> open(PauseHost.serverList(FlintPauseScreen.this)))));
-			icons.add(add(new IconTile(Glyph.STAR, "Partnered Servers", () -> open(new FlintDiscoverScreen(FlintPauseScreen.this)))));
+			icons.add(add(new IconTile(Glyph.SERVER, "nav_partners", "Partnered Servers", () -> open(new FlintDiscoverScreen(FlintPauseScreen.this)))));
 			icons.add(add(new IconTile(Glyph.TOGGLE_ON, "Original Pause Screen", FlintPauseScreen.this::toVanilla)));
 
 			if (usable(PauseHost.ADVANCEMENTS)) {

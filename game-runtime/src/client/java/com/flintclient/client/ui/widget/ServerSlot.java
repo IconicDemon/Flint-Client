@@ -3,8 +3,6 @@ package com.flintclient.client.ui.widget;
 import com.flintclient.client.module.servers.QuickPlay;
 import com.flintclient.client.module.servers.ServerShortcuts;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FlintFonts;
-import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
 import java.util.function.Consumer;
 import net.minecraft.client.input.InputWithModifiers;
@@ -32,7 +30,7 @@ public final class ServerSlot extends FlintButton {
 		});
 		this.pin = pin;
 		this.icon = icon;
-		this.monogram = new TextLine(FlintFonts.SMALL_BOLD, QuickPlay.monogram(pin.name()));
+		this.monogram = new TextLine(com.flintclient.client.ui.kit.ds.DsType.STRONG, QuickPlay.monogram(pin.name()));
 		this.onJoin = onJoin;
 	}
 
@@ -69,18 +67,15 @@ public final class ServerSlot extends FlintButton {
 		int y = c.px(getY());
 		int w = c.px(getWidth());
 		int h = c.px(getHeight());
-		int borderPx = Math.max(1, Math.round(c.scale() / 4.0F));
-		int fill = Palette.lerp(Palette.lerp(Palette.SURFACE, Palette.SURFACE_HOVER, hover), Palette.SURFACE_PRESS, press);
-		int border = Palette.lerp(Palette.lerp(Palette.BORDER, Palette.BORDER_HOVER, hover), Palette.ACCENT, focus * 0.85F);
-		c.panel(x, y, w, h, c.px(MenuButton.RADIUS), borderPx + (focus > 0.5F ? borderPx : 0), border, fill);
+		// 1.0.9 (direction A): a secondary kit button holding the server's icon.
+		int ink = TitleSkin.button(c, getX(), getY(), getWidth(), getHeight(), TitleSkin.Kind.SECONDARY, hover, press, focus, true);
 		if (icon != null) {
 			// The server's own icon, inset from the border.
-			int inset = c.px(1.6F);
+			int inset = c.px(2.0F);
 			int size = Math.min(w, h) - 2 * inset;
-			int color = Palette.lerp(0xFFD8D8D8, 0xFFFFFFFF, Math.max(hover, focus));
+			int color = com.flintclient.client.ui.kit.ds.DsTheme.mix(0xFFD8D8D8, 0xFFFFFFFF, Math.max(hover, focus));
 			c.frame().graphics().blit(RenderPipelines.GUI_TEXTURED, icon, x + (w - size) / 2, y + (h - size) / 2, 0, 0, size, size, 64, 64, 64, 64, c.tint(color));
 		} else {
-			int ink = Palette.lerp(Palette.TEXT_DIM, Palette.TEXT, Math.max(hover, focus));
 			c.text(monogram, x + (w - c.width(monogram)) / 2, c.baselineFor(monogram, y + h / 2), ink);
 		}
 
@@ -89,13 +84,13 @@ public final class ServerSlot extends FlintButton {
 		int dx = x + w - dot + c.px(0.6F);
 		int dy = y - c.px(0.6F);
 		int color = switch (status) {
-			case ONLINE -> Palette.STATUS_ONLINE;
-			case INCOMPATIBLE -> Palette.STATUS_INCOMPATIBLE;
-			case OFFLINE -> Palette.STATUS_OFFLINE;
-			default -> Palette.STATUS_UNKNOWN;
+			case ONLINE -> com.flintclient.client.ui.kit.ds.DsTheme.SUCCESS;
+			case INCOMPATIBLE -> com.flintclient.client.ui.kit.ds.DsTheme.WARNING;
+			case OFFLINE -> com.flintclient.client.ui.kit.ds.DsTheme.DANGER;
+			default -> com.flintclient.client.ui.kit.ds.DsTheme.TEXT_4;
 		};
 		// A ring in the background colour separates the dot from the slot's border.
-		c.roundRect(dx - ring, dy - ring, dot + 2 * ring, dot + 2 * ring, (dot + 2 * ring) / 2, Palette.BACKGROUND_TOP);
+		c.roundRect(dx - ring, dy - ring, dot + 2 * ring, dot + 2 * ring, (dot + 2 * ring) / 2, com.flintclient.client.ui.kit.ds.DsTheme.BG);
 		c.roundRect(dx, dy, dot, dot, dot / 2, color);
 	}
 }

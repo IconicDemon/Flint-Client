@@ -23,7 +23,7 @@ public final class StreamerMods {
 
 		public static final BoolSetting HIDE_NAME = new BoolSetting("hideName", "Hide your name",
 			"In the tab list, chat, the scoreboard and your own nametag", true);
-		/** What your name shows as (Feather's Nick Hider says "You"). */
+		/** What your name shows as ("You" by default). */
 		public static final TextSetting SHOWN_NAME = new TextSetting("shownName", "Show your name as", null, "You", 16);
 		public static final BoolSetting HIDE_SERVER = new BoolSetting("hideServer", "Hide server address",
 			"In the tab list, the scoreboard, chat and the Server Address HUD", true);

@@ -1,0 +1,410 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "title": "The Deep Freeze is available now!",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-12-08",
+   "text": "The Deep Freeze is out now, adding ice caves, frostbites, music, and blocks. Explore ice caves filled with decorative – and dangerous – blocks. Beware the frostbite that throws ice balls. Build with packed ice, snow brick sets and the full calcite block set. The new music disc can be added to the new jukebox playlist. Play today on Minecraft: Bedrock Edition and Minecraft: Java Edition.",
+   "playPageImage": {
+    "title": "Minecraft_DeepFreeze_Launcher_700x466.png",
+    "url": "/v2/images/MinecraftDeepFreezeLauncher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "Minecraft_DeepFreeze_Launcher_772x350.png",
+    "url": "/v2/images/MinecraftDeepFreezeLauncher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/play-deep-freeze?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page",
+    "Bedrock"
+   ],
+   "id": "5a2ccd8dec3da8834cfce0f79b0bd7ef3bd2c56e4c98ab54a0a804115feb416d",
+   "needsTranslation": true
+  },
+  {
+   "title": "Play the Deep Freeze game drop on Dec 8!",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-12-04",
+   "text": "The Deep Freeze is dropping on Dec 8, adding ice caves filled with ice and snow that can be turned into brick sets, and decorative ice crystals and icicles. Beware the frostbite that lobs ice balls, craft with calcite, and add the new music disc to your jukebox playlists. Get ready for the temperature to drop in Minecraft: Bedrock Edition and Minecraft: Java Edition.",
+   "playPageImage": {
+    "title": "MC_DeepFreeze_Launcher_ 700x466.png",
+    "url": "/v2/images/MCDeepFreezeLauncher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "MC_DeepFreeze_Launcher_ 772x350.png",
+    "url": "/v2/images/MCDeepFreezeLauncher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/deep-freeze-official-release-date?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page",
+    "Bedrock"
+   ],
+   "id": "1e76ad2016eeb61bb5055a6322dfa3dd689a0bb21febe1ccae3e5900d4581785",
+   "needsTranslation": true
+  },
+  {
+   "title": "New on Java Realms: Frankenstein's Map",
+   "tag": "News",
+   "category": "Minecraft: Java Edition",
+   "date": "2026-11-27",
+   "text": "A monstrous release of 26 new map experiments!",
+   "playPageImage": {
+    "title": "nov26_700x466.jpg",
+    "url": "/v2/images/nov26700x466.jpg"
+   },
+   "newsPageImage": {
+    "title": "nov26_772x350.jpg",
+    "url": "/v2/images/nov26772x350.jpg",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/new-on-java-realms--frankenstein-s-map?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page"
+   ],
+   "id": "852e68b66353c35ebe952d9b758d7220900a037dab3ff0dee62377e9c6d26640",
+   "needsTranslation": false
+  },
+  {
+   "title": "Our cool drop has a cool name",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-11-15",
+   "text": "Our upcoming game drop has been given a name: Deep Freeze! Delight in the dangers of the ice caves, fall through brittle ice, escape the frostbite, dodge ice balls, and build with new brick sets. Your winter wonderland awaits!",
+   "playPageImage": {
+    "title": "MC_DeepFreeze_Launcher_700x466.png",
+    "url": "/v2/images/MCDeepFreezeLauncher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "MC_DeepFreeze_Launcher_772x350.png",
+    "url": "/v2/images/MCDeepFreezeLauncher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/twitchcon-gamedrop-name?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page",
+    "Bedrock"
+   ],
+   "id": "920e34ebe647d216b3d5f111e8d0510efca27fd49494c055f65161fd81b4574d",
+   "needsTranslation": true
+  },
+  {
+   "title": "Halloween on Realms",
+   "tag": "News",
+   "category": "Minecraft: Java Edition",
+   "date": "2026-10-30",
+   "text": "12 new maps to send a shiver down your spine!",
+   "playPageImage": {
+    "title": "halloweenralms_700x466.jpg",
+    "url": "/v2/images/halloweenralms700x466.jpg"
+   },
+   "newsPageImage": {
+    "title": "halloweenrealms_772x350.jpg",
+    "url": "/v2/images/halloweenrealms772x350.jpg",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/halloween-on-realms?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page"
+   ],
+   "id": "82411625b4ff68af6a5d7cefed84c45ec777208b9dadab44ec6bd571882a547c",
+   "needsTranslation": false
+  },
+  {
+   "title": "New on Java Realms: Grinding & Galaxy",
+   "tag": "News",
+   "category": "Minecraft: Java Edition",
+   "date": "2026-09-28",
+   "text": "9 maps to entertain you this autumn.",
+   "playPageImage": {
+    "title": "jr-sep-700x466.jpg",
+    "url": "/v2/images/jrsep700x466.jpg"
+   },
+   "newsPageImage": {
+    "title": "jr-sep-772x350.jpg",
+    "url": "/v2/images/jrsep772x350.jpg",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/new-on-java-realms--grinding-and-galaxy?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page"
+   ],
+   "id": "78414c42c91674ca52934326ba3713477483080ed92e37d21c1f0f183646a80e",
+   "needsTranslation": false
+  },
+  {
+   "title": "Camp Out Challenge",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-09-26",
+   "text": "Head into the wild to place 200M cushions and 50M straw beds in our community challenge! Place 50% of both to unlock 2 free Character Creator items and a java skin, or place them all before Friday October 2 at 10 AM PT for MORE rewards for all players!",
+   "playPageImage": {
+    "title": "MCLauncher_700x466.png",
+    "url": "/v2/images/MCLauncher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "MCLauncher_772x350.png",
+    "url": "/v2/images/MCLauncher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/camp-out-community-challenge?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page",
+    "Bedrock"
+   ],
+   "id": "deb8f187feb8d44c54ab18e21949f528428953e2baf90bc6a36eaba136aaa8c9",
+   "needsTranslation": true
+  },
+  {
+   "title": "Minecraft Live Recap",
+   "tag": "News",
+   "category": "Minecraft for Windows",
+   "date": "2026-09-26",
+   "text": "Catch up on the new dimension, Minecraft World, Dungeons II, and more!",
+   "playPageImage": {
+    "title": "mcln700x466.jpg",
+    "url": "/v2/images/mcln700x466.jpg"
+   },
+   "newsPageImage": {
+    "title": "mcln772x350.jpg",
+    "url": "/v2/images/mcln772x350.jpg",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/mclive_sept2026_recap?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "Dungeons",
+    "DungeonsII",
+    "News page",
+    "Bedrock",
+    "Legends"
+   ],
+   "id": "8b8dd9a917ff824c7c171525ead64ea850b5c607abcd83cb5b797d6de688ccff",
+   "needsTranslation": false
+  },
+  {
+   "title": "Play Wilderness Bound",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-09-15",
+   "text": "Wilderness Bound is out now in Minecraft! Set off into the atmospheric dappled forest, seek out abandoned camps, sleep under the stars, and make the great outdoors your own with new building blocks. Just remember: maps are lighter than regrets!",
+   "playPageImage": {
+    "title": "Minecraft_WildernessBound_Launcher_700x466.png",
+    "url": "/v2/images/MinecraftWildernessBoundLauncher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "Minecraft_WildernessBound_Launcher_772x350.png",
+    "url": "/v2/images/MinecraftWildernessBoundLauncher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/play-wilderness-bound-game-drop?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page",
+    "Bedrock"
+   ],
+   "id": "b91dc9d1a815888416b27de18679cab5ad85552e6d3e3349df34adbf09ec3e17",
+   "needsTranslation": true
+  },
+  {
+   "title": "New on Java Realms: Mischiefs & Secrets",
+   "tag": null,
+   "category": "Minecraft: Java Edition",
+   "date": "2026-08-28",
+   "text": "9 new and exciting maps have been released this month!",
+   "playPageImage": {
+    "title": "jr08-28-700x466.jpg",
+    "url": "/v2/images/jr0828700x466.jpg"
+   },
+   "newsPageImage": {
+    "title": "jr08-28-772x350.jpg",
+    "url": "/v2/images/jr0828772x350.jpg",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/new-on-java-realms--mischiefs---secrets?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "News page"
+   ],
+   "id": "ae8a50b9847297f2b50d5ec5139d97f9a7185bd92a3d49ff731aa2458322db82",
+   "needsTranslation": false
+  },
+  {
+   "title": "Farm It",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-12-17",
+   "text": "Meet Farm It, the cozy farming adventure where tiny plots grow into thriving farms! Plant crops, raise livestock, and build your dream farm alongside friends. Lend a hand, share your bounty, and grow your community. Find Farm It in the server tab.",
+   "playPageImage": {
+    "title": "FarmIt_Launch_Launcher-NewsPost_700x466.png",
+    "url": "/v2/images/FarmItLaunchLauncherNewsPost700x466.png"
+   },
+   "newsPageImage": {
+    "title": "FarmIt_Launch_Launcher-NewsPost_772x350.png",
+    "url": "/v2/images/FarmItLaunchLauncherNewsPost772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/farm-it?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "News page",
+    "Bedrock"
+   ],
+   "id": "79db3e46fa2a7b80ffb45138cf00811dde98ff2d37c3f9faf7f54752ed0ce3cf",
+   "needsTranslation": true
+  },
+  {
+   "title": "New Year's Sale",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-12-17",
+   "text": "Celebrate with the New Year's Sale! From December 17 at 10 a.m. PT to January 12 at 10 a.m. PT, get 75% off daily doorbusters, like Biomes O' Plenty. Plus, save 33% on select items, like Aether Legends.",
+   "playPageImage": {
+    "title": "Minecraft_New_Year_Sale_700x466.png",
+    "url": "/v2/images/MinecraftNewYearSale700x466.png"
+   },
+   "newsPageImage": {
+    "title": "Minecraft_NYESale_XBox Game Pass_772x350b.png",
+    "url": "/v2/images/MinecraftNYESaleXBoxGamePass772x350b.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/new-years-sale-2026?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "News page",
+    "Bedrock"
+   ],
+   "id": "0578bd7dec4a0aa149de9bf5f7d3a275c2f20c80c9cd5523f5df2a0039cadd98",
+   "needsTranslation": true
+  },
+  {
+   "title": "Minecraft Realms ",
+   "tag": "news",
+   "category": "Minecraft for Windows",
+   "date": "2026-12-11",
+   "text": "Dig deeper into the Deep Freeze with Minecraft Realms! Grab up to ten friends from any Bedrock platform and explore the ice caves on your own server! Subscribe to Realms Plus or Marketplace Pass for curated content. How cool is that?",
+   "playPageImage": {
+    "title": "MCV_Realms_Holiday26_Launcher_700x466.png",
+    "url": "/v2/images/MCVRealmsHoliday26Launcher700x466.png"
+   },
+   "newsPageImage": {
+    "title": "MCV_Realms_Holiday26_Launcher_772x350.png",
+    "url": "/v2/images/MCVRealmsHoliday26Launcher772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://www.minecraft.net/article/deep-freeze-realms?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "News page",
+    "Bedrock"
+   ],
+   "id": "54293ab67f14b61be6096dfb6a705102f8f8832629e6b38150cffdffc47d0c80",
+   "needsTranslation": true
+  },
+  {
+   "title": "Pre-order and get 3 exclusive items",
+   "tag": "Dungeons II",
+   "category": "Minecraft Dungeons",
+   "date": "2026-08-14",
+   "text": "Pre-order Minecraft Dungeons II today and get 2 hero skins, the Twisted cape, and the Twisted chicken pet.",
+   "playPageImage": {
+    "title": "MCD2_SSComp_700x466.png",
+    "url": "/v2/images/MCD2SSComp700x466.png"
+   },
+   "newsPageImage": {
+    "title": "MCD2_SSComp_772x350.png",
+    "url": "/v2/images/MCD2SSComp772x350.png",
+    "dimensions": {
+     "width": 772,
+     "height": 350
+    }
+   },
+   "readMoreLink": "https://aka.ms/MCLD2_PreOrder?OCID=Launcher",
+   "cardBorder": false,
+   "articleBody": "",
+   "newsType": [
+    "Java",
+    "Dungeons",
+    "DungeonsII",
+    "News page",
+    "Bedrock",
+    "Legends"
+   ],
+   "id": "438fcd51ad175f44991c97e4fbb82d03579cc164d8483658eb24636215cfad93",
+   "needsTranslation": true
+  }
+ ]
+}

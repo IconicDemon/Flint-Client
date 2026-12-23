@@ -5,11 +5,11 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 
 /**
- * The size Flint's own menus (the main menu and its pages) are drawn at, independent of Minecraft's GUI scale: it follows the
- * window's height, about 370 menu units tall (a maximized 1440p window: 3.7, a 1080p one: 2.7), in tenth steps, from 2
- * (1280×720: small text stays readable; smaller windows go lower only to fit) to 3.7 (the menu stays a menu, not a poster). A player's GUI scale, automatic or chosen, changes nothing
- * here: Minecraft's automatic scale on a large screen (5 or 6) made every part of the menu far larger than it was designed
- * for.
+ * The size Flint's own menus (the main menu's pages, the pause menu's parts, Minecraft's title's switch) are drawn at: every
+ * Flint screen's one rule ({@link com.flintclient.client.ui.kit.UiScale#flint}), so a menu unit is a kit unit. The window's
+ * height over 540 times the Interface size's factor, in half steps (720p 1.5, 1080p 2, 1440p 2.5, 2160p 4), at least 1.5 where
+ * the layout's least size fits at 1.5, lowered only where it would not fit, never under 1. Minecraft's GUI scale changes nothing
+ * here: its automatic scale on a large screen (5 or 6) made every part of the menu far larger than it was designed for.
  *
  * <p>A menu screen works in "menu units": its {@code width} and {@code height} are the window in menu units
  * ({@link #adopt}), it draws inside one {@code Canvas.beginAtGuiScale(graphics, pixels())} frame (which rounds every edge to a
@@ -17,45 +17,32 @@ import net.minecraft.client.input.MouseButtonEvent;
  * {@link #toMenu}.
  */
 public final class MenuScale {
-	/** The menu's height in units the scale aims for. */
-	static final float DESIGN_HEIGHT = 370.0F;
-	/** The width it needs at least (the column, the top bar's two ends and the What's new card side by side). */
+	/** The width it needs at least (a page's column and its top bar's two ends side by side). */
 	static final float MIN_WIDTH = 520.0F;
 	/** The layout's smallest height in units (Minecraft's own smallest GUI is 240 tall). */
 	static final float MIN_HEIGHT = 240.0F;
-	/** Below this the menu's small text (its version line, a card's second lines) gets too small to read. */
-	static final float MIN_SCALE = 2.0F;
-	static final float MAX_SCALE = 3.7F;
-	/** Scales come in tenths. */
-	static final float STEPS = 10.0F;
 
 	private MenuScale() {
 	}
 
-	/** Pixels per menu unit for the current window (fractional: tenth steps). */
+	/** Pixels per menu unit for the current window and Interface size (half steps; the legible least in points on a dense screen). */
 	public static float pixels() {
-		return forWindow(Frame.drawWidth(), Frame.drawHeight(), Frame.windowGuiScale(), Frame.backingScale());
+		return forWindow(com.flintclient.client.ui.kit.Kit.prefs().uiScaleDelta(), Frame.drawWidth(), Frame.drawHeight(), Frame.backingScale());
 	}
 
-	/**
-	 * {@link #forWindow(int, int)} on a framebuffer of {@code backing} pixels per point (a Retina Mac: 2): there at least
-	 * Minecraft's GUI scale {@code guiScale}, as far as the layout's least size fits ({@code UiScale.hiDpi}). Pure.
-	 */
-	static float forWindow(int width, int height, int guiScale, float backing) {
-		float fits = (float) Math.floor(Math.min(width / MIN_WIDTH, height / MIN_HEIGHT) * STEPS) / STEPS;
-		return com.flintclient.client.ui.kit.UiScale.hiDpi(forWindow(width, height), guiScale, backing, fits);
+	/** Pixels per menu unit for a {@code width} × {@code height} pixel window at the Interface size {@code delta} (-1, 0, +1). Pure. */
+	static float forWindow(int delta, int width, int height) {
+		return forWindow(delta, width, height, 1.0F);
 	}
 
-	/**
-	 * Pixels per menu unit for a window of {@code width} × {@code height} pixels: its height over {@link #DESIGN_HEIGHT}, in
-	 * tenth steps, from 2 to 3.7; a window too narrow for that, or too small for 2, gets the largest tenth step that still fits
-	 * the layout's least size (never under 1).
-	 */
+	/** {@link #forWindow(int, int, int)} on a framebuffer of {@code backing} pixels per point ({@code UiScale.flint}). Pure. */
+	static float forWindow(int delta, int width, int height, float backing) {
+		return com.flintclient.client.ui.kit.UiScale.flint(delta, width, height, (int) MIN_WIDTH, (int) MIN_HEIGHT, backing);
+	}
+
+	/** {@link #forWindow(int, int, int)} at the Interface size's default. */
 	static float forWindow(int width, int height) {
-		float wanted = Math.round(height / DESIGN_HEIGHT * STEPS) / STEPS;
-		float scale = Math.clamp(wanted, MIN_SCALE, MAX_SCALE);
-		float fits = (float) Math.floor(Math.min(width / MIN_WIDTH, height / MIN_HEIGHT) * STEPS) / STEPS;
-		return Math.max(1.0F, Math.min(scale, fits));
+		return forWindow(0, width, height);
 	}
 
 	/** Sets {@code screen}'s width and height to the window in menu units (from its {@code init()}). */
@@ -63,6 +50,21 @@ public final class MenuScale {
 		float px = pixels();
 		screen.width = Math.max(1, (int) (Frame.drawWidth() / px));
 		screen.height = Math.max(1, (int) (Frame.drawHeight() / px));
+	}
+
+	/**
+	 * Whether {@code screen} was laid out ({@link #adopt}) for another scale or window than now: the window system told the game
+	 * of a resize in two steps and the layout was made between them, or the scale's inputs changed with no resize at all. A menu
+	 * screen checks this each frame and lays itself out again once, so a stale layout never shows (it drew the menu short of the
+	 * window, black at the right and bottom). Render thread.
+	 */
+	public static boolean stale(Screen screen) {
+		return stale(screen.width, screen.height, Frame.drawWidth(), Frame.drawHeight(), pixels());
+	}
+
+	/** {@link #stale(Screen)} for a screen {@code width × height} menu units on a {@code drawW × drawH} window at {@code px}. Pure. */
+	static boolean stale(int width, int height, int drawW, int drawH, float px) {
+		return width != Math.max(1, (int) (drawW / px)) || height != Math.max(1, (int) (drawH / px));
 	}
 
 	/**

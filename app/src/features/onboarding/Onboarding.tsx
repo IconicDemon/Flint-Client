@@ -10,6 +10,7 @@ import { EFFECT_TEXT, FONT_TEXT, THEME_NAMES } from "../../ui/AppearancePickers"
 import { Badge, Button, Progress, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { FlintMark } from "../../ui/Logo";
+import { ToastRail } from "../../ui/overlays";
 import { WindowChrome } from "../shell/WindowChrome";
 import {
   AccountStep,
@@ -229,7 +230,10 @@ export function Onboarding({ initial, onDone }: { initial: Persisted; onDone: ()
     <div className="ob" data-step={current} ref={rootRef}>
       <WindowChrome />
       <div className="ob-glimpse" aria-hidden style={{ backgroundImage: `url(${versionMeta(answers.version).wallpaper})` }} />
-      <header className="ob-top" data-tauri-drag-region>
+      <header className="ob-top" data-tauri-drag-region data-toast-bar>
+        {/* Toasts after the welcome step: in this header, left of the stepper, like the shell's title bar (the welcome step
+            has no header under its top edge: the rail floats there, under the window buttons). */}
+        {step > 0 && <ToastRail />}
         {step > 0 && step < DONE && (
           <div className="ob-stepper" aria-label={t("onboarding.stepper.label", { step, total: counted, name: t(STEPS[step].label) })}>
             <span className="ob-stepper-text" data-tauri-drag-region>

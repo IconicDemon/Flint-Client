@@ -75,6 +75,7 @@ final class Snow {
 		float t = Motion.reduced() ? 0.0F : (float) ((System.nanoTime() - T0) / 1.0e9 % 100000.0) * speed;
 		int unit = Math.max(1, Math.round(h / 540.0F));
 		int margin = unit * 4;
+		int m = 0;
 		for (int i = 0; i < n; i++) {
 			int d = DEPTH[i];
 			int size = SIZE[d] * unit;
@@ -89,7 +90,11 @@ final class Snow {
 			if (alpha < 1.0F) {
 				ink = Math.round((ink >>> 24) * alpha) << 24 | ink & 0xFFFFFF;
 			}
-			int k = i * 5;
+			// Never in a box the UI drew (no flake in a word or on a button: audits G10, A9).
+			if (SnowShield.covered(x, y, size)) {
+				continue;
+			}
+			int k = m++ * 5;
 			RECTS[k] = x;
 			RECTS[k + 1] = y;
 			RECTS[k + 2] = x + size;
@@ -97,6 +102,6 @@ final class Snow {
 			RECTS[k + 4] = ink;
 		}
 		// All the flakes in one call: one draw on the lines that would otherwise draw each fill on its own (1.19.x).
-		c.fills(RECTS, n);
+		c.fills(RECTS, m);
 	}
 }

@@ -28,8 +28,11 @@ final class PageControls {
 	}
 
 	/**
-	 * An on/off switch, as Dawn's toggle: 48 × 24, the text at 15% (25% under the pointer) with a grey 16 knob; on, the knob
-	 * slides across in green on the green at 15% (25%).
+	 * An on/off switch, as Dawn's toggle: 48 × 24, a tinted track with a 1 px edge and a 16 knob. Off: the text's tint, a grey
+	 * edge and knob; on, the knob slides across in the accent on the accent's tint (the theme's one "on" colour, never a second
+	 * green). Edge and knob keep 3:1 in every theme ({@link MenuStyle#SWITCH_OFF_EDGE} and the rest); the pointer deepens the
+	 * track a little. Disabled (D48), its real value (the knob's side) at 40% on the off track and edge, never a muddy
+	 * accent that reads as on.
 	 */
 	static final class Switch extends Pressable {
 		static final float W = 86.4F;
@@ -56,13 +59,20 @@ final class PageControls {
 		protected void paint(Canvas c) {
 			t = MenuStyle.ease(t, on.getAsBoolean());
 			float rad = h / 2;
-			int off = Palette.withAlpha(MenuStyle.TEXT, 0.15F + 0.10F * hover);
-			int onTrack = Palette.withAlpha(MenuStyle.SUCCESS_TEXT, 0.15F + 0.10F * hover);
-			MenuStyle.box(c, x, y, w, h, rad, Palette.lerp(off, onTrack, t));
+			int edge = Palette.lerp(MenuStyle.SWITCH_OFF_EDGE, MenuStyle.SWITCH_ON_EDGE, t);
+			int track = Palette.lerp(Palette.lerp(MenuStyle.SWITCH_OFF_TRACK, MenuStyle.SWITCH_ON_TRACK, t), edge, 0.12F * hover);
+			int knobColour = Palette.lerp(MenuStyle.SWITCH_OFF_KNOB, MenuStyle.SWITCH_ON_KNOB, t);
+			if (!enabled()) {
+				edge = Palette.withAlpha(MenuStyle.SWITCH_OFF_EDGE, 0.4F);
+				track = Palette.withAlpha(MenuStyle.SWITCH_OFF_TRACK, 0.4F);
+				knobColour = Palette.withAlpha(MenuStyle.SWITCH_OFF_KNOB, 0.4F);
+			}
+			MenuStyle.box(c, x, y, w, h, rad, track);
+			MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(MenuStyle.d(1))), edge);
 			float knob = MenuStyle.d(16);
 			float inset = MenuStyle.d(4);
 			float kx = x + inset + (w - knob - 2 * inset) * t;
-			MenuStyle.box(c, kx, y + (h - knob) / 2, knob, knob, knob / 2, Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.SUCCESS_TEXT, t));
+			MenuStyle.box(c, kx, y + (h - knob) / 2, knob, knob, knob / 2, knobColour);
 			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
 		}
 	}
@@ -355,10 +365,7 @@ final class PageControls {
 			float k = Math.clamp((mx - trackLeft()) / Math.max(1, w - box() - r(22)), 0, 1);
 			int raw = Math.round(min + k * (max - min));
 			int snapped = Math.clamp(min + Math.round((raw - min) / (float) step) * step, min, max);
-			if (snapped != shownValue()) {
-				// A step along the track ticks (at most every 70 ms: MenuSounds); a click on the track is one step too.
-				com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.TICK);
-			}
+			// Silent, as every control: a slider is moved, not a moment (Flint's sounds: control.sound.MenuSound).
 			if (onRelease) {
 				pending = snapped;
 			} else {

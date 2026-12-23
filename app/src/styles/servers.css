@@ -1,0 +1,647 @@
+/* ---------- Servers (features/servers) ----------
+   One ranked list: rank, the server's icon, its name with a couple of quiet tags, its message of the day on one line in
+   the server's own colours, and its address; players and ping on the right, then Play. Flat surfaces, no glow. */
+
+.page-body.servers-page {
+  --sv-good: rgb(var(--success-rgb));
+  --sv-fair: rgb(var(--warning-rgb));
+  --sv-slow: rgb(var(--danger-rgb));
+  --sv-star: rgb(var(--warning-rgb));
+}
+
+/* The header spans the page like the toolbar and the list, so Refresh and Add server end on their right edge. */
+.page-body.servers-page > .page-head {
+  max-width: none;
+}
+
+.servers-page .is-spinning svg {
+  animation: spin 0.9s linear infinite;
+}
+
+.sv-section-title {
+  margin: 0 0 10px 2px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---------- icons ---------- */
+
+.sv-icon {
+  display: block;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px rgba(var(--ink-rgb), 0.08);
+}
+
+/* A server with no icon: its initial on a plain tile. */
+.sv-icon-letter {
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sv-icon-sk {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+}
+
+/* ---------- message of the day ---------- */
+
+/* One line in the body size; each run in the server's own colour (--c), cut with an ellipsis. */
+.sv-motd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-motd .has-c {
+  color: var(--c);
+}
+
+/* The game's near-black colours, lifted on dark themes so they can be read. */
+.sv-motd .is-dim {
+  color: color-mix(in oklab, var(--c) 45%, white);
+}
+
+/* A light theme: every colour deepened towards the text colour, keeping its hue (the game's yellow, white and aqua were
+   made for a dark list). */
+:root[data-theme="icecream"] .sv-motd .has-c {
+  color: color-mix(in oklab, var(--c) 46%, var(--text));
+}
+
+/* ---------- toolbar ---------- */
+
+.sv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.sv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease),
+    box-shadow var(--t-micro) var(--ease),
+    transform var(--t-micro) var(--ease);
+}
+
+.sv-chip:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.sv-chip:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-press);
+}
+
+.sv-chip.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-text);
+}
+
+.sv-chip.is-tag {
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--fs-xs);
+}
+
+.sv-chip-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--ink-rgb), 0.08);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-chip.is-active .sv-chip-count {
+  background: rgba(var(--accent-rgb), 0.2);
+}
+
+.sv-chips-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+
+/* On the chips' line it sits at the right (the toolbar's space-between); wrapped onto its own line in a narrower window,
+   it starts at the left edge under the chips. */
+.sv-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sv-search {
+  width: 240px;
+}
+
+/* ---------- the list ---------- */
+
+.sv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sv-row {
+  display: grid;
+  grid-template-columns: 24px 48px minmax(0, 1fr) minmax(110px, auto) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px 12px 8px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  animation: sv-rise 320ms var(--ease-out) both;
+  transition:
+    background var(--t-micro) var(--ease),
+    box-shadow var(--t-micro) var(--ease);
+}
+
+.sv-row:hover {
+  background: color-mix(in srgb, var(--surface-2) 60%, var(--surface-3));
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.sv-row.is-skeleton {
+  animation: none;
+}
+
+.sv-row.is-skeleton:hover {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sv-row.is-down .sv-icon {
+  filter: grayscale(0.7);
+  opacity: 0.6;
+}
+
+.sv-rank {
+  color: var(--text-4);
+  font-size: var(--fs-md);
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sv-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sv-name-line h3 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sv-tag.is-own {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.sv-motd-sk {
+  width: min(100%, 420px);
+  height: 14px;
+  margin: 3px 0;
+}
+
+.sv-down {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: rgb(var(--danger-rgb));
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.sv-link {
+  margin-left: 4px;
+  padding: 0;
+  color: var(--accent-text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.sv-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sv-blurb {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-4);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.sv-meta > * + *::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--text-4);
+}
+
+.sv-address {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-live-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sv-live-col .sk-line {
+  margin: 0;
+}
+
+/* ---------- live numbers ---------- */
+
+.sv-live {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sv-good);
+}
+
+.sv-players {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.sv-players strong {
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-players-label {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.sv-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sv-ping.is-good {
+  --sv-tone: var(--sv-good);
+}
+
+.sv-ping.is-fair {
+  --sv-tone: var(--sv-fair);
+}
+
+.sv-ping.is-slow {
+  --sv-tone: var(--sv-slow);
+}
+
+.sv-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+}
+
+.sv-bars i {
+  width: 3px;
+  border-radius: 1px;
+  background: rgba(var(--ink-rgb), 0.14);
+  transition: background var(--t-fast) var(--ease);
+}
+
+.sv-bars i.is-on {
+  background: var(--sv-tone);
+}
+
+.sv-trend {
+  display: block;
+  overflow: visible;
+}
+
+.sv-trend-line {
+  fill: none;
+  stroke: rgba(var(--ink-rgb), 0.5);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sv-trend-fill {
+  fill: rgba(var(--ink-rgb), 0.05);
+}
+
+.sv-trend-end {
+  fill: var(--sv-good);
+}
+
+/* ---------- ratings ---------- */
+
+.sv-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sv-rating-avg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.sv-rating-avg svg {
+  color: var(--sv-star);
+}
+
+/* The player's own stars: shown on the row they point at (or once they have rated), so the list stays calm. */
+.sv-stars {
+  display: inline-flex;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.sv-row:hover .sv-stars,
+.sv-stars:focus-within,
+.sv-stars.is-rated {
+  opacity: 1;
+}
+
+.sv-stars button {
+  display: grid;
+  place-items: center;
+  padding: 1px;
+  color: var(--text-4);
+  transition:
+    color var(--t-micro) var(--ease),
+    transform var(--t-micro) var(--ease);
+}
+
+.sv-stars button:hover {
+  color: var(--sv-star);
+  transform: scale(1.15);
+}
+
+.sv-stars button.is-on {
+  color: var(--sv-star);
+}
+
+/* ---------- actions ---------- */
+
+.sv-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sv-play {
+  display: inline-flex;
+  flex: none;
+}
+
+.sv-play .btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.sv-play-more {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--accent-fill);
+  box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.16);
+  color: var(--accent-ink);
+  transition: background var(--t-micro) var(--ease);
+}
+
+.sv-play-more:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+
+.sv-play-more:active:not(:disabled) {
+  background: var(--accent-fill-press);
+}
+
+.sv-play.is-quiet .sv-play-more {
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 1px 0 var(--line),
+    inset -1px 0 0 var(--line),
+    inset 0 -1px 0 var(--line);
+  color: var(--text);
+}
+
+.sv-play.is-quiet .sv-play-more:hover:not(:disabled) {
+  background: var(--surface-4);
+}
+
+.sv-play-more:disabled {
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
+.sv-play.is-lg .sv-play-more {
+  width: 36px;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+
+.sv-fav {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  color: var(--text-4);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease),
+    transform var(--t-micro) var(--ease);
+}
+
+.sv-fav:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sv-fav:active {
+  transform: scale(var(--press-scale));
+}
+
+.sv-fav.is-on {
+  color: var(--sv-star);
+}
+
+.sv-fav.is-on svg {
+  animation: sv-star 300ms var(--ease-out);
+}
+
+/* ---------- dialogs ---------- */
+
+.sv-none {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.sv-add {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Both dialogs close from their footer's Cancel (and Escape): no second close button in the corner. */
+.modal:has(.sv-add) > .modal-head > .icon-btn,
+.modal:has(.sv-none) > .modal-head > .icon-btn {
+  display: none;
+}
+
+/* ---------- narrower windows ---------- */
+
+@media (max-width: 1180px) {
+  .sv-row {
+    grid-template-columns: 20px 48px minmax(0, 1fr) auto auto;
+    gap: 12px;
+  }
+
+  .sv-trend {
+    display: none;
+  }
+
+  .sv-search {
+    width: 200px;
+  }
+}
+
+/* ---------- motion ---------- */
+
+@keyframes sv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes sv-star {
+  40% {
+    transform: scale(1.2);
+  }
+}
+
+[data-motion="reduced"] .sv-row,
+[data-motion="reduced"] .sv-fav.is-on svg {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv-row,
+  .sv-fav.is-on svg {
+    animation: none;
+  }
+}

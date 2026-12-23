@@ -20,7 +20,7 @@ class SocialNoticesTest {
 	@Test
 	void messagesFollowTheirOwnSwitchAndTheRestFollowFriendRequests() {
 		for (Notice.Kind kind : Notice.Kind.values()) {
-			boolean message = kind == Notice.Kind.MESSAGE;
+			boolean message = kind == Notice.Kind.MESSAGE || kind == Notice.Kind.GROUP_MESSAGE;
 			assertEquals(message, SocialNotices.wanted(kind, false, true), kind + " with only messages on");
 			assertEquals(!message, SocialNotices.wanted(kind, true, false), kind + " with only friend requests on");
 			assertTrue(SocialNotices.wanted(kind, true, true));

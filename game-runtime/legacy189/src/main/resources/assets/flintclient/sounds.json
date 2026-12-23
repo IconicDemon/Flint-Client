@@ -11,16 +11,28 @@
       "flintclient:ui/close"
     ]
   },
-  "ui.click": {
+  "ui.page": {
     "category": "master",
     "sounds": [
-      "flintclient:ui/click"
+      "flintclient:ui/page"
     ]
   },
-  "ui.tick": {
+  "ui.confirm": {
     "category": "master",
     "sounds": [
-      "flintclient:ui/tick"
+      "flintclient:ui/confirm"
+    ]
+  },
+  "ui.error": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/error"
+    ]
+  },
+  "ui.notify": {
+    "category": "master",
+    "sounds": [
+      "flintclient:ui/notify"
     ]
   },
   "winter_music.1": {

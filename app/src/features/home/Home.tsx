@@ -1,21 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import flintMark from "../../assets/brand/flint-icon.svg";
-// Flint's news picture: sparks off a campfire (Wes Hicks, Unsplash License), cropped to the news thumbnail.
-import flintSparks from "../../assets/news/flint-sparks.jpg";
-// The 1.0.1 release banner: the owner's original 1920×1080 PNG, byte for byte (SHA-256 e294ee29…a5910b3e9). The website
-// uses the same file as the release's cover.
-import cover101 from "../../assets/news/flint-1.0.1-cover.png";
-import cover102 from "../../assets/news/flint-1.0.2-cover.png";
-import cover103 from "../../assets/news/flint-1.0.3-cover.png";
-import cover104 from "../../assets/news/flint-1.0.4-cover.png";
-import cover105 from "../../assets/news/flint-1.0.5-cover.png";
-import cover106 from "../../assets/news/flint-1.0.6-cover.png";
-import cover107 from "../../assets/news/flint-1.0.7-cover.png";
-import cover108 from "../../assets/news/flint-1.0.8-cover.png";
-import { RELEASE_NOTES } from "../../data/releaseNotes";
-import { api, errorText, type FeedRelease, type Profile, type ProfileState } from "../../lib/api";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { api, errorText, type Profile, type ProfileState } from "../../lib/api";
 import { useDisplayedCape } from "../../lib/displayedCape";
-import { bytes, relativeTime, shortDate } from "../../lib/format";
+import { bytes, relativeInSentence } from "../../lib/format";
 import { useT, type Translate } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
@@ -27,13 +13,15 @@ import { Icon } from "../../ui/Icon";
 import { Menu, Popover, useToast } from "../../ui/overlays";
 import type { Navigate } from "../shell/Shell";
 import { useFriends } from "../friends/FriendsProvider";
-import { newsReleases, releasePage } from "../../lib/newsLinks";
 import { FeaturedPartner } from "../partners/FeaturedPartner";
 import { RepairCard, useRepair } from "./RepairCard";
 import { ShowcaseCard } from "./ShowcaseCard";
 import { preloadWallpapers, Wallpaper } from "./Wallpaper";
 import { LoopWallpaper, lowEndMachine } from "./LoopWallpaper";
 import { ChristmasCard, SeasonBackdrop, useSeason } from "../season/Season";
+import { FriendHead } from "../friends/FriendHead";
+import { InviteCard } from "./InviteCard";
+import { QuickPlay } from "./QuickPlay";
 
 const SkinStage = lazy(() => import("./SkinStage"));
 
@@ -79,6 +67,7 @@ export function Home({ navigate, active }: { navigate: Navigate; active: boolean
               <SkinStage
                 skin={skin?.dataUrl ?? null}
                 cape={cape}
+                uuid={account.uuid}
                 model={skin?.model ?? account.skinModel ?? "classic"}
                 username={account.username}
                 motion={stageMotion}
@@ -101,9 +90,10 @@ export function Home({ navigate, active }: { navigate: Navigate; active: boolean
           )}
         </div>
         <aside className="home-side" aria-label={t("home.side.label")}>
-          <NewsSection />
+          <QuickPlay active={active} />
           <FeaturedPartner navigate={navigate} />
           <ShowcaseCard active={active} />
+          <InviteCard navigate={navigate} />
           <FriendsRow navigate={navigate} />
         </aside>
       </div>
@@ -181,7 +171,7 @@ function stateLine(t: Translate, state: ProfileState, profile: Profile, missing:
     case "error":
       return state.message ?? t("home.status.error");
     default:
-      return profile.lastPlayed ? t("home.status.readyPlayed", { when: relativeTime(profile.lastPlayed) }) : t("home.status.ready");
+      return profile.lastPlayed ? t("home.status.readyPlayed", { when: relativeInSentence(profile.lastPlayed) }) : t("home.status.ready");
   }
 }
 
@@ -354,16 +344,20 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
         {profile.name}
       </h1>
       <ul className="launch-chips" aria-label={t("home.launch.details")}>
-        <li>{t("home.launch.javaEdition", { version: profile.gameVersion })}</li>
+        {/* The version once (launcher audit H3): a profile named after it ("Minecraft 26.2") needs no second chip. */}
+        {!profile.name.includes(profile.gameVersion) && <li>{t("home.launch.javaEdition", { version: profile.gameVersion })}</li>}
         <li>
           {loaderLabel(profile.loader)}
           {profile.loaderVersion ? ` ${profile.loaderVersion}` : ""}
         </li>
         {profile.modpack && <li>{profile.modpack.title}</li>}
-        <li className={`launch-status ${stateClass}`}>
-          <span className="state-dot" />
-          {blocked ? t("home.chip.blocked") : stateChip(t, state, missing)}
-        </li>
+        {/* Ready says itself under Play ("Played 2 h ago"); the chip is for every other state (launcher audit H4). */}
+        {(blocked || state.state !== "ready") && (
+          <li className={`launch-status ${stateClass}`}>
+            <span className="state-dot" />
+            {blocked ? t("home.chip.blocked") : stateChip(t, state, missing)}
+          </li>
+        )}
       </ul>
       <div className="launch-actions">
         <button
@@ -431,124 +425,29 @@ function LaunchPanel({ profile, navigate }: { profile: Profile | null; navigate:
   );
 }
 
-/**
- * The owner's release covers this build carries (DownloadsVersion Changelogs, 480×270 copies, for the releases it ships notes
- * for): a row's picture without the network. A newer release from the feed shows its cover from flintclient.com
- * (`NewsRelease.cover`); a release with neither, or one whose picture fails to load, has the sparks picture.
- */
-const RELEASE_COVERS: Record<string, string | undefined> = { "1.0.1": cover101, "1.0.2": cover102, "1.0.3": cover103, "1.0.4": cover104, "1.0.5": cover105, "1.0.6": cover106, "1.0.7": cover107, "1.0.8": cover108 };
-
-/** A news row's picture: the release's cover, whole at 16:9 (never cropped), else Flint's own sparks and mark. */
-function NewsArt({ cover }: { cover: string | null | undefined }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [cover]);
-  if (cover && !failed) {
-    return (
-      // A cover is always shown whole: its logo is top left and its text runs down the left half.
-      <span className="news-art is-banner" aria-hidden="true">
-        <img src={cover} alt="" width={480} height={270} decoding="async" loading="lazy" onError={() => setFailed(true)} />
-      </span>
-    );
-  }
-  return (
-    <span className="news-art" aria-hidden="true">
-      <img src={flintSparks} alt="" decoding="async" />
-      <img className="news-art-mark" src={flintMark} alt="" />
-    </span>
-  );
-}
-
-/**
- * Home's news is Flint's own updates only (owner, 1.0.1), newest first: the releases this build ships notes for, shown at
- * once, plus any newer ones from Flint's public release feed once it arrives (lib/newsLinks.ts `newsReleases`; without
- * the feed, this build's own notes stay). Three compact rows of the same size (owner, 1.0.2: the full-width banner made
- * the panel too big), each with its 16:9 picture: a release's own banner where it has one. Minecraft's patch notes aren't
- * shown.
- */
-function NewsSection() {
-  const t = useT();
-  const [feed, setFeed] = useState<FeedRelease[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    void api
-      .news()
-      .then((r) => live && setFeed(r.entries))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
-  return (
-    <section className="side-section side-news" aria-labelledby="news-title">
-      <header>
-        <h2 id="news-title">{t("home.news.title")}</h2>
-      </header>
-      {newsReleases(RELEASE_NOTES, feed).map((note) => {
-        return (
-          <NewsItem
-            key={note.version}
-            flint
-            href={releasePage(note)}
-            label={t("home.news.openFlint", { version: note.version })}
-            art={<NewsArt cover={RELEASE_COVERS[note.version] ?? note.cover} />}
-            version={note.version}
-            // A date without a time is that day where the player is, not midnight UTC (the day before in the Americas).
-            date={shortDate(`${note.date}T12:00:00`)}
-            title={note.title}
-            description={note.summary}
-          />
-        );
-      })}
-    </section>
-  );
-}
-
-/**
- * One news item: picture, then the version and its date on one line and the release's headline under it (it is the
- * excerpt: short enough to read whole, where the longer summary never fit). The picture already says it is Flint, so
- * the text doesn't repeat it; the summary is the tooltip. With a page to open it is a button (pointer, hover and press
- * feedback, keyboard focus, Enter or Space) that opens it in the browser.
- */
-function NewsItem({ href, label, art, version, date, title, description, flint = false }: { href: string | null; label: string; art: ReactNode; version: string; date: string; title: string; description: string; flint?: boolean }) {
-  const kind = flint ? "is-flint" : "";
-  const tip = description ? `${title}
-
-${description}` : title;
-  const body = (
-    <>
-      {art}
-      <span className="news-text">
-        <span className="news-head">
-          <strong>{version}</strong>
-          <span className="news-date">{date}</span>
-        </span>
-        <span className="news-title">{title}</span>
-      </span>
-      {href && <Icon name="external" size={13} className="news-go" />}
-    </>
-  );
-  if (!href) return <article className={`news-item ${kind}`} title={tip}>{body}</article>;
-  return (
-    <button type="button" className={`news-item is-link ${kind}`} title={tip} aria-label={label} onClick={() => void api.openExternal(href)}>
-      {body}
-    </button>
-  );
-}
-
 /** Friends at a glance (how many are online; opens Friends), plus the community link. */
 function FriendsRow({ navigate }: { navigate: Navigate }) {
   const t = useT();
   const info = useStoreSelect((s) => s.info);
   const { snapshot } = useFriends();
-  const online = snapshot.phase === "ready" ? snapshot.friends.filter((f) => f.status !== "offline").length : 0;
+  const onlineFriends = snapshot.phase === "ready" ? snapshot.friends.filter((f) => f.status !== "offline") : [];
+  const online = onlineFriends.length;
   return (
     <section className="side-friends" aria-label={t("home.friends.label")}>
       <button type="button" className="side-friends-text side-friends-open" onClick={() => navigate("friends")}>
-        <Icon name="users" size={15} />
-        {online > 0 ? t("home.friends.online", { count: online }) : t("home.friends.label")}
+        {online > 0 ? (
+          <span className="side-friends-heads" aria-hidden>
+            {onlineFriends.slice(0, 4).map((f) => (
+              <FriendHead key={f.uuid} uuid={f.uuid} name={f.name} size={22} />
+            ))}
+          </span>
+        ) : (
+          <Icon name="users" size={15} />
+        )}
+        <span className="side-friends-count">{online > 0 ? t("home.friends.online", { count: online }) : t("home.friends.label")}</span>
       </button>
       {info.discordUrl && (
-        <button type="button" className="side-link" onClick={() => void api.openExternal(info.discordUrl!)}>
+        <button type="button" className="side-link" aria-label="Discord" title="Discord" onClick={() => void api.openExternal(info.discordUrl!)}>
           <Icon name="discord" size={15} />
           <span>Discord</span>
           <Icon name="external" size={12} className="side-link-ext" />

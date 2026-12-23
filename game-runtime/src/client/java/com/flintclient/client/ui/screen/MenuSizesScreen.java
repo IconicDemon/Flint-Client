@@ -7,10 +7,8 @@ import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.model.IntSetting;
 import com.flintclient.client.platform.Frame;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.Icon;
 import com.flintclient.client.render.MaskAtlas;
-import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.Backdrop;
 import com.flintclient.client.ui.FlintFrame;
@@ -30,30 +28,39 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Utilities › Menu sizes: a size for each part of Flint's main menu (the FLINT logo, the main buttons, the version line, the
- * Daily Rewards and What's New cards, the Flint | Vanilla switch, the account and its icons), 50 % to 200 % in steps of 10, and
- * Reset all. The main menu itself is drawn behind the page, laid out again at each change, so each size shows as it is picked;
+ * Utilities › Menu sizes: a size for each part of Flint's main menu, grouped (the centre: logo, main buttons, version line; the
+ * top bar: the Flint | Vanilla switch, the account and its items; the cards), 50 % to 200 % in steps of 10, each with its own
+ * reset once changed, and three presets for every part at once (Smaller, Default, Larger); drawn with the kit's tokens (1.0.9).
+ * The main menu itself is drawn behind the page, laid out again at each change, so each size shows as it is picked;
  * the part a row changes is outlined while that row is under the pointer or focused. The page is a small card in the bottom-left
  * corner, the one corner the menu leaves free. Each change is saved at once (control-center.json's game options); Minecraft's own
  * title screen shows the switch and the cards at the same sizes.
  */
 public final class MenuSizesScreen extends ScreenBase {
-	private static final int PANEL_W = 152;
-	private static final int PAD = 7;
-	private static final int HEADER_H = 13;
-	private static final int NOTE_H = 6;
-	private static final int ROW_H = 15;
-	private static final int ROW_GAP = 2;
-	private static final int STEP = 13;
-	private static final int VALUE_W = 25;
-	private static final int RESET_H = 15;
+	private static final int PANEL_W = 224;
+	private static final int PAD = 12;
+	private static final int HEADER_H = 20;
+	private static final int NOTE_H = 8;
+	private static final int ROW_H = 18;
+	private static final int STEP = 16;
+	private static final int VALUE_W = 34;
+	private static final int PRESET_H = 20;
+	private static final int PRESET_GAP = 4;
+	/** A group's caption above its rows. */
+	private static final int CAPTION_H = 14;
 	/** The card's distance from the window's corner. */
 	private static final int MARGIN = 10;
-	private static int panelFill() {
-		return Palette.CARD;
-	}
-	private static final float PANEL_RADIUS = 4.6F;
 	private static final String[] PART_KEYS = {"logo", "buttons", "version", "rewards", "news", "switch", "topRight", "discord", "showcase"};
+	/** The groups, in order: their caption's key and parts. */
+	private static final String[] GROUP_KEYS = {"centre", "topBar"};
+	private static final Part[][] GROUPS = {
+		{Part.LOGO, Part.BUTTONS, Part.VERSION},
+		{Part.SWITCH, Part.TOP_RIGHT},
+		// No cards on the title screen (1.0.9, owner 12-20), so no sizes for them.
+	};
+	/** The presets' sizes in percent (Default is each part's own default). */
+	private static final int SMALLER = 80;
+	private static final int LARGER = 120;
 
 	private final Screen parent;
 	/** The main menu drawn behind the page (the one Utilities was opened from), or null: then the page's own backdrop. */
@@ -61,7 +68,9 @@ public final class MenuSizesScreen extends ScreenBase {
 	private final TextLine heading;
 	private final TextLine note;
 	private final List<Row> rows = new ArrayList<>();
-	private MenuButton reset;
+	private final List<TextLine> captions = new ArrayList<>();
+	private final List<Integer> captionY = new ArrayList<>();
+	private MenuButton presetDefault;
 	private int panelX;
 	private int panelY;
 	private int panelH;
@@ -75,7 +84,8 @@ public final class MenuSizesScreen extends ScreenBase {
 		final IntSetting setting;
 		final Component name;
 		final TextLine label;
-		final TextLine value = new TextLine(FlintFonts.STRONG, "");
+		final TextLine value = new TextLine(com.flintclient.client.ui.kit.ds.DsType.STRONG, "");
+		IconButton reset;
 		IconButton smaller;
 		IconButton larger;
 		int y;
@@ -84,7 +94,7 @@ public final class MenuSizesScreen extends ScreenBase {
 			this.part = part;
 			this.setting = GameOptions.MENU_SIZES.get(part.ordinal());
 			this.name = Component.translatable("flintclient.menuSizes.part." + PART_KEYS[part.ordinal()]);
-			this.label = new TextLine(FlintFonts.LABEL, name.getString());
+			this.label = new TextLine(com.flintclient.client.ui.kit.ds.DsType.LABEL, name.getString());
 		}
 	}
 
@@ -92,8 +102,8 @@ public final class MenuSizesScreen extends ScreenBase {
 		super(Component.translatable("flintclient.menuSizes.title"));
 		this.parent = parent;
 		this.menu = menu;
-		this.heading = new TextLine(FlintFonts.HEADING, getTitle().getString());
-		this.note = new TextLine(FlintFonts.SMALL, Component.translatable(menu != null ? "flintclient.menuSizes.note" : "flintclient.menuSizes.noteAlone").getString());
+		this.heading = new TextLine(com.flintclient.client.ui.kit.ds.DsType.TITLE, getTitle().getString());
+		this.note = new TextLine(com.flintclient.client.ui.kit.ds.DsType.CAPTION, Component.translatable(menu != null ? "flintclient.menuSizes.note" : "flintclient.menuSizes.noteAlone").getString());
 	}
 
 	@Override
@@ -105,8 +115,13 @@ public final class MenuSizesScreen extends ScreenBase {
 			relayMenu();
 		}
 		rows.clear();
-		int parts = Part.values().length;
-		panelH = 2 * PAD + HEADER_H + 5 + NOTE_H + 7 + parts * ROW_H + (parts - 1) * ROW_GAP + 8 + RESET_H;
+		captions.clear();
+		captionY.clear();
+		int parts = 0;
+		for (Part[] group : GROUPS) {
+			parts += group.length;
+		}
+		panelH = 2 * PAD + HEADER_H + 4 + NOTE_H + 8 + PRESET_H + 6 + GROUPS.length * CAPTION_H + parts * ROW_H;
 		int panelW = Math.min(PANEL_W, width - 2 * MARGIN);
 		if (menu != null) {
 			// Bottom-left: clear of the logo and the buttons in the middle, the switch above and the cards at the right.
@@ -123,27 +138,47 @@ public final class MenuSizesScreen extends ScreenBase {
 		back.tooltip(CommonComponents.GUI_BACK);
 		back.setRectangle(HEADER_H, HEADER_H, left, panelY + PAD);
 
-		int y = panelY + PAD + HEADER_H + 5 + NOTE_H + 7;
+		// The presets: every part at once. Words only (lead 12-20): with the kit's type ramp an icon beside them cut them to "Smal…".
+		int y = panelY + PAD + HEADER_H + 4 + NOTE_H + 8;
+		int presetW = (right - left - 2 * PRESET_GAP) / 3;
+		MenuButton smaller = addRenderableWidget(new MenuButton(Component.translatable("flintclient.menuSizes.preset.smaller"),
+			(com.flintclient.client.ui.kit.ds.DsIcon) null, MenuButton.Style.NEUTRAL, () -> setAll(SMALLER)));
+		presetDefault = addRenderableWidget(new MenuButton(Component.translatable("flintclient.menuSizes.preset.default"),
+			(com.flintclient.client.ui.kit.ds.DsIcon) null, MenuButton.Style.NEUTRAL, this::resetAll));
+		MenuButton larger = addRenderableWidget(new MenuButton(Component.translatable("flintclient.menuSizes.preset.larger"),
+			(com.flintclient.client.ui.kit.ds.DsIcon) null, MenuButton.Style.NEUTRAL, () -> setAll(LARGER)));
+		smaller.setRectangle(presetW, PRESET_H, left, y);
+		presetDefault.setRectangle(presetW, PRESET_H, left + presetW + PRESET_GAP, y);
+		larger.setRectangle(right - left - 2 * (presetW + PRESET_GAP), PRESET_H, left + 2 * (presetW + PRESET_GAP), y);
+		y += PRESET_H + 6;
+
 		IconButton first = null;
-		for (Part part : Part.values()) {
-			Row row = new Row(part);
-			row.y = y;
-			row.smaller = addRenderableWidget(new IconButton(Component.translatable("flintclient.menuSizes.smaller", row.name), Icon.MINUS,
-				() -> step(row, -1)));
-			row.larger = addRenderableWidget(new IconButton(Component.translatable("flintclient.menuSizes.larger", row.name), Icon.PLUS,
-				() -> step(row, 1)));
-			int buttonY = y + (ROW_H - STEP) / 2;
-			row.larger.setRectangle(STEP, STEP, right - STEP, buttonY);
-			row.smaller.setRectangle(STEP, STEP, right - STEP - VALUE_W - STEP, buttonY);
-			rows.add(row);
-			if (first == null) {
-				first = row.larger;
+		for (int g = 0; g < GROUPS.length; g++) {
+			captions.add(new TextLine(com.flintclient.client.ui.kit.ds.DsType.CAPTION,
+				Component.translatable("flintclient.menuSizes.group." + GROUP_KEYS[g]).getString()));
+			captionY.add(y + CAPTION_H / 2);
+			y += CAPTION_H;
+			for (Part part : GROUPS[g]) {
+				Row row = new Row(part);
+				row.y = y;
+				row.smaller = addRenderableWidget(new IconButton(Component.translatable("flintclient.menuSizes.smaller", row.name), Icon.MINUS,
+					() -> step(row, -1)));
+				row.larger = addRenderableWidget(new IconButton(Component.translatable("flintclient.menuSizes.larger", row.name), Icon.PLUS,
+					() -> step(row, 1)));
+				row.reset = addRenderableWidget(new IconButton(Component.translatable("flintclient.menuSizes.resetOne", row.name), Icon.RESET,
+					() -> set(List.of(row), -1)));
+				row.reset.tooltip(Component.translatable("flintclient.menuSizes.resetOne", row.name));
+				int buttonY = y + (ROW_H - STEP) / 2;
+				row.larger.setRectangle(STEP, STEP, right - STEP, buttonY);
+				row.smaller.setRectangle(STEP, STEP, right - STEP - VALUE_W - STEP, buttonY);
+				row.reset.setRectangle(STEP, STEP, right - STEP - VALUE_W - STEP - 4 - STEP, buttonY);
+				rows.add(row);
+				if (first == null) {
+					first = row.larger;
+				}
+				y += ROW_H;
 			}
-			y += ROW_H + ROW_GAP;
 		}
-		reset = addRenderableWidget(new MenuButton(Component.translatable("flintclient.menuSizes.reset"), Icon.RESET, MenuButton.Style.NEUTRAL,
-			this::resetAll));
-		reset.setRectangle(right - left, RESET_H, left, y - ROW_GAP + 8);
 		refresh();
 		setInitialFocus(first);
 	}
@@ -166,6 +201,27 @@ public final class MenuSizesScreen extends ScreenBase {
 
 	private void resetAll() {
 		set(rows, -1);
+	}
+
+	/** A preset: every part at {@code percent}, within each part's own range. */
+	private void setAll(int percent) {
+		boolean any = false;
+		try {
+			for (Row row : rows) {
+				IntSetting setting = row.setting;
+				any |= ControlState.settings().setGame(setting, Math.clamp(percent, setting.min(), setting.max()));
+			}
+			if (any) {
+				ControlState.saveAll();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			FlintClient.LOGGER.warn("Flint: couldn't save the menu sizes", e);
+		}
+		if (any) {
+			com.flintclient.client.ui.kit.ds.DsSound.confirm();
+			relayMenu();
+			refresh();
+		}
 	}
 
 	/** Sets each of {@code changed} to {@code value} (-1: its default), saves, and lays the menu out again. */
@@ -207,16 +263,20 @@ public final class MenuSizesScreen extends ScreenBase {
 			row.value.set(row.setting.format(now));
 			row.smaller.active = now > row.setting.min();
 			row.larger.active = now < row.setting.max();
-			changed |= now != row.setting.defaultValue();
+			boolean own = now != row.setting.defaultValue();
+			// A row's reset shows only once its size is changed.
+			com.flintclient.client.ui.widget.WidgetVisibility.set(row.reset, own);
+			row.reset.active = own;
+			changed |= own;
 		}
-		reset.active = changed;
+		presetDefault.active = changed;
 	}
 
 	/** The row under the pointer, else (from the keyboard) the one whose buttons have the focus, or null. */
 	private @Nullable Row litRow(int mouseX, int mouseY) {
 		int panelW = Math.min(PANEL_W, width - 2 * MARGIN);
 		for (Row row : rows) {
-			if (mouseX >= panelX && mouseX < panelX + panelW && mouseY >= row.y - ROW_GAP / 2 && mouseY < row.y + ROW_H + ROW_GAP / 2) {
+			if (mouseX >= panelX && mouseX < panelX + panelW && mouseY >= row.y && mouseY < row.y + ROW_H) {
 				return row;
 			}
 		}
@@ -224,7 +284,7 @@ public final class MenuSizesScreen extends ScreenBase {
 			return null;
 		}
 		for (Row row : rows) {
-			if (row.smaller.isFocused() || row.larger.isFocused()) {
+			if (row.smaller.isFocused() || row.larger.isFocused() || row.reset.isFocused()) {
 				return row;
 			}
 		}
@@ -256,6 +316,10 @@ public final class MenuSizesScreen extends ScreenBase {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int guiMouseX, int guiMouseY, float partialTick) {
+		// Laid out for another scale than now (a resize reported in two steps): laid out again before it draws.
+		if (MenuScale.stale(this)) {
+			rebuildWidgets();
+		}
 		int mouseX = (int) MenuScale.toMenu(guiMouseX);
 		int mouseY = (int) MenuScale.toMenu(guiMouseY);
 		// Over the menu behind: the card and its text come above the menu's own text.
@@ -291,43 +355,44 @@ public final class MenuSizesScreen extends ScreenBase {
 		}
 		float t = Motion.smooth(outline);
 		int pad = c.px(2.5F);
-		int x = c.px(box.x()) - pad;
-		int y = c.px(box.y()) - pad;
-		int w = c.px(box.w()) + 2 * pad;
-		int h = c.px(box.h()) + 2 * pad;
+		// The menu is laid out in its own units (MenuLayout.pixels): its boxes in screen pixels.
+		float k = MenuLayout.pixels();
+		int x = Math.round(box.x() * k) - pad;
+		int y = Math.round(box.y() * k) - pad;
+		int w = Math.round(box.w() * k) + 2 * pad;
+		int h = Math.round(box.h() * k) + 2 * pad;
 		int line = Math.max(1, Math.round(c.scale() / 3.0F));
-		c.ring(x, y, w, h, c.px(3.5F), line, Palette.withAlpha(Palette.ACCENT, 0.9F * t));
+		c.ring(x, y, w, h, c.px(3.5F), line, com.flintclient.client.ui.kit.ds.DsTheme.alpha(com.flintclient.client.ui.kit.ds.DsTheme.focusRing(), t));
 	}
 
 	private void paintPanel(Canvas c, @Nullable Row lit) {
 		int panelW = Math.min(PANEL_W, width - 2 * MARGIN);
-		int x = c.px(panelX);
-		int y = c.px(panelY);
-		int w = c.px(panelW);
-		int h = c.px(panelH);
-		int radius = c.px(PANEL_RADIUS);
-		int border = Math.max(1, Math.round(c.scale() / 4.0F));
-		// A soft shadow, then the card (as the account card's).
-		for (int i = 3; i >= 1; i--) {
-			int spread = c.px(1.2F * i);
-			c.roundRect(x - spread, y - spread + c.px(1.5F), w + 2 * spread, h + 2 * spread, radius + spread, 0x14000000);
-		}
-		c.panel(x, y, w, h, radius, border, Palette.BORDER_HOVER, panelFill());
+		// The kit's popover card: SURFACE_1, a strong edge, a soft shadow.
+		com.flintclient.client.ui.kit.ds.DsPaint.elevation(c, panelX, panelY, panelW, panelH, com.flintclient.client.ui.kit.ds.Ds.rPanel(), 3);
+		com.flintclient.client.ui.kit.ds.DsPaint.surface(c, panelX, panelY, panelW, panelH, com.flintclient.client.ui.kit.ds.Ds.rPanel(),
+			com.flintclient.client.ui.kit.ds.DsTheme.SURFACE_1, com.flintclient.client.ui.kit.ds.DsTheme.LINE_STRONG);
 		int left = panelX + PAD;
-		c.text(heading, c.px(left + HEADER_H + 5), c.baselineFor(heading, c.px(panelY + PAD + HEADER_H / 2.0F)), Palette.TEXT);
-		int noteY = panelY + PAD + HEADER_H + 5;
-		c.text(note, c.px(left), c.baselineFor(note, c.px(noteY + NOTE_H / 2.0F)), Palette.MUTED, c.px(panelW - 2 * PAD));
-		int line = Math.max(1, Math.round(c.scale() / 4.0F));
-		int separator = c.px(noteY + NOTE_H + 3.5F);
-		c.fill(c.px(left), separator, c.px(panelX + panelW - PAD), separator + line, Palette.tint(0x14FFFFFF));
+		int inner = panelW - 2 * PAD;
+		com.flintclient.client.ui.kit.ds.DsPaint.text(c, heading, left + HEADER_H + 8, panelY + PAD + HEADER_H / 2.0F, inner - HEADER_H - 8,
+			com.flintclient.client.ui.kit.ds.DsTheme.TEXT);
+		int noteY = panelY + PAD + HEADER_H + 4;
+		com.flintclient.client.ui.kit.ds.DsPaint.text(c, note, left, noteY + NOTE_H / 2.0F, inner, com.flintclient.client.ui.kit.ds.DsTheme.TEXT_3);
+		for (int g = 0; g < captions.size(); g++) {
+			com.flintclient.client.ui.kit.ds.DsPaint.text(c, captions.get(g), left, captionY.get(g), inner, com.flintclient.client.ui.kit.ds.DsTheme.TEXT_3);
+		}
 		for (Row row : rows) {
 			boolean on = row == lit;
-			int middle = c.px(row.y + ROW_H / 2.0F);
-			int labelRoom = c.px(row.smaller.getX() - 4 - left);
-			c.text(row.label, c.px(left), c.baselineFor(row.label, middle), on ? Palette.TEXT : Palette.TEXT_DIM, labelRoom);
-			int valueCenter = c.px(row.smaller.getX() + STEP + VALUE_W / 2.0F);
-			c.textCentered(row.value, valueCenter, c.baselineFor(row.value, middle), size(row) == row.setting.defaultValue() ? Palette.TEXT_DIM
-				: Palette.ACCENT_TEXT);
+			float middle = row.y + ROW_H / 2.0F;
+			if (on) {
+				com.flintclient.client.ui.kit.ds.DsPaint.surface(c, left - 4, row.y, inner + 8, ROW_H, com.flintclient.client.ui.kit.ds.Ds.rControl(),
+					com.flintclient.client.ui.kit.ds.DsTheme.HOVER, 0);
+			}
+			float labelRoom = row.reset.getX() - 4 - left;
+			com.flintclient.client.ui.kit.ds.DsPaint.text(c, row.label, left, middle, labelRoom,
+				on ? com.flintclient.client.ui.kit.ds.DsTheme.TEXT : com.flintclient.client.ui.kit.ds.DsTheme.TEXT_2);
+			float valueCenter = row.smaller.getX() + STEP + VALUE_W / 2.0F;
+			com.flintclient.client.ui.kit.ds.DsPaint.textCentered(c, row.value, valueCenter, middle, VALUE_W,
+				size(row) == row.setting.defaultValue() ? com.flintclient.client.ui.kit.ds.DsTheme.TEXT_2 : com.flintclient.client.ui.kit.ds.DsTheme.ACCENT_TEXT);
 		}
 	}
 

@@ -1,6 +1,6 @@
 [package]
 name = "flint-app"
-version = "1.0.8"
+version = "1.0.9"
 description = "The Flint Client desktop application"
 authors = ["Flint Client"]
 license = "GPL-3.0-only"
@@ -141,10 +141,13 @@ tauri-plugin-autostart = "2"
 # "Open at login" (loginitem.rs): the per-user Run entry through windows-registry (already in the build, the HTTP
 # client's proxy settings read it), and ShellExecuteExW to remove an old all-users entry with Windows' own reg.exe
 # after the player's administrator prompt (`Win32_System_Registry` only because its parameter block names a key type).
+# Settings → Appearance → App icon (appicon.rs): the shell's shortcut object (IShellLinkW through COM) to point Flint's own
+# shortcuts at the chosen icon.
+# A Minecraft server's SRV record through Windows' own resolver (servers/srv.rs, DnsQuery_W).
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_System_Registry", "Wdk_System_Threading", "Wdk_System_SystemServices"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_Dns", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_System_Registry", "Wdk_System_Threading", "Wdk_System_SystemServices"] }
 windows-registry = "0.6"
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Control", "Storage_Streams", "Graphics_Imaging"] }
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_Control", "Storage_Streams", "Graphics_Imaging", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
 
 # Tests only (never in the app): a silent, muted media session made in the test itself, read back through media.rs by an
 # ignored test run by hand.

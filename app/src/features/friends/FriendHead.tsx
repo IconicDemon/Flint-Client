@@ -3,6 +3,7 @@ import { api } from "../../lib/api";
 import { headFromSkin } from "../../lib/avatar";
 import { relativeTime } from "../../lib/format";
 import { useT } from "../../lib/i18n";
+import { DefaultHead, defaultHeadFor } from "../../ui/DefaultHead";
 import { statusKey, statusTone, type Friend, type FriendStatus, type MyStatus } from "../../lib/social";
 
 /** Each player's face, read once per run from their skin (the backend caches skins for hours). */
@@ -21,7 +22,7 @@ function headOf(uuid: string): Promise<string | null> {
 }
 
 /** A player's head, with their status as a small dot at its corner when given. */
-export function FriendHead({ uuid, name, size = 34, status }: { uuid: string; name: string; size?: number; status?: FriendStatus | MyStatus }) {
+export function FriendHead({ uuid, size = 34, status }: { uuid: string; name: string; size?: number; status?: FriendStatus | MyStatus }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -33,7 +34,8 @@ export function FriendHead({ uuid, name, size = 34, status }: { uuid: string; na
   }, [uuid]);
   return (
     <span className="fhead" style={{ width: size, height: size }}>
-      <span className="fhead-face">{src ? <img src={src} alt="" /> : <span>{name.slice(0, 1).toUpperCase()}</span>}</span>
+      <span className="fhead-face">{/* No skin (yet, or it failed): the default Steve or Alex head, as Minecraft would show, never a letter. */}
+        {src ? <img src={src} alt="" /> : <DefaultHead size={size} variant={defaultHeadFor(uuid)} />}</span>
       {status && <span className={`fdot is-${statusTone(status)}`} aria-hidden />}
     </span>
   );

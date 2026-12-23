@@ -75,29 +75,48 @@ public final class FriendsClient {
 	/**
 	 * Something worth a toast: {@code text} for the player (one line, for the log and the plain notice), about {@code friend}
 	 * (a UUID, or null) called {@code name}; {@code count}: how many messages (1 for the other kinds). The card shows
-	 * {@link #name} over {@link #subtitle}.
+	 * {@link #name} over {@link #subtitle}. A group's messages ({@link Kind#GROUP_MESSAGE}): {@code name} is the group's,
+	 * {@code group} its id, {@code friend} and {@code by} who wrote last (their face and name).
 	 */
-	public record Notice(Kind kind, String text, @Nullable String friend, String name, int count) {
+	public record Notice(Kind kind, String text, @Nullable String friend, String name, int count, @Nullable String group, String by) {
 		public enum Kind {
-			REQUEST, ACCEPTED, ONLINE, MESSAGE
+			REQUEST, ACCEPTED, ONLINE, MESSAGE, GROUP_MESSAGE
+		}
+
+		public Notice(Kind kind, String text, @Nullable String friend, String name, int count) {
+			this(kind, text, friend, name, count, null, "");
 		}
 
 		public static Notice of(Kind kind, String name, @Nullable String friend, int count) {
 			return new Notice(kind, name + " " + lower(subtitle(kind, count)), friend, name, count);
 		}
 
-		/** The card's second line: what happened ("Sent you 3 messages"). Never a message's own text. */
+		/** New messages in group {@code group} called {@code name}, the last from {@code by} ({@code face}: their uuid, if known). */
+		public static Notice group(String group, String name, @Nullable String face, String by, int count) {
+			return new Notice(Kind.GROUP_MESSAGE, name + ": " + groupSubtitle(by, count), face, name, count, group, by);
+		}
+
+		/** The card's second line: what happened ("Sent you 3 messages", "Alex sent a message"). Never a message's own text. */
 		public String subtitle() {
-			return subtitle(kind, count);
+			return kind == Kind.GROUP_MESSAGE ? groupSubtitle(by, count) : subtitle(kind, count);
 		}
 
 		static String subtitle(Kind kind, int count) {
 			return switch (kind) {
 				case MESSAGE -> count <= 1 ? "Sent you a message" : "Sent you " + count + " messages";
+				case GROUP_MESSAGE -> count <= 1 ? "New message" : count + " new messages";
 				case REQUEST -> "Wants to be friends";
 				case ACCEPTED -> "Accepted your friend request";
 				case ONLINE -> "Is online";
 			};
+		}
+
+		/** A group card's line: "Alex sent a message", or "3 new messages" (the face is the last writer): fits a 1280x720 card. */
+		static String groupSubtitle(String by, int count) {
+			if (count > 1) {
+				return count + " new messages";
+			}
+			return by.isEmpty() ? "New message" : by + " sent a message";
 		}
 
 		private static String lower(String s) {
@@ -200,6 +219,14 @@ public final class FriendsClient {
 	/** The shared client if one was made (nothing is started by asking). */
 	public static @Nullable FriendsClient existing() {
 		return shared;
+	}
+
+	/**
+	 * QA only: makes {@code client} the game's own client, as {@link #get} returns it from now on (the dev-only QA tour mod's
+	 * sample Friends, for screenshots of the Friends screens without a Flint app). Flint itself never calls it.
+	 */
+	public static void installForQa(FriendsClient client) {
+		shared = client;
 	}
 
 	// ---------- what is known ----------
@@ -510,7 +537,30 @@ public final class FriendsClient {
 				out.add(Notice.of(Notice.Kind.MESSAGE, friend.name(), friend.uuid(), fresh));
 			}
 		}
+		groupChanges(before.groups(), after.groups(), out);
 		return out;
+	}
+
+	/**
+	 * New messages in a group the player was already in (not muted; not their own; a system line isn't news): one notice a group.
+	 * Its open chat marks them read, so they never count up there.
+	 */
+	static void groupChanges(GroupsLink.@Nullable Groups before, GroupsLink.@Nullable Groups after, List<Notice> out) {
+		if (before == null || after == null) {
+			return;
+		}
+		for (GroupsLink.Group group : after.list()) {
+			GroupsLink.Group earlier = before.group(group.id());
+			GroupsLink.Last last = group.last();
+			if (earlier == null || group.muted() || last == null || last.mine() || last.system() != null) {
+				continue;
+			}
+			int fresh = group.unread() - earlier.unread();
+			if (fresh > 0 && (earlier.last() == null || last.id() > earlier.last().id())) {
+				GroupsLink.Member writer = group.named(last.name());
+				out.add(Notice.group(group.id(), group.name(), writer == null ? null : writer.uuid(), last.name(), fresh));
+			}
+		}
 	}
 
 	private void notice(@Nullable Friends before, Friends after) {

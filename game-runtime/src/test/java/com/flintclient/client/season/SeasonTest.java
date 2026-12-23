@@ -2,6 +2,7 @@ package com.flintclient.client.season;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -39,14 +40,25 @@ class SeasonTest {
 	void wrapsOverTheYearEnd() {
 		assertEquals(Id.NEWYEAR, at(2027, 1, 1, 0, 0));
 		assertEquals(Id.NEWYEAR, at(2027, 1, 1, 23, 59));
-		assertEquals(Id.WINTER, at(2027, 1, 2, 0, 0));
-		assertEquals(Id.WINTER, at(2027, 1, 15, 9, 59));
-		// Goes away by itself on January 15 at 10 AM: the old look comes back, no update.
+		// Goes away by itself when January 1 ends (owner, 12-20): the old look comes back, no update.
+		assertEquals(Id.OFF, at(2027, 1, 2, 0, 0));
 		assertEquals(Id.OFF, at(2027, 1, 15, 10, 0));
 		assertEquals(Id.OFF, at(2027, 6, 1, 12, 0));
 		assertEquals(Id.OFF, at(2027, 11, 30, 12, 0));
 		// Leap day is just another day.
 		assertEquals(Id.OFF, at(2028, 2, 29, 12, 0));
+	}
+
+	@Test
+	void winterEndsWithJanuaryFirst() {
+		Season.Window winter = Season.DEFAULT.windows().stream().filter(w -> w.id() == Id.WINTER).findFirst().orElseThrow();
+		assertTrue(winter.contains(Season.stamp(LocalDateTime.of(2026, 12, 31, 23, 59))));
+		assertTrue(winter.contains(Season.stamp(LocalDateTime.of(2027, 1, 1, 23, 59))));
+		assertFalse(winter.contains(Season.stamp(LocalDateTime.of(2027, 1, 2, 0, 0))));
+		assertNotEquals(Id.OFF, at(2026, 12, 31, 23, 59));
+		assertNotEquals(Id.OFF, at(2027, 1, 1, 23, 59));
+		assertEquals(Id.OFF, at(2027, 1, 2, 0, 0));
+		assertEquals(Id.OFF, at(2027, 1, 10, 12, 0));
 	}
 
 	@Test
@@ -151,19 +163,5 @@ class SeasonTest {
 		assertEquals(Id.OFF, state("off", true, wall, nanos).current());
 		assertFalse(state("winter", false, wall, nanos).effects());
 		assertTrue(state("winter", true, wall, nanos).effects());
-	}
-
-	@Test
-	void greetings() {
-		assertEquals("Christmas Eve", Season.greeting(Id.CHRISTMAS, LocalDateTime.of(2026, 12, 24, 9, 0)));
-		assertEquals("Merry Christmas", Season.greeting(Id.CHRISTMAS, LocalDateTime.of(2026, 12, 25, 12, 0)));
-		assertEquals("Winter Event", Season.greeting(Id.CHRISTMAS, LocalDateTime.of(2026, 12, 26, 12, 0)));
-		assertEquals("Winter Event", Season.greeting(Id.WINTER, LocalDateTime.of(2026, 12, 6, 12, 0)));
-		assertEquals("", Season.greeting(Id.OFF, LocalDateTime.of(2026, 12, 6, 12, 0)));
-		assertEquals("2027 in 12:00:00", Season.greeting(Id.NEWYEAR, LocalDateTime.of(2026, 12, 31, 12, 0)));
-		assertEquals("2027 in 1:05", Season.greeting(Id.NEWYEAR, LocalDateTime.of(2026, 12, 31, 23, 58, 55)));
-		assertEquals("2027 in 1", Season.greeting(Id.NEWYEAR, LocalDateTime.of(2026, 12, 31, 23, 59, 59)));
-		assertEquals("Happy New Year 2027", Season.greeting(Id.NEWYEAR, LocalDateTime.of(2027, 1, 1, 0, 0)));
-		assertEquals("Happy New Year 2027", Season.greeting(Id.NEWYEAR, LocalDateTime.of(2027, 1, 1, 23, 59)));
 	}
 }

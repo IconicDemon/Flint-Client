@@ -1735,6 +1735,7 @@ async fn stage_item(b: &Batch<'_>, item: &InstallItem) -> CmdResult<(Staged, Opt
             "Modrinth published no SHA-512 hash for this file".to_owned()
         }
     })?;
+    let expected = crate::hosting::pinned(project_id, &item.version_id, &name, expected)?;
     let (sha512, sha1) = match expected {
         Expected::Sha512(h) => (h.to_owned(), String::new()),
         Expected::Sha1(h) => (String::new(), h.to_owned()),

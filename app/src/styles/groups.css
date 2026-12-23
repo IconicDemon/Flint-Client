@@ -1,0 +1,747 @@
+/*
+ * Friends group chats and the invite card (features/friends/groups). Built on the Friends page's own rows, chat and
+ * sheet (friends.css): only what groups add is here.
+ */
+
+/* ---------- The group's picture ---------- */
+
+.gavatar {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.gavatar-head {
+  position: absolute;
+  display: block;
+  line-height: 0;
+}
+
+.gavatar-head.is-back {
+  top: 0;
+  left: 0;
+}
+
+.gavatar-head.is-front {
+  right: 0;
+  bottom: 0;
+  border-radius: 24%;
+  box-shadow: 0 0 0 2px var(--fdot-ring, var(--bg));
+}
+
+.gavatar-head.is-solo {
+  inset: 0;
+}
+
+.gavatar-head .fhead-face {
+  border-radius: 24%;
+}
+
+/* ---------- Groups in the list ---------- */
+
+.groups-heading {
+  align-items: center;
+}
+
+.groups-new {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  border-radius: var(--r-xs);
+  color: var(--text-3);
+  transition:
+    background-color var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
+}
+
+.groups-heading .groups-new {
+  margin-left: auto;
+}
+
+.groups-heading > span:has(.groups-new) {
+  margin-left: auto;
+}
+
+.groups-new:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+
+.groups-new:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.groups-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: left;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+.groups-empty:hover {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.groups-empty:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.groups-empty-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-3);
+}
+
+.groups-empty:hover .groups-empty-icon {
+  color: var(--fg);
+}
+
+/* Muted: the name steps back, the unread count turns grey. */
+.group-row.is-muted .friend-text strong {
+  color: var(--text-3);
+}
+
+.group-row.is-unread .friend-text strong {
+  color: var(--fg);
+}
+
+.group-row.is-unread .friend-sub {
+  color: var(--text-2);
+}
+
+.group-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.group-time {
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.friend-unread.is-spacer {
+  visibility: hidden;
+}
+
+.friend-unread.is-muted {
+  background: var(--surface-4);
+  color: var(--text-3);
+}
+
+/* ---------- The group chat ---------- */
+
+.group-head .gavatar {
+  margin-right: 2px;
+}
+
+.gmsg.is-theirs .msg {
+  padding-left: 30px;
+}
+
+.gsender {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  animation: msg-in var(--t-panel) var(--ease-out);
+}
+
+.gsender + .msg {
+  margin-top: 0;
+}
+
+.gsystem {
+  align-self: center;
+  max-width: 80%;
+  margin: 14px auto 6px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-align: center;
+  animation: msg-in var(--t-panel) var(--ease-out);
+}
+
+.gseen {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  margin: 4px 2px 0;
+  font-size: var(--fs-2xs);
+}
+
+/* ---------- Members ---------- */
+
+.friends-sheet.group-members {
+  width: min(340px, 100%);
+}
+
+/* Under 1100 px: the list lies over the chat, the rest of the pane dimmed. */
+.group-members-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: var(--scrim);
+  animation: fade-in 160ms var(--ease-out);
+}
+
+/* From 1100 px: a real third column. The chat narrows beside it (header, messages and composer keep both their ends) and nothing is covered. */
+@media (min-width: 1100px) {
+  .friends-main:has(> .group-members) {
+    padding-right: 300px;
+  }
+
+  .friends-sheet.group-members {
+    width: 300px;
+    background: var(--surface-1);
+    box-shadow: none;
+    animation: none;
+  }
+
+  .group-members-scrim {
+    display: none;
+  }
+}
+
+.members-add {
+  width: 100%;
+  margin: 16px 0 8px;
+}
+
+.member-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.member-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px;
+  border-radius: var(--r-sm);
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.member-row:hover {
+  --fdot-ring: var(--surface-3);
+  background: var(--hover);
+}
+
+.member-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.member-text strong {
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-text strong .faint {
+  font-weight: 500;
+}
+
+.member-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+.member-role.is-owner {
+  color: var(--text-2);
+}
+
+.member-row:hover .member-more,
+.member-more:focus-visible,
+.member-more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* ---------- New group, add friends ---------- */
+
+.pick-friends {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  animation: msg-in var(--t-fast) var(--ease-out);
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.pick-chip .fhead-face {
+  border-radius: 50%;
+}
+
+.pick-chip svg {
+  color: var(--text-3);
+}
+
+.pick-chip:hover {
+  background: var(--surface-4);
+}
+
+.pick-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-3);
+}
+
+.pick-filter:focus-within {
+  box-shadow: inset 0 0 0 1px var(--line-focus);
+}
+
+.pick-filter input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fg);
+}
+
+/* In a short window the friends list gives up height first: the dialog itself never scrolls the name away. */
+.modal-body:has(> .pick-friends) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pick-friends {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pick-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 104px;
+  max-height: 280px;
+  margin: -4px -6px 0;
+  padding: 0 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  text-align: left;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.pick-row:hover:not(:disabled) {
+  --fdot-ring: var(--surface-3);
+  background: var(--hover);
+}
+
+.pick-row.is-on {
+  background: var(--selected);
+}
+
+.pick-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pick-row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pick-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--accent-ink);
+  transition:
+    background-color var(--t-micro) var(--ease),
+    box-shadow var(--t-micro) var(--ease);
+}
+
+.pick-row.is-on .pick-box {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.pick-none {
+  padding: 22px 12px;
+  text-align: center;
+}
+
+.pick-error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+.pick-count {
+  align-self: center;
+  margin-right: auto;
+  font-size: var(--fs-sm);
+}
+
+/* ---------- Invite friends ---------- */
+
+.chat-empty-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 26px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 0;
+}
+
+/* A short window: tighter steps between the line, the recent chats and the card, so the reward rows stay in view. */
+@media (max-height: 700px) {
+  .chat-empty {
+    padding-top: 16px;
+  }
+
+  .chat-empty-stack {
+    gap: 16px;
+    padding: 4px 0;
+  }
+}
+
+.first-friend {
+  overflow-y: auto;
+}
+
+/* Flat and calm: one surface, 1 px lines, the accent only on real state (reached steps, the primary buttons). */
+.invite-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(560px, 100%);
+  padding: 22px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: left;
+}
+
+.invite-card.is-compact {
+  margin-top: 14px;
+}
+
+.invite-head h3 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.invite-head p {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.invite-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.invite-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.invite-url-base {
+  color: var(--text-3);
+}
+
+.invite-url strong {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.invite-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.invite-section h4 {
+  margin-bottom: 10px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.invite-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.invite-section-head h4 {
+  margin-bottom: 0;
+}
+
+.invite-count {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The rewards: one plain row each (friends · Merit and the cape · Claim, Claimed or how many to go), split by 1 px lines. */
+.invite-rewards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invite-tier {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  font-size: var(--fs-sm);
+}
+
+.invite-tier + .invite-tier {
+  border-top: 1px solid var(--line);
+}
+
+.invite-tier-at {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.invite-tier-gift {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.invite-tier-gift strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.invite-tier-cosmetic {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invite-tier-state {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.invite-tier.is-claimed .invite-tier-at,
+.invite-tier.is-claimed .invite-tier-gift {
+  color: var(--text-3);
+}
+
+.merit-pixel {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.invite-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invite-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+
+.invite-person-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invite-person-state {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.invite-person.is-playing .invite-person-state {
+  color: var(--text-3);
+}
+
+.invite-person.is-counted .invite-person-state {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.invite-how {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: how;
+}
+
+.invite-how li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  counter-increment: how;
+}
+
+.invite-how li::before {
+  content: counter(how) ".";
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.invite-enter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.invite-enter label {
+  flex: 1;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.invite-enter input {
+  width: 132px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.invite-enter input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--line-focus);
+}
+
+.invite-by {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}

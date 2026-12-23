@@ -143,9 +143,15 @@ public final class PlayerMods {
 		public static final BoolSetting INVERT_PITCH = new BoolSetting("invertPitch", "Invert pitch (up and down)", false);
 		public static final OptionSetting VIEW = new OptionSetting("startView", "Starting view mode", null, 0, "third", "Third", "front",
 			"Forward");
+		/** How the camera follows the mouse: a glide toward where the mouse points, by each frame's real time (FreelookState). */
+		public static final OptionSetting SMOOTHNESS = new OptionSetting("smoothness", "Smoothness", "How softly the camera follows the mouse",
+			2, "off", "Off", "light", "Light", "smooth", "Smooth", "cinematic", "Cinematic");
+		/** When you let go: the camera turns back to your view in a quarter of a second, or jumps back at once. */
+		public static final OptionSetting RETURN = new OptionSetting("returnStyle", "Return", "How the camera comes back when you let go", 0,
+			"ease", "Ease back", "snap", "Snap back");
 		public static final ModuleDescriptor DESCRIPTOR = ModuleDescriptor.builder(ID, "Freelook", "Look around without turning")
-			.keywords("perspective", "freelook", "camera", "look around").icon(IconId.COMPASS).category(Category.UTILITY)
-			.section("Freelook", KEY, MODE, INVERT_YAW, INVERT_PITCH, VIEW)
+			.keywords("perspective", "freelook", "camera", "look around", "smooth").icon(IconId.COMPASS).category(Category.UTILITY)
+			.section("Freelook", KEY, MODE, INVERT_YAW, INVERT_PITCH, VIEW, SMOOTHNESS, RETURN)
 			.note("Only the camera turns; you keep walking where you were facing. Off on Hypixel and Hoplite, whose rules don't allow it; "
 				+ "other servers may disallow it too: respect their rules.").build();
 	}
@@ -493,11 +499,11 @@ public final class PlayerMods {
 	public static final class DamageTint {
 		public static final String ID = "damage_tint";
 		public static final BoolSetting ENTITY = new BoolSetting("entityTint", "Tint hurt entities",
-			"Players and mobs flash in your colour when they're hurt, in place of Minecraft's red", true);
+			"Players and mobs flash in your color when they're hurt, in place of Minecraft's red", true);
 		public static final RgbSetting ENTITY_COLOR = new RgbSetting("entityColor", "Tint color",
 			"The hurt flash, for any damage without a color of its own", 0xFF0000);
 		public static final IntSetting ENTITY_OPACITY = new IntSetting("entityOpacity", "Tint opacity",
-			"How strongly a hurt entity takes the colour; 30% is Minecraft's", 30, 5, 100, 5, "%");
+			"How strongly a hurt entity takes the color; 30% is Minecraft's", 30, 5, 100, 5, "%");
 		public static final BoolSetting FADE = new BoolSetting("fade", "Fade out", "The tint fades away instead of switching off (Minecraft's switches off)", false);
 		public static final IntSetting FADE_TIME = new IntSetting("fadeTime", "Tint time", "How long the tint lasts from the hit; Minecraft's is 10 ticks",
 			10, 2, 40, 1, " ticks");

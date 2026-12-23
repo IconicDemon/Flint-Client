@@ -225,6 +225,34 @@ test("Flint cape only, static and HD: shown whether or not there is a Minecraft 
   assert.equal(r.stripCalls.length, 0, "a static cape has no strips");
 });
 
+test("bug 8: an HD cape plays the Store's 16 px copy and carries its own animation for a big preview; 16 px art carries none", async () => {
+  const SHARP = "00000000-0000-4000-8000-0000000000c5";
+  const durations = Array.from({ length: 12 }, () => 50);
+  const hd: CapeAnimation = { ...animation(32, durations), preview: animation(16, durations) };
+  const owned = [...OWNED, item(SHARP, 1, hd)];
+  const r = rig();
+  r.views.set(STEVE, view(STEVE, SHARP, {}, owned));
+  r.source.subscribe(STEVE, () => {}, { store: true });
+  await flush();
+  r.poster(STEVE, SHARP);
+  await flush();
+  const shown = r.shown(STEVE);
+  assert.equal(shown?.source, "flint");
+  if (shown?.source !== "flint") return;
+  assert.equal(shown.animation?.manifest.scale, 16, "the light copy plays first");
+  assert.equal(shown.full, hd, "the art's own 32 px-per-unit animation, for useSharpCape");
+
+  const plain = rig();
+  plain.views.set(STEVE, view(STEVE, MOVING));
+  plain.source.subscribe(STEVE, () => {}, { store: true });
+  await flush();
+  plain.poster(STEVE, MOVING);
+  await flush();
+  const own = plain.shown(STEVE);
+  assert.ok(own?.source === "flint" && own.animation, "plays");
+  assert.ok(own?.source === "flint" && !("full" in own), "16 px art is already its own size");
+});
+
 test("an animated cape shows its poster, then plays; a strip that fails keeps the poster", async () => {
   const r = rig();
   r.views.set(STEVE, view(STEVE, MOVING));

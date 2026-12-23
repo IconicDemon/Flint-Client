@@ -120,7 +120,7 @@ public final class ModuleSettings {
 		public static final IntSetting FADE_MS = new IntSetting("fadeMs", "Press fade", "How long a press eases in and out; off with reduced motion",
 			60, 0, 120, 60, "ms");
 		public static final OptionSetting ANIMATION = new OptionSetting("animType", "Press animation",
-			"Fade eases the whole key in; Sweep moves the colour across it", 0, "fade", "Fade", "fill", "Sweep");
+			"Fade eases the whole key in; Sweep moves the color across it", 0, "fade", "Fade", "fill", "Sweep");
 		public static final OptionSetting FILL_DIRECTION = new OptionSetting("direction", "Fill direction", "Which way a press sweeps across the key", 2, "left",
 			"Left", "right", "Right", "down", "Down", "up", "Up");
 		public static final OptionSetting MOUSE_LABELS = new OptionSetting("clicksDisplayMode", "Mouse key labels", null, 1, "none", "None", "names",
@@ -203,23 +203,23 @@ public final class ModuleSettings {
 	 */
 	public static final class Armor {
 		// ---------- Style ----------
-		public static final OptionSetting STYLE = new OptionSetting("displayStyle", "Style", "The slots' frame: Minecraft's hotbar, with "
-			+ "rounded ends, as rounded single slots, or none", 0, "hotbar", "Hotbar", "rounded_corners", "Rounded Corners", "rounded", "Rounded",
-			"none", "None");
+		public static final OptionSetting STYLE = new OptionSetting("displayStyle", "Style", "The frame around the slots. Hotbar: Minecraft's; "
+			+ "Rounded corners: the hotbar with rounded ends; Rounded: single rounded slots; None: no frame", 0, "hotbar", "Hotbar",
+			"rounded_corners", "Rounded Corners", "rounded", "Rounded", "none", "None");
 		public static final OptionSetting WIDGET_SHOWN = new OptionSetting("widgetShown", "Show widget",
-			"Always: every slot. If any present: every slot once you wear or carry anything it shows. Not empty: only what you wear and carry. "
-				+ "Damaged pieces: only what is below the warning level", 2, "always", "Always", "if_any_present", "If Any Present", "not_empty",
-			"Not Empty", "damaged_pieces", "Damaged Pieces");
+			"When the slots show. Always: every slot. If any present: every slot once you wear or carry anything it shows. Not empty: only "
+				+ "what you wear and carry. Damaged pieces: only what is below the warning level", 2, "always", "Always", "if_any_present",
+			"If any present", "not_empty", "Not empty", "damaged_pieces", "Damaged pieces");
 		public static final OptionSetting OFFHAND_SLOT = new OptionSetting("offhandSlotBehavior", "Offhand slot",
-			"Next to the hotbar: Adhere moves aside for the offhand slot and the attack indicator only while they show; Always leave space "
-				+ "keeps their room", 1, "always_ignore", "Always Ignore", "adhere", "Adhere", "always_leave_space", "Always Leave Space");
+			"Room for the offhand slot and attack indicator. Next to the hotbar, Move aside makes room only while they show; Always "
+				+ "leave space keeps it", 1, "always_ignore", "Ignore", "adhere", "Move aside", "always_leave_space", "Always leave space");
 		public static final OptionSetting DURABILITY = new OptionSetting("durabilityDisplay", "Durability display",
-			"Bar: each item's own bar. Numeric and Percentage: the durability left as text", 0, "bar", "Bar", "numeric", "Numeric", "percentage",
-			"Percentage");
-		public static final BoolSetting REVERSED = new BoolSetting("reversed", "Reversed",
-			"The strip the other way round: boots first instead of the helmet, the items before the armor", false);
+			"How durability shows. Bar: each item's own bar; Number and Percentage: what is left, as text", 0, "bar", "Bar", "numeric", "Number",
+			"percentage", "Percentage");
+		public static final BoolSetting REVERSED = new BoolSetting("reversed", "Show boots first",
+			"Boots first instead of the helmet, and the items before the armor", false);
 		public static final BoolSetting ICONS = new BoolSetting("iconsShown", "Show icons",
-			"An empty slot shows the outline of what goes there (with Show widget Always or If Any Present)", true);
+			"An empty slot shows the outline of what goes there (with Show widget Always or If any present)", true);
 		// ---------- Items: slots after the armour, each found in your hands or hotbar ----------
 		public static final BoolSetting SWORD = new BoolSetting("showSword", "Sword",
 			"A slot after the armor: the sword you hold, else the first one in your hotbar", false);
@@ -265,7 +265,7 @@ public final class ModuleSettings {
 		public static final int HOTBAR = 4;
 		public static final int FREE = 5;
 		public static final OptionSetting ANCHOR = new OptionSetting("anchor", "Anchor",
-			"What the strip is placed against. Free: wherever you drag it in the HUD editor (Right Shift); dragging it there makes it Free",
+			"What the strip is placed against. Free: wherever you drag it in the HUD editor; dragging it there makes it Free",
 			HOTBAR, "top_center", "Top Center", "top", "Top", "vertical_center", "Vertical Center", "bottom", "Bottom", "hotbar", "Hotbar", "free",
 			"Free");
 		public static final OptionSetting SIDE = new OptionSetting("side", "Side", "Which side of the hotbar (or of the screen) it goes on", 0, "left",
@@ -367,7 +367,7 @@ public final class ModuleSettings {
 			"Left", "right", "Right", "bottom", "Below", "top", "Above", "embed", "On the icon");
 		public static final BoolSetting SHORTHAND = new BoolSetting("durationShorthand", "Short time", "1m 30s instead of 1:30", false);
 		public static final BoolSetting TWO_LINES = new BoolSetting("twoLines", "Two lines",
-			"With the text beside the icon: the name above the time, by a larger icon, as Feather shows them", true);
+			"With the text beside the icon: the name above the time, by a larger icon", true);
 		public static final IntSetting BLINK_SECONDS = new IntSetting("durationBlinkSeconds", "Blink from", "How long before the end it starts", 10, 1,
 			60, 1, " s");
 		public static final BoolSetting LOSS_SOUND = new BoolSetting("effectLossSound", "Sound when one ends", false);
@@ -751,7 +751,7 @@ public final class ModuleSettings {
 		int anchor = module.option(Armor.ANCHOR);
 		if (setting == Armor.ICONS) {
 			int shown = module.option(Armor.WIDGET_SHOWN);
-			return shown == 0 || shown == 1 ? null : "Only when Show Widget is Always or If Any Present";
+			return shown == 0 || shown == 1 ? null : "Needs Show widget set to Always or If any present";
 		}
 		if (setting == Armor.SIDE || setting == Armor.OFFSET_X || setting == Armor.OFFSET_Y) {
 			return anchor == Armor.FREE ? "Free: where you drag it in the HUD editor" : null;

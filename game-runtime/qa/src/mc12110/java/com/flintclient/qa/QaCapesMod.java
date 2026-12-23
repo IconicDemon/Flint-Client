@@ -25,7 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * Minecraft 1.21.10 (its textures by ResourceLocation). The Capes mod (CaelTheColher's "Capes": OptiFine, LabyMod and MinecraftCapes capes) in a tour, without its services: a remote
+ * Minecraft 1.21.10 (its textures by ResourceLocation). The Capes mod (CaelTheColher's "Capes": OptiFine, MinecraftCapes and other capes) in a tour, without its services: a remote
  * player whose profile the Capes mod takes as a real one (a version 4 id and a {@code textures} property naming the player, as
  * Mojang's session server gives), and that mod's own state for them set as if it had downloaded a cape: a lime test texture at
  * its own address ({@code capes:<uuid>}), {@code hasCape} on, nothing more to fetch. So the Capes mod's real mixin

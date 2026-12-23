@@ -418,6 +418,12 @@ public final class MenuLink {
 				return null;
 			}
 		}
+		// Only what a URI may hold (Minecraft's link screen reads it as one): no | ^ { } " < > \ or backtick.
+		try {
+			new java.net.URI(url);
+		} catch (java.net.URISyntaxException e) {
+			return null;
+		}
 		String host = url.substring(8).split("[/?#]", 2)[0];
 		return host.isEmpty() || host.contains("@") ? null : url;
 	}

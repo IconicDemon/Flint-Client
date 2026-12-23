@@ -1,7 +1,10 @@
 package com.flintclient.client.platform;
 
+import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.model.FullscreenChoice;
 import com.flintclient.client.control.model.IntSetting;
 import com.flintclient.client.control.model.OptionSetting;
+import com.flintclient.client.control.model.PerformancePreset;
 import com.flintclient.client.control.model.SettingDescriptor;
 import com.flintclient.client.control.model.VideoOptions;
 import net.minecraft.client.Minecraft;
@@ -31,7 +34,7 @@ public final class MinecraftOptions {
 	/** Whether 1.8.9 has {@code option}. */
 	public static boolean has(SettingDescriptor<?> option) {
 		return options() != null && switch (option.id()) {
-			case "fullscreen", "enableVsync", "maxFps", "guiScale", "fov", "gamma", "bobView", "graphics", "renderDistance", "ao",
+			case "fullscreen", "fullscreenMode", "performancePreset", "enableVsync", "maxFps", "guiScale", "fov", "gamma", "bobView", "graphics", "renderDistance", "ao",
 				"renderClouds", "particles", "entityShadows", "mipmapLevels" -> true;
 			default -> false;
 		};
@@ -45,6 +48,8 @@ public final class MinecraftOptions {
 		}
 		return switch (option.id()) {
 			case "fullscreen" -> o.fullscreen;
+			case "fullscreenMode" -> FullscreenChoice.of(o.fullscreen, borderless());
+			case "performancePreset" -> PerformancePreset.match(MinecraftOptions::has, MinecraftOptions::get, MinecraftOptions::fit);
 			case "enableVsync" -> o.vsync;
 			case "maxFps" -> o.fpsLimit;
 			case "guiScale" -> o.guiScale;
@@ -71,6 +76,24 @@ public final class MinecraftOptions {
 		Minecraft mc = Minecraft.getInstance();
 		switch (option.id()) {
 			case "fullscreen" -> mc.toggleFullscreen();
+			case "performancePreset" -> {
+				// The options 1.8.9 has (render distance, graphics, clouds, particles, shadows), each through its own setter.
+				if (!PerformancePreset.apply((Integer) value, MinecraftOptions::has, (opt, v) -> set(opt, fit(opt, v)))) {
+					return false;
+				}
+			}
+			case "fullscreenMode" -> {
+				// Flint's Borderless switch first (already fullscreen, BorderlessWindow189 remakes the window for it), then F11's.
+				int choice = (Integer) value;
+				if (choice < FullscreenChoice.WINDOWED || choice > FullscreenChoice.EXCLUSIVE) {
+					return false;
+				}
+				ControlState.settings().setGame(com.flintclient.client.control.model.GameOptions.BORDERLESS_FULLSCREEN,
+					FullscreenChoice.borderless(choice, borderless()));
+				if (o.fullscreen != FullscreenChoice.fullscreen(choice)) {
+					mc.toggleFullscreen();
+				}
+			}
 			case "enableVsync" -> o.set(GameOptions.Option.ENABLE_VSYNC, 1);
 			case "maxFps" -> o.set(GameOptions.Option.FRAMERATE_LIMIT, (float) (int) (Integer) value);
 			case "guiScale" -> {
@@ -122,6 +145,19 @@ public final class MinecraftOptions {
 			return Math.min(3, option.max());
 		}
 		return option.max();
+	}
+
+	/** A preset's value as {@code option} can hold it on 1.8.9 (a render distance within what its memory allows). */
+	private static Object fit(SettingDescriptor<?> option, Object value) {
+		if (option instanceof IntSetting number && value instanceof Integer v) {
+			return Math.max(number.min(), Math.min(v, max(number)));
+		}
+		return value;
+	}
+
+	/** Flint's Borderless fullscreen switch (BorderlessWindow189 reads it). */
+	private static boolean borderless() {
+		return ControlState.settings().gameBool(com.flintclient.client.control.model.GameOptions.BORDERLESS_FULLSCREEN);
 	}
 
 	/** How many of {@code option}'s choices 1.8.9 has, from the first: no Fabulous graphics. */

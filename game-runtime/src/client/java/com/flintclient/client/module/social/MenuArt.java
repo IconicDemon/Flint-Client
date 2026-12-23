@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
 public final class MenuArt {
 	/** Room for the menu's pictures and a few pages of Library icons (24 a page), so paging back finds them still here. */
 	private static final int MAX_ENTRIES = 128;
+	/** The most pixels a picture from the network may have (a 4K banner fits; 4096x4096 doesn't). */
+	static final long MAX_PIXELS = 4096L * 2304;
 	private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>(16, 0.75F, true);
 	private static int uploads;
 
@@ -76,19 +78,45 @@ public final class MenuArt {
 
 	/** A partner's or a slide's picture ({@link Art}: PNG or JPEG), scaled to fit {@code maxW × maxH}. */
 	public static Entry art(String key, int maxW, int maxH, ArtFetch fetch) {
+		// Looked up before the fetch is wrapped: a picture drawn every frame costs no allocation once it is known.
+		Entry known = ENTRIES.get(key);
+		if (known != null) {
+			return known;
+		}
 		return entry(key, maxW, maxH, link -> {
 			Art art = fetch.fetch(link);
 			return art.bytes();
 		});
 	}
 
+	/**
+	 * A square logo ({@link Art}) for a place {@code side} pixels across: a bigger one is scaled down to exactly that (each pixel
+	 * the average it covers, so it is drawn 1:1), a smaller one (a 64 px logo) is kept and sampled nearest, never smeared by a
+	 * linear upscale. The key should name the side, as each size is its own texture.
+	 */
+	public static Entry icon(String key, int side, ArtFetch fetch) {
+		Entry known = ENTRIES.get(key);
+		if (known != null) {
+			return known;
+		}
+		Entry made = art(key, side, side, fetch);
+		made.smooth = false;
+		return made;
+	}
+
 	/** A PNG picture (a reward cape's texture), kept at its own size and sampled as it is (pixel art). */
 	public static Entry png(String key, Fetch fetch) {
-		boolean known = ENTRIES.containsKey(key);
-		Entry entry = entry(key, 0, 0, fetch);
-		if (!known) {
-			entry.smooth = false;
+		return png(key, 0, fetch);
+	}
+
+	/** {@link #png(String, Fetch)} at most {@code maxSide} on a side (a bigger one is scaled down): a server's icon. */
+	public static Entry png(String key, int maxSide, Fetch fetch) {
+		Entry cached = ENTRIES.get(key);
+		if (cached != null) {
+			return cached;
 		}
+		Entry entry = entry(key, maxSide, maxSide, fetch);
+		entry.smooth = false;
 		return entry;
 	}
 
@@ -107,6 +135,12 @@ public final class MenuArt {
 		trim();
 		MenuFeeds.get().runArt(link -> {
 			byte[] bytes = fetch.fetch(link);
+			// Pictures from the network: the size from the header first, so a huge one (a few KB can say 4096x4096) is never
+			// decoded or uploaded.
+			int[] size = com.flintclient.client.render.PictureHeader.pngSize(bytes);
+			if (size != null && (long) size[0] * size[1] > MAX_PIXELS) {
+				throw new com.flintclient.client.module.account.LauncherLink.LinkException("picture too large", false);
+			}
 			Pixels decoded = Images.decode(bytes);
 			if (decoded == null) {
 				throw new com.flintclient.client.module.account.LauncherLink.LinkException("unreadable picture", false);

@@ -15,18 +15,22 @@ base {
 version = project.mod_version
 group = project.maven_group
 
-// The Minecraft version the tour runs in: 26.4 by default, another with -Pminecraft_version=26.3 (as the runtime's own build).
+// The Minecraft version the tour runs in: 26.4.1 by default (the 26.4 line, as the runtime's own build), another with
+// -Pminecraft_version=26.3.
 // The few version-specific pieces (keys: 26.3 is SDL, 26.2 GLFW) live in src/mc263 or src/mc262 (1.19.2: src/mc11902, which
 // 1.19's src/mc11900 builds on); other versions build in build/mc-<version> and name their jar flint-qa-1.0.0+<version>.jar.
+def mainVersion = "26.4.1"
 def mcVersion = project.minecraft_version
-def mainLine = mcVersion == "26.4"
-def mcLine = mcVersion.startsWith("26.1") ? "26.1" : mcVersion
+def mcLine = mcVersion.startsWith("26.1") ? "26.1" : mcVersion.startsWith("26.4") ? "26.4" : mcVersion
+def mainLine = mcLine == "26.4"
 // As the runtime's legacy build names them: a release's patch number in two digits (1.21.1: mc12101, 1.19: mc11900).
 def lineParts = mcLine.tokenize(".")
 def mcOverlay = obfuscated ? "mc" + lineParts[0] + lineParts[1] + (lineParts.size() > 2 ? lineParts[2].padLeft(2, "0") : "00")
 	: "mc" + mcLine.replace(".", "")
 if (!mainLine) {
 	layout.buildDirectory = file("build/mc-${mcLine}")
+} else if (mcVersion != mainVersion) {
+	layout.buildDirectory = file("build/mc-${mcVersion}")
 }
 // The overlays this line is made of, nearest first: an overlay may build on another one (src/mc11900/overlay.properties:
 // base=mc11902), so 1.19 is 1.19.2's overlay plus what 1.19 does differently. An overlay's java: the Java its Minecraft runs

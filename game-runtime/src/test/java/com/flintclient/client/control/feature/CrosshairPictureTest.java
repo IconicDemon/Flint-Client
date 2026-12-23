@@ -111,6 +111,25 @@ class CrosshairPictureTest {
 	}
 
 	@Test
+	void theGroundReachesBothEdgesOfAWideScene() {
+		// A wide mod-page preview (1366x768, stacked over the rows) once showed sky under a hard edge at the left.
+		for (int width : new int[] {96, 320, 700, 1400}) {
+			int height = 60;
+			int[] scene = CrosshairPicture.scene(width, height);
+			int bottom = (height - 1) * width;
+			assertTrue(ground(scene[bottom]), "the left edge is ground at " + width);
+			assertTrue(ground(scene[bottom + width - 1]), "the right edge is ground at " + width);
+		}
+	}
+
+	/** Dirt and grass: their blue is never the largest channel by far, as the sky's is. */
+	private static boolean ground(int argb) {
+		int r = (argb >> 16) & 0xFF;
+		int b = argb & 0xFF;
+		return b < r + 20;
+	}
+
+	@Test
 	void theBackdropsArePlainOpaqueAndDarkerAtTheEdges() {
 		for (boolean light : new boolean[] {false, true}) {
 			int[] b = CrosshairPicture.backdrop(64, 32, light);

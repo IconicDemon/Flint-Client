@@ -12,7 +12,7 @@ export const DEFAULT_SEASON_CONFIG: SeasonConfig = {
   v: 1,
   enabled: true,
   windows: [
-    { id: "winter", from: "12-01T00:00", until: "01-15T10:00" },
+    { id: "winter", from: "12-01T00:00", until: "01-02T00:00" },
     { id: "christmas", from: "12-24T00:00", until: "12-27T00:00" },
     { id: "newyear", from: "12-31T00:00", until: "01-02T00:00" },
   ],
@@ -205,3 +205,75 @@ export function videoPlan(
 
 /** Lag guard: more than ~5% of frames dropped (after at least a second of frames). */
 export const tooManyDropped = (total: number, dropped: number) => total >= 30 && dropped / total > 0.05;
+
+/**
+ * A game's window is up, so Home's animated wallpaper and snow pause (nothing behind the game should spend the GPU). While
+ * Minecraft is still loading (Java started, its window not open yet: `windowOpen` false) the launcher is still what the player
+ * looks at, so they play on, and pause as the window opens, when Flint steps aside (game.rs `game_window_shown`). A running
+ * state that doesn't say (one from before `windowOpen`) counts as open.
+ */
+export function gameWindowUp(states: Record<string, { state: string; windowOpen?: boolean }>): boolean {
+  return Object.values(states).some((p) => p.state === "running" && p.windowOpen !== false);
+}
+
+/**
+ * A game is loading: Java started, its window not open yet. Home's loop plays on, but its lag guard doesn't judge the machine
+ * meanwhile (the game's start-up takes the CPU for those seconds; a few dropped frames then say nothing about the machine).
+ */
+export function gameLoading(states: Record<string, { state: string; windowOpen?: boolean }>): boolean {
+  return Object.values(states).some((p) => p.state === "running" && p.windowOpen === false);
+}
+
+/** A season label or Store title that names the winter holidays ("Winter 2026", "Christmas", "Holiday Sale", "New Year"). */
+const WINTER_LABEL = /\b(winter|christmas|xmas|holidays?|festive|new year|advent)\b/i;
+
+/**
+ * Whether a Store item's season label and Seasonal badge still show at local time `now` (owner, 12-20: everything winter is
+ * gone after January 1). The item itself always stays, owned or for sale; only the label goes.
+ * - The Store's `season_until` (RFC 3339) decides when it has one: shown before it, gone from it.
+ * - Without one, a winter label shows only while a season's dates are on by the player's own calendar (Dec 1 to the end of
+ *   Jan 1), whatever their Seasonal effects setting; any other label ("Halloween 2026") is kept as the Store wrote it.
+ */
+export function seasonTagLive(
+  tag: { seasonLabel?: string | null; seasonUntil?: string | null },
+  now: Date = new Date(),
+  config: SeasonConfig = DEFAULT_SEASON_CONFIG,
+): boolean {
+  const until = tag.seasonUntil ? seasonUntilMs(tag.seasonUntil) : NaN;
+  if (Number.isFinite(until)) return now.getTime() < until;
+  if (tag.seasonLabel && WINTER_LABEL.test(tag.seasonLabel)) return seasonAt(now, { ...config, enabled: true }) !== "off";
+  return true;
+}
+
+/**
+ * The Store's `season_until` in ms: "YYYY-MM-DDTHH:MM[:SS]" with no zone is the player's LOCAL wall clock (the Store's contract,
+ * backend 0d280b8: the season ends at the same local time everywhere); a time with a zone or Z is that instant. NaN: not a time.
+ */
+export function seasonUntilMs(text: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());
+  if (m) {
+    const [y, mo, d, h, mi, s] = m.slice(1).map((v) => Number(v ?? 0));
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return NaN;
+    return new Date(y, mo - 1, d, h, mi, s).getTime();
+  }
+  return Date.parse(text);
+}
+
+/** A launcher Store item as shown at `now`: past its season (seasonTagLive) it is just an item, no Seasonal badge or label. */
+export function withLiveSeason<T extends { seasonal: boolean; seasonLabel: string | null; seasonUntil?: string | null }>(item: T, now: Date = new Date()): T {
+  if (!item.seasonal && !item.seasonLabel) return item;
+  return seasonTagLive(item, now) ? item : { ...item, seasonal: false, seasonLabel: null };
+}
+
+/** Home's snow mask (features/season SnowZone): the whole zone shown, each UI box (padded, rounded) cut out, as a CSS url(). */
+export function snowMask(width: number, height: number, boxes: readonly { x: number; y: number; w: number; h: number }[], pad = 10): string {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const holes = boxes
+    .filter((r) => r.w > 0 && r.h > 0 && r.x < w && r.y < h && r.x + r.w > 0 && r.y + r.h > 0)
+    .map((r) => `<rect x="${Math.round(r.x - pad)}" y="${Math.round(r.y - pad)}" width="${Math.round(r.w + pad * 2)}" height="${Math.round(r.h + pad * 2)}" rx="${pad + 4}"/>`)
+    .join("");
+  // An alpha mask (CSS masks read alpha): opaque everywhere, the holes transparent, through an SVG <mask>.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><mask id="m"><rect width="${w}" height="${h}" fill="#fff"/><g fill="#000">${holes}</g></mask></defs><rect width="${w}" height="${h}" fill="#000" mask="url(#m)"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}

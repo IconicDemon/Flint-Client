@@ -1,0 +1,583 @@
+/* The News page (features/news/NewsPage.tsx, 1.0.9). Built to the Servers page's bar (owner, 12-20): text pills, flat
+   rows and cards on 1 px lines, the accent only on the selected pill or row, colour only from the real pictures. Nothing
+   decorative. */
+
+/* Wide enough that a 1920 or 2560 window has no empty band at the right (review v4, P2-8): the grid adds columns. */
+.nw-page {
+  --nw-max: 1720px;
+}
+
+.nw-tabs,
+.nw-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: var(--nw-max);
+}
+
+.nw-tabs {
+  margin: -6px 0 20px;
+}
+
+.nw-filters {
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.nw-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease),
+    background-color var(--t-micro) var(--ease);
+}
+
+.nw-pill:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.nw-pill.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.nw-pill:focus-visible,
+.nw-row:focus-visible,
+.nw-card.is-link:focus-visible,
+.nw-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nw-offline {
+  margin: 0 0 16px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+.nw-filters .nw-offline {
+  margin: 0 0 0 auto;
+}
+
+.nw-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+
+/* ---------- Minecraft news: cards ---------- */
+
+.nw-grid {
+  display: grid;
+  /* Columns are set by NewsPage (gridColumns): full rows, and no card wider than Mojang's banner on this screen. */
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  max-width: var(--nw-max);
+}
+
+.nw-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: border-color var(--t-micro) var(--ease);
+}
+
+.nw-card.is-link {
+  cursor: pointer;
+}
+
+.nw-card.is-link:hover {
+  border-color: var(--line-strong);
+}
+
+.nw-card-art,
+.nw-row-art,
+.nw-reader-art {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.nw-card-art img,
+.nw-row-art img,
+.nw-reader-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nw-card-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+
+.nw-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.nw-card-sum {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* The feed's own banner in its own shape (Mojang's news art is 772 x 350, framed): never cropped. */
+.nw-grid .nw-card-art {
+  aspect-ratio: 772 / 350;
+}
+
+/* "Read on minecraft.net": the card's last line, quiet until the card is hovered. */
+.nw-card-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: color var(--t-micro) var(--ease);
+}
+
+.nw-card.is-link:hover .nw-card-more {
+  color: var(--accent-text);
+}
+
+/* The newest article leads: the full row, banner left and text right. */
+.nw-card.is-lead {
+  grid-column: 1 / -1;
+  flex-direction: row;
+}
+
+/* The lead's banner: never wider than Mojang drew it on this screen (--nw-art-max, set from the device pixel ratio). The
+   text beside it fills the banner's height (NewsPage useLeadLines). */
+.nw-card.is-lead .nw-card-art {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(62%, var(--nw-art-max, 772px));
+}
+
+.nw-card.is-lead .nw-card-text {
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 28px;
+}
+
+.nw-card.is-lead .nw-card-title {
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.nw-card.is-lead .nw-card-sum {
+  font-size: 14px;
+  -webkit-line-clamp: 4;
+}
+
+.nw-card.is-lead .nw-card-more {
+  margin-top: 4px;
+}
+
+/* On a wide screen the lead's text keeps a readable measure (about 75 letters a line; a ch is a 0, wider than the
+   average letter) instead of running the width of the card (review v6, P2-B). */
+.nw-card.is-lead .nw-card-text > * {
+  max-width: 62ch;
+}
+
+/* Under the grid: the rest of the news, one click (or Enter) away. */
+.nw-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+/* Loading: the page's own shape in the surface tone, breathing slowly. No shimmer, no glow. */
+.nw-skel {
+  pointer-events: none;
+}
+
+.nw-skel .nw-card-art,
+.nw-skel .nw-row-art,
+.nw-skel-line {
+  background: var(--surface-2);
+  animation: nw-breathe 1.6s var(--ease) infinite alternate;
+}
+
+.nw-skel-line {
+  display: block;
+  width: 100%;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.nw-skel-line.is-short {
+  width: 38%;
+}
+
+.nw-skel-line.is-mid {
+  width: 72%;
+}
+
+.nw-skel-line.is-title {
+  width: 84%;
+  height: 14px;
+}
+
+.nw-skel.is-lead .nw-card-text {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+@keyframes nw-breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nw-skel .nw-card-art,
+  .nw-skel .nw-row-art,
+  .nw-skel-line {
+    animation: none;
+  }
+}
+
+/* ---------- Patch notes: the list and the note beside it ---------- */
+
+.nw-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  max-width: var(--nw-max);
+}
+
+.nw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nw-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-micro) var(--ease);
+}
+
+.nw-row:hover {
+  border-color: var(--line-strong);
+}
+
+.nw-row.is-on {
+  border-color: var(--accent-line);
+}
+
+.nw-row-art {
+  border-radius: 6px;
+}
+
+.nw-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nw-row-text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.nw-reader {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - 140px);
+  min-width: 0;
+  padding: 24px 28px 28px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+
+.nw-reader-head h2 {
+  margin: 10px 0 0;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: var(--display-weight, 700);
+  line-height: 1.25;
+}
+
+/* The note's picture: a small square beside its title (Mojang's are 540 x 540), never upscaled. */
+.nw-reader-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 8px;
+}
+
+.nw-reader-title {
+  min-width: 0;
+}
+
+.nw-reader-art {
+  flex: none;
+  width: var(--nw-note-art, 168px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+}
+
+.nw-sec h3 {
+  margin: 22px 0 8px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.nw-sec h4 {
+  margin: 14px 0 6px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nw-sec p,
+.nw-sec li {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.nw-sec p {
+  margin: 8px 0;
+}
+
+.nw-sec ul {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+
+.nw-sec li {
+  margin: 3px 0;
+}
+
+/* ---------- Flint: the release notes ---------- */
+
+.nw-flint {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: var(--nw-max);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nw-release {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 22px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+
+.nw-release .news-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.nw-release .news-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nw-release .news-art .news-art-mark {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.nw-release-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nw-version {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.nw-release h3 {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.nw-release p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.nw-release ul {
+  margin: 4px 0 2px;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.nw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nw-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- states ---------- */
+
+.nw-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  margin: 48px auto;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.nw-state h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.nw-state p {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+}
+
+.nw-empty {
+  color: var(--text-3);
+}
+
+/* One column (NewsPage, below 1100 px): the list, or the note you opened with Back above it. */
+.nw-split.is-narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nw-split.is-narrow .nw-reader {
+  position: static;
+  max-height: none;
+}
+
+/* A row whose picture can't be had: the text takes the whole row, no empty square. */
+.nw-row:not(:has(.nw-row-art)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 1100px) {
+  .nw-release {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+
+/* The reader grows with the page; its text keeps a readable line. */
+.nw-reader :is(p, li) {
+  max-width: 78ch;
+}

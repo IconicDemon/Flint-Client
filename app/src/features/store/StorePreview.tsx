@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { IdleAnimation, SkinViewer, type PlayerObject } from "skinview3d";
 import { Box3, Group, type Euler, type Object3D, type Vector3 } from "three";
 import { poseAt, type BedrockAnimation } from "../../lib/bedrockAnimation";
@@ -12,7 +13,6 @@ import { useT } from "../../lib/i18n";
 import { approach, createRenderLoop, motionWanted, smoothstep, type Next } from "../../lib/renderLoop";
 import { applyTrueColor } from "../../lib/trueColor";
 import { onWindowFocus } from "../../lib/windowFocus";
-import { IconButton } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 
 /** The character turned to show its back three-quarters, where a cape is; "front" faces the camera. */
@@ -23,6 +23,8 @@ const REST = { arm: Math.PI * 0.02, cape: Math.PI * 0.06 };
 /** A zoomable stage's zoom buttons: steps around the framed view (1 = the player fills the stage). */
 const FIT = { min: 0.6, max: 2.4, step: 0.15 };
 const FOV = 30;
+/** A zoomable stage stands the player this far below the stage's centre (world units): room over the head for a hat. */
+const LIFT = -2;
 /**
  * A pet sits ON TOP OF THE RIGHT SHOULDER like a vanilla parrot (the shared PET SEAT spec, lib/petSeat.ts, the game's
  * numbers): feet on the sleeve's top, over the arm, in the player's body space (it turns with the body; the depth buffer
@@ -62,9 +64,23 @@ const DEG = Math.PI / 180;
  * wings or other worn models, wider with a pet beside it), when the width decides. skinview3d puts the camera at 4.5 + 16.5 / tan(fov / 2) / zoom.
  */
 function fitZoom(aspect: number, width: number): number {
-  const tan = Math.tan(((FOV / 2) * Math.PI) / 180);
-  const height = Math.max(48, width / Math.max(0.2, aspect));
-  return 16.5 / (height / 2 - 4.5 * tan);
+  const height = Math.max(FIT_HEIGHT, width / Math.max(0.2, aspect));
+  return 16.5 / (height / 2 - 4.5 * TAN);
+}
+
+const TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+/** The frame a zoomable stage fits: the player (32 units) fills about 75% of the stage height. */
+const FIT_HEIGHT = 43;
+
+/**
+ * Where the floor shadow goes, from the camera: the feet's height on the stage (% from the top) and the shadow's width
+ * (% of the stage), so it always sits under the feet whatever the stage's shape or the zoom. skinview3d looks at the
+ * origin from 4.5 + 16.5 / tan(fov / 2) / zoom, so the visible half height at the player is 4.5 tan + 16.5 / zoom.
+ */
+export function floorAt(zoom: number, aspect: number, lift: number): { top: number; width: number } {
+  const half = 4.5 * TAN + 16.5 / Math.max(0.05, zoom);
+  const feet = lift - 16;
+  return { top: 50 - (feet / half) * 50, width: Math.min(90, (18 / (half * Math.max(0.2, aspect))) * 50) };
 }
 
 /**
@@ -161,6 +177,8 @@ type Props = {
   facing?: "back" | "front";
   /** An emote played on the player, looped while it is shown (a one-shot replays after a short rest); null: none. */
   emote?: EmoteClip | null;
+  /** Where the view controls go (a bar under the stage, 1.0.9 v2); over the stage's corner without one. */
+  toolsHost?: HTMLElement | null;
 };
 
 /** The emote the stage plays: its clip and how far into its loop the preview's clock is (ms, counted only while playing). */
@@ -173,11 +191,14 @@ type EmoteState = { clip: EmoteClip | null; clockMs: number; playing: boolean };
  * pose rests when the window is behind another or nobody has used it for a minute. Its few controls (turn, front and
  * back, pause) show while the pointer or keyboard focus is on it.
  */
-export const StorePreview = memo(function StorePreview({ skin, model, cape, motion, label, tag, models = NO_MODELS, zoomable = false, initialView = "back", initialZoom = ZOOM.initial, facing, emote = null }: Props) {
+export const StorePreview = memo(function StorePreview({ skin, model, cape, motion, label, tag, models = NO_MODELS, zoomable = false, initialView = "back", initialZoom = ZOOM.initial, facing, emote = null, toolsHost = null }: Props) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const stage = useRef<Stage>(INERT);
+  // Whether a cape is shown at all: the models effect sets the cape mesh visible again only when one is.
+  const capeOn = useRef(cape.source !== "none");
+  capeOn.current = cape.source !== "none";
   /** Pets standing beside the player: they hop gently with the idle motion (and rest with it). */
   const floaters = useRef<Floater[]>([]);
   /** The player's offset from the stage's turning axis, so it and its pet turn around their middle (0 without one). */
@@ -186,7 +207,6 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<"back" | "front">(initialView);
   const [zoom, setZoom] = useState(zoomable ? 1 : initialZoom);
-  const steps = zoomable ? FIT : ZOOM;
   // A zoomable stage zooms under the wheel (the page doesn't scroll there); double click frames the player again.
   useEffect(() => {
     const el = host.current;
@@ -206,14 +226,19 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   }, [zoomable]);
   // The width the stage must fit turned three-quarters: the player, with worn models (a pet rides the shoulder, inside the
   // silhouette, so it needs no extra width).
-  const wide = models.length > 0 ? 36 : 30;
+  const wide = models.length > 0 ? 44 : 34;
   /** Width over height of the stage: a tall, narrow stage zooms out so wide cosmetics (wings, auras) still fit. */
   const [aspect, setAspect] = useState(1);
+  /** The floor shadow under the feet (floorAt). */
+  const [floor, setFloor] = useState<{ top: number; width: number } | null>(null);
   /** Extra turns from the arrow buttons, added to the view's angle. */
   const [turn, setTurn] = useState(0);
   /** Playing unless the player paused it; reduced motion starts paused. */
   const [paused, setPaused] = useState<boolean | null>(null);
   const playing = paused === null ? motion : !paused;
+  /** Play/pause also rests the idle sway (the button is always there, 1.0.9 v2). */
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
 
   useEffect(() => {
     const el = host.current;
@@ -246,7 +271,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     viewer.controls.enableZoom = false;
     viewer.playerWrapper.rotation.y = VIEWS[initialView];
     // A little lower than the stage's centre: the label sits over its top, the floor's shadow under the feet.
-    if (zoomable) viewer.playerWrapper.position.y = -2;
+    if (zoomable) viewer.playerWrapper.position.y = LIFT;
     viewer.animation = null;
     viewerRef.current = viewer;
 
@@ -264,7 +289,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     const pose = new EmotePose();
     const parts = new Float64Array(PARTS * STRIDE);
     const rig = new EmoteRig(player);
-    const wanted = (now: number) => motionWanted({ enabled: true, visible, focused, now, inputAt });
+    const wanted = (now: number) => motionWanted({ enabled: playingRef.current, visible, focused, now, inputAt });
 
     const step = (now: number, dt: number): Next => {
       if (tween) {
@@ -450,7 +475,10 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
 
   // The driver leaves the texture alone while the cape is the same one.
   useEffect(() => stage.current.driver?.show(cape), [cape, failed]);
-  useEffect(() => stage.current.driver?.setPlaying(playing), [playing, failed]);
+  useEffect(() => {
+    stage.current.driver?.setPlaying(playing);
+    stage.current.wake();
+  }, [playing, failed]);
 
   useEffect(() => {
     stage.current.turnTo(VIEWS[view] + turn);
@@ -466,6 +494,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     const viewer = viewerRef.current;
     if (!viewer) return;
     viewer.zoom = zoomable ? fitZoom(aspect, wide) * zoom : zoom;
+    setFloor(floorAt(viewer.zoom, aspect, zoomable ? LIFT : 0));
     stage.current.wake();
   }, [zoom, aspect, zoomable, wide, failed]);
 
@@ -536,7 +565,8 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         step();
       }
     }
-    player.cape.visible = !models.some((m) => m.hidesCape);
+    // No cape shown ("No cape", or none at all): the cape mesh stays hidden, never a blank white slab.
+    player.cape.visible = capeOn.current && !models.some((m) => m.hidesCape);
     // The player stays centred: the pet sits on its shoulder, inside the silhouette.
     pairShift.current = 0;
     floaters.current = [...floaters.current, ...pets];
@@ -550,7 +580,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       floaters.current = floaters.current.filter((p) => !pets.includes(p));
       free.forEach((g) => g.removeFromParent());
       pairShift.current = 0;
-      player.cape.visible = true;
+      player.cape.visible = capeOn.current;
       stage.current.wake();
     };
   }, [models, playing, failed, model]);
@@ -562,7 +592,33 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     stage.current.wake();
   }, [motion, failed]);
 
-  const animated = (cape.source === "flint" && !!cape.animation) || models.some((m) => m.frames > 1) || !!emote;
+  // The docked bar fits any language: its natural width first, then tighter padding ("is-snug"), then two rows of equal
+  // halves ("is-tight": Back | Front over Turn | Pause). Never a label cut at either end.
+  const toolsRef = useRef<HTMLDivElement | null>(null);
+  const [fit, setFit] = useState<"" | "is-snug" | "is-tight">("");
+  useEffect(() => {
+    const bar = toolsRef.current;
+    const box = toolsHost?.parentElement;
+    if (!bar || !box) return;
+    const measure = () => {
+      const room = box.clientWidth;
+      bar.classList.remove("is-snug", "is-tight");
+      let next: "" | "is-snug" | "is-tight" = "";
+      if (bar.scrollWidth > room + 0.5) {
+        bar.classList.add("is-snug");
+        next = bar.scrollWidth > room + 0.5 ? "is-tight" : "is-snug";
+        bar.classList.remove("is-snug");
+      }
+      if (next) bar.classList.add(next);
+      setFit(next);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [toolsHost, t, playing, failed]);
+
   if (failed)
     return (
       <div className="store-stage-fallback">
@@ -578,33 +634,50 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
           {tag}
         </div>
       )}
-      <div className="store-stage-floor" aria-hidden />
+      <div className="store-stage-floor" aria-hidden style={floor ? { top: `${floor.top.toFixed(2)}%`, width: `${floor.width.toFixed(2)}%` } : undefined} />
       <div ref={host} className="store-stage-canvas" role="img" aria-label={label} />
-      <div className="store-stage-tools" role="toolbar" aria-label={t("store.preview.controls")}>
-        <IconButton icon="chevronLeft" label={t("store.preview.turnLeft")} onClick={() => setTurn(turn - Math.PI / 4)} />
-        <IconButton
-          icon="rotate"
-          label={view === "back" ? t("store.preview.showFront") : t("store.preview.showBack")}
-          onClick={() => {
-            setTurn(0);
-            setView(view === "back" ? "front" : "back");
-          }}
-        />
-        <IconButton icon="chevronRight" label={t("store.preview.turnRight")} onClick={() => setTurn(turn + Math.PI / 4)} />
-        {zoomable && (
-          <>
-            <span className="store-stage-sep" />
-            <IconButton icon="zoomOut" label={t("wardrobe.preview.zoomOut")} disabled={zoom <= steps.min + 1e-6} onClick={() => setZoom((z) => Math.max(steps.min, z - steps.step))} />
-            <IconButton icon="zoomIn" label={t("wardrobe.preview.zoomIn")} disabled={zoom >= steps.max - 1e-6} onClick={() => setZoom((z) => Math.min(steps.max, z + steps.step))} />
-          </>
-        )}
-        {animated && (
-          <>
-            <span className="store-stage-sep" />
-            <IconButton icon={playing ? "pause" : "play"} label={playing ? t("store.preview.pause") : t("store.preview.play")} aria-pressed={playing} onClick={() => setPaused(playing)} />
-          </>
-        )}
+      {/* 1.0.9 v2: one glass bar: Back | Front, a quarter turn, and play/pause when something moves. The wheel zooms
+          (zoomable stages) and a double click frames the player again. */}
+      {(() => {
+        const tools = (
+      <div ref={toolsRef} className={`store-stage-tools ${toolsHost ? `is-docked ${fit}` : ""}`} role="toolbar" aria-label={t("store.preview.controls")}>
+        <span className="store-stage-seg" role="group">
+          <button
+            type="button"
+            className={`store-stage-segbtn ${view === "back" ? "is-on" : ""}`}
+            aria-pressed={view === "back"}
+            title={t("store.preview.showBack")}
+            onClick={() => {
+              setTurn(0);
+              setView("back");
+            }}
+          >
+            {t("store.preview.back")}
+          </button>
+          <button
+            type="button"
+            className={`store-stage-segbtn ${view === "front" ? "is-on" : ""}`}
+            aria-pressed={view === "front"}
+            title={t("store.preview.showFront")}
+            onClick={() => {
+              setTurn(0);
+              setView("front");
+            }}
+          >
+            {t("store.preview.front")}
+          </button>
+        </span>
+        {/* Text, like Back | Front: no line glyphs beside Flint's own icons (owner checklist 12-20). */}
+        <button type="button" className="store-stage-segbtn" title={t("store.preview.turnRight")} onClick={() => setTurn(turn + Math.PI / 4)}>
+          {t("store.preview.turn")}
+        </button>
+        <button type="button" className="store-stage-segbtn is-play" title={playing ? t("store.preview.pause") : t("store.preview.play")} aria-pressed={playing} onClick={() => setPaused(playing)}>
+          {playing ? t("store.preview.pauseShort") : t("store.preview.playShort")}
+        </button>
       </div>
+        );
+        return toolsHost ? createPortal(tools, toolsHost) : tools;
+      })()}
     </>
   );
 });

@@ -135,6 +135,17 @@ pub enum LiveEvent {
     Typing { uuid: String },
     /// Sync now.
     Resync,
+    /// A group as the account sees it (made, renamed, members changed), groups.rs.
+    Group(super::groups::Group),
+    /// The account left the group, was removed, or it ended.
+    GroupGone { id: String },
+    GroupMessage(super::groups::GroupMessage),
+    /// `by` read the group up to `up_to`.
+    GroupRead { group: String, by: String, up_to: i64 },
+    GroupMessageDeleted { group: String, id: i64 },
+    /// A friend the player invited joined, played, counts or can't count (Backend 8600's outbox), with where the player
+    /// stands now.
+    Invite(super::groups::InviteNews),
     Other,
 }
 
@@ -165,6 +176,12 @@ pub fn parse_event(text: &str) -> Option<LiveEvent> {
         },
         "typing" => LiveEvent::Typing { uuid: uuid_of(&value["uuid"])? },
         "resync" => LiveEvent::Resync,
+        "group" => LiveEvent::Group(super::groups::parse_group(&value["group"])?),
+        "group_gone" => LiveEvent::GroupGone { id: uuid_of(&value["id"])? },
+        "group_message" => LiveEvent::GroupMessage(super::groups::parse_group_message(&value["message"])?),
+        "group_read" => LiveEvent::GroupRead { group: uuid_of(&value["group"])?, by: uuid_of(&value["by"])?, up_to: number_of(&value["up_to"])? },
+        "group_message_deleted" => LiveEvent::GroupMessageDeleted { group: uuid_of(&value["group"])?, id: number_of(&value["id"])? },
+        "invite" => LiveEvent::Invite(super::groups::parse_invite_news(&value)?),
         _ => LiveEvent::Other,
     })
 }
@@ -194,6 +211,8 @@ pub struct Applied {
     pub changed: bool,
     /// The push couldn't be placed alone: sync now.
     pub resync: bool,
+    /// The invite meter moved (its revision goes up before Friends' does).
+    pub invites: bool,
 }
 
 // ---------- what the socket shares with the rest of Friends ----------
@@ -219,6 +238,8 @@ pub struct Live {
     typing_sent: Mutex<HashMap<String, Instant>>,
     /// Writes skip the Store until then.
     routes_off_until: Mutex<Option<Instant>>,
+    /// The invite meter's revision (groups.rs `invites_rev`), for as long as the app runs.
+    pub(crate) invites_rev: std::sync::atomic::AtomicU64,
     /// The chat a game has open, and when it last asked.
     pub(crate) game_chat: Mutex<Option<(String, Instant)>>,
 }
@@ -236,6 +257,7 @@ impl Live {
             typing_in: Mutex::new(Some(typing_in)),
             typing_sent: Mutex::default(),
             routes_off_until: Mutex::new(None),
+            invites_rev: std::sync::atomic::AtomicU64::new(1),
             game_chat: Mutex::new(None),
         }
     }
@@ -264,6 +286,17 @@ pub fn store_action(rpc: &str) -> Option<&'static str> {
         "flint_friend_cancel" => "friend_cancel",
         "flint_friend_remove" => "friend_remove",
         "flint_social_settings" => "settings",
+        "flint_group_create" => "group_create",
+        "flint_group_update" => "group_update",
+        "flint_group_add" => "group_add",
+        "flint_group_remove" => "group_remove",
+        "flint_group_role" => "group_role",
+        "flint_group_leave" => "group_leave",
+        "flint_group_mute" => "group_mute",
+        "flint_group_send" => "group_send",
+        "flint_group_read" => "group_read",
+        "flint_group_message_delete" => "group_message_delete",
+        "flint_invite_claim" => "invite_claim",
         _ => return None,
     })
 }
@@ -446,7 +479,10 @@ impl Social {
         match store_said(status, &body) {
             StoreSaid::Answer => Some(answer_of(name, if status == 429 { 429 } else { 200 }, body)),
             StoreSaid::Missing => {
-                self.routes_off(ROUTES_MISSING_FOR);
+                // A Store from before group chats: the RPC directly, and the friends routes stay on.
+                if !action.starts_with("group_") && action != "invite_claim" {
+                    self.routes_off(ROUTES_MISSING_FOR);
+                }
                 None
             }
             StoreSaid::Down => {
@@ -613,6 +649,10 @@ impl Inner {
                 }
             }
             LiveEvent::Resync => out.resync = true,
+            event @ (LiveEvent::Group(_) | LiveEvent::GroupGone { .. } | LiveEvent::GroupMessage(_) | LiveEvent::GroupRead { .. } | LiveEvent::GroupMessageDeleted { .. }) => {
+                inner.apply_group(event, &me, &mut out);
+            }
+            LiveEvent::Invite(news) => inner.apply_invite(news, &mut out),
             LiveEvent::Ready { .. } | LiveEvent::Pong | LiveEvent::Other => {}
         }
         out
@@ -624,6 +664,9 @@ impl Social {
     pub(crate) fn deliver(&self, applied: Applied, out: &dyn Out) {
         for event in &applied.events {
             out.event(event);
+        }
+        if applied.invites {
+            self.live.invites_rev.fetch_add(1, Ordering::Relaxed);
         }
         if applied.changed {
             self.publish_to(out);

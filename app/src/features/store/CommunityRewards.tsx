@@ -5,7 +5,7 @@ import { useT } from "../../lib/i18n";
 import type { StoreItem, StoreSlot } from "../../lib/storeSync";
 import { Button, Callout, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { ItemArt } from "../wardrobe/ItemArt";
+import { StudioArt } from "../wardrobe/Studio";
 import { storeAnimation } from "./storeCape";
 import type { RecheckState } from "./useCommunity";
 
@@ -194,7 +194,7 @@ function RewardTile({
 
   const art = (
     <>
-      <ItemArt uuid={uuid} item={shown} motion={motion} />
+      <StudioArt uuid={uuid} item={shown} kind="card" motion={motion} />
       {(animated || locked) && (
         <span className="store-tile-flags">
           {animated && (

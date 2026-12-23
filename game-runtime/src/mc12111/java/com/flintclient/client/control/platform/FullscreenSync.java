@@ -9,4 +9,8 @@ public final class FullscreenSync {
 
 	static void tick(Minecraft mc) {
 	}
+
+	/** Graphics › Fullscreen mode set Flint's switch: nothing to follow here (FullscreenModeMixin reads it when it makes the window). */
+	public static void now(Minecraft mc) {
+	}
 }

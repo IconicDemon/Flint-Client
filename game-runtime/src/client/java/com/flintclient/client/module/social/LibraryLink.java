@@ -71,16 +71,36 @@ public final class LibraryLink {
 		}
 	}
 
-	/** One search hit. {@code icon}: an address on Modrinth's or CurseForge's picture host, to ask {@link #art} for. */
+	/**
+	 * One search hit. {@code icon}: an address on Modrinth's or CurseForge's picture host, to ask {@link #art} for;
+	 * {@code preview}: a pack's or shader's featured picture on the same hosts (none for mods, or from an older app).
+	 */
 	public record Hit(String id, String slug, String title, String author, String description, long downloads, @Nullable String icon,
-		@Nullable Have installed) {
+		@Nullable Have installed, @Nullable String preview) {
+		public Hit(String id, String slug, String title, String author, String description, long downloads, @Nullable String icon,
+			@Nullable Have installed) {
+			this(id, slug, title, author, description, downloads, icon, installed, null);
+		}
+
 		public Hit withInstalled(@Nullable Have have) {
-			return new Hit(id, slug, title, author, description, downloads, icon, have);
+			return new Hit(id, slug, title, author, description, downloads, icon, have, preview);
 		}
 	}
 
-	/** A page of hits. {@code unavailable}: why the source couldn't be searched now (CurseForge offline, no mods here). */
-	public record Page(List<Hit> hits, long total, int offset, @Nullable String unavailable) {
+	/** An address on Modrinth's or CurseForge's picture host, else null. */
+	static @Nullable String pictureHost(@Nullable String url) {
+		String https = MenuLink.https(url);
+		return https != null && (https.startsWith("https://cdn.modrinth.com/") || https.startsWith("https://media.forgecdn.net/")) ? https : null;
+	}
+
+	/**
+	 * A page of hits. {@code unavailable}: why the source couldn't be searched now (CurseForge offline, no mods here).
+	 * {@code category}: the Modrinth category the app filtered by (null: none, or an app from before 1.0.9 that can't).
+	 */
+	public record Page(List<Hit> hits, long total, int offset, @Nullable String unavailable, @Nullable String category) {
+		public Page(List<Hit> hits, long total, int offset, @Nullable String unavailable) {
+			this(hits, total, offset, unavailable, null);
+		}
 	}
 
 	/** One file an install adds (the project's own, {@code root}, or a library it needs). */
@@ -100,7 +120,7 @@ public final class LibraryLink {
 			if (!KINDS.contains(kind) || file == null || !plainName(file)) {
 				continue;
 			}
-			String title = text(o, "title", 60);
+			String title = shown(o, "title", 60);
 			String icon = MenuLink.https(SocialLink.string(o, "icon"));
 			if (icon != null && !(icon.startsWith("https://cdn.modrinth.com/") || icon.startsWith("https://media.forgecdn.net/"))) {
 				icon = null;
@@ -118,7 +138,26 @@ public final class LibraryLink {
 	}
 
 	public Page search(String source, String kind, String query, int offset, @Nullable String sort) throws LinkException {
+		return search(source, kind, query, offset, sort, 0);
+	}
+
+	/**
+	 * A page of {@code limit} results (1 to 100; CurseForge answers at most 50), or the app's own page size for 0. An app
+	 * from before 1.0.9 answers with its own size whatever is asked (the Library then asks again from where it stopped).
+	 */
+	public Page search(String source, String kind, String query, int offset, @Nullable String sort, int limit) throws LinkException {
+		return search(source, kind, query, offset, sort, limit, null);
+	}
+
+	/** As {@link #search(String, String, String, int, String, int)}, filtered to a Modrinth {@code category} (a slug). */
+	public Page search(String source, String kind, String query, int offset, @Nullable String sort, int limit, @Nullable String category) throws LinkException {
 		JsonObject fields = new JsonObject();
+		if (limit > 0) {
+			fields.addProperty("limit", Math.min(100, limit));
+		}
+		if (category != null && category.matches("[a-z0-9-]{1,40}")) {
+			fields.addProperty("category", category);
+		}
 		fields.addProperty("source", SOURCES.contains(source) ? source : "modrinth");
 		fields.addProperty("kind", KINDS.contains(kind) ? kind : "mod");
 		fields.addProperty("query", query.length() > 120 ? query.substring(0, 120) : query);
@@ -133,7 +172,7 @@ public final class LibraryLink {
 		JsonObject reply = link.request("libraryPlan", project(kind, id), QUICK_MILLIS, 64 * 1024);
 		List<Part> parts = new ArrayList<>();
 		for (JsonObject p : objects(reply, "parts", 40)) {
-			String title = text(p, "title", 60);
+			String title = shown(p, "title", 60);
 			String k = text(p, "kind", 16);
 			if (!title.isEmpty() && KINDS.contains(k)) {
 				parts.add(new Part(title, k, text(p, "version", 40), bool(p, "root")));
@@ -285,9 +324,13 @@ public final class LibraryLink {
 	static Page readPage(JsonObject reply) {
 		List<Hit> hits = new ArrayList<>();
 		java.util.Set<String> seen = new java.util.HashSet<>();
-		for (JsonObject h : objects(reply, "hits", 50)) {
+		for (JsonObject h : objects(reply, "hits", 100)) {
 			String id = SocialLink.string(h, "id");
-			String title = text(h, "title", 60);
+			String title = shown(h, "title", 60);
+			if (title.isEmpty()) {
+				// Nothing in its title the UI font draws (another script, emoji only): its slug, never the pixel font.
+				title = text(h, "slug", 64);
+			}
 			if (id == null || !id.matches("(cf:[0-9]{1,12}|[A-Za-z0-9._-]{1,64})") || title.isEmpty() || !seen.add(id)) {
 				continue;
 			}
@@ -304,11 +347,13 @@ public final class LibraryLink {
 						pending(SocialLink.string(installed.getAsJsonObject(), "state")));
 				}
 			}
-			hits.add(new Hit(id, text(h, "slug", 64), title, text(h, "author", 40), text(h, "description", 200), Math.max(0, count(h, "downloads")), icon, have));
+			hits.add(new Hit(id, text(h, "slug", 64), title, shown(h, "author", 40), shown(h, "description", 200), Math.max(0, count(h, "downloads")), icon, have,
+				pictureHost(SocialLink.string(h, "preview"))));
 		}
 		String unavailable = SocialLink.string(reply, "unavailable");
+		String category = SocialLink.string(reply, "category");
 		return new Page(List.copyOf(hits), Math.max(0, count(reply, "total")), Math.max(0, count(reply, "offset")),
-			unavailable == null ? null : unavailable.toLowerCase(Locale.ROOT));
+			unavailable == null ? null : unavailable.toLowerCase(Locale.ROOT), category == null || category.length() > 40 ? null : category);
 	}
 
 	/** A plain file name in a content folder (no folders, not hidden). */
@@ -327,6 +372,16 @@ public final class LibraryLink {
 		String value = SocialLink.string(o, key);
 		return value == null ? "" : SocialLink.clean(value, max, false).strip();
 	}
+
+	/**
+	 * {@link #text}, made fit for the Library's face ({@link com.flintclient.client.control.rshift.ModText#display}: NFKC, then
+	 * only characters the UI font draws), so an author's styled letters never drop a line into Minecraft's pixel font.
+	 */
+	private static String shown(JsonObject o, String key, int max) {
+		return com.flintclient.client.control.rshift.ModText.display(text(o, key, max), FACE_COVERS);
+	}
+
+	private static final java.util.function.IntPredicate FACE_COVERS = cp -> com.flintclient.client.render.FlintFonts.UI.covers(Character.toString(cp));
 
 	private static boolean bool(JsonObject o, String key) {
 		JsonElement v = o.get(key);

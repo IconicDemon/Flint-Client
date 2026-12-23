@@ -6,7 +6,7 @@
  */
 import type { CapeAnimation } from "./capeAnimation.ts";
 import { STORE_SLOTS, slotOf, type StoreSlot } from "./cosmeticTypes.ts";
-import { number } from "./format.ts";
+import { number, relativeInSentence } from "./format.ts";
 import { formatLocale, t } from "./i18n.ts";
 import { numberFormat } from "./intlCache.ts";
 
@@ -197,7 +197,11 @@ export type StoreView = {
 
 export type StoreChanges = { state: "ok"; changed: boolean; version: number; pollAfterSeconds: number } | { state: "offline" } | { state: "signedOut" };
 
-export type StoreWallet = { balance: number | null; ledger: { delta: number | null; balanceAfter: number | null; reason?: string | null; createdAt?: string | null }[] };
+export type StoreWallet = {
+  balance: number | null;
+  /** `rewardDate`: a daily reward's reward day (YYYY-MM-DD; days run 4:00 PM to 4:00 PM Pacific) when the Store sends it (lib/rewardDay.ts). */
+  ledger: { delta: number | null; balanceAfter: number | null; reason?: string | null; createdAt?: string | null; rewardDate?: string | null }[];
+};
 
 export type StoreOrder = {
   id: string;
@@ -302,7 +306,7 @@ export function formatStoreMerit(balance: number | null | undefined): string {
   return typeof balance === "number" && Number.isFinite(balance) ? number(balance) : "—";
 }
 
-/** `1250` → `1,250 Merits`, `1` → `1 Merit`; null when the balance isn't known (never shown as zero). */
+/** `1250` → `1,250 Merit`, `1` → `1 Merit`; null when the balance isn't known (never shown as zero). */
 export function meritText(balance: number | null | undefined): string | null {
   return typeof balance === "number" && Number.isFinite(balance) ? t("store.merit.amount", { count: balance }) : null;
 }
@@ -326,14 +330,10 @@ export function slotsWithItems(inventory: StoreInventory): StoreSlot[] {
   return STORE_SLOTS.filter((slot) => inventory.owned.some((o) => slotOf(o) === slot));
 }
 
-/** "Updated just now", "Updated 4 min ago": how old the Store's last answer is. */
+/** "Updated just now", "Updated 4 minutes ago": how old the Store's last answer is, in the same words as every other time. */
 export function updatedText(fetchedAt: number | null | undefined, now = Date.now()): string {
   if (!fetchedAt) return t("store.updated.never");
-  const seconds = Math.max(0, (now - fetchedAt) / 1000);
-  if (seconds < 60) return t("store.updated.justNow");
-  if (seconds < 3600) return t("store.updated.minutes", { count: Math.round(seconds / 60) });
-  if (seconds < 86_400) return t("store.updated.hours", { count: Math.round(seconds / 3600) });
-  return t("store.updated.days", { count: Math.round(seconds / 86_400) });
+  return t("store.updated.when", { when: relativeInSentence(Math.min(fetchedAt, now) / 1000, now / 1000) });
 }
 
 /** A Store reason or status code (`test_grant`, `refunded`) as words; the Store's codes are English and stay so. */
@@ -357,7 +357,7 @@ export function moneyText(amountMinor: number | null | undefined, currency: stri
 }
 
 /**
- * A locked item's prices, as the wardrobe shows them: "$4.99 · 1,615 Merits" (the card price in the player's language and
+ * A locked item's prices, as the wardrobe shows them: "$4.99 · 1,615 Merit" (the card price in the player's language and
  * the item's currency, then Merit); either alone when it has only that one; null when the Store gives it no price.
  */
 export function priceText(item: Pick<StoreItem, "priceCoins" | "directPriceMinor" | "directCurrency">): string | null {

@@ -87,10 +87,13 @@ public final class ItemPainter {
 
 	/** An item drawn {@code size} px square with, when {@code decorations}, the hotbar's durability bar and count. */
 	public static void item(Frame frame, @Nullable Object stack, int x, int y, int size, @Nullable String count, boolean decorations) {
-		if (empty(stack) || Frame.silent()) {
+		// RenderItem sets its own colour: while its layer fades the item is drawn on its own and laid over at the layer's alpha
+		// (PictureFade), so it fades with its page instead of popping in.
+		if (empty(stack) || Frame.silent() || !PictureFade.shows()) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
+		boolean faded = PictureFade.begin(frame);
 		frame.pushGame();
 		try {
 			GlStateManager.translatef(x, y, 0);
@@ -106,6 +109,9 @@ public final class ItemPainter {
 			GlStateManager.disableRescaleNormal();
 		} finally {
 			frame.popGame();
+			if (faded) {
+				PictureFade.end();
+			}
 		}
 	}
 
@@ -141,6 +147,7 @@ public final class ItemPainter {
 
 	public static void sprite(Frame frame, Object sprite, int x, int y, int size, int argb) {
 		Sprite s = (Sprite) sprite;
+		argb = faded(argb);
 		if ((argb >>> 24) == 0 || size <= 0) {
 			return;
 		}
@@ -179,13 +186,19 @@ public final class ItemPainter {
 		frame.fill(x + Math.round(x0 * k), y + Math.round(y0 * k), x + Math.round(x1 * k), y + Math.round(y1 * k), argb);
 	}
 
+	/** {@code argb} with its alpha times how far the layer being drawn has faded in ({@link Frame#reveal()}). */
+	static int faded(int argb) {
+		float reveal = Frame.reveal();
+		return reveal >= 1.0F ? argb : (Math.round((argb >>> 24) * Math.max(0.0F, reveal)) << 24) | (argb & 0xFFFFFF);
+	}
+
 	private static int fade(int argb, int alpha) {
 		return (((argb >>> 24) * alpha / 255) << 24) | (argb & 0xFFFFFF);
 	}
 
 	/** A whole texture the game holds, drawn into the {@code w × h} box. */
 	public static void texture(Frame frame, Object texture, int x, int y, int w, int h) {
-		frame.blitGame((Identifier) texture, x, y, x + w, y + h, 0, 0, 1, 1, 0xFFFFFFFF);
+		frame.blitGame((Identifier) texture, x, y, x + w, y + h, 0, 0, 1, 1, faded(0xFFFFFFFF));
 	}
 
 	/**
@@ -198,7 +211,7 @@ public final class ItemPainter {
 		if (mc.player == null) {
 			return false;
 		}
-		if (Frame.silent()) {
+		if (Frame.silent() || !PictureFade.shows()) {
 			return true;
 		}
 		if (w < 4 || h < 8) {
@@ -206,6 +219,7 @@ public final class ItemPainter {
 		}
 		int size = Math.max(4, Math.round(h * 30 / 70.0F));
 		float pitch = head ? Math.max(-90, Math.min(90, mc.player.pitch)) * 0.16F : 0;
+		boolean faded = PictureFade.begin(frame);
 		frame.pushGame();
 		try {
 			GlStateManager.enableDepthTest();
@@ -216,6 +230,9 @@ public final class ItemPainter {
 			GlStateManager.disableDepthTest();
 		} finally {
 			frame.popGame();
+			if (faded) {
+				PictureFade.end();
+			}
 		}
 		return true;
 	}

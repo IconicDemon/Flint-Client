@@ -18,6 +18,7 @@ import { FlintMark } from "../../ui/Logo";
 import { Modal } from "../../ui/overlays";
 import { PERFORMANCE_SET, compatibility, joinResolved, mergePlan, pickRequests, planSelection, rebasePlan, withoutPick, type PlanEntry } from "./plan";
 import { SignInHelp, type SignInStatus } from "../signin/SignInHelp";
+import { DefaultHead } from "../../ui/DefaultHead";
 
 export type { PlanEntry };
 
@@ -38,8 +39,8 @@ export type Answers = {
 
 export const DEFAULT_ANSWERS: Answers = {
   accountUuid: null,
-  version: "26.4",
-  profileName: defaultProfileName("26.4"),
+  version: "26.4.1",
+  profileName: defaultProfileName("26.4.1"),
   nameTouched: false,
   assistPrompt: "",
   assistMode: null,
@@ -80,7 +81,7 @@ export function Avatar({ account, size = 40 }: { account: Account | null; size?:
   const head = useHead(account);
   return (
     <span className={`avatar${account?.offline ? " is-offline" : ""}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.46) }}>
-      {head ? <img src={head} alt="" /> : <span>{account?.username.slice(0, 1).toUpperCase() || "?"}</span>}
+      {head ? <img src={head} alt="" /> : account ? <span>{account.username.slice(0, 1).toUpperCase()}</span> : <DefaultHead size={size} />}
     </span>
   );
 }
@@ -1048,18 +1049,3 @@ export function AppearanceStep({ setCanContinue }: StepProps) {
   );
 }
 
-export function Segment({ value, onChange }: { value: "low" | "medium" | "high"; onChange: (v: "low" | "medium" | "high") => void }) {
-  const t = useT();
-  return (
-    <Segmented
-      label={t("onboarding.effort.label")}
-      value={value}
-      onChange={onChange}
-      options={[
-        { value: "low", label: t("onboarding.effort.low") },
-        { value: "medium", label: t("onboarding.effort.medium") },
-        { value: "high", label: t("onboarding.effort.high") },
-      ]}
-    />
-  );
-}

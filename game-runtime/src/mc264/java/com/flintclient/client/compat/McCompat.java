@@ -310,8 +310,12 @@ public final class McCompat {
 				var device = RenderSystem.getDevice();
 				int anisotropy = Math.min(CAPE_ANISOTROPY, device.getDeviceInfo().limits().maxAnisotropy());
 				if (anisotropy > 1) {
-					made = device.createSampler(com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE, com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE,
-						FilterMode.LINEAR, mag, anisotropy, java.util.OptionalDouble.empty());
+					// HD art: half a level sharper, made so on Vulkan (its samplers take a bias only when made, SamplerBias); OpenGL
+					// sets it after (sharpen).
+					final int aniso = anisotropy;
+					made = com.flintclient.client.control.fx.SamplerBias.with(smooth && !com.flintclient.client.control.feature.StoreCapes.QA_108 ? CAPE_LOD_BIAS : 0F,
+						() -> device.createSampler(com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE, com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE,
+						FilterMode.LINEAR, mag, aniso, java.util.OptionalDouble.empty()));
 					if (smooth) {
 						sharpen(made);
 					}

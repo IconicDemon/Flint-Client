@@ -30,6 +30,7 @@ abstract class FontManagerReloadMixin {
 	@Inject(method = APPLY, at = @At("HEAD"))
 	private void flint$reloadStarting(CallbackInfo callback) {
 		FontPreload.reloadStarting();
+		com.flintclient.client.platform.FontGamma.clear();
 	}
 
 	@Inject(method = APPLY, at = @At("RETURN"))

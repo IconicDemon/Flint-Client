@@ -7,7 +7,6 @@ import com.google.gson.JsonPrimitive;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
@@ -225,16 +224,19 @@ public final class ProfileShareClient {
 
 	// ---------- the real transport ----------
 
-	/** Java's HTTP client: short timeouts, no redirects, answers cut at {@link #MAX_ANSWER_BYTES}. */
+	/**
+	 * Java's HTTP client (the game's one, {@link GameHttp}): short timeouts, no redirects, answers cut at
+	 * {@link #MAX_ANSWER_BYTES}. Made at once; the client itself is asked for per request and never waited for on the
+	 * caller's thread (presence and offline identities make this on the render thread).
+	 */
 	public static Transport http() {
-		HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER).build();
-		return (uri, headers, body) -> {
+		return (uri, headers, body) -> GameHttp.clientAsync().thenCompose(client -> {
 			HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT)
 				.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
 			headers.forEach(request::header);
 			return client.sendAsync(request.build(), info -> new CappedBody(MAX_ANSWER_BYTES))
 				.thenApply(response -> new Reply(response.statusCode(), response.body()));
-		};
+		});
 	}
 
 	/** A body read as UTF-8 that fails (and stops the download) once it passes {@code max} bytes. */

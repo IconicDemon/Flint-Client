@@ -1584,7 +1584,7 @@ button.imp-chip.is-more[aria-expanded="true"] {
   height: 96px;
   margin-bottom: 2px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(var(--tone), 0.16), rgba(var(--tone), 0) 68%);
+  background: rgba(var(--tone), 0.1);
 }
 
 .imp-done-mark.is-failed {

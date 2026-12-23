@@ -336,6 +336,7 @@ mod tests {
             ("26.2", 4903, "26.2"),
             ("26.3", 5023, "26.3"),
             ("26.4", 5136, "26.4"),
+            ("26.4.1", 5141, "26.4"),
         ] {
             install_version(&dir.0, version, data);
             let support = resolve(&dir.0, version);
@@ -348,10 +349,10 @@ mod tests {
 
     #[test]
     fn a_26_4_patch_release_isn_t_verified_until_its_jar_is_read() {
-        // 26.4.1 isn't in the tables: its settings are left alone (never guessed from its name) until its jar is checked.
+        // 26.4.2 isn't in the tables: its settings are left alone (never guessed from its name) until its jar is checked.
         let dir = TestDir::new();
-        install_version(&dir.0, "26.4.1", 5136);
-        let support = resolve(&dir.0, "26.4.1");
+        install_version(&dir.0, "26.4.2", 5141);
+        let support = resolve(&dir.0, "26.4.2");
         assert_eq!(support.level, SupportLevel::Unknown);
         assert!(support.family().is_none());
         // 26.4 itself, with a jar that reports another data version (a pre-release under its name): not verified either.
@@ -426,7 +427,7 @@ mod tests {
     #[test]
     fn the_resource_pack_format_comes_from_the_jar() {
         let dir = TestDir::new();
-        for (version, data, format) in [("1.19", 3105, (9, 0)), ("1.19.2", 3120, (9, 0)), ("1.21.1", 3955, (34, 0)), ("1.21.10", 4556, (69, 0)), ("1.21.11", 4671, (75, 0)), ("26.1", 4786, (84, 0)), ("26.2", 4903, (88, 0)), ("26.3", 5023, (97, 1)), ("26.4", 5136, (104, 0))] {
+        for (version, data, format) in [("1.19", 3105, (9, 0)), ("1.19.2", 3120, (9, 0)), ("1.21.1", 3955, (34, 0)), ("1.21.10", 4556, (69, 0)), ("1.21.11", 4671, (75, 0)), ("26.1", 4786, (84, 0)), ("26.2", 4903, (88, 0)), ("26.3", 5023, (97, 1)), ("26.4", 5136, (104, 0)), ("26.4.1", 5141, (104, 0))] {
             install_version(&dir.0, version, data);
             assert_eq!(resource_format(&dir.0, version), Some(format), "{version}");
         }

@@ -10,7 +10,8 @@ import { api, errorText } from "../../lib/api";
 import { isPlayable, previewOf } from "../../lib/capeAnimation";
 import type { PlayableAnimation, ShownCape } from "../../lib/capeSource";
 import type { StoreItem } from "../../lib/storeSync";
-import { holdFrames, knownFrames, previewFrames, stageSource, type AnimationSource } from "./capeFrames";
+import { framesComplete, holdFrames, knownFrames, previewFrames, sharpStageSource, stageSource, type AnimationSource } from "./capeFrames";
+import { stripsDone } from "../../lib/capeStrips";
 
 // ---------- Store textures ----------
 
@@ -107,9 +108,11 @@ function stageSet(source: AnimationSource): { key: string; source: AnimationSour
   return { key: set.key, source: set };
 }
 
-/** The stage's frames already decoded, for the first render. */
+/** The stage's frames already decoded, for the first render: the sharp set when it is whole (bug 8), else the stage set. */
 function knownStage(source: AnimationSource | null): PlayableAnimation<ImageBitmap> | null {
-  return source ? knownFrames(stageSet(source).key) : null;
+  if (!source) return null;
+  const sharp = sharpStageSource(source);
+  return (sharp && framesComplete(sharp.key) ? knownFrames(sharp.key) : null) ?? knownFrames(stageSet(source).key);
 }
 
 // ---------- an item as a cape to show ----------
@@ -130,8 +133,30 @@ export function useItemCape(uuid: string, item: StoreItem | null, motion: boolea
     if (!source || !motion) return;
     let cancelled = false;
     const set = stageSet(source);
+    const sharp = sharpStageSource(source);
+    // Already whole (shown before): the sharp set at once.
+    if (sharp && framesComplete(sharp.key)) {
+      previewFrames(sharp).then((animation) => !cancelled && setFrames({ key: source.key, set: sharp.key, animation }), () => {});
+      return () => {
+        cancelled = true;
+      };
+    }
     previewFrames(set.source).then(
-      (animation) => !cancelled && setFrames({ key: source.key, set: set.key, animation }),
+      (animation) => {
+        if (cancelled) return;
+        setFrames({ key: source.key, set: set.key, animation });
+        if (!sharp) return;
+        // Bug 8 (1.0.9): an HD cape's 16 px-per-unit set plays first (a quarter of the bytes), then its full strips at 32 px
+        // per unit take over once every one is in (never mid-loop on a held frame): sharp on YOUR PLAYER, as in game.
+        previewFrames(sharp).then(
+          (full) =>
+            stripsDone(full.strips).then(
+              () => !cancelled && setFrames({ key: source.key, set: sharp.key, animation: full }),
+              () => {},
+            ),
+          () => {},
+        );
+      },
       () => {},
     );
     return () => {
@@ -143,4 +168,52 @@ export function useItemCape(uuid: string, item: StoreItem | null, motion: boolea
     () => (cape && key && url ? { source: "flint", url, cosmeticId: cape.cosmeticId, key, animation } : null),
     [key, url, animation], // eslint-disable-line react-hooks/exhaustive-deps
   );
+}
+
+// ---------- the worn cape, sharp on a big preview ----------
+
+/**
+ * The sharp set of a worn HD cape as `useDisplayedCape` shows it: its full strips (`store_cape_strip`), keyed as the Store
+ * page's stage keys the same item ({@link textureKey}), so Home, the Skins page and YOUR PLAYER share one decode. Null for
+ * anything else (no Flint cape, still art, art that is already its own size).
+ */
+function wornSharpSource(uuid: string | null | undefined, cape: ShownCape<ImageBitmap>): AnimationSource | null {
+  if (!uuid || cape.source !== "flint" || !cape.full || !isPlayable(cape.full)) return null;
+  const { cosmeticId } = cape;
+  return sharpStageSource({ key: `${uuid}:${cape.key}`, manifest: cape.full, strip: (index) => api.storeCapeStrip(uuid, cosmeticId, index, false) });
+}
+
+/**
+ * Bug 8 (1.0.9): `cape` (from `useDisplayedCape`: an HD cape plays the Store's 16 px-per-unit copy) with its full 32 px-per-unit
+ * strips instead while `wanted` (the preview plays and draws the cape past one device pixel per texel of that copy:
+ * lib/capeTexture.ts `createCapeDriver`'s `onSharpWanted`): the same swap as YOUR PLAYER's. The light set plays until every
+ * full strip is in, never a held frame mid-loop. The sets live with the stage's (capeFrames.ts): one is held while a preview
+ * shows it, and all previews together keep at most one sharp set that none shows. Returns `cape` itself otherwise.
+ */
+export function useSharpCape(uuid: string | null | undefined, cape: ShownCape<ImageBitmap>, wanted: boolean): ShownCape<ImageBitmap> {
+  const full = cape.source === "flint" ? cape.full : undefined;
+  const flintKey = cape.source === "flint" ? cape.key : null;
+  const sharp = useMemo(() => wornSharpSource(uuid, cape), [uuid, flintKey, full]); // eslint-disable-line react-hooks/exhaustive-deps
+  const on = wanted && !!sharp && cape.source === "flint" && !!cape.animation;
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!on || !sharp) return;
+    let cancelled = false;
+    previewFrames(sharp).then(
+      (set) =>
+        stripsDone(set.strips).then(
+          () => !cancelled && setDone(sharp.key),
+          () => {},
+        ),
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [on, sharp]);
+  // Only a whole set still kept (never one freed meanwhile, whose strips are closed).
+  const set = on && sharp && (done === sharp.key || framesComplete(sharp.key)) ? knownFrames(sharp.key) : null;
+  // The set shown is held while it is (capeFrames.ts holdFrames); let go, it is one a preview may keep.
+  useEffect(() => (set && sharp ? holdFrames(sharp.key) : undefined), [set, sharp]);
+  return useMemo(() => (set && cape.source === "flint" ? { ...cape, animation: set } : cape), [cape, set]);
 }

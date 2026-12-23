@@ -7,9 +7,10 @@ import { useT } from "../../lib/i18n";
 import { customJavaWarnings, groupVersions, rowDetail, rowJava, runtimeLabel } from "../../lib/javaPlan";
 import { UNKNOWN_LIMITS, effectiveMemory, limitsFrom, machineLabel, memoryAdvice, overridesLine, type MemoryLimits } from "../../lib/memory";
 import { SMOOTH_MIN_HEAP_MB, useSettings } from "../../lib/settings";
-import { useStore } from "../../lib/store";
+import { useStore, useStoreSelect } from "../../lib/store";
 import { Badge, Button, Segmented, TextField } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
+import { Tooltip } from "../../ui/overlays";
 import { MemorySlider } from "../../ui/MemorySlider";
 import type { RowDef } from "./SettingsPage";
 
@@ -53,7 +54,7 @@ export function useJavaRows(): RowDef[] {
           <div className="memory-control">
             <MemorySlider label={t("settings.java.memory.title")} min={1024} max={limits.maxMb} step={512} value={memory} onChange={(v) => update({ memoryMb: v })} />
             {memory !== limits.recommendedMb && (
-              <Button size="sm" variant="ghost" icon="undo" onClick={() => update({ memoryMb: limits.recommendedMb })}>
+              <Button size="sm" variant="ghost" onClick={() => update({ memoryMb: limits.recommendedMb })}>
                 {t("settings.java.memory.restore", { size: machineLabel(limits.recommendedMb) })}
               </Button>
             )}
@@ -81,7 +82,8 @@ export function useJavaRows(): RowDef[] {
           : t("settings.java.downloaded.none")
         : t("settings.java.checking"),
       keywords: "settings.java.downloaded.keywords",
-      render: () => <Badge tone="success">{t("settings.java.downloaded.automatic")}</Badge>,
+      // A plain state, not a success: nothing here needs the green.
+      render: () => <Badge>{t("settings.java.downloaded.automatic")}</Badge>,
     },
     {
       section: "java",
@@ -94,19 +96,23 @@ export function useJavaRows(): RowDef[] {
     {
       section: "java",
       title: t("settings.java.cleaner.title"),
-      // The 4 GB floor follows the description in one short sentence (perfcore::SMOOTH_MIN_HEAP_MB).
+      // Kept to three lines: the 4 GB floor (perfcore::SMOOTH_MIN_HEAP_MB) follows in one short
+      // sentence, and the Task Manager figures sit on the switch's tooltip.
       desc: `${t(settings.memoryCleaner === "smooth" ? "settings.java.cleaner.descSmooth" : "settings.java.cleaner.descOfficial")} ${t("settings.java.cleaner.minHeap", { gigabytes: SMOOTH_MIN_HEAP_MB / 1024 })}`,
       keywords: "settings.java.cleaner.keywords",
       render: () => (
-        <Segmented
-          label={t("settings.java.cleaner.title")}
-          value={settings.memoryCleaner}
-          onChange={(v) => update({ memoryCleaner: v, memoryCleanerChosen: true })}
-          options={[
-            { value: "smooth", label: t("settings.java.cleaner.smooth") },
-            { value: "official", label: t("settings.java.cleaner.official") },
-          ]}
-        />
+        <Tooltip label={t("settings.java.cleaner.memoryNote")} side="bottom" describedId="java-cleaner-note">
+          <Segmented
+            label={t("settings.java.cleaner.title")}
+            describedBy="java-cleaner-note"
+            value={settings.memoryCleaner}
+            onChange={(v) => update({ memoryCleaner: v, memoryCleanerChosen: true })}
+            options={[
+              { value: "smooth", label: t("settings.java.cleaner.smooth") },
+              { value: "official", label: t("settings.java.cleaner.official") },
+            ]}
+          />
+        </Tooltip>
       ),
     },
     {
@@ -127,7 +133,7 @@ function JavaVersions({ java }: { java: JavaOverview | null }) {
   return (
     <div className="java-plan">
       {groupVersions(java.versions).map((row) => {
-        const detail = rowDetail(row, java.inGameMenu);
+        const detail = rowDetail(row);
         return (
           <div key={row.versions[0]} className="java-plan-row">
             <span className="java-plan-versions">{row.versions.join(", ")}</span>
@@ -145,6 +151,7 @@ function JavaVersions({ java }: { java: JavaOverview | null }) {
 function JavaPathControl({ java, onSaved }: { java: JavaOverview | null; onSaved: () => void }) {
   const t = useT();
   const { settings, update } = useSettings();
+  const windows = useStoreSelect((s) => s.info.platform) === "windows";
   const [value, setValue] = useState(settings.javaPath);
   const [result, setResult] = useState<{ ok: boolean; text: string; major?: number | null } | null>(null);
   const [checking, setChecking] = useState(false);
@@ -181,7 +188,7 @@ function JavaPathControl({ java, onSaved }: { java: JavaOverview | null; onSaved
     <div className="java-control">
       <div className="row-inline">
         <TextField
-          placeholder={t("settings.java.custom.placeholder")}
+          placeholder={t(windows ? "settings.java.custom.placeholderWindows" : "settings.java.custom.placeholder")}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
@@ -278,7 +285,7 @@ function JavaArgsControl() {
           {t("settings.java.checkAndSave")}
         </Button>
         {settings.jvmArgs && (
-          <Button size="sm" variant="ghost" icon="undo" onClick={() => void save("")}>
+          <Button size="sm" variant="ghost" onClick={() => void save("")}>
             {t("settings.java.args.restore")}
           </Button>
         )}

@@ -18,6 +18,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Screen.class)
 abstract class ScreenContainerAnimationMixin {
+	/**
+	 * Menu Blur behind an inventory, chest or shop: 1.21.1 only darkens the game behind those (its blur is for its other menus),
+	 * so Menu Blur blurs it first, at its amount ({@code Mc263Features.menuBlurBehindContainer}).
+	 */
+	@Inject(method = "renderTransparentBackground", at = @At("HEAD"))
+	private void flint$blurBehindContainer(GuiGraphics graphics, CallbackInfo callback) {
+		if (Mc263Features.menuBlurBehindContainer((Screen) (Object) this)) {
+			graphics.blurBeforeThisStratum();
+		}
+	}
+
 	@Inject(method = "renderBackground", at = @At("RETURN"))
 	private void flint$containerMoves(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo callback) {
 		// Menu Blur's Gradient: over the blurred backdrop, under everything the menu draws (and before a container starts moving).

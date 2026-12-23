@@ -77,7 +77,7 @@ public final class ClipMods {
 			.section("Video", RESOLUTION, FPS, QUALITY, ENCODER, WHILE_SHARING)
 			.section("Sound", GAME_AUDIO, AUDIO_VOLUME)
 			.section("Export", EXPORT_PATH)
-			.note("Clips stay in Recap's library: the Recap button at the top right of the Right Shift menu opens it, and Export writes a "
+			.note("Clips stay in Recap's library: the Recap button at the top right of the Flint menu opens it, and Export writes a "
 				+ "clip to your export folder.")
 			.build();
 

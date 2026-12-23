@@ -3,9 +3,10 @@ import { api, errorText, type JavaOverview, type Profile, type ProfileFiles, typ
 import { newProfileJava } from "../../lib/javaPlan";
 import { neighbourAfterRemoval } from "../../lib/carousel";
 import { takePendingPack } from "../../lib/flintpack";
-import { bytes, playTime, relativeTime, shortDate } from "../../lib/format";
-import { t, useT, type MessageKey, type Translate } from "../../lib/i18n";
+import { bytes } from "../../lib/format";
+import { t, useT, type MessageKey } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
+import { playLine } from "../../lib/playLine";
 import { useStoreSelect } from "../../lib/store";
 import { defaultProfileName, platformBlock, versionMeta, VERSIONS } from "../../lib/versions";
 import { Button, EmptyState, IconButton, Segmented, Spinner, TextField } from "../../ui/controls";
@@ -19,6 +20,7 @@ import { ProfileCarousel } from "./ProfileCarousel";
 import { ProfileGrid } from "./ProfileGrid";
 import { ExportProfile, ImportProfile } from "./ProfilePack";
 import { usePinToggle } from "./usePinToggle";
+import { hasPlay, playKey, usePlaySessions } from "./usePlaySessions";
 import { Workspace, type WorkspaceTab } from "./Workspace";
 
 const STATE_KEY: Record<RunState, MessageKey> = {
@@ -44,11 +46,16 @@ export const STATE_LABEL = Object.defineProperties(
 export default function ProfilesPage({ navigate, target, onOpenChange }: { navigate: Navigate; target?: string; onOpenChange?: (id: string | null) => void }) {
   const t = useT();
   const store = useStoreSelect((s) => ({ profiles: s.profiles, selectedId: s.selectedId, info: s.info, selectProfile: s.selectProfile }));
+  // The Playtime button shows when the one play list has anything (the same list the cards and the dialog read). Until it
+  // loads, the last start's answer decides, so the button is there from the first paint and nothing beside it moves.
+  const sessions = usePlaySessions(playKey(store.profiles));
+  const showPlaytime = hasPlay(sessions, store.profiles);
   const [targetId, targetTab] = (target ?? "").split(":");
   const [openId, setOpenId] = useState<string | null>(targetId && targetId !== "new" ? targetId : null);
   const [tab, setTab] = useState<WorkspaceTab>((targetTab as WorkspaceTab) || "content");
   const [creating, setCreating] = useState(targetId === "new");
-  const [playtimeOpen, setPlaytimeOpen] = useState(false);
+  // The Playtime window's scope while it's open: "all", or one profile ("p:<id>", from a profile's menu).
+  const [playtime, setPlaytime] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Profile | null>(null);
   const [duplicating, setDuplicating] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
@@ -70,7 +77,7 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
   const focusIndex = Math.max(0, focusAt >= 0 ? focusAt : ids.indexOf(store.selectedId ?? ""));
   const focused = store.profiles[focusIndex] ?? null;
 
-  const actions = { rename: setRenaming, duplicate: setDuplicating, remove: setDeleting, export: setExporting };
+  const actions = { rename: setRenaming, duplicate: setDuplicating, remove: setDeleting, export: setExporting, playtime: (p: Profile) => setPlaytime(`p:${p.id}`) };
 
   const pickImport = async () => {
     try {
@@ -130,8 +137,8 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
                     ]}
                   />
                 )}
-                {store.profiles.some((p) => (p.playSeconds ?? 0) > 0) && (
-                  <Button icon="clock" onClick={() => setPlaytimeOpen(true)}>
+                {showPlaytime && (
+                  <Button onClick={() => setPlaytime("all")}>
                     {t("profiles.playtime.button")}
                   </Button>
                 )}
@@ -189,7 +196,7 @@ export default function ProfilesPage({ navigate, target, onOpenChange }: { navig
           setFocusId((f) => (f === id ? neighbourAfterRemoval(ids, id) : f));
         }}
       />
-      <PlaytimeDialog open={playtimeOpen} onClose={() => setPlaytimeOpen(false)} profiles={store.profiles} />
+      <PlaytimeDialog open={playtime !== null} onClose={() => setPlaytime(null)} profiles={store.profiles} initialScope={playtime ?? "all"} />
     </div>
   );
 }
@@ -199,6 +206,8 @@ export type ProfileActions = {
   duplicate: (p: Profile) => void;
   remove: (p: Profile) => void;
   export: (p: Profile) => void;
+  /** The Playtime window for just this profile. */
+  playtime: (p: Profile) => void;
 };
 
 /** "New profile", with a menu beside it for the other way to add one: importing a .flintpack. */
@@ -235,19 +244,6 @@ function NewProfileButton({ onNew, onImport }: { onNew: () => void; onImport: ()
   );
 }
 
-/** Timestamps are Unix seconds. Dates before 2020 can only come from a missing or corrupt record, so they aren't shown. */
-const sane = (seconds: number | null | undefined) => (seconds && seconds > 1_577_836_800 ? seconds : null);
-
-function historyLine(p: Profile, t: Translate) {
-  const played = sane(p.lastPlayed);
-  const created = sane(p.createdAt);
-  // Flint counts the time spent in each profile (`play_seconds`); show it beside when it was last played.
-  const total = playTime(p.playSeconds);
-  if (played && total) return t("profiles.history.playedTotal", { when: relativeTime(played), total });
-  if (played) return t("profiles.history.played", { when: relativeTime(played) });
-  return created ? t("profiles.history.created", { date: shortDate(created) }) : t("profiles.history.never");
-}
-
 export function ProfileMenu({ profile: p, navigate, actions, anchor, open, onClose }: { profile: Profile; navigate: Navigate; actions: ProfileActions; anchor: React.RefObject<HTMLButtonElement | null>; open: boolean; onClose: () => void }) {
   const t = useT();
   const pin = usePinToggle();
@@ -260,6 +256,7 @@ export function ProfileMenu({ profile: p, navigate, actions, anchor, open, onClo
           { label: t("profiles.menu.edit"), hint: t("profiles.menu.editHint"), icon: <Icon name="edit" size={15} />, onSelect: () => actions.rename(p) },
           { label: t(p.pinnedAt ? "profiles.menu.unpin" : "profiles.menu.pin"), icon: <Icon name="star" size={15} />, onSelect: () => pin(p) },
           { label: t("profiles.menu.duplicate"), icon: <Icon name="copy" size={15} />, onSelect: () => actions.duplicate(p) },
+          { label: t("profiles.playtime.button"), icon: <Icon name="clock" size={15} />, onSelect: () => actions.playtime(p) },
           { label: t("profiles.menu.export"), hint: ".flintpack", icon: <Icon name="upload" size={15} />, onSelect: () => actions.export(p) },
           { label: t("profiles.menu.openFolder"), icon: <Icon name="folder" size={15} />, onSelect: () => void api.revealFolder("profile", p.id) },
           { type: "separator" },
@@ -276,12 +273,13 @@ export function ProfileMenu({ profile: p, navigate, actions, anchor, open, onClo
  */
 function ProfileBar({ profile: p, onSelect, onOpen, navigate, actions }: { profile: Profile; onSelect: () => void; onOpen: () => void; navigate: Navigate; actions: ProfileActions }) {
   const t = useT();
-  const store = useStoreSelect((s) => ({ info: s.info, selectedId: s.selectedId, selected: s.selected }));
+  const store = useStoreSelect((s) => ({ info: s.info, selectedId: s.selectedId, selected: s.selected, profiles: s.profiles, running: s.states[p.id]?.state === "running" }));
+  const sessions = usePlaySessions(playKey(store.profiles));
   const [menu, setMenu] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const blocked = platformBlock(p.gameVersion, store.info);
   const selected = p.id === store.selectedId;
-  const note = blocked ?? (!selected && store.selected ? t("profiles.bar.otherSelected", { name: store.selected.name }) : historyLine(p, t));
+  const note = blocked ?? (!selected && store.selected ? t("profiles.bar.otherSelected", { name: store.selected.name }) : playLine(p, t, sessions, store.running));
 
   return (
     <section className="pc-bar" aria-label={t("profiles.bar.label", { name: p.name })}>

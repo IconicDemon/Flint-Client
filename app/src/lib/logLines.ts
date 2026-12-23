@@ -49,14 +49,20 @@ export function filterLines(lines: LogLine[], level: LevelFilter, query: string)
   });
 }
 
-/** Number of distinct warning and error entries (a stack trace counts once, with its entry). */
+/**
+ * Warning and error blocks as the viewer marks them: each run of marked lines in a row is one (an entry with its stack
+ * trace, or a crash report's exception block), so the count matches the coloured blocks on screen.
+ */
 export function countEntries(lines: LogLine[]): { warn: number; error: number } {
   let warn = 0;
   let error = 0;
+  let previous: LogLine["level"] | null = null;
   for (const line of lines) {
-    if (line.stack || !levelOf(line.text)) continue;
-    if (line.level === "error") error++;
-    else if (line.level === "warn") warn++;
+    if (line.level !== previous) {
+      if (line.level === "error") error++;
+      else if (line.level === "warn") warn++;
+    }
+    previous = line.level;
   }
   return { warn, error };
 }

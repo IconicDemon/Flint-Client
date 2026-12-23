@@ -175,12 +175,15 @@ public final class Mc263ScreenshotClipboard {
 		}
 	}
 
-	/** macOS: the PNG {@code file} read onto the clipboard by AppleScript. */
+	/** macOS: the PNG {@code file} (a temporary file Flint named) read onto the clipboard by AppleScript, its path an argument. */
 	private static boolean copyMacFile(Path file) throws Exception {
-		Process process = new ProcessBuilder("osascript", "-e",
-			"set the clipboard to (read (POSIX file \"" + file.toAbsolutePath() + "\") as «class PNGf»)").redirectErrorStream(true).start();
-		process.getInputStream().readAllBytes();
-		return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
+		Process process = new ProcessBuilder(ImageClipboardTools.macCommand(file)).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+			.redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		if (!process.waitFor(10, TimeUnit.SECONDS)) {
+			process.destroyForcibly();
+			return false;
+		}
+		return process.exitValue() == 0;
 	}
 
 	/** Says so as the Notification option asks: chat, the action bar, a popup or nothing (a popup without a world). */

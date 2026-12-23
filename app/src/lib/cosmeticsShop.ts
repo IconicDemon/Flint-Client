@@ -1,5 +1,5 @@
 /*
- * The Cosmetics page's shop rules (the Feather-style launcher page, features/wardrobe/Wardrobe.tsx): what a kind's list
+ * The Cosmetics page's shop rules (the launcher page, features/wardrobe/Wardrobe.tsx): what a kind's list
  * shows (only what the account doesn't own), the collection select, the sorts, the price line with a sale, the in-app
  * Merit purchase's outcome, gift links, and the daily check-in strip next to the Merit balance. Pure, so it is tested
  * (cosmeticsShop.test.ts) and the same on every Store shape: an older catalog without the 1.0.5 fields just has no sales,
@@ -10,7 +10,7 @@ import type { MessageKey } from "./i18n.ts";
 import { numberFormat } from "./intlCache.ts";
 import type { StoreItem, StoreWallet } from "./storeSync.ts";
 
-/** The collection select (Feather's "All collections"). */
+/** The collection select ("All collections"). */
 /** A derived collection, or one of the Store's own (`col:<slug>`, from `collections`). */
 export type Collection = "all" | "new" | "sale" | "animated" | "limited" | "seasonal" | "creators" | "flint" | `col:${string}`;
 export const COLLECTIONS: { value: Collection; label: MessageKey }[] = [

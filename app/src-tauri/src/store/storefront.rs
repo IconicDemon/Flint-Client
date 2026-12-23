@@ -84,6 +84,8 @@ pub struct StoreItem {
     pub limited: bool,
     pub seasonal: bool,
     pub season_label: Option<String>,
+    /// The season's local wall-clock end as the Store wrote it (the app hides the label from then on), none: no end.
+    pub season_until: Option<String>,
     pub tags: Vec<String>,
     pub hd: bool,
     pub description: Option<String>,
@@ -107,6 +109,7 @@ fn store_item(s: shop::ShopItem, owned: &HashSet<String>, budget: &mut usize) ->
         limited: listing.limited,
         seasonal: listing.seasonal,
         season_label: listing.season_label,
+        season_until: listing.season_until,
         tags: listing.tags,
         hd: listing.hd,
         description: listing.description,

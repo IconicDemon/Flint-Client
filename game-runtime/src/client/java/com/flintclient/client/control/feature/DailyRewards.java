@@ -2,6 +2,8 @@ package com.flintclient.client.control.feature;
 
 import com.flintclient.client.control.store.PresenceClient;
 import com.flintclient.client.control.store.RewardsClient;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
@@ -23,7 +25,6 @@ public final class DailyRewards {
 	public static final long COUNT_MILLIS = 600;
 	/** A claim refused for a reason the server didn't say lasts all day: not offered again for this long. */
 	static final long REFUSED_MILLIS = 10 * 60_000L;
-	private static final long DAY_MILLIS = 86_400_000L;
 
 	/** What can be shown. */
 	public enum State {
@@ -65,12 +66,21 @@ public final class DailyRewards {
 	/** Why the server refused the last claim (its code), and until when (server time) it isn't offered again. */
 	private @Nullable String refusal;
 	private long refusedUntil = Long.MIN_VALUE;
+	/** Claim answers taken so far: a status answer asked before the latest one is older than it and is dropped. */
+	private int claimAnswers;
+	/** Claims that came back without Merits (refused, or no answer): a view plays its error cue when this changes. */
+	private int claimFailures;
+	/**
+	 * The reward day today's reward was claimed on (a claim answered OK, or "already claimed"), or null: a status answer that
+	 * still offers that day's reward (asked before the claim landed) never brings Claim back.
+	 */
+	private java.time.@Nullable LocalDate claimedOn;
 	// ---------- answers, from the request threads ----------
 	private volatile @Nullable Reply statusAnswer;
 	private volatile @Nullable Reply claimAnswer;
 
 	/** An answer and the account it was asked for: one for an account the game no longer plays as is dropped. */
-	private record Reply(UUID account, RewardsClient.Answer answer) {
+	private record Reply(UUID account, RewardsClient.Answer answer, int claimAnswers) {
 	}
 
 	public DailyRewards(RewardsClient client, FlintPresence presence) {
@@ -91,6 +101,9 @@ public final class DailyRewards {
 
 	/** Picks up answers and asks again when due; {@code now} is this computer's time in epoch milliseconds. */
 	public void update(long now) {
+		if (demo != null || demoState != null) {
+			return;
+		}
 		if (!client.configured()) {
 			return;
 		}
@@ -106,6 +119,7 @@ public final class DailyRewards {
 			rewardsFor = account.id();
 			refusal = null;
 			refusedUntil = Long.MIN_VALUE;
+			claimedOn = null;
 			nextAsk = now;
 		}
 		boolean due = now - nextAsk >= 0 || rewards != null && !rewards.canClaim() && rewards.nextClaimAt() >= 0
@@ -115,12 +129,29 @@ public final class DailyRewards {
 			lastAsk = now;
 			nextAsk = now + REFRESH_MILLIS;
 			UUID asked = account.id();
-			client.status(asked, token).thenAccept(a -> statusAnswer = new Reply(asked, a));
+			int stamp = claimAnswers;
+			client.status(asked, token).thenAccept(a -> statusAnswer = new Reply(asked, a, stamp));
+		}
+	}
+
+	/**
+	 * The player asked to try again (the window's Retry): the rewards are read at the next {@link #update}, and an account
+	 * not proven yet (Flint's servers were out of reach) is proven again now instead of after its back-off.
+	 */
+	public void retry(long now) {
+		nextAsk = now;
+		failures = 0;
+		if (presence.token() == null) {
+			presence.tokenExpired();
 		}
 	}
 
 	/** Claims today's reward (nothing while a claim is on its way or there is nothing to claim). */
 	public void claim(long now) {
+		if (demo != null) {
+			claimDemo(now);
+			return;
+		}
 		FlintPresence.Account account = presence.account();
 		String token = presence.token();
 		if (claiming || account == null || token == null || !claimable(now)) {
@@ -129,7 +160,7 @@ public final class DailyRewards {
 		claiming = true;
 		balanceBefore = rewards == null ? 0 : rewards.balance();
 		UUID asked = account.id();
-		client.claim(asked, token).thenAccept(a -> claimAnswer = new Reply(asked, a));
+		client.claim(asked, token).thenAccept(a -> claimAnswer = new Reply(asked, a, 0));
 	}
 
 	private void take(long now) {
@@ -140,7 +171,8 @@ public final class DailyRewards {
 		if (sr != null) {
 			statusAnswer = null;
 			asking = false;
-			if (sr.account().equals(playing)) {
+			// Asked before a claim was answered, or still offering a reward day already claimed: older than what is shown, dropped.
+			if (sr.account().equals(playing) && sr.claimAnswers() == claimAnswers && !offersClaimed(sr.answer(), now)) {
 				accept(sr.answer(), now);
 			}
 		}
@@ -148,6 +180,7 @@ public final class DailyRewards {
 		if (cr != null) {
 			claimAnswer = null;
 			claiming = false;
+			claimAnswers++;
 			if (!cr.account().equals(playing)) {
 				return;
 			}
@@ -157,13 +190,16 @@ public final class DailyRewards {
 				// The server answered and said no (this network's daily limit, today's total, rewards switched off…): the button
 				// isn't offered again until that can have changed, the reason is shown, and the rewards are read again now.
 				refusal = c.refusal();
-				long server = serverNow(now);
-				boolean allDay = "ip_daily_limit".equals(refusal) || "daily_cap_reached".equals(refusal);
-				refusedUntil = allDay ? (Math.floorDiv(server, DAY_MILLIS) + 1) * DAY_MILLIS : server + REFUSED_MILLIS;
+				refusedUntil = refusedUntil(refusal, rewards == null ? null : rewards.rewardDate(), serverNow(now));
+				claimFailures++;
 				nextAsk = now;
 				return;
 			}
 			accept(c, now);
+			if (c.status() == PresenceClient.Status.OK && c.rewards() != null) {
+				// Claimed now, or already claimed today (no Merits twice): this reward day is done either way.
+				claimedOn = dayOf(c.rewards(), now);
+			}
 			if (c.rewards() != null && c.rewards().claimedReward() > 0) {
 				claimedDay = c.rewards().claimedDay();
 				claimedReward = c.rewards().claimedReward();
@@ -171,9 +207,32 @@ public final class DailyRewards {
 				claims++;
 			} else if (c.status() != PresenceClient.Status.OK && was) {
 				// Not claimed (no answer): the button comes back and the rewards are read again soon.
+				claimFailures++;
 				nextAsk = now + RETRY_MILLIS;
 			}
 		}
+	}
+
+	/**
+	 * Until when (server time) a refused claim isn't offered again: a refusal for the day ({@code ip_daily_limit}, {@code
+	 * daily_cap_reached}) holds until the next reward day opens (4:00 PM Pacific, from the server's {@code rewardDate} when it
+	 * sent one), any other for {@link #REFUSED_MILLIS}. Pure.
+	 */
+	static long refusedUntil(String refusal, java.time.@Nullable LocalDate rewardDate, long server) {
+		boolean allDay = "ip_daily_limit".equals(refusal) || "daily_cap_reached".equals(refusal);
+		return allDay ? com.flintclient.client.control.store.RewardDay.nextReset(rewardDate, server) : server + REFUSED_MILLIS;
+	}
+
+	/** The reward day an answer speaks for: the server's {@code reward_date}, else its clock's (or ours) by the Pacific rule. */
+	private java.time.LocalDate dayOf(RewardsClient.Rewards r, long now) {
+		return r.rewardDate() != null ? r.rewardDate()
+			: com.flintclient.client.control.store.RewardDay.at(r.serverTime() > 0 ? r.serverTime() : serverNow(now));
+	}
+
+	/** Whether a status answer still offers the reward of a day already claimed (it was asked before the claim landed). */
+	private boolean offersClaimed(RewardsClient.Answer answer, long now) {
+		RewardsClient.Rewards r = answer.rewards();
+		return claimedOn != null && answer.status() == PresenceClient.Status.OK && r != null && r.canClaim() && claimedOn.equals(dayOf(r, now));
 	}
 
 	private void accept(RewardsClient.Answer answer, long now) {
@@ -199,6 +258,12 @@ public final class DailyRewards {
 	}
 
 	public State state() {
+		if (demoState != null) {
+			return demoState;
+		}
+		if (demo != null) {
+			return State.READY;
+		}
 		if (!client.configured()) {
 			return State.UNAVAILABLE;
 		}
@@ -216,28 +281,43 @@ public final class DailyRewards {
 
 	/** The rewards last read (null before the first answer, or for another account). */
 	public RewardsClient.@Nullable Rewards rewards() {
+		if (demo != null || demoState != null) {
+			return demo;
+		}
 		return state() == State.READY ? rewards : null;
 	}
 
 	/** Today's reward can be claimed now (not while a refusal still holds). */
 	public boolean claimable(long now) {
+		if (demo != null) {
+			return demo.canClaim();
+		}
 		RewardsClient.Rewards r = rewards();
 		return r != null && serverNow(now) >= refusedUntil && (r.canClaim() || r.nextClaimAt() >= 0 && serverNow(now) >= r.nextClaimAt());
 	}
 
 	/** Why the last claim was refused, while that still holds ({@code "ip_daily_limit"}, {@code "daily_cap_reached"}…). */
 	public @Nullable String refusal(long now) {
+		if (demo != null || demoState != null) {
+			return null;
+		}
 		return refusal != null && serverNow(now) < refusedUntil ? refusal : null;
 	}
 
 	/** Why the server closed rewards for this account ({@code "disabled"}, {@code "locked"}, {@code "account_too_new"}…), or null. */
 	public @Nullable String closedReason() {
+		if (demo != null || demoState != null) {
+			return null;
+		}
 		RewardsClient.Rewards r = rewards;
 		return r == null ? null : r.unavailable();
 	}
 
 	/** How long until the next reward, in milliseconds (0 when it is there). */
 	public long untilNext(long now) {
+		if (demo != null) {
+			return demo.canClaim() ? 0 : Math.max(0, demo.nextClaimAt() - now);
+		}
 		RewardsClient.Rewards r = rewards();
 		if (r == null || claimable(now) || r.nextClaimAt() < 0) {
 			return 0;
@@ -247,6 +327,11 @@ public final class DailyRewards {
 
 	public boolean claiming() {
 		return claiming;
+	}
+
+	/** How many claims came back without Merits (refused, or no answer) this session: a view plays its error cue when this changes. */
+	public int claimFailures() {
+		return claimFailures;
 	}
 
 	/** How many claims succeeded this session: a view plays its moment when this changes. */
@@ -290,5 +375,75 @@ public final class DailyRewards {
 	/** The server's time now. */
 	private long serverNow(long now) {
 		return now + offset;
+	}
+
+	// ---------- QA captures ----------
+
+	/** QA captures: made-up rewards shown instead of the account's, or a state without rewards (both null: the real ones). */
+	private RewardsClient.@Nullable Rewards demo;
+	private @Nullable State demoState;
+
+	/**
+	 * QA tours: shows the Daily Rewards views without Flint's servers. {@code which}: "ready" (day 4 waiting, a 3-day streak),
+	 * "claimed" (a 4-day streak, the next at the Store's next reset), "lost" (a 7-day best, back to day 1), "day7" (the week's big reward
+	 * waiting), "loading", "offline",
+	 * "no_account", "paused", "store_account", "unavailable"; anything else goes back to the real rewards. A demo claim
+	 * succeeds at once (nothing is sent).
+	 */
+	public static String qaDemo(String which) {
+		DailyRewards r = get();
+		long now = System.currentTimeMillis();
+		r.demo = null;
+		r.demoState = null;
+		switch (which) {
+			// The v2 pictures' states (designs 14 and 15): day 4 ready, day 4 claimed, a missed day, and day 7 ready.
+			case "ready" -> r.demo = new RewardsClient.Rewards(1250, 3, 7, true, 4, 15, -1, -1, now, 40, DEMO_WEEK, 0, 0);
+			case "claimed" -> r.demo = new RewardsClient.Rewards(1265, 4, 7, false, 5, 20, demoNextClaimAt(now), -1, now,
+				40, DEMO_WEEK, 0, 0);
+			case "lost" -> r.demo = new RewardsClient.Rewards(1250, 0, 7, true, 1, 5, -1, -1, now, 40, DEMO_WEEK, 0, 0);
+			case "day7" -> r.demo = new RewardsClient.Rewards(1330, 6, 7, true, 7, 40, -1, -1, now, 40, DEMO_WEEK, 0, 0);
+			case "loading", "offline", "no_account", "paused", "store_account", "unavailable" -> r.demoState = State.valueOf(which.toUpperCase(Locale.ROOT));
+			default -> {
+				return "daily rewards demo off";
+			}
+		}
+		return "daily rewards demo: " + which;
+	}
+
+	/** The server's week (migration daily_rewards_weekly_cycle: 5, 5, 10, 15, 20, 25, 40; day 8 starts a new week). */
+	private static final List<RewardsClient.Day> DEMO_WEEK = List.of(new RewardsClient.Day(1, 5), new RewardsClient.Day(2, 5),
+		new RewardsClient.Day(3, 10), new RewardsClient.Day(4, 15), new RewardsClient.Day(5, 20), new RewardsClient.Day(6, 25),
+		new RewardsClient.Day(7, 40));
+
+	/**
+	 * When a demo's next reward opens after a claim at {@code now}: the Store's own rule, the next
+	 * 4:00 PM Pacific (RewardDay, all year), never a fixed wait after the claim, so the countdown and "New rewards every day at
+	 * 4:00 PM" always agree (review 12-20: "19 hr 59 min" at 6:42 PM came from a 20-hour demo wait). Pure.
+	 */
+	public static long demoNextClaimAt(long now) {
+		return com.flintclient.client.control.store.RewardDay.nextReset(now);
+	}
+
+	/** A demo claim: today's Merits in at once, the streak a day longer, the next reward at the next reset. */
+	private void claimDemo(long now) {
+		RewardsClient.Rewards d = demo;
+		if (d == null || !d.canClaim()) {
+			return;
+		}
+		int day = d.nextDay();
+		int next = day + 1;
+		int nextReward = 0;
+		for (RewardsClient.Day each : d.track()) {
+			if (each.day() == next) {
+				nextReward = each.reward();
+			}
+		}
+		balanceBefore = d.balance();
+		claimedDay = day;
+		claimedReward = d.nextReward();
+		claimedAt = now;
+		demo = new RewardsClient.Rewards(d.balance() + d.nextReward(), day, Math.max(d.best(), day), false, next, nextReward,
+			demoNextClaimAt(now), -1, now, d.maxReward(), d.track(), day, d.nextReward());
+		claims++;
 	}
 }

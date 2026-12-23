@@ -1,10 +1,10 @@
 // Settings → Storage: what Flint's folder holds (src-tauri/src/storage.rs), the cleanups that free space, and how much
 // Flint downloads at once. Settings → Troubleshooting shares the overview (for its backups) and Clear cache.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText, type CleanupKind, type CleanupPlan, type StorageOverview, type StorageProfile } from "../../lib/api";
 import { bytes } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
-import { CLEANUPS, STORAGE_CATEGORIES, barSegments, categoryLabel, files, shareLabel } from "../../lib/storage";
+import { CLEANUPS, STORAGE_CATEGORIES, barSegments, categoryLabel, categoryTone, files, shareLabel, sharedDigits } from "../../lib/storage";
 import { Button, Callout, IconButton, Spinner } from "../../ui/controls";
 import { Modal, useToast } from "../../ui/overlays";
 
@@ -38,8 +38,6 @@ export function useStorageOverview(): OverviewState {
   }, []);
   return state;
 }
-
-const swatch = (id: string) => ({ "--storage-swatch": `var(--storage-${id})` }) as CSSProperties;
 
 // ---------- the overview card ----------
 
@@ -80,30 +78,33 @@ export function StorageOverviewCard() {
         {segments.map((s) => (
           <span
             key={s.id}
-            className={`storage-segment ${hovered && hovered !== s.id ? "is-dim" : ""}`}
-            style={{ ...swatch(s.id), flexGrow: s.percent }}
+            className={`storage-segment tone-${s.tone} ${hovered && hovered !== s.id ? "is-dim" : ""}`}
+            style={{ flexGrow: s.percent }}
             title={t("settings.storage.overview.segment", { category: categoryLabel(s.id), size: bytes(s.bytes), share: shareLabel(s.bytes, overview.total) })}
             onPointerEnter={() => setHovered(s.id)}
           />
         ))}
       </div>
       <ul className="storage-legend">
-        {STORAGE_CATEGORIES.map((c) => {
+        {/* Largest first, like the bar; empty ones last. */}
+        {[...STORAGE_CATEGORIES].sort((a, b) => (byId.get(b.id)?.bytes ?? 0) - (byId.get(a.id)?.bytes ?? 0)).map((c) => {
           const size = byId.get(c.id)?.bytes ?? 0;
+          // A small category is part of "Other" on the bar: pointing at it lights that segment.
+          const segment = segments.find((s) => s.members.includes(c.id))?.id ?? null;
           return (
             <li
               key={c.id}
-              className={`${size === 0 ? "is-empty" : ""} ${hovered === c.id ? "is-active" : hovered ? "is-dim" : ""}`}
-              onPointerEnter={() => size > 0 && setHovered(c.id)}
+              className={`${size === 0 ? "is-empty" : ""} ${hovered && hovered === segment ? "is-active" : hovered ? "is-dim" : ""}`}
+              onPointerEnter={() => size > 0 && setHovered(segment)}
               onPointerLeave={() => setHovered(null)}
             >
-              <span className="storage-swatch" style={swatch(c.id)} aria-hidden />
+              <span className={`storage-swatch tone-${categoryTone(segments, c.id)}`} aria-hidden />
               <span className="storage-legend-text">
                 <span className="storage-legend-name">{t(c.label)}</span>
                 <span className="faint">{t(c.note)}</span>
               </span>
               <span className="storage-legend-size">
-                {size > 0 ? bytes(size) : t("settings.storage.overview.none")}
+                {size > 0 ? bytes(size, c.id === "cache" || c.id === "temporary" ? sharedDigits(overview, c.id) : undefined) : t("settings.storage.overview.none")}
                 {size > 0 && <span className="faint">{shareLabel(size, overview.total)}</span>}
               </span>
             </li>
@@ -185,6 +186,22 @@ const CLEANUP_COPY: Record<CleanupKind, { question: MessageKey; keeps: MessageKe
   },
 };
 
+/**
+ * Under a cleanup's row, when the legend's size for its category is more than the cleanup removes: the rest is in use
+ * right now (a file changed in the last few minutes) and stays, so the two numbers add up. Both come from one overview.
+ */
+export function InUseNote({ kind }: { kind: "cache" | "temporary" }) {
+  const t = useT();
+  const { overview } = useStorageOverview();
+  if (!overview) return null;
+  const all = overview.categories.find((c) => c.id === kind)?.bytes ?? 0;
+  const kept = all - (overview.reclaimable[kind] ?? 0);
+  // One set of digits for the legend row, the button and this note, so the three add up on screen.
+  const digits = sharedDigits(overview, kind);
+  if (kept <= 0 || bytes(all, digits) === bytes(overview.reclaimable[kind] ?? 0, digits)) return null;
+  return <span className="faint settings-hint">{t("settings.storage.cleanup.inUse", { size: bytes(kept, digits) })}</span>;
+}
+
 export function CleanupButton({ kind }: { kind: CleanupKind }) {
   const t = useT();
   const { overview } = useStorageOverview();
@@ -194,7 +211,7 @@ export function CleanupButton({ kind }: { kind: CleanupKind }) {
   return (
     <>
       <Button size="sm" disabled={!overview || size === 0 || !!overview.busy} title={overview?.busy ?? undefined} onClick={() => setOpen(true)}>
-        {!overview ? t(action) : size === 0 ? t("settings.storage.cleanup.nothing") : t(button, { size: bytes(size) })}
+        {!overview ? t(action) : size === 0 ? t("settings.storage.cleanup.nothing") : t(button, { size: bytes(size, kind === "cache" || kind === "temporary" ? sharedDigits(overview, kind) : undefined) })}
       </Button>
       <CleanupDialog kind={kind} open={open} onClose={() => setOpen(false)} />
     </>

@@ -93,6 +93,11 @@ s ItemFeatureRenderer\.ENCHANTED_GLINT_ => net.minecraft.client.renderer.entity.
 file mixin/feature/ChatLineMixin.java
 s net/minecraft/client/multiplayer/chat/GuiMessageTag => net/minecraft/client/GuiMessageTag
 
+file mixin/feature/GuiFadeStateMixin.java
+# 26.1 renamed the GUI render state's submit methods to add….
+s method = "addItem" => method = "submitItem"
+s method = "addPicturesInPictureState" => method = "submitPicturesInPictureState"
+
 file mixin/feature/SkullBlockRendererMixin.java
 # 1.21.11's submitSkull also takes the skull's facing and rotation.
 s private static void flint\$voxelHead\(float animation, => private static void flint\$voxelHead(net.minecraft.core.Direction direction, float yaw, float animation,
@@ -125,8 +130,9 @@ file mixin/MinecraftMixin.java
 s method = "resizeGui" => method = "resizeDisplay"
 
 file mixin/TitleScreenFlintButtonMixin.java
-# The title screen draws in render on 1.21.x (the veil goes over it at the end).
+# The title screen draws in render on 1.21.x (the veil goes over it at the end), its panorama in renderPanorama.
 s method = "extractRenderState" => method = "render"
+s TitleScreen;extractPanorama\( => TitleScreen;renderPanorama(
 
 file mixin/LoadingOverlayFadeMixin.java
 # The Mojang loading overlay draws in render on 1.21.x.
@@ -134,6 +140,7 @@ s method = "extractRenderState" => method = "render"
 
 file mixin/feature/ToastManagerMixin.java
 s method = "lambda\$update\$1" => method = "method_61992"
+s method = "lambda\$update\$0" => method = "method_61991"
 
 file mixin/feature/PlayerHeadSpecialRendererMixin.java
 # 1.21.11's special renderers also take the display context.

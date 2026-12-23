@@ -29,6 +29,16 @@ public final class WorldHost {
 		return mc == null ? null : mc.getServer();
 	}
 
+	/** The open world's name (empty when none). */
+	public static String worldName() {
+		try {
+			IntegratedServer s = server();
+			return s == null ? "" : s.getWorldName();
+		} catch (RuntimeException | LinkageError e) {
+			return "";
+		}
+	}
+
 	public static boolean canHost() {
 		Minecraft mc = Minecraft.getInstance();
 		IntegratedServer server = server();

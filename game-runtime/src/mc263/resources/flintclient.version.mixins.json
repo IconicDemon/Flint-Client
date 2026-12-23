@@ -5,9 +5,12 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "feature.TrueTypeFaceMixin",
+    "feature.FontGammaMixin",
     "feature.WindowIconMixin",
     "feature.ArmorHurtGlintMixin",
     "feature.FullscreenWindowMixin",
+    "feature.ScreenLiveBackgroundMixin",
     "bridge.MinecraftFriendsAccessor",
     "control.FriendsKeyMixin",
     "feature.HudFoodMixin",
@@ -26,6 +29,7 @@
     "cosmetics.DebugScreenCosmeticsMixin",
     "cosmetics.InventoryScreenCosmeticsMixin",
     "cosmetics.GuiEntityCosmeticsMixin",
+    "fx.VulkanSamplerBiasMixin",
     "fx.PanelBlurMixin",
     "fx.SuperSampleTargetMixin",
     "fx.SuperSampleViewportMixin",
@@ -64,6 +68,7 @@
     "pov.PovTimeMixin",
     "pov.PovExportMixin",
     "pov.PovToastHideMixin",
+    "feature.LibraryToastHoldMixin",
     "pov.PovEntityDataMixin"
   ],
   "injectors": {

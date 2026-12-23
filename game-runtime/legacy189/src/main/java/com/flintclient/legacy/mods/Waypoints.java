@@ -32,7 +32,7 @@ public final class Waypoints extends Module {
 	public final Setting.Int hideBeyond = bind(new Setting.Int(slot(UtilityMods.Waypoints.MAX_DISTANCE), UtilityMods.Waypoints.MAX_DISTANCE) {
 		@Override
 		public String format(int v) {
-			return v == 0 ? "Any" : v + " blocks";
+			return v == 0 ? "Any" : v == 1 ? "1 block" : v + " blocks";
 		}
 	});
 	// ---------- Display ----------

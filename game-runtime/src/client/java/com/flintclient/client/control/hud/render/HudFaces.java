@@ -36,10 +36,12 @@ final class HudFaces {
 	static final int UI = COUNT;
 	/** Every face index, the font setting's included. */
 	static final int TOTAL = COUNT + THEMES.length;
-	static final float UI_SIZE = 7.0F / 0.705F;
+	static final float UI_SIZE = 7.0F / com.flintclient.client.render.FlintFonts.UI.capHeight;
 
 	private static final FontFace[] FACES = new FontFace[COUNT];
 	private static DigitRun vanillaDigits;
+	/** 1.0.9: the HUD seen while playing keeps Minecraft's font (only Flint's menus draw in the clean face). */
+	static final boolean HUD_MINECRAFT = true;
 	private static FontFace uiFace;
 	/** The UI face's digits (Flint's face): a run caches its glyphs per scale. */
 	private static DigitRun uiDigits;
@@ -95,7 +97,7 @@ final class HudFaces {
 
 	/** Tabular digits in this face (one run for every style and size: it caches each pixel scale). */
 	static DigitRun digits(int index) {
-		if (index >= COUNT && !UiFont.minecraft()) {
+		if (index >= COUNT && !HUD_MINECRAFT) {
 			if (uiDigits == null) {
 				uiDigits = new DigitRun(uiFace());
 			}

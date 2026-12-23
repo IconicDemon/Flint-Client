@@ -57,18 +57,13 @@ public final class PauseHost {
 		}
 	}
 
-	/** Minecraft 1.8.9's pause menu becomes Flint's pause screen while the player keeps it; anything else is shown as it is. */
+	/**
+	 * The screen to show in place of {@code screen}: always {@code screen} itself. Since 1.0.9 Minecraft 1.8.9's own pause menu
+	 * stays Minecraft's (its buttons, order, layout and sounds), with Flint's strip of actions added to it
+	 * ({@code ui.widget.PauseStrip}, through {@code legacy.mixin.GameMenuScreenMixin}); Flint's pause screen is no longer shown.
+	 */
 	public static @Nullable Object swap(@Nullable Object screen) {
-		if (screen == null || screen.getClass() != GameMenuScreen.class || vanillaChosen() || failed) {
-			return screen;
-		}
-		try {
-			prepare(screen);
-			return new com.flintclient.client.control.rshift.FlintPauseScreen(screen);
-		} catch (RuntimeException | LinkageError e) {
-			fail(e);
-			return screen;
-		}
+		return screen;
 	}
 
 	public static void fail(Throwable error) {
@@ -79,13 +74,9 @@ public final class PauseHost {
 		}
 	}
 
-	/** 1.8.9's pause menu laid out out of sight for Flint's pause screen to be readied over; null when Minecraft's is kept. */
+	/** 1.8.9's pause menu to ready Flint's pause screen over: always null since 1.0.9 (Minecraft's stays, see {@link #swap}). */
 	public static @Nullable Object rehearsalVanilla(boolean prepared) {
-		if (vanillaChosen() || failed) {
-			return null;
-		}
-		GameMenuScreen pause = new GameMenuScreen();
-		return prepared ? rehearsalPrepare(pause) : pause;
+		return null;
 	}
 
 	/** {@link #prepare} for a menu from {@link #rehearsalVanilla}. */
@@ -102,7 +93,7 @@ public final class PauseHost {
 		return new GameMenuScreen();
 	}
 
-	/** Opens the pause menu as Esc in a world does (the chosen one: Flint's or Minecraft's); for the QA tours. */
+	/** Opens the pause menu as Esc in a world does (Minecraft's, with Flint's strip); for the QA tours. */
 	public static void openPauseMenu() {
 		Minecraft.getInstance().openScreen(new GameMenuScreen());
 	}
@@ -162,6 +153,30 @@ public final class PauseHost {
 
 	public static boolean onServer() {
 		return !Minecraft.getInstance().isIntegratedServerRunning();
+	}
+
+	/**
+	 * 1.8.9's HUD under its pause menu, for Flint's dock to stay above it ({@code ui.widget.PauseDock}): how far up from the
+	 * window's bottom edge it reaches in GUI units (the hotbar in creative; the hearts, armor, food, air and experience rows too
+	 * in survival or adventure; nothing in spectator or without a player), and half its width (the hotbar's: 1.8.9 has no
+	 * off-hand slot). 1.8.9 draws the HUD under any screen, F1 or not.
+	 */
+	public static com.flintclient.client.ui.widget.PauseDock.HudBand hud() {
+		Minecraft mc = Minecraft.getInstance();
+		net.minecraft.client.entity.living.player.LocalClientPlayerEntity player = mc.player;
+		if (player == null || player.isSpectator()) {
+			return com.flintclient.client.ui.widget.PauseDock.HudBand.NONE;
+		}
+		net.minecraft.entity.Entity vehicle = player.vehicle;
+		if (player.abilities.creativeMode) {
+			return com.flintclient.client.ui.widget.PauseDock.creative(vehicle != null, false);
+		}
+		int mount = vehicle instanceof net.minecraft.entity.living.LivingEntity living
+			? com.flintclient.client.ui.widget.PauseDock.mountHearts(living.getMaxHealth()) : 0;
+		// 1.8.9 shows air while the head is under water; its air is back to full (300) the moment it is out.
+		boolean air = player.isInWater() || player.getBreath() < 300;
+		return com.flintclient.client.ui.widget.PauseDock.survival(player.getMaxHealth(), player.getAbsorption(),
+			player.getArmorProtection(), air, mount, false);
 	}
 
 	public static Object serverList(Object parent) {
@@ -236,5 +251,13 @@ public final class PauseHost {
 	/** No mod draws its own layer over 1.8.9's pause menu that Flint knows of (Replay Mod 1.8.9 is Forge-only). */
 	public static @Nullable Object layer(Object vanilla) {
 		return null;
+	}
+
+	/**
+	 * Whether Flint's HUD mods stay off the screen now: Minecraft's pause menu with Flint's parts on it is shown
+	 * ({@code ui.widget.PauseStrip#hidesHud}), so no blurred ghost box sits round the switch. For the shared HUD.
+	 */
+	public static boolean hidesHud() {
+		return com.flintclient.client.ui.widget.PauseStrip.hidesHud();
 	}
 }

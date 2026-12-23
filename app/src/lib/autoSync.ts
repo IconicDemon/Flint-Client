@@ -1,8 +1,8 @@
 // Settings → Syncing: what its rows say (pure, so it is tested with `npm test`). Auto Sync itself lives in
 // src-tauri/src/gamesettings/autosync; nothing here decides what is synced.
 import type { AutoSyncOverview, AutoSyncStatus, AutoSyncSwitchId } from "./api";
-import { currentLocale, formatLocale, t, translator, type MessageKey } from "./i18n.ts";
-import { relativeFormat } from "./intlCache.ts";
+import { t, translator, type MessageKey } from "./i18n.ts";
+import { whenText } from "./format.ts";
 
 /** The "waiting" line in English, as en.json has it (the tests compare with it); the page shows it in the interface language. */
 export const WAITING_TEXT = translator("en", {})("settings.sync.waiting");
@@ -120,16 +120,9 @@ export function profileName(profiles: Profiles, id?: string | null): string | nu
   return profiles.find((p) => p.id === id)?.name ?? null;
 }
 
-/** "just now", "5 min ago", "3 h ago", "2 d ago" (other languages: their own short form, "vor 5 Min."). */
+/** When, inside a sentence: "just now", "5 min ago", "3 h ago", "yesterday", "3 days ago", "on Nov 18" (lib/format.ts). */
 export function since(seconds: number, now = Date.now() / 1000): string {
-  const diff = now - seconds;
-  if (diff < 90) return t("settings.sync.justNow");
-  const english = currentLocale() === "en";
-  const ago = (value: number, unit: Intl.RelativeTimeFormatUnit) =>
-    relativeFormat(formatLocale(), { numeric: "auto", style: "short" }).format(-value, unit);
-  if (diff < 3600) return english ? `${Math.round(diff / 60)} min ago` : ago(Math.round(diff / 60), "minute");
-  if (diff < 86400) return english ? `${Math.round(diff / 3600)} h ago` : ago(Math.round(diff / 3600), "hour");
-  return english ? `${Math.round(diff / 86400)} d ago` : ago(Math.round(diff / 86400), "day");
+  return whenText(seconds, now, true);
 }
 
 /** The line under Auto Sync's switch in Settings → Syncing: a notice to dismiss, "waiting", or when it last synced. */

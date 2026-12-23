@@ -48,7 +48,7 @@ class FaultsTest {
 		// The others keep running.
 		assertFalse(Faults.off(fps));
 		assertFalse(ServerRules.blocked(fps));
-		assertEquals("Zoom was turned off · error", Faults.takeNotice());
+		assertEquals("Zoom turned off · It ran into a problem", Faults.takeNotice());
 		assertNull(Faults.takeNotice(), "said once");
 	}
 
@@ -80,7 +80,7 @@ class FaultsTest {
 		assertFalse(guard.on());
 		assertEquals(1, Faults.count());
 		assertEquals("path", Faults.records().get(0).kind());
-		assertEquals("Chat heads turned off · error", Faults.takeNotice());
+		assertEquals("Chat heads turned off · It ran into a problem", Faults.takeNotice());
 	}
 
 	@Test
@@ -101,7 +101,7 @@ class FaultsTest {
 	void aScreenThatClosesIsRecorded() {
 		Faults.screenFailed("Flint menu", "drawing", new IllegalStateException("boom"));
 		assertEquals("screen", Faults.records().get(0).kind());
-		assertEquals("Flint menu closed · error", Faults.takeNotice());
+		assertEquals("Flint menu closed · It ran into a problem", Faults.takeNotice());
 	}
 
 	@Test
@@ -109,7 +109,7 @@ class FaultsTest {
 		Faults.moduleFailed(ModuleRegistry.indexOf(ZOOM), "ticking", new IllegalStateException());
 		Faults.pathFailed("chat heads", new IllegalStateException());
 		Faults.screenFailed("Cosmetics", "drawing", new IllegalStateException());
-		assertEquals("Zoom was turned off and 2 more · errors", Faults.takeNotice());
+		assertEquals("Zoom and 2 more turned off · They ran into a problem", Faults.takeNotice());
 		assertNull(Faults.takeNotice());
 	}
 

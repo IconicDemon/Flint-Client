@@ -133,13 +133,6 @@
   color: var(--text-2);
 }
 
-.merit-star {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  image-rendering: pixelated;
-}
-
 .store-more.icon-btn-md {
   width: 38px;
   height: 38px;
@@ -205,18 +198,21 @@
   display: block;
 }
 
-/* Where the character stands: a soft shadow on the floor. */
+/* Where the character stands: one soft contact shadow on the floor. A 3D stage sets its top and width from the camera
+   (StorePreview floorAt), so it stays under the feet at every stage size; this is the flat stand-in's place. */
 .store-stage-floor {
   position: absolute;
-  bottom: 11%;
+  top: 89%;
   left: 50%;
   width: min(180px, 46%);
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  filter: blur(9px);
-  transform: translateX(-50%);
+  aspect-ratio: 1 / 0.16;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.2) 50%, transparent);
+  transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+[data-theme="icecream"] .store-stage-floor {
+  background: radial-gradient(closest-side, rgba(var(--ink-rgb), 0.2), rgba(var(--ink-rgb), 0.08) 50%, transparent);
 }
 
 /* While an item is pointed at: "Preview · its name", over the character. */
@@ -1327,11 +1323,6 @@ button.store-tile-art {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.store-hero-perks svg {
-  flex: none;
-  color: var(--accent-text);
 }
 
 .store-hero-art {

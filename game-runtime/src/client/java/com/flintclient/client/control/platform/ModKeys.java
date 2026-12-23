@@ -46,6 +46,8 @@ final class ModKeys {
 		boolean changed = false;
 		// General › Toggle mod keybinds: off, every mod's own toggle key rests.
 		boolean keys = ControlState.settings().gameBool(GameOptions.MOD_KEYS);
+		// General › Notifications › Mod on/off notice: every mod says so, not only those with their own notification on.
+		boolean noticeAll = ControlState.settings().gameBool(GameOptions.MOD_KEY_NOTICES);
 		for (int i = 0; i < modules.size(); i++) {
 			ModuleState module = modules.get(i);
 			KeySetting key = module.descriptor().modKey();
@@ -61,7 +63,7 @@ final class ModKeys {
 				if (module.setEnabled(on)) {
 					changed = true;
 					ControlState.settings().recordChange(module.id());
-					if (module.bool(module.descriptor().modKeyNotify())) {
+					if (noticeAll || module.descriptor().modKeyNotify() != null && module.bool(module.descriptor().modKeyNotify())) {
 						com.flintclient.client.compat.McCompat.hud().setOverlayMessage(Component.literal(name(module) + (on ? " enabled" : " disabled")), false);
 					}
 				}

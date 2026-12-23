@@ -27,4 +27,15 @@ public abstract class GameOptionsMixin {
 			}
 		}
 	}
+
+	/** Every save of options.txt: the menu key unbound in memory for the step aside is written as its default (Flint.optionsSaving). */
+	@Inject(method = "save", at = @At("HEAD"))
+	private void flint$beforeSave(CallbackInfo ci) {
+		Flint.optionsSaving(true);
+	}
+
+	@Inject(method = "save", at = @At("RETURN"))
+	private void flint$afterSave(CallbackInfo ci) {
+		Flint.optionsSaving(false);
+	}
 }

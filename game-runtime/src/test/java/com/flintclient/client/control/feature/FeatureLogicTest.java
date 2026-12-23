@@ -128,11 +128,15 @@ class FeatureLogicTest {
 	@Test
 	void freelookTurnsItsOwnAnglesWithinVanillasPitchLimits() {
 		FreelookState f = new FreelookState();
-		f.start(90, 10);
+		f.start(90, 10, false);
 		f.turn(100, 0, false, false);
+		// Smoothness Off: the camera is where the mouse put it, frame by frame.
+		f.frame(0.016F, 0);
 		assertEquals(105, f.yaw(), 1e-4);
 		f.turn(0, 1000, false, true);
-		assertEquals(-90, f.pitch(), 1e-4, "clamped");
+		f.frame(0.016F, 0);
+		assertEquals(-90, f.pitch(), 0.1, "held at straight up (its soft edge)");
+		assertTrue(f.pitch() >= -90F, "never past it");
 		f.stop();
 		assertFalse(f.active());
 	}

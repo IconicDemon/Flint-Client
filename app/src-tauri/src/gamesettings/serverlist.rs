@@ -1,5 +1,5 @@
 //! Adding one server to a profile's Multiplayer list (`servers.dat`), for a partner server the player chose to play on
-//! (partners/play.rs). The file is read and written with Auto Sync's NBT code (`autosync::gamefiles`, `nbt`), so every
+//! (partners/play.rs) or one played from the Servers page (servers/mod.rs), and reading the list for that page. The file is read and written with Auto Sync's NBT code (`autosync::gamefiles`, `nbt`), so every
 //! existing server and every tag Flint doesn't know stays byte for byte; the write is one transaction with a backup
 //! (`apply::commit`). A server already in the visible list is never added again, and no existing entry is ever changed.
 //! The caller holds the profile and has made sure its game isn't running.
@@ -93,6 +93,32 @@ pub fn add_server(dir: &Path, name: &str, address: &str) -> Result<Listed, Strin
         Err(TxnError::Conflict(_)) => Err("This profile's server list changed while Flint was adding the server. Try again.".into()),
         Err(TxnError::Refused(why) | TxnError::Failed(why)) => Err(why),
     }
+}
+
+/// The servers the player sees in the profile's Multiplayer list, in order: `(name, address, icon)`, the icon as a PNG data
+/// URL when the game saved one. A profile without a list lists nothing; Err when the list can't be read.
+pub fn visible(dir: &Path) -> Result<Vec<(String, String, Option<String>)>, String> {
+    let Some((_, list)) = read_list(dir)? else { return Ok(Vec::new()) };
+    Ok(list
+        .servers
+        .iter()
+        .filter(|s| !gamefiles::hidden(&s.tag))
+        .filter_map(|s| {
+            let ip = String::from_utf8_lossy(s.tag.text("ip")?).trim().to_owned();
+            if ip.is_empty() {
+                return None;
+            }
+            let name = s.tag.text("name").map(|n| String::from_utf8_lossy(n).into_owned()).and_then(|n| crate::partners::rules::server_name(&n)).unwrap_or_else(|| ip.clone());
+            let icon = s.tag.text("icon").and_then(|i| crate::servers::status::favicon(&format!("data:image/png;base64,{}", String::from_utf8_lossy(i))));
+            Some((name, ip, icon))
+        })
+        .collect())
+}
+
+/// The profile's visible servers for Home's Quick Play, which names a server the player was on the way their list does
+/// (the same checked favicons as the Servers page). Nothing when there is no list or it can't be read.
+pub fn entries(dir: &Path) -> Vec<(String, String, Option<String>)> {
+    visible(dir).unwrap_or_default()
 }
 
 fn listed_in(list: &gamefiles::ServerList, address: &str) -> Option<String> {

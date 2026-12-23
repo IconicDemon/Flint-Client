@@ -24,7 +24,7 @@ const IDS: [&str; 3] = ["winter", "christmas", "newyear"];
 /// The built-in dates: exactly the contract's default JSON.
 pub fn default_config() -> Value {
     json!({ "v": 1, "enabled": true, "windows": [
-        { "id": "winter", "from": "12-01T00:00", "until": "01-15T10:00" },
+        { "id": "winter", "from": "12-01T00:00", "until": "01-02T00:00" },
         { "id": "christmas", "from": "12-24T00:00", "until": "12-27T00:00" },
         { "id": "newyear", "from": "12-31T00:00", "until": "01-02T00:00" },
     ] })
@@ -362,12 +362,23 @@ mod tests {
 
     #[test]
     fn the_default_is_the_contracts_json_and_round_trips_base64url() {
-        let text = r#"{"v":1,"enabled":true,"windows":[{"id":"winter","from":"12-01T00:00","until":"01-15T10:00"},{"id":"christmas","from":"12-24T00:00","until":"12-27T00:00"},{"id":"newyear","from":"12-31T00:00","until":"01-02T00:00"}]}"#;
+        let text = r#"{"v":1,"enabled":true,"windows":[{"id":"winter","from":"12-01T00:00","until":"01-02T00:00"},{"id":"christmas","from":"12-24T00:00","until":"12-27T00:00"},{"id":"newyear","from":"12-31T00:00","until":"01-02T00:00"}]}"#;
         assert_eq!(default_config(), serde_json::from_str::<Value>(text).unwrap());
         let encoded = encode(&default_config());
         assert!(encoded.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "URL-safe, no padding");
         let back = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&back).unwrap(), default_config());
+    }
+
+    #[test]
+    fn winter_ends_with_january_first() {
+        // Owner, 12-20: every winter look is gone once January 1 ends (it was Jan 15 10:00). The launcher and the game
+        // decide on the player's clock from these dates; New Year ends at the same moment.
+        let windows = default_config()["windows"].as_array().unwrap().clone();
+        let until = |id: &str| windows.iter().find(|w| w["id"] == id).and_then(|w| w["until"].as_str()).map(str::to_owned);
+        assert_eq!(until("winter").as_deref(), Some("01-02T00:00"));
+        assert_eq!(until("newyear").as_deref(), Some("01-02T00:00"));
+        assert_eq!(valid_config(&default_config()), Some(default_config()));
     }
 
     #[test]

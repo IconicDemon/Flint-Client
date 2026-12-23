@@ -222,6 +222,11 @@ public abstract class HostScreen extends ScreenBase {
 
 	/** Behind a menu opened from the title screen: Flint's menu artwork, veiled as Flint's pages are. */
 	protected final void hostPaintMenuBackdrop(Canvas c) {
+		if (Frame.silent()) {
+			// A screen readied out of sight on the title screen (control.rshift.MenuRehearsal): the background is the title's own,
+			// drawn by it every frame; painting it again here would only run the background a second time in that frame.
+			return;
+		}
 		Backdrop.paintBehindWindow(c, width, height);
 	}
 

@@ -70,6 +70,48 @@ class HitchRecorderTest {
 	}
 
 	@Test
+	void aFrameRateCapIsNoFreeze() {
+		// 26.x, a background FPS limit at 1 FPS: parked in Minecraft's limiter (the owner's 12-20 log), or spinning in it
+		assertTrue(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("jdk.internal.misc.Unsafe", "park", null, -2),
+			new StackTraceElement("java.util.concurrent.locks.LockSupport", "parkNanos", null, 408),
+			new StackTraceElement("net.minecraft.client.FramerateLimiter", "limitDisplayFPS", null, 35),
+			new StackTraceElement("net.minecraft.client.Minecraft", "renderFrame", null, 1439),
+		}));
+		assertTrue(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("net.minecraft.client.FramerateLimiter", "limitDisplayFPS", null, 45),
+			new StackTraceElement("net.minecraft.client.Minecraft", "renderFrame", null, 1439),
+		}));
+		// 1.21.x / 1.19.x: RenderSystem's limiter waiting for window events; 1.8.9: LWJGL 2's Display.sync
+		assertTrue(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("org.lwjgl.glfw.GLFW", "glfwWaitEventsTimeout", null, -2),
+			new StackTraceElement("com.mojang.blaze3d.systems.RenderSystem", "limitDisplayFPS", null, 210),
+		}));
+		assertTrue(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("java.lang.Thread", "sleep", null, -2),
+			new StackTraceElement("org.lwjgl.opengl.Sync", "sync", null, 78),
+			new StackTraceElement("org.lwjgl.opengl.Display", "sync", null, 600),
+		}));
+		// a real freeze: Xaero's update check reading a socket on the render thread (the owner's 1157 ms frame)
+		assertFalse(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("sun.nio.ch.Net", "poll", null, -2),
+			new StackTraceElement("sun.nio.ch.NioSocketImpl", "park", null, 190),
+			new StackTraceElement("java.net.Socket$SocketInputStream", "read", null, 964),
+			new StackTraceElement("xaero.common.misc.Internet", "checkModVersion", null, 40),
+		}));
+		// work a window callback runs from inside the limiter's wait is still a freeze
+		assertFalse(HitchRecorder.frameCap(new StackTraceElement[] {
+			new StackTraceElement("net.minecraft.world.level.Level", "tick", null, 1),
+			new StackTraceElement("net.minecraft.client.KeyboardHandler", "keyPress", null, 1),
+			new StackTraceElement("org.lwjgl.glfw.GLFWKeyCallbackI", "callback", null, 1),
+			new StackTraceElement("org.lwjgl.system.JNI", "invokeV", null, -2),
+			new StackTraceElement("org.lwjgl.glfw.GLFW", "glfwWaitEventsTimeout", null, -2),
+			new StackTraceElement("com.mojang.blaze3d.systems.RenderSystem", "limitDisplayFPS", null, 210),
+		}));
+		assertFalse(HitchRecorder.frameCap(new StackTraceElement[0]));
+	}
+
+	@Test
 	void aFrameIsStampedWithoutAllocating() {
 		// warm up (the first frame starts the watcher), then a million frames allocate nothing on this thread
 		HitchRecorder.frame();

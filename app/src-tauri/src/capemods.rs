@@ -74,9 +74,10 @@ pub fn cape_mods_in(jars: &[ModJar]) -> Vec<String> {
 }
 
 /// The Fabric profiles with a cape mod on, the selected one first, then the most recently played. Vanilla profiles don't
-/// load mods, so they never count.
+/// load mods, so they never count; nor do profiles set to "Launcher only" (Edit profile → Flint in game), where no Flint cape
+/// shows anyway.
 pub fn conflicts_in(file: &ProfilesFile, mods_dir: impl Fn(&Profile) -> PathBuf) -> Vec<CapeConflict> {
-    let mut profiles: Vec<&Profile> = file.profiles.iter().filter(|p| p.loader == "fabric").collect();
+    let mut profiles: Vec<&Profile> = file.profiles.iter().filter(|p| p.loader == "fabric" && crate::runtime::profile_wants(p)).collect();
     let selected = file.selected.as_deref();
     profiles.sort_by(|a, b| {
         (Some(b.id.as_str()) == selected)
@@ -136,6 +137,24 @@ mod tests {
         // Switched off in the profile's Mods tab: Fabric doesn't load it, so the Flint cape shows.
         std::fs::rename(mods.join("cosmetica-1.21.11.jar"), mods.join("cosmetica-1.21.11.jar.disabled")).unwrap();
         assert!(conflicts(&state).is_empty(), "a disabled mod doesn't count");
+    }
+
+    #[test]
+    fn a_profile_set_to_launcher_only_is_never_listed() {
+        let dir = TestDir::new();
+        // Any mod of the list (by its first id): the test names none.
+        let (name, ids) = CAPE_MODS[0];
+        let json = format!(r#"{{"schemaVersion":1,"id":"{}"}}"#, ids[0]);
+        let on = profile("flinton00001", "With Flint", "fabric", Some(20));
+        let off = Profile { flint_in_game: crate::runtime::stored_choice(false), ..profile("flintoff0001", "Own mods", "fabric", Some(30)) };
+        let file = ProfilesFile { selected: Some(off.id.clone()), profiles: vec![on.clone(), off.clone()] };
+        let mods = |p: &Profile| dir.0.join(&p.id).join("mods");
+        test_jar(&mods(&on), "cape-mod.jar", &json);
+        test_jar(&mods(&off), "cape-mod.jar", &json);
+        let found = conflicts_in(&file, mods);
+        let rows: Vec<(&str, Vec<&str>)> = found.iter().map(|c| (c.profile_name.as_str(), c.mods.iter().map(String::as_str).collect())).collect();
+        // No Flint cape shows in a Launcher only profile, so its cape mod is no clash.
+        assert_eq!(rows, [("With Flint", vec![name])]);
     }
 
     #[test]

@@ -35,14 +35,24 @@
       "flintclient:ui/close"
     ]
   },
-  "ui.click": {
+  "ui.page": {
     "sounds": [
-      "flintclient:ui/click"
+      "flintclient:ui/page"
     ]
   },
-  "ui.tick": {
+  "ui.confirm": {
     "sounds": [
-      "flintclient:ui/tick"
+      "flintclient:ui/confirm"
+    ]
+  },
+  "ui.error": {
+    "sounds": [
+      "flintclient:ui/error"
+    ]
+  },
+  "ui.notify": {
+    "sounds": [
+      "flintclient:ui/notify"
     ]
   },
   "winter_music.1": {

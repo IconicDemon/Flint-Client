@@ -3,7 +3,7 @@ import { featuredPartner, serverAddress, type Partner } from "../../lib/partners
 import { useNow, usePartners } from "../../lib/partnersFeed";
 import { Icon } from "../../ui/Icon";
 import type { Navigate } from "../shell/Shell";
-import { KIND, LabelPill, LiveLine, PartnerLogo, PartnerPicture, PrimaryButton, usePartnerMenu, usePartnerSurface, type PartnerActions } from "./partnerUi";
+import { KIND, LiveLine, PartnerLogo, PartnerPicture, PrimaryButton, usePartnerMenu, usePartnerSurface, type PartnerActions } from "./partnerUi";
 
 /**
  * Home's one featured partner, between News and Friends: the Flint Store's `featured_id` while its listing runs. One card,
@@ -29,8 +29,8 @@ function FeaturedCard({ partner, now, actions }: { partner: Partner; now: number
   return (
     <section className="side-featured" aria-labelledby="featured-title" onContextMenu={onContextMenu}>
       <header>
+        {/* One label per block (launcher audit H7): the heading says Featured; no extra Partner chip. */}
         <h2 id="featured-title">{t("partners.featured.title")}</h2>
-        <LabelPill partner={partner} />
       </header>
       <button type="button" className="p-feature-open" onClick={() => actions.run("info", partner)} aria-label={t("partners.action.details", { name: partner.name })}>
         <PartnerPicture partner={partner} image={partner.featuredImage} className="p-feature-art" eager />
@@ -40,7 +40,7 @@ function FeaturedCard({ partner, now, actions }: { partner: Partner; now: number
             <strong>{partner.name}</strong>
             <span>
               {partner.server ? (
-                <span className="p-mono">{serverAddress(partner.server)}</span>
+                <span className="p-feature-host">{serverAddress(partner.server)}</span>
               ) : (
                 <>
                   <Icon name={KIND[partner.kind].icon} size={12} /> {t(KIND[partner.kind].label)}
@@ -54,7 +54,7 @@ function FeaturedCard({ partner, now, actions }: { partner: Partner; now: number
       <div className="p-feature-row">
         <LiveLine partner={partner} now={now} className="p-feature-live" compact />
         <span className="p-tile-spacer" />
-        <PrimaryButton partner={partner} actions={actions} />
+        <PrimaryButton partner={partner} actions={actions} quiet />
         {more}
       </div>
       {menu}

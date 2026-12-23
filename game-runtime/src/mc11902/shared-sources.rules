@@ -30,6 +30,7 @@ word net.minecraft.client.gui.screens.options.LanguageSelectScreen net.minecraft
 word net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen net.minecraft.client.gui.screens.AccessibilityOptionsScreen
 word net.minecraft.client.gui.screens.options.SkinCustomizationScreen net.minecraft.client.gui.screens.SkinCustomizationScreen
 word net.minecraft.client.gui.screens.options.OptionsSubScreen net.minecraft.client.gui.screens.OptionsSubScreen
+word net.minecraft.client.gui.screens.options.OptionsScreen net.minecraft.client.gui.screens.OptionsScreen
 word net.minecraft.client.gui.screens.options.controls.KeyBindsScreen net.minecraft.client.gui.screens.controls.KeyBindsScreen
 word net.minecraft.world.level.chunk.status.ChunkStatus net.minecraft.world.level.chunk.ChunkStatus
 word GenericMessageScreen GenericDirtMessageScreen
@@ -322,11 +323,10 @@ file ui/widget/MenuScaled.java
 s inner\.setFocused\(isFocused\(\)\) => inner.flint\$setFocused(isFocused())
 file ui/widget/SpriteButton.java
 s , DEFAULT_NARRATION\) => )
-file ui/screen/FlintCreditsScreen.java
-# 1.19.2 shows Minecraft's credits on the end poem's screen (without the poem); the attribution screen came in 1.20.
-s import net\.minecraft\.client\.gui\.screens\.CreditsAndAttributionScreen;\n => 
-s new CreditsAndAttributionScreen\(this\) => new net.minecraft.client.gui.screens.WinScreen(false, () -> minecraft.gui.setScreen(this))
 file ui/screen/UtilitiesScreen.java
+# Credits: Minecraft's own (the end poem's screen without the poem on 1.19.2, as above).
+s import net\.minecraft\.client\.gui\.screens\.CreditsAndAttributionScreen;\n =>
+s new CreditsAndAttributionScreen\(this\) => new net.minecraft.client.gui.screens.WinScreen(false, () -> minecraft.gui.setScreen(this))
 s minecraft\.getResourcePackDirectory\(\)\) => minecraft.getResourcePackDirectory().toPath())
 # A Flint screen's background drawn inside another (the menu behind a blend): with the pointer and partial tick given.
 s-in {ui/screen/MenuBlend.java,ui/screen/MenuSizesScreen.java} \b(\w+)\.renderBackground\((graphics), ([^,()]+), ([^,()]+), (\w+)\) => com.flintclient.client.compat.ScreenFrame.background($1, $2, $3, $4, $5)
@@ -428,7 +428,7 @@ s return e\(effect\)\.endsWithin\(ticks\); => MobEffectInstance instance = e(eff
 # Flint's toasts: 1.19.2 hands a toast a PoseStack, and has no notification time setting (1.20 added it): a toast shows for
 # its own time.
 s-in {control/platform/Mc263HintToast.java,control/platform/Mc263NoticeToast.java} public Visibility render\(GuiGraphics graphics, ToastComponent manager, long visibleMillis\) \{ => public Visibility render(com.mojang.blaze3d.vertex.PoseStack flint\$pose, ToastComponent manager, long visibleMillis) {\n\t\tGuiGraphics graphics = GuiGraphics.of(flint\$pose);
-s-in {control/platform/Mc263HintToast.java,control/platform/Mc263NoticeToast.java} SHOW_MILLIS \* manager\.getNotificationDisplayTimeMultiplier\(\) => SHOW_MILLIS
+s-in {control/platform/Mc263HintToast.java,control/platform/Mc263NoticeToast.java} card\.showMillis\(\) \* manager\.getNotificationDisplayTimeMultiplier\(\) => card.showMillis()
 
 file ui/screen/ChatSafetyScreens.java
 # 1.19.2's warning screen asks for its buttons with initButtons(text height) and has no layouts (1.19.3 brought them): the
@@ -598,6 +598,8 @@ s Registry\.BLOCK\.getOptional\(id\.withPath\(path\)\) => Registry.BLOCK.getOpti
 
 # ---------- fp-104's main menu (Discover, the showcase, the Discord card, other mods' buttons) ----------
 file platform/MenuHost.java
+# Minecraft's credits: 1.19.2 shows them on the end poem's screen (without the poem); the attribution screen came in 1.20.
+s new net\.minecraft\.client\.gui\.screens\.CreditsAndAttributionScreen\(\(net\.minecraft\.client\.gui\.screens\.Screen\) parent\) => new net.minecraft.client.gui.screens.WinScreen(false, () -> show(parent))
 # Discover's Join: 1.19.2's ServerData only says whether a server is on your LAN, and its connect screen has no Quick Play flag or transfer.
 s net\.minecraft\.client\.multiplayer\.ServerData\.Type\.OTHER\) => false)
 s (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)
@@ -650,3 +652,14 @@ skip mixin/feature/SharpGuiCrosshairMixin.java
 skip mixin/feature/SharpGuiScissorMixin.java
 skip mixin/feature/SharpGuiStateNoteMixin.java
 skip mixin/feature/SharpGuiDrawNoteMixin.java
+
+# Switch world / Switch server (platform/WorldSwitch) on 1.19.2: no report drafts to offer first (1.19.3), clearLevel is its
+# disconnect (and waits for the world to save), loadLevel opens a saved world (the screen given on a cancel), Realms is the
+# game's to say, favicons are base64 text, and connecting has no Quick Play flag or transfer.
+file platform/WorldSwitch.java
+s mc\.getReportingContext\(\)\.draftReportHandled\(mc, from, \(\) -> switchNow\(mc, target\), true\); => switchNow(mc, target);
+s mc\.disconnect\( => mc.clearLevel(
+s mc\.createWorldOpenFlows\(\)\.openWorld\(target\.id\(\), \(\) -> mc\.gui\.setScreen\(new SelectWorldScreen\(new TitleScreen\(\)\)\)\); => mc.createWorldOpenFlows().loadLevel(new SelectWorldScreen(new TitleScreen()), target.id());
+s !server\.isRealm\(\) => !mc.isConnectedToRealms()
+s data\.getIconBytes\(\) => com.flintclient.client.compat.McCompat.iconBytes(data)
+s (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)

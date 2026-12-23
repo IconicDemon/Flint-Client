@@ -139,3 +139,70 @@ async fn demo_catalog_live() {
     assert!(!items.is_empty());
     assert!(items.iter().all(|i| kinds::is_known(&i.kind)));
 }
+
+/// The Store's featured picture (`featured_art`) as the website sends it: `frame_count` entries in each list.
+fn featured_art_json(count: usize) -> Value {
+    json!({
+        "version": 3, "animated": count > 1,
+        "frame_width": 960, "frame_height": 1280, "frame_count": count, "frames_per_strip": 1,
+        "url_strips": (0..count).map(|i| format!("https://assets.flintclient.com/featured/{i}.webp")).collect::<Vec<_>>(),
+        "sha256": (0..count).map(|_| "AB".repeat(32)).collect::<Vec<_>>(),
+        "bytes": (0..count).map(|_| 1234).collect::<Vec<_>>(),
+        "durations_ms": (0..count).map(|_| if count == 1 { 0 } else { 33 }).collect::<Vec<_>>(),
+        "something_new": {"ignored": true},
+    })
+}
+
+#[test]
+fn featured_art_reaches_the_game_checked_without_unknown_fields() {
+    let art = shop::featured_art(&featured_art_json(81)).expect("a whole picture");
+    assert_eq!(art["frame_count"], 81);
+    assert_eq!(art["frame_width"], 960);
+    assert_eq!(art["durations_ms"].as_array().unwrap().len(), 81);
+    assert_eq!(art["strips"][80]["url"], "https://assets.flintclient.com/featured/80.webp");
+    assert_eq!(art["strips"][0]["sha256"], "ab".repeat(32));
+    assert_eq!(art["strips"][0]["bytes"], 1234);
+    assert_eq!(art["strips"][0]["frames"], 1);
+    assert_eq!(art["version"], 3);
+    assert!(art.get("something_new").is_none() && art.get("animated").is_none());
+    let still = shop::featured_art(&featured_art_json(1)).expect("a still picture");
+    assert_eq!(still["durations_ms"], json!([0]));
+}
+
+#[test]
+fn a_featured_art_that_isnt_whole_is_dropped_so_the_game_crops_the_cape() {
+    let mut short = featured_art_json(3);
+    short["sha256"].as_array_mut().unwrap().pop();
+    assert!(shop::featured_art(&short).is_none(), "one hash per file");
+    let mut http = featured_art_json(2);
+    http["url_strips"][1] = json!("http://assets.flintclient.com/featured/1.webp");
+    assert!(shop::featured_art(&http).is_none(), "https only");
+    let mut bad_hash = featured_art_json(1);
+    bad_hash["sha256"][0] = json!("zz");
+    assert!(shop::featured_art(&bad_hash).is_none());
+    let mut big = featured_art_json(1);
+    big["frame_height"] = json!(4096);
+    assert!(shop::featured_art(&big).is_none());
+    let mut stacked = featured_art_json(2);
+    stacked["frames_per_strip"] = json!(2);
+    assert!(shop::featured_art(&stacked).is_none());
+    assert!(shop::featured_art(&json!({})).is_none());
+}
+
+#[test]
+fn a_catalog_item_carries_its_featured_art_to_the_game_item() {
+    let body = json!({ "schema": 1, "items": [{
+        "cosmetic_id": "2d6b33c7-4c55-480a-a7fb-8ee8ce1d0c20", "kind": "cape", "name": "Monarch's Cape", "price_coins": 1615,
+        "featured_art": featured_art_json(2),
+    }, {
+        "cosmetic_id": "94c9f94d-f934-4501-81fc-0d6e600ff7eb", "kind": "cape", "name": "Crimson Bloom",
+    }]});
+    let items = shop::parse(&body).unwrap();
+    assert!(items[0].featured_art.is_some());
+    assert!(items[1].featured_art.is_none());
+    let mut budget = 1 << 20;
+    let game = serde_json::to_value(game::game_shop_item(items[0].clone(), &mut budget)).unwrap();
+    assert_eq!(game["featuredArt"]["frame_count"], 2);
+    let plain = serde_json::to_value(game::game_shop_item(items[1].clone(), &mut budget)).unwrap();
+    assert!(plain.get("featuredArt").is_none(), "absent, not null: older games never see it");
+}

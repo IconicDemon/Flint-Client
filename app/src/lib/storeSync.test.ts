@@ -92,7 +92,7 @@ test("Merit, money, reasons and the age of the copy read as words", () => {
   assert.equal(storeHost("http://localhost:3214"), "localhost:3214");
   const now = 1_000_000_000;
   assert.equal(updatedText(now - 5_000, now), "Updated just now");
-  assert.equal(updatedText(now - 4 * 60_000, now), "Updated 4 min ago");
+  assert.equal(updatedText(now - 4 * 60_000, now), "Updated 4 minutes ago");
   assert.equal(updatedText(null, now), "Not updated yet");
 });
 

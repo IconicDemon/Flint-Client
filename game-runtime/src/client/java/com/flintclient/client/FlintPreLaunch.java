@@ -47,6 +47,12 @@ public final class FlintPreLaunch implements PreLaunchEntrypoint {
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.debug("Flint: couldn't check Sodium's options", e);
 		}
+		// Xaero's mods read small files from Xaero's server on the render thread while the game starts: fetched now, on a worker.
+		try {
+			com.flintclient.client.thirdparty.XaeroOnline.start(FabricLoader.getInstance().getConfigDir());
+		} catch (RuntimeException | LinkageError e) {
+			FlintClient.LOGGER.debug("Flint: couldn't fetch Xaero's start-up files ahead", e);
+		}
 		// Essential's classes, when its loader put them on the class path before this step (else FlintClient adds it at start-up).
 		com.flintclient.client.thirdparty.EssentialMixins.register(false);
 		if (!untested()) {

@@ -310,7 +310,8 @@ final class HudPen {
 		// The HUD's own font scope: the font setting's face at the HUD's scale, also inside a Flint screen (a module page's live
 		// preview), whose own scope would draw Minecraft's font at the window's pixel scale instead.
 		if (scopeDepth++ == 0) {
-			scopeWas = UiFont.begin();
+			// 1.0.9: the HUD seen while playing keeps Minecraft's font, whatever Flint's menus draw in.
+			scopeWas = com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.BY_SIZE);
 		}
 		if (c.scale() == s.textScale) {
 			return false;

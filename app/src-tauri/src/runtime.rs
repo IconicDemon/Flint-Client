@@ -5,7 +5,8 @@
 //! so Fabric never sees a runtime on a version it can't load on.
 //!
 //! The file is Flint's own: it never appears in the profile's content list, and Settings → "Flint main
-//! menu in Minecraft" decides whether it is installed. Wherever it is installed, each launch also
+//! menu in Minecraft" (every profile) and Edit profile → "Flint in game" (that profile; off is "launcher only": the game
+//! starts with the player's own mods and nothing of Flint's) decide whether it is installed. Wherever it is installed, each launch also
 //! writes its config (`config/flint-performance.json`, see perfcore.rs) beside it.
 
 use crate::core::*;
@@ -61,8 +62,10 @@ pub const FILE_NAME: &str = "flint-runtime.jar";
 
 /// Minecraft versions the runtime is built against and tested on, with the line whose jar they get
 /// (that jar's fabric.mod.json requires ~line on 26.x, and exactly the versions listed here on 1.21.x and 1.19.x). One
-/// 26.1 jar serves every 26.1 release. A release newer than all of them gets the newest line (see [NEWEST_LINE]).
+/// 26.1 jar serves every 26.1 release, and one 26.4 jar (built against 26.4.1) 26.4 and 26.4.1. A release newer than all of
+/// them gets the newest line (see [NEWEST_LINE]).
 const SUPPORTED_VERSIONS: &[(&str, &str)] = &[
+    ("26.4.1", "26.4"),
     ("26.4", "26.4"),
     ("26.3", "26.3"),
     ("26.2", "26.2"),
@@ -123,10 +126,35 @@ enum Want<'a> {
     NotBuilt(&'static str),
 }
 
+/// Edit profile → "Flint in game" for this profile: on unless the player turned it off there (`Profile::flint_in_game`).
+/// Settings → "Flint main menu in Minecraft" ([enabled]) still decides for every profile; both must be on.
+pub fn profile_wants(profile: &Profile) -> bool {
+    profile.flint_in_game != Some(false)
+}
+
+/// How a choice in Edit profile is kept: on is the default and isn't written (profiles.json stays as it was), off is.
+pub fn stored_choice(on: bool) -> Option<bool> {
+    (!on).then_some(false)
+}
+
+/// Settings and this profile's own choice together: whether a launch of the profile puts Flint's runtime in.
+pub fn enabled_for(state: &AppState, profile: &Profile) -> bool {
+    enabled(state) && profile_wants(profile)
+}
+
+/// Takes Flint's runtime (and its config) out of a profile now, as a launch with it off would: only Flint's own file and
+/// its disabled copy, never anything else in the mods folder.
+pub fn remove(state: &AppState, profile: &Profile) -> CmdResult<()> {
+    let game_dir = state.paths.profile_dir(&profile.id);
+    sync_dir(&game_dir.join("mods"), None)?;
+    crate::perfcore::sync_runtime_config(&game_dir, None)
+}
+
 /// `jar` gives a line's jar (empty when this copy of Flint has none); it is only asked for the line the profile needs.
+/// `enabled` is the Settings switch; the profile's own choice ([profile_wants]) is read here, so every caller honours it.
 fn wanted<'a>(enabled: bool, profile: &Profile, jar: impl FnOnce(&'static str) -> &'a [u8]) -> Want<'a> {
     let line = match line(&profile.game_version) {
-        Some(line) if enabled && supports(profile) => line,
+        Some(line) if enabled && profile_wants(profile) && supports(profile) => line,
         _ => return Want::Nothing,
     };
     match jar(line) {
@@ -137,7 +165,7 @@ fn wanted<'a>(enabled: bool, profile: &Profile, jar: impl FnOnce(&'static str) -
 
 fn not_built(line: &str) -> String {
     format!(
-        "This copy of Flint was built without its in-game menu for Minecraft {line}, so the game wasn't started without it. Turn off “Flint main menu in Minecraft” in Settings → Minecraft to play this profile without it."
+        "This copy of Flint was built without its in-game menu for Minecraft {line}, so the game wasn't started without it. Choose “Launcher only” under “Flint in game” in Edit profile to play this profile without it."
     )
 }
 
@@ -174,7 +202,7 @@ pub struct JavaChoice {
 }
 
 pub fn java_override(enabled: bool, profile: &Profile) -> Option<JavaChoice> {
-    let line = line(&profile.game_version).filter(|_| enabled && supports(profile))?;
+    let line = line(&profile.game_version).filter(|_| enabled && profile_wants(profile) && supports(profile))?;
     JAVA_FOR_LINE
         .iter()
         .find(|(l, _, _, _, _)| *l == line)
@@ -257,17 +285,9 @@ fn sync_profile(state: &AppState, profile: &Profile, jar: Option<&[u8]>, tuning:
     let config = jar.map(|_| {
         let config = crate::perfcore::runtime_config(profile, tuning, crate::perfcore::hardware(), crate::perfcore::frame_stats_log_requested());
         let settings = crate::data::load_settings(state);
-        let mut config = crate::perfcore::with_ui_theme(config, &settings);
-        // This launch's menu wallpaper, already in the game folder when the game starts; an animated one only while Settings
-        // allows motion (not Minimal effects, animations on).
-        let animate = settings["effects"].as_str() != Some("minimal") && settings["animations"].as_bool() != Some(false);
-        if let Some(picked) = crate::wallpaper::prepare(&state.paths.root, &game_dir, animate) {
-            config["ui"]["wallpaper"] = picked.name.into();
-            if let Some(fps) = picked.fps {
-                config["ui"]["wallpaperFps"] = fps.into();
-            }
-        }
-        config
+        // The old per-launch menu wallpapers are gone (Flint Live is the menu background): their copies are removed.
+        crate::wallpaper::remove_old(&state.paths.root, &game_dir);
+        crate::perfcore::with_ui_theme(config, &settings)
     });
     crate::perfcore::sync_runtime_config(&game_dir, config.as_ref())
 }
@@ -391,7 +411,7 @@ mod tests {
         assert_eq!(line("26.0"), None);
         assert_eq!(line("26.1.3"), None);
         assert_eq!(line("26.3.1"), None, "older than the newest line and not listed");
-        assert_eq!(line("26.4.1"), Some("26.4"), "a 26.4 patch release runs the 26.4 jar (>=26.4)");
+        assert_eq!(line("26.4.1"), Some("26.4"), "26.4.1 runs the 26.4 jar, which is built against it");
         assert_eq!(line("26.4.2"), Some("26.4"));
         assert_eq!(line("26.5"), Some("26.4"));
         assert_eq!(line("27.1"), Some("26.4"));
@@ -566,6 +586,74 @@ mod tests {
         assert!(verify_dir(&mods, Want::NotBuilt("1.21.10")).unwrap_err().contains("1.21.10"));
         sync_dir(&mods, None).unwrap();
         assert!(verify_dir(&mods, Want::Nothing).is_ok());
+    }
+
+    fn launcher_only(version: &str) -> Profile {
+        Profile { flint_in_game: Some(false), ..profile(version, "fabric") }
+    }
+
+    #[test]
+    fn a_profile_set_to_launcher_only_gets_no_runtime_on_any_line() {
+        let jars = |_: &str| -> &'static [u8] { b"jar" };
+        assert!(profile_wants(&profile("26.3", "fabric")), "on unless turned off");
+        assert!(profile_wants(&Profile { flint_in_game: Some(true), ..profile("26.3", "fabric") }));
+        for (version, _) in SUPPORTED_VERSIONS {
+            assert_eq!(wanted(true, &profile(version, "fabric"), jars), Want::Runtime(b"jar"), "{version}: on, as before");
+            assert_eq!(wanted(true, &launcher_only(version), jars), Want::Nothing, "{version}: launcher only");
+            assert_eq!(wanted(false, &profile(version, "fabric"), jars), Want::Nothing, "{version}: Settings still turns it off everywhere");
+        }
+        // Off for the profile is never the missing-jar error: the game starts without Flint.
+        assert_eq!(wanted(true, &launcher_only("1.21.10"), |_| -> &'static [u8] { b"" }), Want::Nothing);
+        // 1.8.9 without Flint goes back to its own Java 8, as with the setting off.
+        assert_eq!(java_override(true, &launcher_only("1.8.9")), None);
+        assert!(java_override(true, &profile("1.8.9", "fabric")).is_some());
+    }
+
+    #[test]
+    fn the_choice_is_stored_only_when_off_and_reads_back() {
+        assert_eq!(stored_choice(true), None, "on is the default: profiles.json keeps no key");
+        assert_eq!(stored_choice(false), Some(false));
+        let off = serde_json::to_value(launcher_only("26.3")).unwrap();
+        assert_eq!(off["flintInGame"], false);
+        assert!(!profile_wants(&serde_json::from_value(off).unwrap()));
+        let on = serde_json::to_value(profile("26.3", "fabric")).unwrap();
+        assert!(on.get("flintInGame").is_none());
+        // Profiles saved before the choice existed are on.
+        assert!(profile_wants(&profile("1.8.9", "fabric")));
+    }
+
+    #[test]
+    fn turning_it_off_takes_only_flints_file_out_and_the_players_mods_stay() {
+        let dir = TestDir::new();
+        let state = AppState::for_tests(dir.0.clone());
+        let on = profile("26.3", "fabric");
+        let game_dir = state.paths.profile_dir(&on.id);
+        let mods = game_dir.join("mods");
+        let tuning = LaunchTuning { automatic: false, policy: crate::perfcore::JvmPolicy::Legacy, heap_max_mb: 3072 };
+        sync_profile(&state, &on, Some(b"jar"), &tuning).unwrap();
+        // The player's own mods, a disabled one, a folder of theirs and a file that only looks like Flint's.
+        for own in ["their-menu-mod.jar", "their-renderer.jar", "old.jar.disabled", "flint-runtime-notes.txt"] {
+            std::fs::write(mods.join(own), b"theirs").unwrap();
+        }
+        std::fs::create_dir_all(mods.join("their-folder")).unwrap();
+        std::fs::write(mods.join(format!("{FILE_NAME}.disabled")), b"old").unwrap();
+        let config = game_dir.join("config").join(crate::perfcore::CONFIG_FILE);
+        assert!(config.exists());
+
+        let off = launcher_only("26.3");
+        remove(&state, &off).unwrap();
+        assert!(!mods.join(FILE_NAME).exists(), "Flint's runtime is out");
+        assert!(!mods.join(format!("{FILE_NAME}.disabled")).exists());
+        assert!(!config.exists(), "its config goes with it");
+        for own in ["their-menu-mod.jar", "their-renderer.jar", "old.jar.disabled", "flint-runtime-notes.txt"] {
+            assert_eq!(std::fs::read(mods.join(own)).unwrap(), b"theirs", "{own} is the player's and stays");
+        }
+        assert!(mods.join("their-folder").is_dir());
+        // Again (nothing left to take out), and the launch's last check agrees the folder is right.
+        remove(&state, &off).unwrap();
+        assert!(verify(&state, &off).is_ok());
+        // A launch of the profile now puts nothing in.
+        assert_eq!(wanted(true, &off, |_| -> &'static [u8] { b"jar" }), Want::Nothing);
     }
 
     #[test]

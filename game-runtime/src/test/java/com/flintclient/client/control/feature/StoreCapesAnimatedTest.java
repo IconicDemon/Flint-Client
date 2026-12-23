@@ -245,7 +245,7 @@ class StoreCapesAnimatedTest {
 		List<UUID> players = List.of(STEVE);
 
 		Game(Path cache) {
-			this(cache, new Store(), Runnable::run, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+			this(cache, new Store(), Runnable::run, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		}
 
 		Game(Path cache, Store store, Executor loader, long maxFrameBytes, long maxCapeFrameBytes) {
@@ -673,7 +673,7 @@ class StoreCapesAnimatedTest {
 	void stripsLoadOneATaskSoOtherCapesDontWaitForAWholeAnimation(@TempDir Path cache) {
 		ArrayDeque<Runnable> queue = new ArrayDeque<>();
 		Store store = new Store();
-		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		store.wear(STEVE, HD);
 		Cape other = Cape.of("other", 4, new int[] {100, 100});
 		store.serve(other);
@@ -706,7 +706,7 @@ class StoreCapesAnimatedTest {
 	void anAnimatedCapePlaysOnceItsFirstStripIsInHoldingTheLatestFrameWhileTheRestStreamIn(@TempDir Path cache) {
 		ArrayDeque<Runnable> queue = new ArrayDeque<>();
 		Store store = new Store();
-		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		store.wear(STEVE, HD);
 		game.run(3);
 		drain(queue);
@@ -737,7 +737,7 @@ class StoreCapesAnimatedTest {
 	void aCapeReleasedWhileItsStripsLoadIsntFinished(@TempDir Path cache) {
 		ArrayDeque<Runnable> queue = new ArrayDeque<>();
 		Store store = new Store();
-		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game game = new Game(cache, store, queue::add, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		store.wear(STEVE, STANDARD);
 		game.run(3);
 		drain(queue);
@@ -756,13 +756,13 @@ class StoreCapesAnimatedTest {
 		for (byte[] strip : STANDARD.strips()) {
 			assertArrayEquals(strip, Files.readAllBytes(AssetCache.file(cache, StoreCapes.sha256(strip))));
 		}
-		Game second = new Game(cache, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game second = new Game(cache, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		second.run(PLAYING);
 		assertEquals(CapeFrames.bytes(10, 16), second.capes.framesInMemory());
 		assertEquals(2, first.store.stripDownloads(), "the next launch reads them from the cache");
 
 		Files.write(AssetCache.file(cache, StoreCapes.sha256(STANDARD.strips().get(0))), new byte[] {1, 2, 3});
-		Game third = new Game(cache, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game third = new Game(cache, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		third.run(PLAYING);
 		assertEquals(3, first.store.stripDownloads(), "a changed file is downloaded again");
 		assertEquals(CapeFrames.bytes(10, 16), third.capes.framesInMemory());
@@ -865,7 +865,7 @@ class StoreCapesAnimatedTest {
 		first.run(PLAYING);
 		int downloads = first.store.downloads.size();
 		assertEquals(3, downloads, "a poster and two strips");
-		Game second = new Game(shared, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		Game second = new Game(shared, first.store, Runnable::run, StoreCapes.MAX_FRAME_BYTES, StoreCapes.MAX_CAPE_FRAME_BYTES);
 		second.run(PLAYING);
 		assertNotNull(second.capes.texture(STEVE));
 		assertEquals(downloads, first.store.downloads.size(), "nothing downloaded again: one cache for every profile");

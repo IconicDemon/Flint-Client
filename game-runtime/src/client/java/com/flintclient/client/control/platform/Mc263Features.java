@@ -5,6 +5,7 @@ import com.flintclient.client.control.feature.CombatTracker;
 import com.flintclient.client.control.feature.CooldownDurations;
 import com.flintclient.client.control.feature.Features;
 import com.flintclient.client.control.feature.FogPlan;
+import com.flintclient.client.control.feature.FreelookState;
 import com.flintclient.client.control.feature.HitConfirm;
 import com.flintclient.client.control.feature.Mods;
 import com.flintclient.client.control.feature.SkyClock;
@@ -668,7 +669,7 @@ public final class Mc263Features {
 
 	// ---------- camera: zoom and freelook ----------
 
-	/** Once per frame, before the camera is placed: reads the zoom and freelook keys. */
+	/** Once per frame, before the camera is placed: reads the zoom and freelook keys, and moves freelook's glide on. */
 	public static void beforeCamera() {
 		if (!CAMERA.on()) {
 			return;
@@ -678,38 +679,60 @@ public final class Mc263Features {
 			if (now == lastFrame) {
 				return;
 			}
+			// The frame's real duration (not ticks): freelook glides by it, the same at any frame rate.
+			float seconds = lastFrame == 0 ? 0F : (now - lastFrame) / 1e9F;
 			lastFrame = now;
-			pollFreelook();
+			pollFreelook(seconds);
 			Mc263Camera.pollViews(Features.FREELOOK.active());
 		} catch (RuntimeException | LinkageError e) {
 			CAMERA.fail(e);
 		}
 	}
 
-	private static void pollFreelook() {
+	private static void pollFreelook(float seconds) {
 		Minecraft mc = mc();
 		LocalPlayer player = mc.player;
+		FreelookState freelook = Features.FREELOOK;
 		boolean on = Mods.on(FREELOOK) && player != null;
 		ModuleState state = Mods.state(FREELOOK);
 		boolean held = on && keyHeld(state.text(PlayerMods.Freelook.KEY));
-		boolean active = Features.FREELOOK.active();
+		boolean holding = freelook.held();
 		boolean want;
 		if (!on) {
 			want = false;
 		} else if (state.option(PlayerMods.Freelook.MODE) == 0) {
-			want = held && (active || gameplay());
+			want = held && (holding || gameplay());
 		} else {
-			want = active;
+			want = holding;
 			if (held && !freelookKeyWas && gameplay()) {
-				want = !active;
+				want = !holding;
 			}
 		}
 		freelookKeyWas = held;
-		if (want && !active && player != null) {
-			Features.FREELOOK.start(player.getYRot(), player.getXRot());
-			freelookRestore = mc.options.getCameraType();
+		if (!on) {
+			// Switched off, or not allowed here: the player's view at once.
+			if (freelook.active()) {
+				stopFreelook();
+			}
+			return;
+		}
+		int smoothness = state.option(PlayerMods.Freelook.SMOOTHNESS);
+		if (want && !holding) {
+			// Pressed again during the return: the view to give back stays the one from before freelook.
+			if (!freelook.active()) {
+				freelookRestore = mc.options.getCameraType();
+			}
+			freelook.start(player.getYRot(), player.getXRot(), smoothness != 0 && freelookRestore == CameraType.FIRST_PERSON);
 			mc.options.setCameraType(state.option(PlayerMods.Freelook.VIEW) == 0 ? CameraType.THIRD_PERSON_BACK : CameraType.THIRD_PERSON_FRONT);
-		} else if (!want && active) {
+		} else if (!want && holding) {
+			if (state.option(PlayerMods.Freelook.RETURN) == 1) {
+				stopFreelook();
+			} else {
+				freelook.release(freelookRestore == CameraType.FIRST_PERSON);
+			}
+		}
+		freelook.frame(seconds, smoothness);
+		if (freelook.finished()) {
 			stopFreelook();
 		}
 	}
@@ -723,22 +746,28 @@ public final class Mc263Features {
 		}
 	}
 
-	/** The camera's yaw: freelook's own while it is on. */
+	/** The camera's yaw: freelook's own while it is on (gliding, or turning back to {@code vanilla}, the player's view). */
 	public static float cameraYaw(float vanilla) {
-		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.yaw() : vanilla;
+		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.yaw(vanilla) : vanilla;
 	}
 
 	public static float cameraPitch(float vanilla) {
-		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.pitch() : vanilla;
+		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.pitch(vanilla) : vanilla;
+	}
+
+	/** The third-person distance Minecraft pulls the camera back by: freelook's pull out from (and back into) the head. */
+	public static float freelookDistance(float distance) {
+		return CAMERA.on() && Features.FREELOOK.active() ? Features.FREELOOK.distance(distance) : distance;
 	}
 
 	/**
 	 * Mouse movement about to turn the player: freelook takes it (returns true: don't turn the player); otherwise
 	 * Zoom slows it through the sensitivity option (Mc263Zoom). Once the camera hooks failed (CAMERA off), freelook no longer
-	 * follows its key, so it never holds the mouse either: the player turns as in vanilla.
+	 * follows its key, so it never holds the mouse either: the player turns as in vanilla. During the eased return the mouse is
+	 * the player's again.
 	 */
 	public static boolean freelookTurn(double dx, double dy) {
-		if (!CAMERA.on() || !Features.FREELOOK.active()) {
+		if (!CAMERA.on() || !Features.FREELOOK.held()) {
 			return false;
 		}
 		ModuleState state = Mods.state(FREELOOK);
@@ -821,8 +850,24 @@ public final class Mc263Features {
 		return state.option(VisualMods.Lighting.MODE) == 0 ? 15.0F : state.integer(VisualMods.Lighting.BRIGHTNESS) / 100.0F;
 	}
 
-	/** {@code Options.getMenuBackgroundBlurriness}: the Menu Blur module's amount while on. */
+	/**
+	 * The most blur behind a menu shown over the title's background (no world): Minecraft's menus and Flint's pages opened from
+	 * the title, and Right Shift there. Subtle (owner 12-21: Minecraft's default 5 was far too strong over the menu background).
+	 */
+	private static final int TITLE_BLUR = 2;
+
+	/** {@code Options.getMenuBackgroundBlurriness}: the Menu Blur module's amount while on; at most {@link #TITLE_BLUR} with no world. */
 	public static int menuBlur(int vanilla) {
+		int blur = menuBlurInWorld(vanilla);
+		if (mc().level == null) {
+			blur = Math.min(blur, TITLE_BLUR);
+		}
+		// A Flint screen opening or closing (the pause menu): the blur eases with it, never full one frame and gone the next.
+		float share = com.flintclient.client.platform.Frame.blurShare();
+		return share >= 1.0F ? blur : Math.round(blur * share);
+	}
+
+	private static int menuBlurInWorld(int vanilla) {
 		// The Right Shift menu's own strength while it shows (its blur is kept to its panels).
 		int menu = com.flintclient.client.control.ControlState.menuBlurOverride();
 		if (menu >= 0) {
@@ -845,8 +890,29 @@ public final class Mc263Features {
 		if (flintScreen(screen)) {
 			return amount;
 		}
+		// Blur inventories: an inventory, chest or shop blurs fully, by half, or not at all.
+		if (screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+			amount = Math.round(VisualMods.MenuBlur.forScreen(amount, true, state.option(VisualMods.MenuBlur.INVENTORIES)));
+			if (amount <= 0) {
+				return 0;
+			}
+		}
 		float share = com.flintclient.client.control.feature.MenuBlurScreens.fade(state, System.currentTimeMillis(), 0);
 		return share >= 1 ? amount : Math.round(amount * share);
+	}
+
+	/**
+	 * Whether Menu Blur blurs the game behind {@code screen}, an inventory, chest or shop shown over the world: Minecraft draws
+	 * those over the game sharp, only darkened (1.20.5 and later blur its other menus), so Menu Blur asks for the blur itself, just
+	 * before that darkening, at the amount {@link #menuBlur} gives (Blur inventories, fade-in, Never blur). Never while the Right
+	 * Shift menu shows (it blurs its own panels).
+	 */
+	public static boolean menuBlurBehindContainer(net.minecraft.client.gui.screens.Screen screen) {
+		if (!(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) || mc().level == null
+			|| !Mods.on(MENU_BLUR) || com.flintclient.client.control.ControlState.menuBlurOverride() >= 0 || mc().gui.screen() != screen) {
+			return false;
+		}
+		return menuBlur(0) >= 1;
 	}
 
 	private static boolean flintScreen(net.minecraft.client.gui.screens.Screen screen) {

@@ -5,8 +5,12 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "feature.WindowIconMixin",
+    "TitleVersionTypeMixin",
+    "feature.LibraryToastHoldMixin",
+    "feature.FontGammaMixin",
+    "feature.TrueTypeFaceMixin",
     "fx.FramePacingMixin",
+    "feature.ScreenLiveBackgroundMixin",
     "GuiBridgeMixin",
     "GraphicsBridgeMixin",
     "bridge.CameraBridgeMixin",

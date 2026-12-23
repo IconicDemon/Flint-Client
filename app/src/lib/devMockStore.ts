@@ -4,7 +4,10 @@
 // - empty: owns nothing. many: owns 300 items (capes, back, head, aura; long names, gifts, test items).
 // - anim: also owns animated capes, and wears one. (By default it owns devMockCapes.ts's test capes: static, HD, animated.)
 // - orders: 500 orders and 60 Merit movements (the real Store sends at most 50 orders; the page pages them itself).
-// - dailyN (dailyNt): the daily check-ins of an N-day streak up to yesterday (up to today with t), at the game's rewards.
+// - dailyN (dailyNt): the daily check-ins of an N-day streak up to yesterday (up to today with t), at the game's rewards;
+//   with orders too, the 60 mixed Merit movements follow, older than the streak.
+// - dailyboundary: two daily rewards on one local date two days ago, at 3:59 PM and 4:01 PM (either side of 4:00 PM Pacific,
+//   the Store's reset): two reward days, so Merit history shows two dates.
 // - offline: the Store can't be reached; the last copy shows, read only. unreachable: the same with no copy.
 // - error: the Store page can't be loaded at all. locked: the system refuses to read the saved sign-in.
 // - slow: every Store call takes 2.5 s. wearfail: wearing is refused. ordersfail: orders can't be loaded.
@@ -22,6 +25,8 @@ import { EMOTE_ANIMATION, MODELS, V2_ITEMS, modelTexture, thumbnail } from "./de
 import { catalog105, creatorsFor } from "./devMockStore105";
 import { loadProd, prodBytes, prodDataUrl, prodText, type ProdArt } from "./devMockProd";
 import type { ShopExtras } from "./storeSync";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the Store's public JSON, read defensively below
+type Json = Record<string, any>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LAG: Record<string, number> = { store_inventory: 250, store_wallet: 650, store_orders: 700, store_shop: 450, store_home: 900, store_creators: 1200, store_shop_asset: 120, store_asset: 120 };
@@ -315,14 +320,16 @@ function ordersFor(flags: Set<string>) {
   const now = Date.now();
   if (!flags.has("orders"))
     return [
-      { id: "o1", kind: "cosmetic", status: "paid", paymentMethod: "tebex", testMode: true, item: "TEST · Ember Cape", amountMinor: 499, currency: "USD", createdAt: new Date(now - 2 * DAY).toISOString(), gift: false, reference: "FL-7Q2M-K4" },
-      { id: "o2", kind: "cosmetic", status: "paid", paymentMethod: "flint_coins", testMode: true, item: "TEST · Frost Cape", coins: 750, createdAt: new Date(now - 5 * DAY).toISOString(), gift: true, recipientName: "Alex" },
+      { id: "o1", kind: "cosmetic", status: "paid", paymentMethod: "tebex", testMode: false, item: "Ember Cape", amountMinor: 499, currency: "USD", createdAt: new Date(now - 2 * DAY).toISOString(), gift: false, reference: "FL-7Q2M-K4R9" },
+      { id: "o2", kind: "cosmetic", status: "paid", paymentMethod: "flint_coins", testMode: false, item: "Frost Cape", coins: 750, createdAt: new Date(now - 5 * DAY).toISOString(), gift: true, recipientName: "Alex" },
     ];
   const out: Record<string, unknown>[] = [];
   for (let i = 0, n = 0; out.length < 500; i++) {
     const created = new Date(now - i * 0.61 * DAY).toISOString();
     const lines = i % 9 === 4 ? 3 : i % 5 === 2 ? 2 : 1;
-    const reference = lines > 1 || i % 3 === 0 ? `FL-${(1000 + i).toString(36).toUpperCase()}-${(i * 7) % 97}` : null;
+    // Order references shaped like the Store's (FL-XXXX-XXXX), one currency (the account's): no fixture-looking text.
+    const code = (x: number) => (x * 2654435761 >>> 0).toString(36).toUpperCase().padStart(4, "0").slice(-4);
+    const reference = lines > 1 || i % 3 === 0 ? `FL-${code(i + 11)}-${code(i * 7 + 3)}` : null;
     const merit = i % 7 === 3;
     const pack = i % 13 === 6;
     const gift = i % 10 === 1;
@@ -332,11 +339,11 @@ function ordersFor(flags: Set<string>) {
         kind: pack ? "coins" : "cosmetic",
         status: STATUSES[(i + l) % STATUSES.length],
         paymentMethod: merit ? "flint_coins" : "tebex",
-        testMode: i % 17 === 0,
-        item: pack ? "1,000 Merits" : `${ADJECTIVES[(i + l) % ADJECTIVES.length]} ${NOUNS.cape[(i + l) % NOUNS.cape.length]}`,
+        testMode: false,
+        item: pack ? "1,000 Merit" : `${ADJECTIVES[(i + l) % ADJECTIVES.length]} ${NOUNS.cape[(i + l) % NOUNS.cape.length]}`,
         coins: pack ? 1000 : merit ? 250 + ((i * 50) % 1000) : 500,
         amountMinor: merit ? null : pack ? 999 : 199 + ((i * 100) % 800),
-        currency: merit ? null : i % 29 === 0 ? "EUR" : "USD",
+        currency: merit ? null : "USD",
         createdAt: created,
         gift,
         recipientName: gift ? ["Kestrel", "Ashwyn", "Pixelmoss"][i % 3] : null,
@@ -349,6 +356,19 @@ function ordersFor(flags: Set<string>) {
 
 const REASONS = ["daily_reward", "spend", "purchase", "daily_reward", "test_grant", "refund_credit", "adjustment", "refund_reversal"];
 function walletFor(flags: Set<string>, balance: number) {
+  if (flags.has("dailyboundary")) {
+    const day = new Date();
+    day.setDate(day.getDate() - 2);
+    const early = new Date(day);
+    early.setHours(15, 59, 0, 0);
+    const late = new Date(day);
+    late.setHours(16, 1, 0, 0);
+    const ledger = [
+      { delta: 5, balanceAfter: balance, reason: "daily_reward", createdAt: late.toISOString() },
+      { delta: 5, balanceAfter: balance - 5, reason: "daily_reward", createdAt: early.toISOString() },
+    ];
+    return { balance, ledger };
+  }
   const daily = [...flags].map((f) => /^daily([0-9]+)(t?)$/.exec(f)).find(Boolean);
   if (daily) {
     const n = Number(daily[1]);
@@ -365,14 +385,19 @@ function walletFor(flags: Set<string>, balance: number) {
       after -= delta;
       return entry;
     });
+    // With orders as well: the streak first, then the older mixed movements below it.
+    if (flags.has("orders")) return { balance, ledger: [...ledger, ...mixedLedger(60, after, n + 1).ledger] };
     return { balance, ledger };
   }
-  const count = flags.has("orders") ? 60 : 3;
+  return mixedLedger(flags.has("orders") ? 60 : 3, balance, 0);
+}
+
+function mixedLedger(count: number, balance: number, daysBack: number) {
   let after = balance;
   const ledger = Array.from({ length: count }, (_, i) => {
     const reason = REASONS[i % REASONS.length];
     const delta = reason === "spend" || reason === "refund_reversal" ? -250 - ((i * 50) % 500) : reason === "daily_reward" ? [5, 10, 15, 20, 25, 40][i % 6] : 500;
-    const entry = { delta, balanceAfter: after, reason, createdAt: new Date(Date.now() - i * 0.8 * DAY).toISOString() };
+    const entry = { delta, balanceAfter: after, reason, createdAt: new Date(Date.now() - (daysBack + i * 0.8) * DAY).toISOString() };
     after -= delta;
     return entry;
   });
@@ -401,12 +426,15 @@ function shopFor(flags: Set<string>): Item[] {
     priced(item(0x9001, "cape", "Monarch's Cape", { art: { hue: 280, animated: { ...animatedArt(24, 16), previewScale: 8 } } }), 1615, 594),
     priced(item(0x9002, "cape", "Frostveil Cape", { art: { hue: 195 } }), 600, 499),
     priced(item(0x9003, "cape", "Sleepy Cat Cape", { art: { hue: 35, animated: animatedArt(12, 8) } }), 650, null),
-    priced(item(0x9004, "cape", "Lightning Core", { art: { hue: 55, animated: { ...animatedArt(18, 16), previewScale: 8 } } }), 2000, 999, "EUR"),
+    priced(item(0x9004, "cape", "Lightning Core", { art: { hue: 55, animated: { ...animatedArt(18, 16), previewScale: 8 } } }), 2000, 999),
     priced(model("wings", 1, "Glass Wings", 190), 1200, 799),
     priced(model("headwear", 2, "Sun Crown", 45), 450, 299),
   ];
   return flags.has("shop105") ? catalog105(list, (kind, n, name, hue) => model(kind, n, name, hue), priced) : list;
 }
+
+/** `?store=prodshop`: the real capes the Store lists (the rest of the real catalog is owned). */
+const PROD_SHOP = ["Monarch's Cape", "Silent Night", "Fox Chess", "Sleeping Fox", "Eternal Blade (blue)", "Frostveil Cape", "Sleepy Cat Cape", "Lightning Core", "Draconis Cape", "Axolotl Lagoon Cape", "Panda Sage Cape", "Riftbreaker Cape"];
 
 export function createStoreMock(params: URLSearchParams, accountName: (uuid: string) => string | null, active: () => string | null, extension?: StoreExtension) {
   const flags = new Set((params.get("store") ?? "").split(",").map((f) => f.trim()).filter(Boolean));
@@ -416,10 +444,27 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
   const owned = inventoryFor(flags);
   // `prod`: the real production capes and pets, owned (devMockProd.ts; scripts/prod-art-proxy.mjs at `&prodart=`).
   const prodBase = params.get("prodart") ?? "http://localhost:5899";
+  // `prodshop` (with prod): the real catalog split the way a player sees it: the Store lists real capes at their real
+  // prices and art, the account owns the rest; no placeholder or test items anywhere, nothing worn but a real cape.
+  const prodShop = flags.has("prodshop");
+  if (prodShop) {
+    flags.add("prod");
+    owned.length = 0;
+  }
   const prodReady = flags.has("prod")
     ? loadProd(prodBase).then((items) => {
         const at = Date.now();
-        items.forEach((p, i) => owned.push({ ...p, test: false, gift: false, grantedAt: new Date(at - i * 60_000).toISOString(), art: { hue: 0, prod: p.prod } }));
+        if (prodShop) {
+          shop.length = 0;
+          for (const name of PROD_SHOP) {
+            const p = items.find((x) => x.name === name);
+            if (!p) continue;
+            const { listing, prod, ...rest } = p;
+            shop.push({ ...rest, ...listing, test: false, gift: false, grantedAt: null, art: { hue: 0, prod } } as Item);
+          }
+          items = items.filter((x) => !PROD_SHOP.includes(x.name));
+        }
+        items.forEach(({ listing: _l, ...p }, i) => owned.push({ ...p, test: false, gift: false, grantedAt: new Date(at - i * 3 * 3_600_000).toISOString(), art: { hue: 0, prod: p.prod } }));
         const wear = params.get("prodcape") ?? "Crimson Bloom";
         const cape = items.find((p) => p.kind === "cape" && p.name === wear);
         if (cape) firstWorn.cape = cape.cosmeticId;
@@ -430,14 +475,16 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
       })
     : null;
   const shop = shopFor(flags);
-  const listedItem = (cosmeticId: string) => shop.find((s) => s.cosmeticId === cosmeticId);
+  // The real catalog lists every real item; the preview splits it into a shop and an inventory, so a creator card's
+  // items (prodshop) may come from either.
+  const listedItem = (cosmeticId: string) => shop.find((s) => s.cosmeticId === cosmeticId) ?? (prodShop ? owned.find((s) => s.cosmeticId === cosmeticId) : undefined);
   const firstWorn: Record<string, string> = {};
   if (flags.has("anim")) firstWorn.cape = CAPE_IDS.flame;
   else if (flags.has("many")) {
     firstWorn.cape = id(13);
     firstWorn.head = id(10 + 240 + 30 + 2);
   }
-  if (flags.has("v2")) {
+  if (flags.has("v2") && !prodShop) {
     firstWorn.back = id(0x5000);
     firstWorn.head = id(0x5002);
   }
@@ -455,6 +502,49 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
   }
   let balance = flags.has("empty") ? 0 : flags.has("rich") ? 25_000 : 1250;
   const creators = creatorsFor(shop, !flags.has("shop105") || flags.has("nocreators"));
+  // `prodshop`: the Store's real partner creators (GET /api/v1/creators/ through the proxy), with their real logos and
+  // banners; their items are the real ones the mock Store lists.
+  // The launcher only takes https or data:image pictures, so the preview passes each real logo and banner as data.
+  const picture = async (u: unknown): Promise<string | null> => {
+    if (typeof u !== "string" || !u) return null;
+    try {
+      const b = new Uint8Array(await prodBytes(prodBase, u));
+      const type = b[0] === 0x89 ? "image/png" : b[0] === 0xff ? "image/jpeg" : b[0] === 0x47 ? "image/gif" : "image/webp";
+      let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return `data:${type};base64,${btoa(bin)}`;
+    } catch {
+      return null;
+    }
+  };
+  const prodCreators = (prodShop ? fetch(`${prodBase}/creators`).then((r) => r.json()) : Promise.resolve({ creators: [] }))
+    .then(async (j: { creators?: Json[] }) => {
+      const list = (j.creators ?? []).filter((c) => typeof c.handle === "string");
+      const pics = new Map(await Promise.all(list.map(async (c) => [c.handle, { avatar: await picture(c.avatar_url), banner: await picture(c.banner_url) }] as const)));
+      return { list, pics };
+    })
+    .then(
+      ({ list, pics }) => {
+        const card = (c: Json) => {
+          // Like the app (storefront.rs): the listing's preview_items are catalog ids, shown as the catalog's items.
+          const pool = [...shop, ...owned];
+          const ids = (Array.isArray(c.preview_items) ? (c.preview_items as Json[]) : []).map((p) => String(p.cosmetic_id));
+          const picked = ids.map((i) => pool.find((s) => s.cosmeticId === i)).filter((s): s is Item => !!s);
+          const items = picked.length ? picked : pool.filter((s) => s.creator?.handle === c.handle);
+          return { handle: String(c.handle), displayName: String(c.display_name ?? c.handle), avatarUrl: pics.get(c.handle)?.avatar ?? null, bannerUrl: pics.get(c.handle)?.banner ?? null, accent: c.accent ?? null, bio: c.bio ?? null, links: Array.isArray(c.links) ? c.links : [], itemCount: Number(c.item_count ?? items.length), previewItems: items.slice(0, 10) };
+        };
+        return {
+          list: () => ({ available: list.length > 0, creators: list.map(card) }),
+          one: (handle: string) => {
+            const c = list.find((x) => x.handle === handle);
+            if (!c) throw "That creator's storefront isn't there any more.";
+            const items = [...shop, ...owned].filter((s) => s.creator?.handle === handle);
+            return { creator: card(c), cosmetics: items, featured: items.slice(0, 2).map((i) => i.cosmeticId), sections: [] };
+          },
+        };
+      },
+      () => ({ list: () => ({ available: false, creators: [] }), one: (): never => { throw "Flint couldn't reach the Store."; } }),
+    );
   const bought = new Set<string>();
   const creatorLinked = new Set<string>();
   let supported: { code: string; name: string; username: string; savedAt: number } | null = null;
@@ -577,10 +667,18 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
       case "store_shop_asset": {
         const found = listedItem(args.cosmeticId);
         if (!found) throw "The Flint Store doesn't list that item.";
+        if (found.art.prod?.poster && found.asset?.hasTexture !== false) return prodDataUrl(prodBase, found.art.prod.poster);
+        if (found.art.prod?.model?.thumbnail && found.asset?.hasTexture === false) return prodDataUrl(prodBase, found.art.prod.model.thumbnail);
         return found.asset?.hasTexture === false ? modelFile(found, "thumbnail") : texture(found.art, found.kind);
       }
       case "store_shop_strip": {
         const found = listedItem(args.cosmeticId);
+        const prod = found?.art.prod;
+        if (prod) {
+          const url = (args.preview ? prod.previewStrips : prod.strips)[args.index];
+          if (!url) throw "This animation has no such part.";
+          return prodBytes(prodBase, url).then((b) => b.slice(0));
+        }
         if (!found?.art.animated) throw "This item isn't animated.";
         await sleep(120);
         return strip(found.art, args.index, !!args.preview);
@@ -633,12 +731,12 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
         return badgesOf(args.uuid);
       }
       case "store_creators":
-        return creators.list();
+        return prodShop ? (await prodCreators).list() : creators.list();
       case "store_creator":
         await sleep(200);
-        return creators.one(String(args.handle));
+        return prodShop ? (await prodCreators).one(String(args.handle)) : creators.one(String(args.handle));
       case "store_home": {
-        const home = creators.home(!flags.has("nobanners"));
+        const home = creators.home(!flags.has("nobanners") && !prodShop);
         // QA: `&featureEmotes` features the account's own emotes first, so an owned emote's Store page opens from Home.
         const who = active();
         if (params.has("featureEmotes") && who) home.featured = [...itemsOf(who).filter((o) => o.kind === "emote").map((o) => o.cosmeticId), ...home.featured];

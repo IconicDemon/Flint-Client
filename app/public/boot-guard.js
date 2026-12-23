@@ -19,7 +19,7 @@
   var MAX_ERRORS = 5;
   var MAX_MESSAGE = 300;
   /** localStorage keys that only cache what the interface showed last. */
-  var UI_CACHE_KEYS = ["flint-library-view"];
+  var UI_CACHE_KEYS = ["flint-library-view","flint.servers.icons.v1"];
   var UI_CACHE_PREFIXES = ["flint.store.kept.v1:"];
 
   function isUiCacheKey(key) {

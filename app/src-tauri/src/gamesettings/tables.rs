@@ -9,7 +9,7 @@
 //! 26.1: 26.1=4786, 26.1.1=4788, 26.1.2=4790; input glfw; 108 option keys, 60 key mappings, 129 key names; options fix floor 4661; definitions differing from the newest family with the key: none
 //! 26.2: 26.2=4903; input glfw; 110 option keys, 61 key mappings, 129 key names; options fix floor 4892; definitions differing from the newest family with the key: ['sharePresence']
 //! 26.3: 26.3=5023; input sdl3; 113 option keys, 62 key mappings, 255 key names; options fix floor 4892; definitions differing from the newest family with the key: ['sharePresence']
-//! 26.4: 26.4=5136; input sdl3; 115 option keys, 63 key mappings, 255 key names; options fix floor 5121; definitions differing from the newest family with the key: none
+//! 26.4: 26.4=5136, 26.4.1=5141; input sdl3; 115 option keys, 63 key mappings, 255 key names; options fix floor 5121; definitions differing from the newest family with the key: none
 
 /// The keyboard and mouse library a family reads keys with; numeric fallback key names mean different keys
 /// in each.
@@ -50,7 +50,7 @@ pub struct FamilyData {
 pub static FAMILIES: [FamilyData; 9] = [
     FamilyData {
         id: "26.4",
-        versions: &[("26.4", 5136)],
+        versions: &[("26.4", 5136), ("26.4.1", 5141)],
         input: Input::Sdl3,
         options_fix_floor: 5121,
         option_keys: &[

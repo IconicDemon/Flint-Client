@@ -1,5 +1,6 @@
 package com.flintclient.client.cosmetics;
 
+import com.flintclient.client.FlintLog;
 import com.flintclient.client.cosmetics.CosmeticAnimation.Clip;
 import com.flintclient.client.cosmetics.CosmeticAnimation.Track;
 import java.util.Arrays;
@@ -254,24 +255,35 @@ public final class ModelPose {
 
 	/** Pixels (a sixteenth of a block). */
 	private static final float PX = 1 / 16F;
-	/** The shoulder cap's centre: the classic arm's middle, 6 px right of the body's centre line. */
-	static final float SEAT_X = 6 * PX;
-	/** The head's side with its hat layer (half of 8 px, plus 0.5): no part of a seated pet comes nearer the centre line. */
+	/** The head's side with its hat layer (half of 8 px, plus 0.5). */
 	static final float HEAD_EDGE = 4.5F * PX;
+	/** The room kept between the head (with its hat layer) and the nearest part of a seated pet (lead ruling 12-20: 2 px). */
+	static final float HEAD_CLEARANCE = 2 * PX;
+	/** The arm's outer side with its sleeve layer (the classic arm spans 4 to 8 px from the centre line, the sleeve 0.25 more). */
+	static final float ARM_OUTER = 8.25F * PX;
+	/** How much of the feet stays on the shoulder at least (across): they stand on it, never beside it. */
+	static final float FOOTHOLD = 1 * PX;
+	/** Half the arm's depth (4 px): the feet's centre stays over the shoulder front to back. */
+	static final float ARM_HALF_DEPTH = 2 * PX;
+	/** The head's front face (the face): no part of a seated pet comes in front of it, so it never covers the face from any side. */
+	static final float FACE_Z = -4 * PX;
 	/** Where the feet rest: the top of the arm's sleeve layer (0.25 px above the arm), the shoulder's top face. */
 	static final float SEAT_Y = -0.25F * PX;
-	/** The widest (across the shoulder, x) and tallest a seated pet is: about the arm's width, and the head's height. */
+	/** The widest (across the shoulder, x) a seated pet is: about the arm's width (its size as sold, lead ruling 12-20). */
 	static final float MAX_WIDTH = 4.5F * PX;
-	static final float MAX_HEIGHT = 9 * PX;
+	/** The tallest: its top at most the top of the head with its hat layer (8.5 px above the shoulders), never above it. */
+	static final float MAX_HEIGHT = 8.5F * PX + SEAT_Y;
 	/** How far above its lowest point a vertex still counts as a foot (what is centred over the shoulder). */
 	static final float FOOT = 0.35F * PX;
 
 	/**
 	 * Where a pet sits (owner round 8, the shared PET SEAT spec): on the right shoulder as Minecraft's own parrot does
 	 * ({@code ParrotOnShoulderLayer}: on the body's turn, not the head's; {@code CosmeticsLayer} gives it the body's crouch drop
-	 * without the body's lean), its feet on the shoulder's top face, its feet centred over the arm front to back and across, as
-	 * near the arm's middle as it can be without any part of it coming within {@link #HEAD_EDGE} of the centre line (the head and
-	 * its hat layer), shrunk only when it is wider than {@link #MAX_WIDTH} or taller than {@link #MAX_HEIGHT}. A pet made for the
+	 * without the body's lean), its feet on the shoulder's top face. Lead ruling 12-20 (the pet covered the face in the Store's
+	 * turn): its nearest part {@link #HEAD_CLEARANCE} out from the head and its hat layer, its feet standing on the arm
+	 * ({@link #FOOTHOLD}), nothing of it in front of the face ({@link #FACE_Z}; pushed back over the shoulder for that), its top no
+	 * higher than the head's ({@link #MAX_HEIGHT}). Its size as sold: scaled evenly (its own proportions) only when it is wider
+	 * than {@link #MAX_WIDTH}, taller than {@link #MAX_HEIGHT}, or can't keep the head and face clear any other way. A pet made for the
 	 * left side ({@link CosmeticModel#mirror}) sits on the left the same way. The transform (12 floats, {@link Mat}) taking the
 	 * model's rest pose, as made, to that seat; null for a model that hangs from anything but the body (drawn as made) or has no
 	 * faces. Worked out once per model.
@@ -334,18 +346,40 @@ public final class ModelPose {
 		if (!(width > 0) || !(height > 0)) {
 			return null;
 		}
-		float s = Math.min(1, Math.min(MAX_WIDTH / width, MAX_HEIGHT / height));
+		// Its size as sold (lead ruling 12-20): shrunk only past the arm's width or above the head's top, and below only when the
+		// seat can't keep the head clearance and the face clear any other way (logged).
+		float sized = Math.min(1, Math.min(MAX_WIDTH / width, MAX_HEIGHT / height));
+		float s = sized;
 		float fx = (footMinX + footMaxX) / 2;
 		float fz = (footMinZ + footMaxZ) / 2;
-		// The player's right is -x: as near the arm's middle as the head allows (the left side, a mirrored pet, the same turned).
-		float tx = model.mirror ? Math.max(SEAT_X, HEAD_EDGE - s * (minX - fx)) : Math.min(-SEAT_X, -HEAD_EDGE - s * (maxX - fx));
+		// Front to back (-z is the face's side): the feet over the shoulder, pushed back (at most to the arm's back half) when
+		// the pet's front would pass the face.
+		float ahead = fz - minZ;
+		if (ahead > 0) {
+			s = Math.min(s, (ARM_HALF_DEPTH - FACE_Z) / ahead);
+		}
+		// Across (the player's right is -x): its inner side HEAD_CLEARANCE out from the head and its hat layer, and at least
+		// FOOTHOLD of its feet on the arm (it stands on the shoulder, it doesn't hang beside it). A mirrored pet: the left side.
+		float inner = model.mirror ? fx - minX : maxX - fx;
+		float innerFoot = model.mirror ? footMinX - minX : maxX - footMaxX;
+		float in = HEAD_EDGE + HEAD_CLEARANCE;
+		if (innerFoot > 0 && in + s * innerFoot > ARM_OUTER - FOOTHOLD) {
+			s = Math.min(s, (ARM_OUTER - FOOTHOLD - in) / innerFoot);
+		}
+		if (s < sized - 1e-4F) {
+			FlintLog.LOGGER.info("Flint pet seat: a pet {} x {} x {} px drawn at {} of its size (head clearance / face)",
+				Math.round(width * 16), Math.round(height * 16), Math.round((maxZ - minZ) * 16), String.format(java.util.Locale.ROOT, "%.2f", s / sized));
+		}
+		float feet = in + s * inner;
+		float tx = model.mirror ? feet : -feet;
+		float tz = Math.max(0, Math.min(ARM_HALF_DEPTH, FACE_Z + s * ahead));
 		float[] seat = new float[12];
 		seat[0] = s;
 		seat[4] = s;
 		seat[8] = s;
 		seat[9] = tx - s * fx;
 		seat[10] = SEAT_Y - s * maxY;
-		seat[11] = -s * fz;
+		seat[11] = tz - s * fz;
 		return seat;
 	}
 

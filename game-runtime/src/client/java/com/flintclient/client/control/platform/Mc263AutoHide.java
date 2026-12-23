@@ -58,6 +58,11 @@ public final class Mc263AutoHide {
 
 	/** How far down to draw {@code part} ({@link AutoHide#HEALTH}...), in GUI pixels: 0 as usual, {@link #GONE} not at all. */
 	public static float shift(int part) {
+		// Under a Flint menu with its top bar (Right Shift, Cosmetics, Store, Social) the hotbar and the bars over it are not drawn,
+		// whatever Autohide says: they read as part of the page in a short window (fit review 12-22). Back when it closes.
+		if (Mc263Chat.underFlintMenu()) {
+			return GONE;
+		}
 		if (!GUARD.on() || !Mods.on(AUTOHIDE)) {
 			return 0;
 		}

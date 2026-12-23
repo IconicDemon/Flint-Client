@@ -360,6 +360,11 @@ public final class CapeAnimation {
 		return s.webp() ? WebpLossless.decode(bytes, width, height) : CapePng.decode(bytes, width, height);
 	}
 
+	/** One file of {@code s} ({@code url}, {@code sha256}, {@code bytes}, {@code frames}, optional {@code cdn_url}) checked as a strip is, or null. */
+	public static @Nullable Strip parseStrip(JsonObject s, StoreEndpoint endpoint) {
+		return strip(s, endpoint);
+	}
+
 	private static @Nullable Strip strip(JsonObject s, StoreEndpoint endpoint) {
 		String sha256 = JsonFields.string(s, "sha256");
 		Long bytes = JsonFields.integer(s, "bytes");

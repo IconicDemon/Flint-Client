@@ -26,6 +26,8 @@ final class ThemePage extends Node {
 	private static final float HEADER = 150;
 	private static final float TITLE = 74;
 	private static final float THEME_H = 330;
+	/** The narrowest theme card in one row: below it the themes take two rows. */
+	private static final float CARD_MIN_W = 560;
 
 	// No font choice here: in the game every Flint screen is in Minecraft's own font (ThemeSync); the app's font is the app's.
 	private final Label title = new Label(Type.PAGE_TITLE, "Theme");
@@ -46,6 +48,8 @@ final class ThemePage extends Node {
 		}
 		// The menu as frosted glass over the blurred game (off: as it always was).
 		appearanceRows.add(add(Rows.line(host, new Catalog.Row("Glass", "toggle", null, GameOptions.MENU_GLASS, true))));
+		// What the menus are drawn over: Flint Live, Winter or the classic panorama.
+		appearanceRows.add(add(Rows.line(host, new Catalog.Row("Menu background", "choice", null, GameOptions.MENU_BACKGROUND, true))));
 		// The menu's own sounds (they set nothing else): only where the game plays them.
 		if (MenuHost.menuSounds()) {
 			soundRows.add(add(Rows.line(host, new Catalog.Row("Interface Sounds", "toggle", null, ControlSettings.SOUNDS, true))));
@@ -78,12 +82,20 @@ final class ThemePage extends Node {
 		float gap = r(22);
 		float at = y + r(HEADER) + r(TITLE);
 		int n = themes.size();
-		float tw = (width - (n - 1) * gap) / n;
-		float th = Math.min(r(THEME_H), tw * 0.78F);
-		for (int i = 0; i < n; i++) {
-			themes.get(i).setBounds(left + i * (tw + gap), at, tw, th);
+		// Every theme in one row while each card keeps room for its name and note; else two rows (four and three since
+		// Raspberry made seven), as the app's Settings show them, so no name is cut short.
+		int cols = n;
+		float tw = (width - (cols - 1) * gap) / cols;
+		if (tw < r(CARD_MIN_W)) {
+			cols = (n + 1) / 2;
+			tw = (width - (cols - 1) * gap) / cols;
 		}
-		at += th + r(TITLE);
+		float th = Math.min(r(THEME_H), tw * 0.55F);
+		for (int i = 0; i < n; i++) {
+			themes.get(i).setBounds(left + (i % cols) * (tw + gap), at + (i / cols) * (th + gap), tw, th);
+		}
+		int lines = (n + cols - 1) / cols;
+		at += lines * th + (lines - 1) * gap + r(TITLE);
 		at = layoutSection(appearanceRows, left, width, at);
 		layoutSection(soundRows, left, width, at);
 	}
@@ -141,6 +153,9 @@ final class ThemePage extends Node {
 		private final MenuTheme.Look look;
 		private final Label name;
 		private final Label note;
+		/** The note on two lines (split at the space nearest its middle), for a card too narrow for it on one. */
+		private final Label noteFirst;
+		private final Label noteSecond;
 		private final Label sample = new Label(Type.CARD_BUTTON, "Enabled");
 		private float on = -1;
 
@@ -148,7 +163,16 @@ final class ThemePage extends Node {
 			super(() -> set(theme().withLook(look)));
 			this.look = look;
 			this.name = new Label(Type.NAME, look.label());
-			this.note = new Label(Type.CAPTION, look.note());
+			String text = look.note();
+			this.note = new Label(Type.CAPTION, text);
+			int split = -1;
+			for (int i = 0; i < text.length(); i++) {
+				if (text.charAt(i) == ' ' && (split < 0 || Math.abs(i - text.length() / 2) < Math.abs(split - text.length() / 2))) {
+					split = i;
+				}
+			}
+			this.noteFirst = new Label(Type.CAPTION, split < 0 ? text : text.substring(0, split));
+			this.noteSecond = new Label(Type.CAPTION, split < 0 ? "" : text.substring(split + 1));
 			name(look.label() + " theme");
 		}
 
@@ -173,12 +197,14 @@ final class ThemePage extends Node {
 			if (on > 0.01F) {
 				MenuStyle.ring(c, x, y, w, h, rad, Math.max(2, 2 * MenuStyle.edge()), Palette.withAlpha(accent, on));
 			}
-			// A small picture of the menu: the page, an open tab and two closed ones, and a mod card switched on.
+			// A small picture of the menu: the page, an open tab and two closed ones, and a mod card switched on. Under it the
+			// name and the note (two lines when one is too narrow), at the same heights on every card of a row.
 			float pad = r(18);
 			float px = x + pad;
 			float py = y + pad;
 			float pw = w - 2 * pad;
-			float ph = h * 0.58F;
+			float nameY = y + h - r(91);
+			float ph = nameY - r(30) - py;
 			MenuStyle.box(c, px, py, pw, ph, r(12), bg);
 			float tab = ph * 0.18F;
 			MenuStyle.box(c, px + r(14), py + r(14), tab * 2.6F, tab, r(5), accent);
@@ -197,13 +223,18 @@ final class ThemePage extends Node {
 			if (cardW > sample.width(c) + r(30)) {
 				MenuStyle.centered(c, sample, px + r(14) + cardW / 2, cardY + cardH - r(10) - cardH * 0.13F, 0xFF000000 | look.accentText, cardW - r(24));
 			}
-			float textY = py + ph + (y + h - py - ph) / 2;
-			MenuStyle.fitted(c, name, x + pad, textY - r(18), ink, w - 2 * pad - r(40));
-			MenuStyle.fitted(c, note, x + pad, textY + r(22), Palette.lerp(s2, ink, 0.55F), w - 2 * pad);
+			MenuStyle.fitted(c, name, x + pad, nameY, ink, w - 2 * pad - r(40));
+			int hint = Palette.lerp(s2, ink, 0.55F);
+			if (note.width(c) <= w - 2 * pad || noteSecond.width(c) <= 0) {
+				MenuStyle.fitted(c, note, x + pad, nameY + r(34), hint, w - 2 * pad);
+			} else {
+				MenuStyle.fitted(c, noteFirst, x + pad, nameY + r(34), hint, w - 2 * pad);
+				MenuStyle.fitted(c, noteSecond, x + pad, nameY + r(62), hint, w - 2 * pad);
+			}
 			if (on > 0.01F) {
 				float d = r(34);
 				float dx = x + w - pad - d;
-				float dy = textY - r(18) - d / 2;
+				float dy = nameY - d / 2;
 				MenuStyle.box(c, dx, dy, d, d, d / 2, Palette.withAlpha(accent, on));
 				Glyph.CHECK.draw(c, dx + d / 2, dy + d / 2, r(22), Palette.withAlpha(0xFF000000 | look.accentInk, on));
 			}

@@ -1,10 +1,12 @@
+import { FRIEND_CUE_RATE, friendCue } from "./friendCue.ts";
 import { renderCue, type CueName } from "./uiSynth.ts";
 
 export type Cue = "tap" | "toggle" | "open" | "success" | "error" | "launch" | "message" | "request" | "online" | "sent";
 
 /*
- * Every cue is a few soft felt-mallet taps on a small wooden body, rendered by uiSynth (the same renderer makes the
- * in-game menu sounds, so the launcher and the game are one family). No noise or "air", no ringing sine: each tap dies
+ * Every cue is a few soft felt-mallet taps on a small wooden body, rendered by uiSynth; a friend's news (a message, a
+ * request, a friend online) is the game's own notify sound instead (friendCue.ts), so a friend sounds the same in the
+ * launcher and in game. No noise or "air", no ringing sine: each tap dies
  * away in tens of milliseconds, with a rounded attack and a fade to true zero. Sound is kept for moments that matter (a
  * choice, a dialog, an outcome, a launch, a friend); ordinary buttons, switches, browsing and hovering stay silent.
  * Peaks are -18 dBFS at full volume (ticks and your own send -23); the Volume setting scales all of them.
@@ -21,6 +23,15 @@ export const CUE_SOUND: Record<Cue, CueName> = {
   online: "online",
   sent: "sent",
 };
+
+/** A friend's news: these play the game's notify sound (friendCue.ts), not a uiSynth recipe. */
+export const FRIEND_CUES = new Set<Cue>(["message", "request", "online"]);
+
+/** The samples a cue plays, at `rate` (a friend's news: the game's notify sound, at its own rate). */
+export function cueSamples(cue: Cue, rate: number): { samples: Float32Array; rate: number } {
+  if (FRIEND_CUES.has(cue)) return { samples: friendCue(), rate: FRIEND_CUE_RATE };
+  return { samples: renderCue(CUE_SOUND[cue], rate), rate };
+}
 
 /** Cues of everyday interaction: one interaction makes at most one of these (a primary button opening a dialog). */
 export const QUIET_CUES = new Set<Cue>(["tap", "toggle", "open", "sent"]);
@@ -155,8 +166,8 @@ export class UiSound {
   private buffer(ctx: AudioLike, cue: Cue): AudioBuffer {
     let buffer = this.buffers.get(cue);
     if (!buffer) {
-      const rate = ctx.sampleRate ?? DEFAULT_RATE;
-      const samples = renderCue(CUE_SOUND[cue], rate);
+      const { samples, rate } = cueSamples(cue, ctx.sampleRate ?? DEFAULT_RATE);
+      // A buffer at another rate than the context's is resampled as it plays.
       buffer = ctx.createBuffer(1, samples.length, rate);
       buffer.getChannelData(0).set(samples);
       this.buffers.set(cue, buffer);

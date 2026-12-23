@@ -16,13 +16,13 @@ export const UNKNOWN_LIMITS: MemoryLimits = { totalMb: null, maxMb: 4096, recomm
 const GB = 1024;
 
 const formats = new Map<string, Intl.NumberFormat>();
-/** An amount in GB as the interface language writes it: English keeps "5.5 GB", others use their own ("5,5 ГБ"). */
+/** An amount in GB as the interface language writes it: English "5.5 GB" and "12 GB" (no ".0"), others their own ("5,5 ГБ"). */
 function gigabytes(value: number, digits: number): string {
-  if (currentLocale() === "en") return `${value.toFixed(digits)} GB`;
+  if (currentLocale() === "en") return `${trimZeros(value.toFixed(digits))} GB`;
   const locale = formatLocale();
   const id = `${locale} ${digits}`;
   let format = formats.get(id);
-  if (!format) formats.set(id, (format = new Intl.NumberFormat(locale, { style: "unit", unit: "gigabyte", minimumFractionDigits: digits, maximumFractionDigits: digits })));
+  if (!format) formats.set(id, (format = new Intl.NumberFormat(locale, { style: "unit", unit: "gigabyte", minimumFractionDigits: 0, maximumFractionDigits: digits })));
   return format.format(value);
 }
 
@@ -33,13 +33,16 @@ export const gbLabel = (mb: number) => gigabytes(mb / GB, 1);
 export const machineLabel = (mb: number) => gigabytes(Math.round(mb / GB), 0);
 
 const plain = new Map<string, Intl.NumberFormat>();
-/** The number a memory field shows for `mb`, in GB with one decimal as the language writes it: "6.5", German "6,5". */
+/** "12.0" reads as "12": a whole amount drops its zero decimals. */
+const trimZeros = (text: string) => text.replace(/\.0+$/, "");
+
+/** The number a memory field shows for `mb`, in GB with up to one decimal as the language writes it: "6.5", "12", German "6,5". */
 export function memoryInputText(mb: number): string {
   const value = mb / GB;
-  if (currentLocale() === "en") return value.toFixed(1);
+  if (currentLocale() === "en") return trimZeros(value.toFixed(1));
   const locale = formatLocale();
   let format = plain.get(locale);
-  if (!format) plain.set(locale, (format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })));
+  if (!format) plain.set(locale, (format = new Intl.NumberFormat(locale, { minimumFractionDigits: 0, maximumFractionDigits: 1, useGrouping: false })));
   return format.format(value);
 }
 

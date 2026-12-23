@@ -7,7 +7,28 @@ import { shopItem, type StoreCreator, type StoreCreatorPage, type StoreItem } fr
 import { Button, EmptyState, IconButton, Spinner } from "../../ui/controls";
 import { Dropdown } from "../../ui/overlays";
 import { Icon } from "../../ui/Icon";
-import { ItemArt } from "./ItemArt";
+import { StudioArt } from "./Studio";
+
+/**
+ * A creator's banner. YouTube channel art (16:9, 2560 x 1440) carries the template's guides ("TV 2560 x 1440") outside
+ * the 1546 x 423 band every screen shows: such a banner is cropped to that band (review v4, P1-6).
+ */
+function BannerImg({ src, lazy = false }: { src: string; lazy?: boolean }) {
+  const [channelArt, setChannelArt] = useState(false);
+  return (
+    <img
+      src={src}
+      alt=""
+      loading={lazy ? "lazy" : undefined}
+      draggable={false}
+      className={channelArt ? "is-channel-art" : undefined}
+      onLoad={(e) => {
+        const ratio = e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight);
+        setChannelArt(ratio > 1.7 && ratio < 1.86);
+      }}
+    />
+  );
+}
 
 const accentStyle = (accent: string | null | undefined): CSSProperties | undefined => (accent && /^#[0-9a-f]{6}$/i.test(accent) ? ({ "--creator": accent } as CSSProperties) : undefined);
 
@@ -49,34 +70,38 @@ export function CreatorsList({ uuid, creators, query, onOpen, onBecome }: { uuid
       />
     );
   if (!shown.length) return <EmptyState compact icon="search" title={t("store.inventory.noMatch", { query: query.trim() })} />;
+  // Three big cards to a row (owner 12-20: "make 3 columns… bigger", readable on a 38-inch 4K screen): the creator's own
+  // banner, their logo over it, name, handle and count, their line, their newest items, Visit.
   return (
-    <div className="fc-cr-grid">
-      {shown.map((c) => (
-        <button key={c.handle} type="button" className="fc-cr-tile" style={accentStyle(c.accent)} onClick={() => onOpen(c.handle)}>
-          <span className="fc-cr-banner">{c.bannerUrl && <img src={c.bannerUrl} alt="" loading="lazy" draggable={false} />}</span>
-          <span className="fc-cr-id">
-            <Avatar creator={c} size={52} />
-            <span className="fc-cr-names">
-              <strong>{c.displayName}</strong>
-              <span className="faint">@{c.handle}</span>
-            </span>
-          </span>
-          <span className="fc-cr-count">{c.itemCount ? t("cosm.creators.items", { count: c.itemCount }) : t("cosm.creators.nothingYet")}</span>
-          {c.previewItems.length > 0 && (
-            <span className="fc-cr-strip" aria-hidden>
-              {c.previewItems.slice(0, 3).map((p) => (
-                <span key={p.cosmeticId} className="fc-cr-thumb">
-                  <ItemArt uuid={uuid} item={shopItem(p)} motion={false} small />
+    <div className="fc-cr-wrap">
+      <ul className="fc-cr-grid" aria-label={t("cosm.partners.title")}>
+        {shown.map((c) => (
+          <li key={c.handle}>
+            <button type="button" className="fc-cr-card" style={accentStyle(c.accent)} onClick={() => onOpen(c.handle)}>
+              <span className="fc-cr-banner" aria-hidden>
+                {c.bannerUrl && <BannerImg src={c.bannerUrl} lazy />}
+              </span>
+              <span className="fc-cr-id">
+                <Avatar creator={c} size={64} />
+                <span className="fc-cr-text">
+                  <strong>{c.displayName}</strong>
+                  <span className="fc-cr-meta">{[`@${c.handle}`, c.itemCount ? t("cosm.creators.items", { count: c.itemCount }) : t("cosm.creators.nothingYet")].join(" · ")}</span>
                 </span>
-              ))}
-            </span>
-          )}
-          <span className="fc-tile-btn is-view">
-            <span>{t("cosm.creators.visit")}</span>
-            <Icon name="chevronRight" size={13} />
-          </span>
-        </button>
-      ))}
+              </span>
+              {/* Never an empty band where a creator wrote no line (review v4, P2-7). */}
+              <span className="fc-cr-line">{c.bio?.trim() || t("cosm.creators.noBio", { name: c.displayName })}</span>
+              <span className="fc-cr-strip" aria-hidden>
+                {c.previewItems.slice(0, 3).map((p) => (
+                  <span key={p.cosmeticId} className="fc-cr-thumb">
+                    <StudioArt uuid={uuid} item={shopItem(p)} kind="card" variant="well" motion={false} />
+                  </span>
+                ))}
+              </span>
+              <span className="fc-cr-go">{t("cosm.creators.visit")}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -173,7 +198,7 @@ export function CreatorStorefront({
       {back}
       <div className="fc-scroll">
         <header className="fc-cr-head">
-          <div className="fc-cr-head-banner">{c.bannerUrl && <img src={c.bannerUrl} alt="" draggable={false} />}</div>
+          <div className="fc-cr-head-banner">{c.bannerUrl && <BannerImg src={c.bannerUrl} />}</div>
           <div className="fc-cr-head-body">
             <Avatar creator={c} size={72} />
             <div className="fc-cr-head-text">

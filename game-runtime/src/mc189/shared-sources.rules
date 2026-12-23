@@ -27,8 +27,6 @@ include files/**
 include control/ControlState.java
 # The player's theme from the Flint app (and back), which the palette's accent follows.
 include control/ThemeSync.java
-# The game window's icon: Flint's flame pictures, read from the jar (pure JDK).
-include control/WindowIcon.java
 
 # The mod model: descriptors, settings, registry, migrations.
 include control/model/**
@@ -58,9 +56,12 @@ include ui/Motion.java
 include ui/FlintFrame.java
 # The one way in to the in-game Store and Cosmetics (the pause screen, Right Shift, the main menu).
 include ui/FlintScreens.java
-include ui/MenuWallpaper.java
+# Switch world / Switch server over the pause menu (platform-free; the lists and the switch are platform/WorldSwitch, 1.8.9's own).
+include ui/screen/WorldSwitchScreen.java
 # The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
 include season/**
+# The live menu background: a CPU-drawn Minecraft scene (pure JDK), shown through the platform Texture.
+include backdrop/**
 # The Right Shift menu, as on every line.
 include control/rshift/**
 # Essential's own pause menu on Flint's pause screen (reflection only; Essential has no 1.8.9 Fabric build: nothing there).
@@ -79,6 +80,10 @@ s-in control/rshift/IdCatalog.java if \(item\.id\(\)\.equals\(id\)\) \{ => if (i
 include control/hud/render/**
 include control/editor/**
 include control/platform/HookGuard.java
+# Windows' own image clipboard (the Screenshot mod's, through JNA): the screenshots gallery's Copy on 1.8.9 too.
+include control/platform/WinImageClipboard.java
+# Copy image on macOS and Linux: the system tools, the path an argument, never script text (pure JDK).
+include control/platform/ImageClipboardTools.java
 include perf/FrameStats.java
 # Frames over half a second, logged with their likely cause (java.lang.management only).
 include perf/HitchRecorder.java
@@ -106,9 +111,6 @@ include control/fx/TargetPair.java
 replace com.google.gson. com.flintclient.shaded.gson.
 # The GUI pipelines the shared menu draws with (compat/RenderPipelines on the other lines) are the stand-in's.
 replace com.flintclient.client.compat.RenderPipelines com.flintclient.client.mc.RenderPipelines
-# The menu's textures are the stand-in's dynamic textures, registered with its texture manager.
-replace com.flintclient.client.compat.DynamicTexture com.flintclient.client.mc.DynamicTexture
-s-in ui/screen/ScreenshotsScreen.java com\.flintclient\.client\.compat\.Textures\.register\( => minecraft.getTextureManager().register(
 # The GUI bases and calls 26.4 changed (compat/ScreenBase, TitleScreenBase, ButtonBase, Widgets on 26.x): the stand-ins draw
 # as 26.3 does, with the pointer handed in.
 replace com.flintclient.client.compat.ScreenBase com.flintclient.client.mc.Screen
@@ -117,6 +119,9 @@ replace com.flintclient.client.compat.TitleScreenBase com.flintclient.client.mc.
 word TitleScreenBase TitleScreen
 replace com.flintclient.client.compat.ButtonBase com.flintclient.client.mc.AbstractButton
 word ButtonBase AbstractButton
+# Flint's controls make no sound of their own (FlintButton.playDownSound): the stand-in's click hook takes no sound manager.
+s-in ui/widget/FlintButton.java public void playDownSound\((?:net\.minecraft\.client\.sounds|com\.flintclient\.client\.mc)\.SoundManager sounds\) => public void playDownSound()
+s-in ui/widget/FlintButton.java super\.playDownSound\(sounds\) => super.playDownSound()
 s-in ** com\.flintclient\.client\.compat\.Widgets\.draw\((\w+),\s* => $1.extractRenderState(
 s-in ui/widget/WidgetVisibility.java com\.flintclient\.client\.compat\.Widgets\.setVisible\(widget, visible\) => widget.visible = visible
 s-in ui/widget/WidgetVisibility.java com\.flintclient\.client\.compat\.GameCompat\.visible\(widget\) => widget.visible
@@ -147,12 +152,21 @@ word LoggerFactory LogManager
 adapt ui/screen/FlintTitleScreen.java
 adapt ui/screen/MenuLayout.java
 adapt ui/screen/MenuGeometry.java
+# The menu switch's one curve (Flint <-> Vanilla, both MenuBlend copies): platform-free.
+include ui/screen/MenuSwitchCurve.java
+adapt ui/screen/TitleTooltip.java
 adapt ui/screen/WhatsNewScreen.java
 adapt ui/screen/MenuSizesScreen.java
 adapt ui/screen/UtilitiesScreen.java
-adapt ui/screen/FlintCreditsScreen.java
+# Flint's credits (1.0.9, on the kit): platform-free, as is its list (util/FlintCredits).
+include ui/screen/FlintCreditsScreen.java
 adapt ui/screen/FlintPageScreen.java
-adapt ui/screen/ScreenshotsScreen.java
+# The screenshots gallery, the media screen the Library (control/rshift) opens on: platform-free since 1.0.9.
+include ui/screen/ScreenshotsScreen.java
+# The screenshots gallery's trash (Delete with Undo, 1.0.9): platform-free.
+include ui/screen/ScreenshotTrash.java
+# Other launchers' and clients' screenshot folders, read-only (1.0.9): platform-free.
+include ui/screen/ScreenshotSources.java
 adapt ui/widget/*.java
 skip ui/widget/SpriteButton.java
 adapt ui/MenuScale.java
@@ -160,10 +174,13 @@ adapt ui/FlintTooltip.java
 adapt ui/UiFit.java
 adapt module/account/AccountSwitcher.java
 adapt module/news/WhatsNew.java
+adapt module/news/NoteGroups.java
+adapt module/news/WhatsNewSeen.java
+adapt module/news/EventSeen.java
 adapt module/servers/QuickPlay.java
 adapt module/screenshots/*.java
 adapt config/FlintConfig.java
-adapt util/FlintCredits.java
+include util/FlintCredits.java
 # Newer Minecraft's types, imported or written out, become the stand-ins of the same simple name.
 s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,ui/FlintTooltip.java,module/account/AccountSwitcher.java,module/screenshots/*.java} (?m)^import (?:net\.minecraft|com\.mojang)(?:\.\w+)*\.(\w+); => import com.flintclient.client.mc.$1;
 s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,module/account/AccountSwitcher.java} \b(?:net\.minecraft|com\.mojang)(?:\.[a-z][a-z0-9_]*)+\.(?=[A-Z]) => com.flintclient.client.mc.
@@ -174,7 +191,7 @@ s-in {ui/screen/FlintTitleScreen.java,ui/screen/FlintPageScreen.java,ui/screen/M
 # Utilities: 1.8.9 has no accessibility settings.
 file ui/screen/UtilitiesScreen.java
 s import com\.flintclient\.client\.mc\.AccessibilityOptionsScreen;\n =>
-s \t\t\tnew Row\("flintclient\.utilities\.accessibility"[^\n]*\n =>
+s \t+new Row\("flintclient\.utilities\.accessibility"[^\n]*\n =>
 
 # Clip POV: the sidecar formats and recorder rings, identical on every line (1.8.9 has its own recorder and viewer).
 include clips/pov/*.java

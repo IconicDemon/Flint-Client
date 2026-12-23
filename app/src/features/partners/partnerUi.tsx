@@ -87,7 +87,7 @@ export function LiveLine({ partner, now, className = "", compact: short = false 
     return (
       <span className={`p-live is-online ${className}`} title={t("partners.stats.checked", { when: whenText(discord.checkedAt) })}>
         <span className="p-live-dot" aria-hidden />
-        {discord.members != null && <span>{t("partners.stats.members", { members: compact(discord.members) })}</span>}
+        {discord.members != null && <span>{t("partners.stats.members", { members: compact(discord.members), count: discord.members })}</span>}
         {discord.online != null && <span className="p-live-count">{t("partners.stats.membersOnline", { online: compact(discord.online) })}</span>}
       </span>
     );
@@ -268,12 +268,12 @@ export function usePartnerMenu(partner: Partner, actions: PartnerActions, now: n
 }
 
 /** The main action button of a listing. */
-export function PrimaryButton({ partner, actions, size = "sm", className = "" }: { partner: Partner; actions: PartnerActions; size?: "sm" | "md"; className?: string }) {
+export function PrimaryButton({ partner, actions, size = "sm", className = "", quiet = false }: { partner: Partner; actions: PartnerActions; size?: "sm" | "md"; className?: string; /** An outline button where another primary leads (Home's Featured card beside Play). */ quiet?: boolean }) {
   const t = useT();
   const server = partner.kind === "minecraft_server";
   if (server && !canJoin(partner)) return null;
   return (
-    <Button size={size} variant={server ? "primary" : "secondary"} icon={server ? "play" : undefined} iconRight={server ? undefined : "external"} className={`p-primary ${className}`} onClick={() => actions.primary(partner)}>
+    <Button size={size} variant={server && !quiet ? "primary" : "secondary"} icon={server ? "play" : undefined} iconRight={server ? undefined : "external"} className={`p-primary ${className}`} onClick={() => actions.primary(partner)}>
       {primaryLabel(t, partner)}
     </Button>
   );

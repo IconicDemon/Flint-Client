@@ -441,7 +441,8 @@ pub fn search_path(params: &LibrarySearch) -> CmdResult<String> {
     }
     let index = params.index.as_deref().filter(|i| ["relevance", "downloads", "follows", "newest", "updated"].contains(i)).unwrap_or("relevance");
     let query: String = params.query.trim().chars().take(120).collect();
-    let limit = params.limit.unwrap_or(20).clamp(1, 50);
+    // Modrinth gives up to 100 a page (the game's "100 per page", 1.0.9).
+    let limit = params.limit.unwrap_or(20).clamp(1, 100);
     Ok(format!(
         "/search?query={}&limit={limit}&offset={}&index={index}&facets={}",
         encode(&query),

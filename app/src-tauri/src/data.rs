@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
-pub const SUPPORTED_VERSIONS: [&str; 12] =
-    ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"];
+pub const SUPPORTED_VERSIONS: [&str; 13] =
+    ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"];
 pub const DISCORD_INVITE: &str = "https://discord.gg/flintclient";
 /// Built-in address of Flint's AI gateway, the production Cloudflare Worker (Mojang-verified players
 /// only; no key or secret in the app). FLINT_AI_GATEWAY_URL (at run or build time) can point a build
@@ -299,6 +299,11 @@ pub struct Profile {
     /// Flint can't read is dropped instead of making profiles.json unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_origin")]
     pub origin: Option<crate::import::ImportOrigin>,
+    /// Edit profile → "Flint in game": `Some(false)` when the player turned Flint's in-game runtime off for this profile
+    /// (launcher only: the game starts with the player's own mods and nothing of Flint's, runtime.rs [crate::runtime::sync]).
+    /// None, the default, is on (as long as Settings → "Flint main menu in Minecraft" is on). Kept by Duplicate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flint_in_game: Option<bool>,
 }
 
 fn lenient_origin<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<crate::import::ImportOrigin>, D::Error> {
@@ -465,6 +470,29 @@ pub async fn profiles_set_memory(state: State<'_, AppState>, id: String, memory_
     let max = tokio::task::spawn_blocking(max_memory_mb).await.map_err(|e| e.to_string())?;
     let memory_mb = validate_profile_memory(memory_mb, max)?;
     update_profile(&state, &id, |p| p.memory_mb = memory_mb).await
+}
+
+/// Edit profile → "Flint in game": on (Flint's runtime goes in at Play, as before) or off (launcher only). Off takes a
+/// runtime an earlier launch put in the profile's mods folder out right away, unless the game is running or starting (then
+/// at the next Play, which always brings the folder in line); the player's own mods are never touched.
+#[tauri::command]
+pub async fn profiles_set_flint_in_game(state: State<'_, AppState>, id: String, on: bool) -> CmdResult<FlintInGameSwitch> {
+    let profile = update_profile(&state, &id, |p| p.flint_in_game = crate::runtime::stored_choice(on)).await?;
+    let busy = state.running.lock().unwrap().contains_key(&id) || crate::game::shows_busy(&state, &id);
+    if !on && !busy {
+        let _guard = state.file_lock.lock().await;
+        crate::runtime::remove(&state, &profile)?;
+    }
+    Ok(FlintInGameSwitch { profile, next_launch: busy })
+}
+
+/// What [profiles_set_flint_in_game] did: the profile as saved, and whether the change waits for the next Play (the game is
+/// running or starting, so its mods folder is left as it is until then; Edit profile says so, as for a loader switch).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlintInGameSwitch {
+    pub profile: Profile,
+    pub next_launch: bool,
 }
 
 #[tauri::command]
@@ -1020,7 +1048,7 @@ pub async fn skin_texture(app: AppHandle, state: State<'_, AppState>, uuid: Stri
     let accounts = crate::auth::load_accounts(&state);
     let stored = accounts.accounts.iter().find(|a| a.uuid == uuid).cloned();
     if stored.as_ref().is_some_and(|a| a.is_offline()) {
-        return Ok(json!({ "dataUrl": null, "model": "classic" }));
+        return Ok(default_skin_json(&state, Some(uuid)).await);
     }
 
     if let Ok(bytes) = std::fs::read(&file) {
@@ -1062,6 +1090,26 @@ pub async fn skin_texture(app: AppHandle, state: State<'_, AppState>, uuid: Stri
         }
         Err(_) => Ok(json!({ "dataUrl": null, "model": stored.and_then(|a| a.skin_model).unwrap_or_else(|| "classic".to_owned()) })),
     }
+}
+
+/// The default skin Minecraft gives `uuid` (an offline player), or Steve with `None`, read from the installed client
+/// jars (defaultskin.rs). No jar installed yet: no texture.
+async fn default_skin_json(state: &AppState, uuid: Option<String>) -> Value {
+    let game = state.paths.game();
+    let cache = state.paths.cache().join("skins").join("default");
+    let found = tokio::task::spawn_blocking(move || crate::defaultskin::texture(&game, &cache, uuid.as_deref())).await.ok().flatten();
+    match found {
+        Some((bytes, model)) => skin_json(&bytes, model, None),
+        None => json!({ "dataUrl": null, "model": "classic" }),
+    }
+}
+
+/// The offline account dialog's preview: the default skin a player of this name gets, or Steve while the name isn't
+/// usable yet.
+#[tauri::command]
+pub async fn offline_skin(state: State<'_, AppState>, name: String) -> CmdResult<Value> {
+    let uuid = crate::auth::offline_name_problem(&name).is_none().then(|| crate::auth::offline_uuid(&name));
+    Ok(default_skin_json(&state, uuid).await)
 }
 
 async fn texture_png(http: &reqwest::Client, url: url::Url) -> CmdResult<Vec<u8>> {

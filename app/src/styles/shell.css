@@ -500,11 +500,25 @@
   }
 }
 
-.rail-version {
+/* Settings and the version sit together at the rail's foot: one even step from the gear to the number, the same
+   step the pages above keep between them. */
+.rail ul.rail-foot {
+  flex: none;
   margin-top: auto;
+  padding-top: 12px;
+}
+
+.rail-version {
+  margin-top: 8px;
+  line-height: 1;
   font-size: var(--fs-2xs);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+/* Ice Cream: the version measured 3.65:1 in the light rail (review v4, P1-3). */
+[data-theme="icecream"] .rail-version {
+  color: var(--text-2);
 }
 
 @media (max-height: 700px) {
@@ -669,8 +683,9 @@
 
 /*
  * The top bar is transparent, so on scrolling pages the content would slide up under the account and
- * download chips. A static fade to the page background hides it there (invisible at rest: pages start
- * below it). It stops short of the right edge so the page's scrollbar stays crisp.
+ * download chips. The page background covers it there, solid behind the chips and fading out only below
+ * them, so nothing scrolled ever reads through a chip (invisible at rest: pages start below it). It stops
+ * short of the right edge so the page's scrollbar stays crisp.
  */
 .shell:not(.page-play) .topbar::before {
   content: "";
@@ -678,7 +693,8 @@
   inset: 0 14px 0 0;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(to bottom, rgba(var(--bg-rgb), 0.94) 45%, rgba(var(--bg-rgb), 0));
+  /* Solid down to the account chip's lower edge (it ends at 51 of 64 px), so nothing shows through behind it. */
+  background: linear-gradient(to bottom, rgba(var(--bg-rgb), 0.94) 82%, rgba(var(--bg-rgb), 0));
 }
 
 .platform-windows .topbar,
@@ -844,8 +860,6 @@
   overflow: auto;
   overflow-x: hidden;
   padding: 72px max(calc(var(--gutter) * 1.4), var(--page-room)) 40px calc(var(--content-left) + max(var(--gutter), var(--page-room)));
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.14) transparent;
   /* Content that grows past the fold doesn't shift sideways when a classic scrollbar appears. */
   scrollbar-gutter: stable;
 }
@@ -874,7 +888,7 @@
   align-items: center;
   gap: 8px;
   height: 34px;
-  padding: 0 14px 0 5px;
+  padding: 0 14px;
   border-radius: var(--r-pill);
   background: rgba(var(--accent-rgb), 0.12);
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.38);
@@ -916,6 +930,11 @@
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.55);
 }
 
+/* The spinner, while it downloads or installs, sits in the left padding's place. */
+.update-chip:has(.update-chip-icon:not(.is-squeeze-only)) {
+  padding-left: 5px;
+}
+
 .update-chip:active {
   transform: scale(var(--press-scale));
   transition-duration: var(--t-press);
@@ -933,14 +952,33 @@
   transition: background-color 180ms var(--ease);
 }
 
-.update-chip.is-available .update-chip-icon > svg {
-  animation: update-nudge 2.6s var(--ease) 1.2s 2;
-}
-
 .update-chip.is-ready {
   background: var(--accent);
   box-shadow: var(--shadow-1);
   color: var(--accent-ink);
+}
+
+/* Ice Cream: pink text on a see-through pink fill measured 2.7:1 over the scene (review v4, P1-3). The chip is filled
+   there, ink on pink, as Play and Buy are (5.7:1). */
+[data-theme="icecream"] .update-chip:not(.is-error) {
+  background: var(--accent-fill);
+  box-shadow: none;
+  color: var(--accent-ink);
+}
+
+[data-theme="icecream"] .update-chip:not(.is-error):hover,
+[data-theme="icecream"] .update-chip:not(.is-error)[aria-expanded="true"] {
+  background: var(--accent-fill-hover);
+  box-shadow: none;
+}
+
+[data-theme="icecream"] .update-chip:not(.is-error)::before {
+  background: rgba(var(--ink-rgb), 0.12);
+}
+
+[data-theme="icecream"] .update-chip:not(.is-error) .update-chip-icon {
+  background: rgba(var(--ink-rgb), 0.14);
+  color: inherit;
 }
 
 .update-chip.is-ready .update-chip-icon {
@@ -970,20 +1008,6 @@
   }
 }
 
-/* A small downward nudge on the arrow, twice, so a new version is noticed without blinking forever. */
-@keyframes update-nudge {
-  0%,
-  30%,
-  100% {
-    transform: translateY(0);
-  }
-  12% {
-    transform: translateY(2px);
-  }
-  20% {
-    transform: translateY(-1px);
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .update-chip,
@@ -1134,7 +1158,6 @@
   color: var(--text-2);
   font-size: var(--fs-xs);
   line-height: 1.5;
-  scrollbar-width: thin;
 }
 
 .update-notes :first-child {
@@ -1173,3 +1196,332 @@
 .about-version .is-danger {
   color: rgb(var(--danger-rgb));
 }
+
+/* A page's own controls in the top bar's row (Shell.tsx `topbar-page`): Cosmetics puts its streak and actions here, so
+   every control sits in one row with the account (1.0.9 v2). */
+.topbar-page {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-page:empty {
+  display: none;
+}
+
+/* Short of room for a toast (ui/overlays.tsx `squeeze`, its first step): the jobs, status and update chips keep only
+   their icon, and get their words back when the toast goes. */
+.update-chip-icon.is-squeeze-only {
+  display: none;
+}
+
+.topbar[data-squeeze~="chips"] .jobs-chip {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+
+.topbar[data-squeeze~="chips"] .jobs-chip > .jobs-chip-label {
+  display: none;
+}
+
+.topbar[data-squeeze~="chips"] .update-chip {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+
+.topbar[data-squeeze~="chips"] .update-chip .update-chip-label {
+  display: none;
+}
+
+.topbar[data-squeeze~="chips"] .update-chip-icon.is-squeeze-only {
+  display: inline-grid;
+}
+
+/* Still short of room (overlays.tsx `squeeze`): the account chip shows only its head. */
+.topbar[data-squeeze~="account"] .account-chip {
+  gap: 0;
+  padding: 0 6px;
+}
+
+.topbar[data-squeeze~="account"] .account-chip > :not(:first-child) {
+  display: none;
+}
+
+/* ---------- Notifications (NotificationsBell.tsx, 1.0.9): a round bell beside the account, a count when unread ---------- */
+.note-bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--bg-rgb), 0.5);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+  color: var(--text-2);
+  transition:
+    background var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease),
+    transform var(--t-micro) var(--ease);
+}
+
+.note-bell:hover,
+.note-bell.is-open {
+  background: rgba(var(--bg-rgb), 0.78);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.18);
+  color: var(--fg);
+}
+
+.note-bell:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--t-press);
+}
+
+.note-bell.has-unread {
+  color: var(--fg);
+}
+
+.note-bell-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  animation: note-count-in 260ms var(--ease) both;
+}
+
+@keyframes note-count-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.note-panel {
+  width: 384px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-1);
+}
+
+.note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.note-head h2 {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.note-markall {
+  padding: 4px 6px;
+  margin-right: -6px;
+  border-radius: var(--r-xs);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  transition: color var(--t-micro) var(--ease), background var(--t-micro) var(--ease);
+}
+
+.note-markall:hover:not(:disabled) {
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.note-markall:disabled {
+  color: var(--text-4);
+  cursor: default;
+}
+
+.note-list {
+  max-height: min(456px, 62vh);
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.note-item {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 8px;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  padding: 10px 12px 10px 10px;
+  border-radius: var(--r-sm);
+  color: inherit;
+  text-align: left;
+}
+
+.note-item.is-link {
+  transition: background var(--t-micro) var(--ease);
+}
+
+.note-item.is-link:hover {
+  background: rgba(var(--ink-rgb), 0.05);
+}
+
+.note-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-title {
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.note-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.note-row.is-read .note-title {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.note-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.note-row.is-read .note-dot,
+.note-row.is-toast .note-dot {
+  visibility: hidden;
+}
+
+/* A friend request's answers sit under its text. */
+.note-actions {
+  grid-column: 2 / 4;
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.note-visual {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: rgba(var(--ink-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+}
+
+.note-visual img {
+  image-rendering: auto;
+}
+
+/* The toasts the panel took from the queue (NotificationsBell.tsx ToastRow), under their own small heading. */
+.note-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px 4px 12px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.note-section .note-markall {
+  margin-right: -4px;
+  font-size: var(--fs-xs);
+}
+
+.note-visual.is-toast {
+  overflow: hidden;
+}
+
+.note-visual.is-success {
+  color: var(--success);
+}
+
+.note-visual.is-danger {
+  color: var(--danger);
+}
+
+.note-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 34px 28px 32px;
+  text-align: center;
+}
+
+.note-empty strong {
+  margin-top: 8px;
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.note-empty > span:last-child {
+  max-width: 260px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.note-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-3);
+}
+
+/* ---------- One top bar (1.0.9 review, 12-20): every control the same height and the same corner ----------
+   The season chip, a page's own controls (Cosmetics: streak, Support, ⋯), jobs, updates, the bell, the account and the
+   window buttons: 36 px tall, an 8 px corner. Square controls are 36 × 36. */
+.topbar {
+  --tb-h: 36px;
+  --tb-r: var(--r-sm);
+}
+
+.topbar .jobs-chip,
+.topbar .update-chip,
+.topbar .note-bell,
+.topbar .account-chip,
+.topbar .win-controls button {
+  height: var(--tb-h);
+  border-radius: var(--tb-r);
+}
+
+.topbar .note-bell {
+  width: var(--tb-h);
+}
+

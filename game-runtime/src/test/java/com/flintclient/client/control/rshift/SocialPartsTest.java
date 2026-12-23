@@ -16,8 +16,8 @@ class SocialPartsTest {
 		assertEquals("Offline", SocialParts.statusLine("offline", false, 0, now));
 		assertEquals("Offline · just now", SocialParts.statusLine("offline", false, now - 20_000, now));
 		assertEquals("Offline · 5 min ago", SocialParts.statusLine("offline", false, now - 5 * 60_000, now));
-		assertEquals("Offline · 2 h ago", SocialParts.statusLine("offline", false, now - 2 * 3_600_000, now));
-		assertEquals("Offline · 3 d ago", SocialParts.statusLine("offline", false, now - 3 * 86_400_000L, now));
+		assertEquals("Offline · 2 hours ago", SocialParts.statusLine("offline", false, now - 2 * 3_600_000, now));
+		assertEquals("Offline · 3 days ago", SocialParts.statusLine("offline", false, now - 3 * 86_400_000L, now));
 		assertEquals("Invisible", SocialParts.statusWord("invisible"));
 	}
 

@@ -47,4 +47,9 @@ public final class Keys {
 			return keyName;
 		}
 	}
+
+	/** The digit on {@code key} when it is one of the number row's keys (0 to 9), else -1. */
+	public static int digit(int key) {
+		return key >= InputConstants.KEY_0 && key <= InputConstants.KEY_9 ? key - InputConstants.KEY_0 : -1;
+	}
 }

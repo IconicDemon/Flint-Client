@@ -5,8 +5,10 @@ import { createCapeDriver, type CapeDriver } from "../../lib/capeTexture";
 import type { DisplayedCape } from "../../lib/displayedCape";
 import { useT } from "../../lib/i18n";
 import { applyTrueColor } from "../../lib/trueColor";
+import { gameWindowUp } from "../../lib/season";
 import { onWindowFocus } from "../../lib/windowFocus";
 import { useStoreSelect } from "../../lib/store";
+import { useSharpCape } from "../store/storeCape";
 
 export type StageMotion = "full" | "balanced" | "static";
 
@@ -14,6 +16,8 @@ type Props = {
   skin: string | null;
   /** From `useDisplayedCape`: the Flint Store cape, else the Minecraft cape, else none; animated capes play. */
   cape: DisplayedCape;
+  /** The account `cape` is for (an HD cape's full strips are fetched for it when the character is drawn big: bug 8). */
+  uuid: string | null;
   model: "classic" | "slim";
   username: string;
   motion: StageMotion;
@@ -101,13 +105,28 @@ function pose(player: PlayerObject, rig: Rig, dt: number) {
   // A slight, friendly head tilt toward the waving hand.
   head.rotation.set(rig.pitch, rig.yaw - bodyYaw, 0.05 * env);
   player.cape.rotation.x = 0.12 + Math.sin(rig.t * 1.5) * 0.015;
+  // Seen from the front the cape is only its edge, a dark slab beside the hip (review v4, P2-9): it shows once the
+  // character is turned far enough for its face to be seen.
+  if (player.backEquipment === "cape") {
+    const turned = Math.abs(Math.atan2(Math.sin((player.parent?.rotation.y ?? 0) + bodyYaw), Math.cos((player.parent?.rotation.y ?? 0) + bodyYaw)));
+    player.cape.visible = turned > 1.2;
+  }
 }
 
-export default function SkinStage({ skin, cape, model, username, motion, enabled3d, active }: Props) {
+/**
+ * Backing pixels per CSS pixel for the stage: the screen's own, up to 3, so the character stays sharp at 4K and at 150-200 %
+ * Windows scaling with the launcher's zoom on top (2.3 device pixels per CSS pixel there); up to 2 at Balanced, which saves
+ * GPU time on every frame (Static draws once, so it keeps the full ratio).
+ */
+const stageRatio = (motion: StageMotion) => Math.min(window.devicePixelRatio || 1, motion === "balanced" ? 2 : 3);
+
+export default function SkinStage({ skin, cape, uuid, model, username, motion, enabled3d, active }: Props) {
   const t = useT();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const capeRef = useRef<CapeDriver | null>(null);
+  const motionRef = useRef(motion);
+  motionRef.current = motion;
   const rig = useRef<Rig>({ t: 0, yaw: 0, pitch: 0, target: { yaw: 0, pitch: 0 }, waveAt: null, readyAt: 0 });
   const kick = useRef<() => void>(() => {});
   const hovering = useRef(false);
@@ -118,10 +137,14 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
   // model); then the figure, its name tag and its shadow fade in together.
   const [ready, setReady] = useState(false);
   const use3d = enabled3d && !failed && !!skin;
-  // With "Keep open" the launcher stays up behind the game: the character holds still while a game runs (as the season
-  // backdrop does), so its WebGL frames never take GPU time from the game.
-  const gameRunning = useStoreSelect((s) => Object.values(s.states).some((p) => p.state === "running"));
+  // With "Keep open" the launcher stays up behind the game: the character holds still once a game's window is up (as the
+  // season backdrop does), so its WebGL frames never take GPU time from the game. While Minecraft is still loading, before
+  // its window opens, it moves on with the backdrop.
+  const gameRunning = useStoreSelect((s) => gameWindowUp(s.states));
   const animate = active && !gameRunning;
+  // Bug 8 (1.0.9): an HD cape's full set while the character is drawn past one device pixel per texel of its 16 px copy.
+  const [sharpWanted, setSharpWanted] = useState(false);
+  const shownCape = useSharpCape(uuid, cape, sharpWanted);
 
   useEffect(() => {
     setFlat(null);
@@ -145,7 +168,7 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
         preserveDrawingBuffer: false,
         enableControls: false,
         renderPaused: true,
-        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        pixelRatio: stageRatio(motionRef.current),
       });
     } catch {
       canvas.remove();
@@ -164,17 +187,24 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
     viewer.render();
     // An animated cape's frame changes draw on the next display frame (one render however many ask for it).
     let capeFrame = 0;
-    capeRef.current = createCapeDriver(viewer, () => {
-      if (!capeFrame)
-        capeFrame = requestAnimationFrame(() => {
-          capeFrame = 0;
-          if (viewerRef.current === viewer) viewer.render();
-        });
-    });
+    capeRef.current = createCapeDriver(
+      viewer,
+      () => {
+        if (!capeFrame)
+          capeFrame = requestAnimationFrame(() => {
+            capeFrame = 0;
+            if (viewerRef.current === viewer) viewer.render();
+          });
+      },
+      setSharpWanted,
+    );
 
     const resize = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (width < 2 || height < 2) return;
+      // The screen's pixels per CSS pixel change with the launcher's zoom and a move to another monitor.
+      const ratio = stageRatio(motionRef.current);
+      if (viewer.pixelRatio !== ratio) viewer.pixelRatio = ratio;
       viewer.width = Math.round(width);
       viewer.height = Math.round(height);
       viewer.render();
@@ -185,6 +215,7 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
       cancelAnimationFrame(capeFrame);
       capeRef.current?.dispose();
       capeRef.current = null;
+      setSharpWanted(false);
       resize.disconnect();
       viewer.dispose();
       canvas.remove();
@@ -195,7 +226,7 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.pixelRatio = Math.min(window.devicePixelRatio || 1, motion === "full" ? 2 : 1.5);
+    viewer.pixelRatio = stageRatio(motion);
     viewer.render();
   }, [motion, use3d]);
 
@@ -210,8 +241,8 @@ export default function SkinStage({ skin, cape, model, username, motion, enabled
   }, [skin, model, use3d]);
 
   useEffect(() => {
-    capeRef.current?.show(cape);
-  }, [cape, use3d]);
+    capeRef.current?.show(shownCape);
+  }, [shownCape, use3d]);
 
   // An animated cape plays while Home is on screen with motion on and no game runs; otherwise it holds its frame.
   useEffect(() => {

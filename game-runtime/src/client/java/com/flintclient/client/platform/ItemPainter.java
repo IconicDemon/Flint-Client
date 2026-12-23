@@ -65,7 +65,8 @@ public final class ItemPainter {
 	 * and count ({@code count}: the count text, null for the game's own, shown above 1).
 	 */
 	public static void item(Frame frame, Object stack, int x, int y, int size, @Nullable String count, boolean decorations) {
-		if (Frame.silent()) {
+		// The item fades with its layer where the GUI renderer takes it (render.GuiFade); elsewhere it waits for the layer.
+		if (Frame.silent() || !Frame.pictureShows()) {
 			return;
 		}
 		GuiGraphicsExtractor graphics = frame.graphics();
@@ -73,8 +74,13 @@ public final class ItemPainter {
 		pose.pushMatrix();
 		pose.translate(x, y);
 		pose.scale(size / 16.0F, size / 16.0F);
-		graphics.item((ItemStack) stack, 0, 0);
-		if (decorations) {
+		Frame.pictureBegin();
+		try {
+			graphics.item((ItemStack) stack, 0, 0);
+		} finally {
+			Frame.pictureEnd();
+		}
+		if (decorations && Frame.revealed()) {
 			graphics.itemDecorations(Minecraft.getInstance().font, (ItemStack) stack, 0, 0, count);
 		}
 		pose.popMatrix();
@@ -82,10 +88,15 @@ public final class ItemPainter {
 
 	/** An item at its own 16-unit size at ({@code x}, {@code y}), without decorations, as the game's HUD draws one. */
 	public static void item(Frame frame, Object stack, int x, int y) {
-		if (Frame.silent()) {
+		if (Frame.silent() || !Frame.pictureShows()) {
 			return;
 		}
-		frame.graphics().item((ItemStack) stack, x, y);
+		Frame.pictureBegin();
+		try {
+			frame.graphics().item((ItemStack) stack, x, y);
+		} finally {
+			Frame.pictureEnd();
+		}
 	}
 
 	// ---------- sprites and textures ----------
@@ -100,12 +111,12 @@ public final class ItemPainter {
 		if (Frame.silent()) {
 			return;
 		}
-		frame.graphics().blitSprite(RenderPipelines.GUI_TEXTURED, (Identifier) sprite, x, y, size, size, argb);
+		frame.graphics().blitSprite(RenderPipelines.GUI_TEXTURED, (Identifier) sprite, x, y, size, size, faded(argb));
 	}
 
 	/** A whole texture the game holds (a pack's icon) drawn into the {@code w × h} box. */
 	public static void texture(Frame frame, Object texture, int x, int y, int w, int h) {
-		if (Frame.silent()) {
+		if (Frame.silent() || !Frame.revealed()) {
 			return;
 		}
 		frame.graphics().blit(RenderPipelines.GUI_TEXTURED, (Identifier) texture, x, y, 0.0F, 0.0F, w, h, w, h);
@@ -113,10 +124,22 @@ public final class ItemPainter {
 
 	/** You, as the inventory draws you, in the {@code w × h} box; false with no player. */
 	public static boolean player(Frame frame, int x, int y, int w, int h, boolean head) {
-		if (Frame.silent()) {
+		// The model fades with its layer where the GUI renderer takes it (render.GuiFade); elsewhere it waits for the layer.
+		if (Frame.silent() || !Frame.pictureShows()) {
 			return true;
 		}
-		return Mc263HudExtras.drawPlayer(frame.graphics(), x, y, w, h, head);
+		Frame.pictureBegin();
+		try {
+			return Mc263HudExtras.drawPlayer(frame.graphics(), x, y, w, h, head);
+		} finally {
+			Frame.pictureEnd();
+		}
+	}
+
+	/** {@code argb} with its alpha times how far the layer being drawn has faded in ({@link Frame#reveal()}). */
+	private static int faded(int argb) {
+		float reveal = Frame.reveal();
+		return reveal >= 1.0F ? argb : (Math.round((argb >>> 24) * Math.max(0.0F, reveal)) << 24) | (argb & 0xFFFFFF);
 	}
 
 	// ---------- Minecraft's font, as the original mods draw ----------

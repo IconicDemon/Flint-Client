@@ -510,10 +510,11 @@ public final class CrosshairPicture {
 		rect(out, width, height, width / 8, cloudY, width / 3, cloudY + 3, 0xFFF4F7FF);
 		rect(out, width, height, width / 8 + 5, cloudY - 2, width / 3 - 6, cloudY, 0xFFF4F7FF);
 		rect(out, width, height, width * 2 / 3, cloudY + 4, width * 2 / 3 + 14, cloudY + 6, 0xFFEFF3FF);
-		// The ground: 16-texel blocks, a step up on the left.
+		// The ground: 16-texel blocks, a step up on the left, from the scene's left edge to its right at any width (a wide panel
+		// never shows sky under a hard edge).
 		int block = 16;
 		int originX = width / 2 - block * 2;
-		for (int bx = -8; bx < width / block + 8; bx++) {
+		for (int bx = -(originX / block) - 2; bx < (width - originX) / block + 2; bx++) {
 			int left = originX + bx * block;
 			int top = ground + (bx < 0 ? -block / 2 : bx >= 3 ? block / 4 : 0);
 			for (int y = Math.max(0, top); y < height; y++) {

@@ -131,6 +131,79 @@ abstract class FullscreenModeMixin {
 	/** Until when (System.nanoTime) flint$windowedAgain looks; 0: not now. */
 	@Unique
 	private long flint$restoreUntil;
+	/** Windows, exclusive fullscreen: its monitor (0: not exclusive), the mode asked, and the hold's watch (flint$holdExclusive). */
+	@Unique
+	private long flint$exclusiveOn;
+	@Unique
+	private int flint$exclusiveW;
+	@Unique
+	private int flint$exclusiveH;
+	@Unique
+	private int flint$exclusiveHz;
+	@Unique
+	private long flint$exclusiveWatchUntil;
+	@Unique
+	private long flint$exclusiveNextCheck;
+	@Unique
+	private int flint$exclusiveFits;
+
+	/**
+	 * Windows, while exclusive fullscreen is on (FullscreenMode.holdExclusive): each frame for a few seconds after it was made,
+	 * then once a second, its window must be exactly over its monitor at the display's mode. A window left at another size or
+	 * place (Windows fits windows to the smaller desktop after the mode change, and its launcher was refitted then) shows
+	 * one corner of the picture or black; it is fitted back with GLFW's own call (the same monitor and mode: GLFW sets the mode
+	 * if it isn't on and puts the window over the monitor), and the resize reaches Minecraft through its GLFW callbacks.
+	 * Minimised or in the background: left to Windows (the desktop's mode is back until the game is in front again). At most
+	 * FullscreenMode.EXCLUSIVE_FITS times per setMode, so nothing is fought over.
+	 */
+	@Unique
+	private void flint$holdExclusive() {
+		if (flint$exclusiveOn == 0L || flint$handle == 0L) {
+			return;
+		}
+		long now = System.nanoTime();
+		if (now - flint$exclusiveWatchUntil >= 0L) {
+			if (now - flint$exclusiveNextCheck < 0L) {
+				return;
+			}
+			flint$exclusiveNextCheck = now + 1_000_000_000L;
+		}
+		if (GLFW.glfwGetWindowMonitor(flint$handle) != flint$exclusiveOn) {
+			flint$exclusiveOn = 0L;
+			return;
+		}
+		if (GLFW.glfwGetWindowAttrib(flint$handle, GLFW.GLFW_ICONIFIED) != 0 || GLFW.glfwGetWindowAttrib(flint$handle, GLFW.GLFW_FOCUSED) == 0) {
+			return;
+		}
+		GLFWVidMode mode = GLFW.glfwGetVideoMode(flint$exclusiveOn);
+		if (mode == null) {
+			return;
+		}
+		int[] a = new int[1];
+		int[] b = new int[1];
+		GLFW.glfwGetMonitorPos(flint$exclusiveOn, a, b);
+		int monX = a[0];
+		int monY = b[0];
+		GLFW.glfwGetWindowPos(flint$handle, a, b);
+		int winX = a[0];
+		int winY = b[0];
+		GLFW.glfwGetWindowSize(flint$handle, a, b);
+		if (!FullscreenMode.exclusiveOff(winX, winY, a[0], b[0], monX, monY, mode.width(), mode.height())) {
+			return;
+		}
+		if (flint$exclusiveFits >= FullscreenMode.EXCLUSIVE_FITS) {
+			return;
+		}
+		flint$exclusiveFits++;
+		GLFW.glfwSetWindowMonitor(flint$handle, flint$exclusiveOn, 0, 0, flint$exclusiveW, flint$exclusiveH, flint$exclusiveHz);
+		int[] c = new int[1];
+		int[] d = new int[1];
+		GLFW.glfwGetWindowSize(flint$handle, c, d);
+		GLFWVidMode after = GLFW.glfwGetVideoMode(flint$exclusiveOn);
+		FullscreenMode.log("exclusive " + flint$exclusiveW + "x" + flint$exclusiveH + " fitted back over its mode (the window was " + a[0] + "x"
+			+ b[0] + " at " + winX + "," + winY + " on a " + mode.width() + "x" + mode.height() + " display at " + monX + "," + monY + "); now "
+			+ c[0] + "x" + d[0] + ", display " + (after == null ? "?" : after.width() + "x" + after.height()));
+	}
 
 	/**
 	 * Each frame for a few seconds after leaving fullscreen on Linux (FullscreenMode.askWindowedAgain): once the window manager has
@@ -302,6 +375,7 @@ abstract class FullscreenModeMixin {
 	@Redirect(method = "setMode", at = @At(value = "INVOKE", target = "Lorg/lwjgl/glfw/GLFW;glfwSetWindowMonitor(JJIIIII)V", remap = false))
 	private void flint$setMonitor(long handle, long monitor, int x, int y, int width, int height, int refreshRate) {
 		flint$handle = handle;
+		flint$exclusiveOn = 0L;
 		flint$spaceAsked = false;
 		flint$spaceBy = 0L;
 		flint$spaceLater = false;
@@ -375,6 +449,12 @@ abstract class FullscreenModeMixin {
 			flint$restoreUntil = System.nanoTime() + 3_000_000_000L;
 		}
 		flint$readBack(handle);
+		flint$exclusiveOn = monitor != 0 && FullscreenMode.holdExclusive() ? monitor : 0L;
+		flint$exclusiveW = width;
+		flint$exclusiveH = height;
+		flint$exclusiveHz = refreshRate;
+		flint$exclusiveFits = 0;
+		flint$exclusiveWatchUntil = System.nanoTime() + FullscreenMode.EXCLUSIVE_WATCH_NANOS;
 		if (monitor != 0) {
 			GLFWVidMode now = GLFW.glfwGetVideoMode(monitor);
 			FullscreenMode.log("exclusive " + width + "x" + height + "@" + refreshRate + "; display " + (now == null ? "?"
@@ -397,6 +477,7 @@ abstract class FullscreenModeMixin {
 		flint$windowedAgain();
 		flint$spaceCheck();
 		flint$followSpace();
+		flint$holdExclusive();
 		if (flint$settleUntil == 0L) {
 			return;
 		}

@@ -507,7 +507,7 @@ function LinkDialog({
         <Button variant="ghost" onClick={onClose}>
           {t("common.close")}
         </Button>
-        <Button variant="primary" icon="refresh" onClick={() => void start()} data-autofocus>
+        <Button variant="primary" onClick={() => void start()} data-autofocus>
           {t("common.tryAgain")}
         </Button>
       </>

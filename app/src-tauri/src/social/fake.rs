@@ -2,7 +2,9 @@
 //! (`join`) on one loopback port. Mojang is simulated as it behaves for this: `join` accepts an access token only for the
 //! profile it belongs to and remembers who joined which server id; `flint_social_signin` accepts only that player.
 //! The Flint Store's Friends routes are on the same port: `POST /api/v1/social/<action>/` (the same RPC, then what the
-//! Store tells each player) and the live hub `GET /api/v1/social/live/?uuid=…` (a websocket, `live`).
+//! Store tells each player) and the live hub `GET /api/v1/social/live/?uuid=…` (a websocket, `live`). Chat files as the
+//! attachments contract says: `POST /api/v1/social/attachments/` (upload), `POST /api/v1/social/attachments/<id>/url/`
+//! (a signed link) and `GET /api/v1/social/attachments/<id>/file/?exp=…&sig=…` (the file, no token).
 use crate::core::random_hex;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -12,6 +14,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use url::Url;
+
+#[path = "fake_groups.rs"]
+mod groups_fake;
+pub use groups_fake::*;
 
 pub const KEY: &str = "sb_publishable_test-key";
 
@@ -66,6 +72,23 @@ pub struct FakeMessage {
     pub read: bool,
     /// The sender's id for it (a retry with the same one answers this message).
     pub client_id: Option<String>,
+    /// Its file's id.
+    pub attachment: Option<String>,
+}
+
+/// An uploaded chat file.
+pub struct FakeAttachment {
+    pub owner: String,
+    pub to: String,
+    pub name: String,
+    pub kind: String,
+    pub mime: String,
+    pub bytes: Vec<u8>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// A message uses it (it can't be sent twice).
+    pub used: bool,
+    pub deleted: bool,
 }
 
 #[derive(Default)]
@@ -121,6 +144,35 @@ pub struct World {
     /// Added before each HTTP answer and each pushed frame, to stand for the network (ms).
     pub http_delay_ms: u64,
     pub push_delay_ms: u64,
+    /// Chat files by id.
+    pub attachments: BTreeMap<String, FakeAttachment>,
+    /// Signed links handed out: signature → attachment id.
+    pub links: HashMap<String, String>,
+    /// The next this-many file downloads answer `link_expired` (403).
+    pub expire_links: u32,
+    /// The Store has no attachment routes yet (404 without a body).
+    pub attach_missing: bool,
+    /// Uploads answer `rate_limited` (429) / `storage_error` (503).
+    pub attach_limited: bool,
+    pub attach_down: bool,
+    /// Every upload's `X-Flint-Filename` and `Content-Length` as received.
+    pub uploads_seen: Vec<(String, usize)>,
+    /// Group chats by id (32 hex), and their messages (fake_groups.rs).
+    pub groups: BTreeMap<String, FakeGroup>,
+    pub group_messages: Vec<FakeGroupMessage>,
+    /// The server has groups off (`enabled: false`), or no group functions at all (PGRST202).
+    pub groups_off: bool,
+    pub groups_missing: bool,
+    /// The Store has no `group_*` routes (404).
+    pub store_groups_missing: bool,
+    /// Invite rewards are on.
+    pub invites_on: bool,
+    pub invite_codes: BTreeMap<String, String>,
+    /// By invitee.
+    pub invites: BTreeMap<String, FakeInvite>,
+    pub invite_redeemed: BTreeSet<(String, u32)>,
+    /// (player, device mark) as each call carried them.
+    pub devices: Vec<(String, String)>,
 }
 
 /// What the hub sends one connection.
@@ -198,8 +250,114 @@ impl World {
         me
     }
 
-    fn message_json(m: &FakeMessage) -> Value {
-        json!({ "id": m.id, "from": dashed(&m.from), "to": dashed(&m.to), "body": m.body, "sensitive": m.sensitive, "at": rfc3339(m.at), "read": m.read })
+    fn message_json(&self, m: &FakeMessage) -> Value {
+        let attachment = m.attachment.as_ref().map(|id| self.attachment_json(id)).unwrap_or(Value::Null);
+        json!({ "id": m.id, "from": dashed(&m.from), "to": dashed(&m.to), "body": m.body, "sensitive": m.sensitive, "at": rfc3339(m.at), "read": m.read, "attachment": attachment })
+    }
+
+    pub fn attachment_json(&self, id: &str) -> Value {
+        match self.attachments.get(id) {
+            Some(a) => json!({ "id": id, "name": a.name, "kind": a.kind, "type": a.mime, "size": a.bytes.len(), "width": a.width, "height": a.height, "deleted": a.deleted }),
+            None => Value::Null,
+        }
+    }
+
+    /// The player a `Bearer` token is a live session of.
+    fn bearer(&self, request: &Request) -> Option<String> {
+        let token = request.headers.get("authorization")?.strip_prefix("Bearer ")?;
+        self.sessions.get(token).filter(|(_, expired)| !expired).map(|(uuid, _)| uuid.clone())
+    }
+
+    /// The Store's attachment routes: (status, JSON answer), or the file itself.
+    pub fn attachments_route(&mut self, request: &Request) -> Option<(u16, Result<Value, (String, Vec<u8>)>)> {
+        // Only the contract's spelling (trailing slashes): the first draft's `/api/social/attachments` is not found.
+        let rest = request.path.strip_prefix("/api/v1/social/attachments/")?;
+        if self.attach_missing {
+            self.log.push("attachments 404".into());
+            return Some((404, Ok(Value::Null)));
+        }
+        let answer = |code: u16, error: &str| Some((code, Ok(json!({ "ok": false, "error": error }))));
+        if rest.is_empty() && request.method == "POST" {
+            let Some(me) = self.bearer(request) else {
+                self.log.push("upload unauthorized".into());
+                return answer(401, "unauthorized");
+            };
+            let name = percent_decode(request.headers.get("x-flint-filename").map(String::as_str).unwrap_or_default());
+            self.uploads_seen.push((name.clone(), request.headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0)));
+            let group = request.headers.get("x-flint-group").and_then(|v| crate::store::canonical(v));
+            let to = group.clone().or_else(|| request.headers.get("x-flint-to").and_then(|v| crate::store::canonical(v))).unwrap_or_default();
+            let refused = if self.attach_down {
+                Some((503, "storage_error"))
+            } else if self.attach_limited {
+                Some((429, "rate_limited"))
+            } else if group.is_some() && self.member(&to, &me).is_none() {
+                Some((404, "not_found"))
+            } else if group.is_none() && !self.are_friends(&me, &to) {
+                Some((403, "not_friends"))
+            } else if request.body.len() as u64 > super::attachments::MAX_FILE {
+                Some((413, "too_large"))
+            } else {
+                None
+            };
+            if let Some((code, error)) = refused {
+                self.log.push(format!("upload {error}"));
+                return Some((code, Ok(json!({ "ok": false, "error": error, "retry_after": 30 }))));
+            }
+            let verdict = match super::attachments::check_bytes(&name, &request.body) {
+                Ok(verdict) => verdict,
+                Err(_) => {
+                    self.log.push("upload blocked_type".into());
+                    return answer(415, "blocked_type");
+                }
+            };
+            let (width, height) = if verdict.mime == "image/png" && request.body.len() >= 24 {
+                let b = &request.body;
+                (Some(u32::from_be_bytes([b[16], b[17], b[18], b[19]])), Some(u32::from_be_bytes([b[20], b[21], b[22], b[23]])))
+            } else {
+                (None, None)
+            };
+            let hex = random_hex(16);
+            let id = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]);
+            self.attachments.insert(
+                id.clone(),
+                FakeAttachment { owner: me, to, name, kind: verdict.kind.into(), mime: verdict.mime.into(), bytes: request.body.clone(), width, height, used: false, deleted: false },
+            );
+            self.log.push("upload ok".into());
+            return Some((201, Ok(json!({ "ok": true, "attachment": self.attachment_json(&id) }))));
+        }
+        let (id, what) = rest.strip_suffix('/')?.split_once('/')?;
+        let id = id.to_owned();
+        match (request.method.as_str(), what) {
+            ("POST", "url") => {
+                let Some(me) = self.bearer(request) else { return answer(401, "unauthorized") };
+                let visible = self.attachments.get(&id).is_some_and(|a| !a.deleted && (a.owner == me || a.to == me || self.member(&a.to, &me).is_some()));
+                if !visible {
+                    self.log.push("link attachment_not_found".into());
+                    return answer(404, "attachment_not_found");
+                }
+                let sig = random_hex(16);
+                self.links.insert(sig.clone(), id.clone());
+                self.log.push("link ok".into());
+                let host = request.headers.get("host").cloned().unwrap_or_default();
+                Some((200, Ok(json!({ "ok": true, "url": format!("http://{host}/api/v1/social/attachments/{id}/file/?exp=1&sig={sig}"), "expires_at": rfc3339(now() + 300) }))))
+            }
+            ("GET", "file") => {
+                if self.expire_links > 0 {
+                    self.expire_links -= 1;
+                    self.log.push("file link_expired".into());
+                    return answer(403, "link_expired");
+                }
+                let signed = request.query.get("sig").and_then(|sig| self.links.get(sig)) == Some(&id);
+                match self.attachments.get(&id) {
+                    Some(a) if signed && !a.deleted => {
+                        self.log.push("file ok".into());
+                        Some((200, Err((a.mime.clone(), a.bytes.clone()))))
+                    }
+                    _ => answer(404, "attachment_not_found"),
+                }
+            }
+            _ => Some((404, Ok(Value::Null))),
+        }
     }
 
     fn request_json(&self, id: i64, other: &str, at: i64) -> Value {
@@ -247,6 +405,12 @@ impl World {
 
     /// A Store write route: the same RPC, then what the Store tells each player.
     fn store_write(&mut self, action: &str, args: &Value) -> Value {
+        if action.starts_with("group_") {
+            return self.group_store_write(action, args);
+        }
+        if action == "invite_claim" {
+            return self.invite_store_claim(args);
+        }
         let rpc = match action {
             "message_send" => "flint_message_send",
             "message_read" => "flint_message_read",
@@ -394,6 +558,9 @@ impl World {
         if self.limited.contains(name) {
             return no("rate_limited");
         }
+        if name.starts_with("flint_group_") || name.starts_with("flint_invite_") {
+            return self.group_rpc(name, &me, args);
+        }
         let other = |key: &str| args[key].as_str().unwrap_or_default().replace('-', "").to_ascii_lowercase();
         match name {
             "flint_social_signout" => {
@@ -415,7 +582,7 @@ impl World {
                 // After the cursor: the next 200, oldest first. A first sync (cursor 0): the newest 200 (Backend 6500).
                 let mine: Vec<&FakeMessage> = self.messages.iter().filter(|m| m.id > after && (m.from == me || m.to == me)).collect();
                 let page: &[&FakeMessage] = if after == 0 { &mine[mine.len().saturating_sub(200)..] } else { &mine[..mine.len().min(200)] };
-                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(m)).collect();
+                let messages: Vec<Value> = page.iter().map(|m| self.message_json(m)).collect();
                 ok(json!({ "now": rfc3339(now()), "me": self.me_json(&me), "friends": friends, "incoming": incoming, "outgoing": outgoing, "messages": messages }))
             }
             "flint_social_settings" => {
@@ -545,7 +712,21 @@ impl World {
                 let Some(body) = args["p_body"].as_str() else { return no("invalid") };
                 // Control characters are dropped, then the length is checked.
                 let body = body.chars().filter(|c| !c.is_control() || *c == '\n').collect::<String>().trim().to_owned();
-                if body.is_empty() {
+                let client_id = args["p_client_id"].as_str().map(str::to_owned);
+                // A retry answers the stored message (before its file is looked at: that file is used now).
+                if let Some(stored) = client_id.as_ref().and_then(|cid| self.messages.iter().find(|m| m.from == me && m.client_id.as_ref() == Some(cid))) {
+                    let mut value = self.message_json(stored);
+                    value["client_id"] = json!(stored.client_id);
+                    return ok(json!({ "message": value }));
+                }
+                let attachment = args["p_attachment"].as_str().map(str::to_owned);
+                if let Some(id) = &attachment {
+                    match self.attachments.get_mut(id) {
+                        Some(a) if a.owner == me && a.to == to && !a.used && !a.deleted => a.used = true,
+                        _ => return no("attachment_not_found"),
+                    }
+                }
+                if body.is_empty() && attachment.is_none() {
                     return no("empty");
                 }
                 if body.chars().count() > 1000 {
@@ -553,15 +734,9 @@ impl World {
                 }
                 // The server forces the flag for what looks like an email address.
                 let sensitive = args["p_sensitive"].as_bool() == Some(true) || (body.contains('@') && body.contains('.'));
-                let client_id = args["p_client_id"].as_str().map(str::to_owned);
-                if let Some(stored) = client_id.as_ref().and_then(|cid| self.messages.iter().find(|m| m.from == me && m.client_id.as_ref() == Some(cid))) {
-                    let mut value = Self::message_json(stored);
-                    value["client_id"] = json!(stored.client_id);
-                    return ok(json!({ "message": value }));
-                }
                 let id = self.id();
-                let message = FakeMessage { id, from: me, to, body, sensitive, at: now(), read: false, client_id };
-                let mut value = Self::message_json(&message);
+                let message = FakeMessage { id, from: me, to, body, sensitive, at: now(), read: false, client_id, attachment };
+                let mut value = self.message_json(&message);
                 value["client_id"] = json!(message.client_id);
                 self.messages.push(message);
                 ok(json!({ "message": value }))
@@ -571,7 +746,7 @@ impl World {
                 let before = args["p_before"].as_i64().unwrap_or(i64::MAX);
                 let limit = args["p_limit"].as_u64().unwrap_or(50) as usize;
                 let between: Vec<&FakeMessage> = self.messages.iter().filter(|m| m.id < before && ((m.from == me && m.to == with) || (m.from == with && m.to == me))).collect();
-                let page: Vec<Value> = between[between.len().saturating_sub(limit)..].iter().map(|m| Self::message_json(m)).collect();
+                let page: Vec<Value> = between[between.len().saturating_sub(limit)..].iter().map(|m| self.message_json(m)).collect();
                 ok(json!({ "messages": page }))
             }
             "flint_message_read" => {
@@ -686,6 +861,32 @@ async fn read_request(stream: &mut TcpStream) -> Option<Request> {
     let url = Url::parse(&format!("http://fake{target}")).ok()?;
     let query = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
     Some(Request { method, path: url.path().to_owned(), query, headers, body })
+}
+
+/// `X-Flint-Filename` read back.
+pub fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Some(byte) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+async fn reply_bytes(stream: &mut TcpStream, status: u16, content_type: &str, bytes: &[u8]) {
+    let head = format!("HTTP/1.1 {status} Fake\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(bytes).await;
+    let _ = stream.shutdown().await;
 }
 
 async fn reply(stream: &mut TcpStream, status: u16, body: &Value) {
@@ -818,6 +1019,13 @@ async fn serve(mut stream: TcpStream, world: Arc<Mutex<World>>) {
     }
     if !delay.is_zero() {
         tokio::time::sleep(delay).await;
+    }
+    let file = world.lock().unwrap().attachments_route(&request);
+    if let Some((status, answer)) = file {
+        return match answer {
+            Ok(body) => reply(&mut stream, status, &body).await,
+            Err((content_type, bytes)) => reply_bytes(&mut stream, status, &content_type, &bytes).await,
+        };
     }
     let (status, body) = world.lock().unwrap().handle(&request);
     reply(&mut stream, status, &body).await;

@@ -11,7 +11,7 @@
 //! Each activity is published for the game's own process id (the `pid` of SET_ACTIVITY), not
 //! Flint's. Discord detects Minecraft by itself too; tying the activity to the same process lets
 //! Discord treat them as one game instead of two competing activities, and lets Discord itself drop
-//! the activity if that process disappears.
+//! the activity if that process disappears. A vanilla game is the exception (`activity_pid`).
 //!
 //! If Flint quits while a game runs, a tiny headless copy of this binary (`--flint-discord-keeper`,
 //! no window and no web view) keeps the presence until that game exits, then clears it and exits.
@@ -203,6 +203,27 @@ fn line(parts: &[String]) -> String {
     let mut cut: String = joined.chars().take(LINE_MAX - 1).collect();
     cut.push('…');
     cut
+}
+
+/// The process an activity is published for (SET_ACTIVITY's `pid`): the game's own, so Discord counts Flint's activity and
+/// the game it detects by itself as one game. A vanilla game is the exception. Its command line (`javaw.exe` running
+/// `net.minecraft.client.main.Main`) is exactly what Discord's own "Minecraft" entry detects, and that detection took the
+/// game's process from Flint's activity: the profile read "Playing Minecraft" (a Fabric game no longer matches: game.rs
+/// drops Fabric's `FabricMcEmu` property while presence is on). So a vanilla game's activity is published for
+/// `publisher`, the process sending it (Flint, or the keeper after Flint quits): Discord shows it as Flint's own. It still
+/// goes when the game ends (the publisher replaces it with Flint's idle activity, or clears it) and when the publisher
+/// exits (Discord drops the activities of a process that's gone).
+fn activity_pid(session: &Session, publisher: u32) -> u32 {
+    if session.loader == "vanilla" {
+        publisher
+    } else {
+        session.pid
+    }
+}
+
+/// What a publisher (`publisher`: its process id) shows for these sessions: the newest settled game, or nothing.
+fn game_activity(sessions: &[(Session, Instant)], now: Instant, details: bool, publisher: u32) -> Option<(u32, Value)> {
+    shown(sessions, now).map(|s| (activity_pid(s, publisher), activity(s, details)))
 }
 
 /// The session Discord shows: the most recently started one that has settled.
@@ -598,7 +619,7 @@ fn run(rx: Receiver<Msg>, shared: Shared, adopted: Vec<Session>, on_status: impl
             }
         }
         *shared.sessions.lock().unwrap() = sessions.iter().map(|(s, _)| s.clone()).collect();
-        let game = if enabled { shown(&sessions, now).map(|s| (s.pid, activity(s, details))) } else { None };
+        let game = if enabled { game_activity(&sessions, now, details, me) } else { None };
         let showing_game = game.is_some();
         let desired = if enabled { game.or_else(|| Some((me, idle_activity(opened_at, details)))) } else { None };
         let next = if enabled {
@@ -754,11 +775,12 @@ fn keep(mut sessions: Vec<Session>, details: bool) {
     let started = Instant::now();
     let mut publisher = Publisher::new();
     let long_ago = Instant::now().checked_sub(SETTLE).unwrap_or_else(Instant::now);
+    let me = std::process::id();
     while started.elapsed() < KEEPER_MAX {
         sessions.retain(|s| process_alive(s.pid));
         let now = Instant::now();
         let timed: Vec<(Session, Instant)> = sessions.iter().map(|s| (s.clone(), long_ago)).collect();
-        let desired = shown(&timed, now).map(|s| (s.pid, activity(s, details)));
+        let desired = game_activity(&timed, now, details, me);
         publisher.apply(desired.as_ref(), now);
         if sessions.is_empty() {
             return;
@@ -880,6 +902,30 @@ mod tests {
         assert_eq!(a["timestamps"]["start"], 1_792_000_000u64);
         assert_eq!(a["assets"]["large_image"], "flint_logo");
         assert_eq!(idle_activity(1, false)["details"], "Flint Client", "details off: only that Flint is open");
+    }
+
+    #[test]
+    fn a_vanilla_game_is_published_for_flints_process_and_a_fabric_game_for_its_own() {
+        let long_ago = Instant::now().checked_sub(SETTLE * 2).unwrap();
+        let now = Instant::now();
+        let flint = 777;
+        let mut vanilla = session("v", "1.21.11", "vanilla", 100);
+        vanilla.pid = 4242;
+        let mut fabric = session("f", "26.4", "fabric", 200);
+        fabric.pid = 5151;
+        assert_eq!(activity_pid(&vanilla, flint), flint, "Discord's own Minecraft detection matches a vanilla game's process");
+        assert_eq!(activity_pid(&fabric, flint), 5151, "a Fabric game isn't detected: its own process, as before");
+
+        let (pid, shown) = game_activity(&[(vanilla.clone(), long_ago)], now, true, flint).expect("the vanilla game is shown");
+        assert_eq!((pid, shown["details"].as_str()), (flint, Some("Minecraft 1.21.11")));
+        // The newest game decides the process, whichever loader it has.
+        let both = [(vanilla.clone(), long_ago), (fabric.clone(), long_ago)];
+        assert_eq!(game_activity(&both, now, true, flint).map(|(pid, _)| pid), Some(5151));
+        // Once the game has ended there is no game activity: the app shows Flint idling for the same process (replacing the
+        // game's activity), the keeper clears it.
+        assert_eq!(game_activity(&[], now, true, flint), None);
+        let idle = idle_activity(1, true);
+        assert_ne!(idle, shown, "the idle activity replaces the game's on Flint's process");
     }
 
     #[test]

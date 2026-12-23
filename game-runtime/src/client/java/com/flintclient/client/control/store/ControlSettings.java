@@ -71,6 +71,12 @@ public final class ControlSettings {
 	private boolean highContrast;
 	private boolean showWithDebugScreen;
 	private List<String> favorites = List.of();
+	/**
+	 * Whether the favourites were carried onto 1.0.9's group cards ({@code library.grouped}): a favourite saved before then
+	 * names a module (FPS), now a member of a group card (Stats), so it becomes that card's once
+	 * ({@link com.flintclient.client.control.rshift.CatalogKeys}). A member favourited after that stays a member favourite.
+	 */
+	private boolean favoritesGrouped;
 	private List<String> recents = List.of();
 	/** The menu hint (MenuHint): the launches it showed on, and whether the Right Shift menu was ever opened. */
 	private int hintShows;
@@ -123,6 +129,14 @@ public final class ControlSettings {
 		showWithDebugScreen = SHOW_WITH_DEBUG_SCREEN.parse(hud == null ? null : hud.get(SHOW_WITH_DEBUG_SCREEN.id()));
 		JsonObject library = JsonFields.object(root, "library");
 		favorites = ids(JsonFields.strings(library, "favorites"), Integer.MAX_VALUE);
+		favoritesGrouped = Boolean.TRUE.equals(JsonFields.bool(library, GROUPED_MARKER));
+		java.util.Map<String, String> moves = favoritesGrouped ? java.util.Map.of() : com.flintclient.client.control.rshift.CatalogKeys.favoriteMoves();
+		if (!moves.isEmpty()) {
+			// (An unreadable catalog gives no moves: the favourites stay, and are carried next time.) Not written by itself: the next
+			// save writes the carried favourites with the marker; until then each start carries the same file the same way.
+			favorites = com.flintclient.client.control.rshift.CatalogKeys.carried(favorites, moves);
+			favoritesGrouped = true;
+		}
 		recents = ids(JsonFields.strings(library, "recents"), LibraryQuery.MAX_RECENTS);
 		JsonObject onboarding = JsonFields.object(root, "onboarding");
 		Long shows = JsonFields.integer(onboarding, "hintShows");
@@ -142,10 +156,17 @@ public final class ControlSettings {
 		// The menu's clock was 24-hour by default, and every game option was written once any one changed, so a saved
 		// 24-hour clock from before the 12-hour default is not a choice: it is read only from a file that has the marker.
 		boolean clockChosen = Boolean.TRUE.equals(JsonFields.bool(gameObject, CLOCK_MARKER));
+		// The menu background was Winter by default before Flint Live, and was written with the others: a saved Winter from
+		// then is not a choice either (Flint Live shows); Classic was never a default, so it is always the player's pick.
+		boolean backgroundChosen = Boolean.TRUE.equals(JsonFields.bool(gameObject, LIVE_MARKER));
 		for (int i = 0; i < game.length; i++) {
 			SettingDescriptor<?> option = GameOptions.ALL.get(i);
 			boolean stale = option == GameOptions.CLOCK_24H && !clockChosen;
 			game[i] = option.parse(gameObject == null || stale ? null : gameObject.get(option.id()));
+			if (option == GameOptions.MENU_BACKGROUND && !backgroundChosen
+				&& game[i] == com.flintclient.client.control.model.MenuBackground.WINTER) {
+				game[i] = option.defaultValue();
+			}
 		}
 	}
 
@@ -202,6 +223,9 @@ public final class ControlSettings {
 		JsonFields.put(JsonFields.child(root, "hud"), SHOW_WITH_DEBUG_SCREEN.id(), SHOW_WITH_DEBUG_SCREEN, showWithDebugScreen);
 		JsonObject library = JsonFields.child(root, "library");
 		library.add("favorites", JsonFields.array(favorites));
+		if (favoritesGrouped) {
+			library.addProperty(GROUPED_MARKER, true);
+		}
 		library.add("recents", JsonFields.array(recents));
 		JsonObject onboarding = JsonFields.child(root, "onboarding");
 		onboarding.addProperty("hintShown", hintShows > 0);
@@ -235,6 +259,7 @@ public final class ControlSettings {
 				putGame(gameObject, GameOptions.ALL.get(i), game[i]);
 			}
 			gameObject.addProperty(CLOCK_MARKER, true);
+			gameObject.addProperty(LIVE_MARKER, true);
 		}
 		store.markDirty();
 		if (store.save()) {
@@ -246,6 +271,10 @@ public final class ControlSettings {
 
 	/** Written beside the game options since the menu's clock became 12-hour by default (see {@link #load()}). */
 	private static final String CLOCK_MARKER = "clock12hDefault";
+	/** The favourites were carried onto 1.0.9's group cards ({@link #favoritesGrouped}). */
+	static final String GROUPED_MARKER = "grouped";
+	/** Written beside the game options since Flint Live became the menu background by default (see {@link #load()}). */
+	private static final String LIVE_MARKER = "liveBackgroundDefault";
 
 	private static <T> void putGame(JsonObject parent, SettingDescriptor<T> option, Object value) {
 		JsonFields.put(parent, option.id(), option, option.coerce(value));

@@ -17,6 +17,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=FLINT_STORE_URL");
     println!("cargo:rerun-if-env-changed=FLINT_ATTEST_SK");
     check_channel();
+    check_sqlite_flags();
     embed_game_runtime();
     embed_attest_key();
     tauri_build::build()
@@ -140,6 +141,21 @@ const PRODUCTION_SUPABASE_REF: &str = "vkqzlqjbpvxrskwpvijt";
 const STAGING_SUPABASE_REF: &str = "mxgeolovubvnjjhwihsi";
 const PRODUCTION_STORE_HOST: &str = "store.flintclient.com";
 
+/// The bundled SQLite's build flags (.cargo/config.toml `[env] LIBSQLITE3_FLAGS`, which leave out FTS, R-tree, dbstat,
+/// STAT4 and soundex) only reach the build scripts when cargo runs from app/src-tauri: cargo reads `.cargo/config.toml`
+/// from its working directory, not from `--manifest-path`. Run from elsewhere, SQLite keeps those extensions (about 430 KB)
+/// with no other sign, so say it here, and hand the flags to the import adapter test, which names the cause.
+fn check_sqlite_flags() {
+    println!("cargo:rerun-if-env-changed=LIBSQLITE3_FLAGS");
+    let flags = std::env::var("LIBSQLITE3_FLAGS").unwrap_or_default();
+    if flags.trim().is_empty() {
+        println!(
+            "cargo:warning=LIBSQLITE3_FLAGS is not set: run cargo from app/src-tauri so its .cargo/config.toml applies (else the bundled SQLite keeps FTS and R-tree, about 430 KB)"
+        );
+    }
+    println!("cargo:rustc-env=FLINT_SQLITE_FLAGS={}", flags.trim());
+}
+
 /// A staging build (`FLINT_CHANNEL=staging`) must have every staging service and none of production's, or it stops here:
 /// it can never fall back to production because something was left unset. A release build of the production channel
 /// refuses the staging project, so a test build can't go out as a release by mistake.
@@ -181,10 +197,10 @@ fn check_channel() {
 /// The Minecraft lines `game-runtime/` builds a jar for (src/runtime.rs embeds one per line), each with
 /// the Minecraft version it is compiled against. 26.4 is the main build (`./gradlew build`); the other
 /// 26.x lines are built with `-Pminecraft_version=<version>` (26.1's one jar, built against 26.1.2, serves
-/// every 26.1 release), and the obfuscated 1.21.x and 1.19.x lines by the `legacy` build
+/// every 26.1 release; 26.4's, the main build against 26.4.1, serves 26.4 and 26.4.1), and the obfuscated 1.21.x and 1.19.x lines by the `legacy` build
 /// (`./gradlew -p legacy build -Pminecraft_version=<version>`); 1.8.9 has a code base of its own (`./gradlew -p legacy189 build`).
 const RUNTIME_LINES: &[(&str, &str)] = &[
-    ("26.4", "26.4"),
+    ("26.4", "26.4.1"),
     ("26.3", "26.3"),
     ("26.2", "26.2"),
     ("26.1", "26.1.2"),
@@ -259,6 +275,18 @@ fn stored_jar(line: &str, jar: &[u8]) -> Vec<u8> {
     out.finish().expect("write the stored runtime jar").into_inner()
 }
 
+/// Whether a stored runtime jar's `assets/flintclient/flint-services.json` names Flint's services (game-runtime/flint-services.gradle).
+fn jar_names_services(jar: &[u8]) -> bool {
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(jar)) else {
+        return false;
+    };
+    let Ok(mut entry) = archive.by_name("assets/flintclient/flint-services.json") else {
+        return false;
+    };
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut text).is_ok() && text.replace(char::is_whitespace, "").contains("\"configured\":true")
+}
+
 /// Where each file's data sits in a stored jar (start, length): what runtime_pack.rs shares between lines.
 fn file_ranges(line: &str, jar: &[u8]) -> Vec<(usize, usize)> {
     if jar.is_empty() {
@@ -330,6 +358,10 @@ fn embed_game_runtime() {
             Vec::new()
         });
         let bytes = stored_jar(line, &bytes);
+        if !bytes.is_empty() && !jar_names_services(&bytes) {
+            // The game then uses the app's own project, passed at launch (social.rs game_args); said so a release can check.
+            println!("cargo:warning=the {line} runtime jar was built without Flint's services (FLINT_SUPABASE_URL unset for gradle): the game will use the app's own at launch");
+        }
         let sha256: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         listing.push_str(&format!("    ({line:?}, {}, {sha256:?}),\n", bytes.len()));
         stored_jars.push(bytes);

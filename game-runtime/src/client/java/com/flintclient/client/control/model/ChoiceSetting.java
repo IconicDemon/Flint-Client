@@ -2,8 +2,10 @@ package com.flintclient.client.control.model;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,16 +15,41 @@ import org.jspecify.annotations.Nullable;
 public sealed class ChoiceSetting<E extends Enum<E> & Labelled> extends SettingDescriptor<E> permits ColorSetting {
 	private final Class<E> type;
 	private final List<E> options;
+	/** Which options can be picked now (null: all of them, always). */
+	private final @Nullable Predicate<E> offered;
 
 	public ChoiceSetting(String id, String label, @Nullable String description, Class<E> type, E defaultValue) {
+		this(id, label, description, type, defaultValue, null);
+	}
+
+	/** A choice whose options come and go ({@code offered}, asked each time; the default must always be offered). */
+	public ChoiceSetting(String id, String label, @Nullable String description, Class<E> type, E defaultValue,
+		@Nullable Predicate<E> offered) {
 		super(id, label, description, defaultValue);
 		this.type = type;
 		this.options = List.of(type.getEnumConstants());
+		this.offered = offered;
 	}
 
-	/** Every option, in declaration order. */
+	/** Every option that can be picked now, in declaration order. */
 	public final List<E> options() {
-		return options;
+		Predicate<E> o = offered;
+		if (o == null) {
+			return options;
+		}
+		List<E> now = new ArrayList<>(options.size());
+		for (E option : options) {
+			if (o.test(option)) {
+				now.add(option);
+			}
+		}
+		return now;
+	}
+
+	/** {@code value} as it stands now: an option no longer offered reads as the default. */
+	public final E offeredOr(E value) {
+		Predicate<E> o = offered;
+		return o == null || o.test(value) ? value : defaultValue();
 	}
 
 	@Override

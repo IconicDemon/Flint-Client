@@ -53,6 +53,7 @@ public final class QaFrames {
 		QaCapes.frame();
 		QaCapeSwitch.frame();
 		QaFeel.frame(mc);
+		QaFreelook.frame(mc);
 		if (!recording) {
 			return;
 		}

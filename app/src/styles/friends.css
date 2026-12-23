@@ -1,11 +1,19 @@
-/* ---------- Friends (features/friends): a list on the left, a calm chat on the right ---------- */
+/* ---------- Friends (features/friends): the list on the left, one calm card on the right ---------- */
 
 :root {
-  /* Status dots: the same in every theme, slightly muted so a full list stays quiet. */
-  --status-online: #3fbf7f;
-  --status-busy: #e0625a;
-  --status-away: #e2a640;
-  --status-offline: rgba(var(--ink-rgb), 0.3);
+  /* Status dots: fixed colours on every theme (Online green, Away yellow, Busy red), never the accent, the same as the
+     game's DsTheme.STATUS_*. Only the light theme darkens them, so each dot holds 3:1 on its page and cards. */
+  --status-online: #4fc27a;
+  --status-busy: #e5544c;
+  --status-away: #edc250;
+  --status-offline: rgba(var(--ink-rgb), 0.32);
+}
+
+:root[data-theme="icecream"],
+[data-theme="icecream"] {
+  --status-online: #1b7a41;
+  --status-busy: #961c16;
+  --status-away: #9c7000;
 }
 
 /* The sidebar's count: pending requests and unread messages. */
@@ -32,52 +40,52 @@
 @keyframes fbadge-in {
   from {
     opacity: 0;
-    transform: scale(0.6);
+    transform: scale(0.98);
   }
 }
 
-/* ---------- Layout ---------- */
+/* ---------- Page ---------- */
 
-.page-body.friends {
-  --page-max: 1240px;
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 28px;
+/* The shared page container (shell.css .page-body): the same width and left edge as Servers and every other page. */
+.page-body.friends-page {
+  --side-w: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   overflow: hidden;
   padding-bottom: 24px;
-  scrollbar-gutter: auto;
+  /* The page keeps .page-body's reserved scrollbar gutter (scrollbar-gutter: stable), so its right edge is the same as Servers'. */
+}
+
+.friends-head h1 {
+  font-size: var(--fs-page);
+  line-height: 1.15;
+}
+
+.friends-head p {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+}
+
+.friends-cols {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  gap: 24px;
+  min-height: 0;
 }
 
 .friends-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
-}
-
-.friends-side h1 {
-  font-size: var(--fs-page);
-}
-
-.friends-side .tabs {
-  display: flex;
-}
-
-.friends-side .tabs button {
-  flex: 1;
-  justify-content: center;
-}
-
-.friends-list {
-  flex: 1;
-  min-height: 0;
-  margin-right: -10px;
-  padding: 2px 10px 8px 0;
-  overflow-y: auto;
 }
 
 .friends-notice {
   display: grid;
+  flex: 1;
   place-items: center;
 }
 
@@ -104,7 +112,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 28%;
+  border-radius: 22%;
   background: var(--surface-4);
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-2);
@@ -146,27 +154,29 @@
 }
 
 .fdot.is-offline {
-  background: rgba(var(--ink-rgb), 0.34);
+  background: var(--status-offline);
 }
 
 .fdot.is-inline {
   position: static;
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  flex: none;
+  width: 8px;
+  height: 8px;
   box-shadow: none;
 }
 
 /* ---------- You ---------- */
 
 .me-card {
-  --fdot-ring: var(--surface-2);
+  --fdot-ring: var(--surface-1);
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 10px 12px 12px;
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
+  min-height: 64px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
@@ -184,21 +194,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .me-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-left: -5px;
-  padding: 1px 5px;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 2px 6px;
   border-radius: var(--r-xs);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-sm);
   transition:
     color var(--t-micro) var(--ease),
     background-color var(--t-micro) var(--ease);
+}
+
+.me-status svg {
+  color: var(--text-3);
 }
 
 .me-status:hover,
@@ -212,6 +227,11 @@
   box-shadow: var(--focus-ring);
 }
 
+.me-settings.is-on {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
 .status-pop {
   min-width: 230px;
 }
@@ -222,64 +242,135 @@
   width: 15px;
 }
 
-.friends-prefs {
-  width: 330px;
-  padding: 8px;
-}
+/* ---------- Add a friend ---------- */
 
-.friends-prefs-title {
-  display: block;
-  padding: 6px 10px 4px;
-  font-weight: 600;
-}
-
-.friends-pref {
+.friends-add {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition: box-shadow var(--t-micro) var(--ease);
 }
 
-.friends-pref + .friends-pref {
-  border-top: 1px solid var(--line);
+.friends-add:hover {
+  box-shadow: inset 0 0 0 1px var(--line-focus);
 }
 
-.friends-pref > span {
+/* A neutral edge while typing: never the accent (red in Cherry reads as an error). */
+.friends-add:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--line-focus),
+    0 0 0 3px rgba(var(--ink-rgb), 0.06);
+}
+
+.friends-add-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.friends-add-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 40px 0 42px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  outline: none;
+}
+
+
+.friends-add-input:focus-visible {
+  box-shadow: none;
+}
+
+.friends-add-input::placeholder {
+  color: var(--text-3);
+}
+
+.friends-add-clear {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-xs);
+  color: var(--text-3);
+  transition:
+    color var(--t-micro) var(--ease),
+    background-color var(--t-micro) var(--ease);
+}
+
+.friends-add-clear:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* ---------- Friends / Requests ---------- */
+
+.friends-tabs .tabs {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  width: 100%;
 }
 
-.friends-pref strong {
-  font-size: var(--fs-sm);
+.friends-tabs .tabs button {
+  flex: 1;
+  justify-content: center;
+  height: 34px;
+}
+
+/* How many friends: a quiet number, not a chip. */
+.friends-tabs .tabs button:first-of-type .tab-count {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-3);
   font-weight: 500;
 }
 
-.friends-pref .faint {
-  font-size: var(--fs-xs);
-  line-height: 1.4;
-}
-
-.friends-prefs-note {
-  display: block;
-  padding: 2px 10px 8px;
-  color: var(--accent-text);
-  font-size: var(--fs-xs);
-  text-align: left;
-}
-
-.friends-prefs-note:hover {
-  text-decoration: underline;
+/* Requests waiting: the one number that asks for attention. */
+.friends-tabs .tabs button:last-of-type .tab-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 
 /* ---------- The list ---------- */
+
+.friends-list {
+  flex: 1;
+  min-height: 0;
+  margin-right: -10px;
+  padding: 0 10px 24px 0;
+  overflow-y: auto;
+  /* The same 24 px fade at the foot as the right pane, over the bottom padding. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+.friends-section + .friends-section {
+  margin-top: 10px;
+}
 
 .friends-heading {
   display: flex;
   align-items: baseline;
   gap: 7px;
-  margin: 16px 10px 6px;
+  margin: 14px 8px 6px;
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -287,14 +378,13 @@
   color: var(--text-3);
 }
 
-.friends-list > :first-child .friends-heading,
-.friends-list > .friends-heading:first-child {
+.friends-list > :first-child .friends-heading {
   margin-top: 6px;
 }
 
 .friends-count {
   color: var(--text-3);
-  letter-spacing: 0;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -311,22 +401,29 @@
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   transition: background-color var(--t-fast) var(--ease);
+  animation: friend-in 180ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 25ms);
+}
+
+@keyframes friend-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .friend-row:not(.is-static):hover {
+  --fdot-ring: var(--surface-2);
   background: var(--hover);
 }
 
 .friend-row.is-active,
 .friend-row.is-active:hover {
-  --fdot-ring: var(--surface-3);
-  background: var(--surface-3);
-}
-
-.friend-row:not(.is-active):hover {
   --fdot-ring: var(--surface-2);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .friend-main {
@@ -335,7 +432,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: inherit;
   text-align: left;
 }
@@ -349,7 +446,7 @@ button.friend-main:focus-visible {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -362,16 +459,24 @@ button.friend-main:focus-visible {
 
 .friend-text strong {
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: 600;
 }
 
+/* A block, not a flex box: a long line then ends in "…" instead of being cut mid-glyph. */
 .friend-sub {
+  display: block;
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
 
+.friend-sub svg {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: -3px;
+}
+
 .friend-sub.is-playing {
-  color: color-mix(in srgb, var(--status-online) 80%, var(--text));
+  color: var(--status-online);
 }
 
 .friend-row.is-offline .fhead-face {
@@ -408,7 +513,7 @@ button.friend-main:focus-visible {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   color: var(--text-3);
   opacity: 0;
   transform: translateY(-50%);
@@ -442,54 +547,358 @@ button.friend-main:focus-visible {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  padding-right: 6px;
+  min-width: 96px;
+  padding-right: 8px;
 }
 
-.friend-tag {
-  padding: 0 6px;
+.friend-action > .btn {
+  min-width: 96px;
+}
+
+.friend-pending {
+  min-width: 96px;
   color: var(--text-3);
   font-size: var(--fs-sm);
+  text-align: center;
 }
 
 .friend-row.is-self {
   opacity: 0.55;
 }
 
+/* A received request: Accept and Decline under the name. */
+.friend-row.is-request {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 10px;
+}
+
+.request-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .friends-hint {
-  padding: 10px;
+  padding: 2px 8px;
   color: var(--text-3);
   font-size: var(--fs-sm);
   line-height: 1.55;
 }
 
-.friends-searching {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-}
+/* ---------- The right card ---------- */
 
-/* ---------- The chat ---------- */
-
-.chat {
+.friends-main {
   --fdot-ring: var(--surface-1);
+  /* Emoji are the system's own: its colour emoji font after the theme's text font. */
+  --font-emoji: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--r-xl);
+  border-radius: var(--r-md);
   background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.chat-head {
+.friends-main.is-skeleton {
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+}
+
+.chat-empty {
+  display: grid;
+  flex: 1;
+  /* One column no wider than the pane: a long one-line preview ends in "…" instead of pushing the pane's content out. */
+  grid-template-columns: minmax(0, 1fr);
+  /* Scrolls inside the pane when the invite card is taller than it (a short window), instead of being cut off. */
+  min-height: 0;
+  /* Top-aligned in every state, so the line, the recent chats and the invite card never jump with the pane's height. */
+  align-content: start;
+  justify-items: center;
+  padding: 24px 24px 24px;
+  /* A 24 px fade at the foot (over the bottom padding) says "more below" instead of a hard cut. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+.chat-empty .empty {
+  max-width: 380px;
+}
+
+.chat-empty-line {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+.recent-chats {
+  width: min(560px, 100%);
+  text-align: left;
+}
+
+.recent-chats h4 {
+  margin: 0 0 6px 2px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.recent-chats ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 14px 14px 18px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.recent-row:hover {
+  background: var(--surface-2);
+}
+
+.recent-row:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: -2px;
+}
+
+.recent-time {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-empty .empty p {
+  line-height: 1.55;
+}
+
+/* Players found for the add field. */
+.player-search {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 26px 30px;
+  overflow-y: auto;
+  /* The same 24 px fade at the foot as the list and the idle pane: a cut-off line reads "more below", never a hard cut. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+.main-heading {
+  margin: 0 4px 10px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+.player-search .friend-rows {
+  gap: 4px;
+}
+
+.friend-row.is-big .friend-main {
+  padding: 8px 6px;
+}
+
+.friend-row.is-big .friend-text strong {
+  font-size: var(--fs-lg);
+}
+
+.friend-row.is-big .friend-sub {
+  font-size: var(--fs-sm);
+}
+
+.friend-row.is-skeleton {
+  gap: 12px;
+  padding: 9px 10px;
+}
+
+.main-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 6px 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.main-hint svg {
+  flex: none;
+}
+
+.main-state {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding-bottom: 40px;
+}
+
+.main-state .empty {
+  max-width: 420px;
+}
+
+/* No friends yet. */
+.first-friend {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  /* Centred while it fits; "safe" starts it at the top (and the pane scrolls) when the window is too short. */
+  justify-content: safe center;
+  gap: 12px;
+  min-height: 0;
+  padding: 40px 32px 32px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+/* Short windows (the 940x560 minimum, 125 % laptops): the same words at the same size, closer together. */
+@media (max-height: 600px) {
+  .first-friend {
+    gap: 6px;
+    padding: 16px 32px 16px;
+  }
+
+  .first-heads {
+    margin-bottom: 2px;
+  }
+
+  .first-field {
+    margin-top: 4px;
+  }
+
+  .first-steps {
+    margin: 2px 0;
+  }
+
+  .first-note {
+    margin-top: 0;
+  }
+}
+
+.first-heads {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.first-heads .fhead {
+  border-radius: 24%;
+}
+
+.first-friend h2 {
+  font-size: clamp(22px, 2vw, 28px);
+}
+
+.first-body {
+  max-width: 520px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+
+/* "Friends need to have opened Flint once." on its own line: never broken across the sentence before it. */
+.first-need {
+  display: block;
+}
+
+.first-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, 100%);
+  height: 52px;
+  margin-top: 8px;
+  padding: 0 7px 0 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-3);
+  transition: box-shadow var(--t-micro) var(--ease);
+}
+
+.first-field:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--line-focus),
+    0 0 0 3px rgba(var(--ink-rgb), 0.06);
+}
+
+.first-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--fs-lg);
+  outline: none;
+}
+
+.first-field input:focus-visible {
+  box-shadow: none;
+}
+
+.first-field input::placeholder {
+  color: var(--text-3);
+}
+
+/* Left-aligned under the field, the width of the field (the list itself is .invite-how). */
+.first-steps {
+  width: min(520px, 100%);
+  margin: 6px 0 4px;
+  text-align: left;
+}
+
+/* One line at the list's left edge (the width of the field): the hint ends in "…" before Copy would wrap under it. */
+.first-note {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  width: min(520px, 100%);
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.first-note > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.first-note > svg,
+.first-note .btn {
+  flex: none;
+}
+
+.first-note .btn {
+  margin-left: 2px;
+}
+
+/* ---------- The chat ---------- */
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  padding: 14px 16px 14px 20px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -497,17 +906,53 @@ button.friend-main:focus-visible {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 
 .chat-who strong {
-  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xl);
   font-weight: 600;
 }
 
+.chat-who .friend-sub {
+  font-size: var(--fs-sm);
+}
+
+.chat-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
 .chat-pin.is-on {
-  color: var(--accent-text);
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+/* The message list and, under it, the way back to the newest message (outside the list, so never under its fade). While
+   that shows, the list ends above it: the button never covers a message. */
+.chat-list {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  transition: padding-bottom var(--t-fast) var(--ease);
+}
+
+.chat-list.has-jump {
+  padding-bottom: 46px;
+}
+
+/* With newer messages below, the list foot fades too, so a cut row reads as "more below" (the jump sits outside the list). */
+.chat-list.has-jump .chat-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 12px), transparent);
 }
 
 .chat-scroll {
@@ -515,23 +960,68 @@ button.friend-main:focus-visible {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 16px 22px 10px;
+  padding: 12px 24px 10px;
   overflow-y: auto;
+  /* Rows fade out under the header. A chat opens on its newest message (chatOpen.ts), like any messenger. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 16px);
 }
 
-.chat-empty {
+/* A short chat sits on the composer, like any messenger: the free space goes above the first row. */
+.chat-scroll > :first-child:not(.chat-start):not(.chat-loading) {
+  margin-top: auto;
+}
+
+/* "Jump to newest": a round chevron, solid and ringed (nothing like a bubble), with the count of messages that came in. */
+.chat-jump {
+  position: absolute;
+  right: 20px;
+  bottom: 4px;
+  z-index: 3;
   display: grid;
-  flex: 1;
   place-items: center;
-  padding: 24px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-4);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  cursor: pointer;
+  animation: fade-in 140ms var(--ease-out);
+  transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
-.chat-empty .empty {
-  max-width: 380px;
+.chat-jump:hover {
+  background: color-mix(in srgb, var(--surface-4), var(--fg) 8%);
 }
 
-.chat-empty .empty p {
-  line-height: 1.55;
+.chat-jump:active {
+  transform: translateY(1px);
+}
+
+.chat-jump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chat-jump-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--surface-1);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-start {
@@ -546,7 +1036,7 @@ button.friend-main:focus-visible {
 
 .chat-start strong {
   margin-top: 6px;
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -555,7 +1045,8 @@ button.friend-main:focus-visible {
 }
 
 .chat-beginning {
-  margin: 4px 0 6px;
+  /* Clear of the header's divider (about 20 px with the list's own padding), not jammed under it. */
+  margin: 14px 0 6px;
   font-size: var(--fs-xs);
   text-align: center;
 }
@@ -584,10 +1075,10 @@ button.friend-main:focus-visible {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 18px 0 8px;
+  margin: 20px 0 8px;
   color: var(--text-3);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .chat-day::before,
@@ -624,8 +1115,8 @@ button.friend-main:focus-visible {
 .bubble {
   position: relative;
   max-width: min(72%, 560px);
-  padding: 8px 13px;
-  border-radius: var(--r-lg);
+  padding: 9px 14px;
+  border-radius: var(--r-md);
   background: var(--surface-3);
   color: var(--text);
   font-size: var(--fs-md);
@@ -638,29 +1129,65 @@ button.friend-main:focus-visible {
 }
 
 .msg.is-mine .bubble {
-  background: rgba(var(--accent-rgb), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.18);
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.2);
 }
 
 /* Bubbles in a group sit close, with smaller corners where they meet. */
 .msg.is-theirs:not(.is-first) .bubble {
-  border-top-left-radius: 6px;
+  border-top-left-radius: 4px;
 }
 
 .msg.is-theirs:not(.is-last) .bubble {
-  border-bottom-left-radius: 6px;
+  border-bottom-left-radius: 4px;
 }
 
 .msg.is-mine:not(.is-first) .bubble {
-  border-top-right-radius: 6px;
+  border-top-right-radius: 4px;
 }
 
 .msg.is-mine:not(.is-last) .bubble {
-  border-bottom-right-radius: 6px;
+  border-bottom-right-radius: 4px;
 }
 
+/* On its way: looks sent at once; only a send still unanswered after 700 ms dims and says "Sending…" (most are answered
+   in a fraction of that, so the row never flickers between two looks). */
 .bubble.is-sending {
-  opacity: 0.6;
+  animation: bubble-sending var(--t-fast) var(--ease) 700ms both;
+}
+
+@keyframes bubble-sending {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.6;
+  }
+}
+
+.msg-meta.is-sending {
+  animation: meta-late var(--t-fast) var(--ease) 700ms both;
+}
+
+@keyframes meta-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The system's colour emoji inside messages. */
+.bubble-text {
+  font-family: var(--font-body), var(--font-emoji);
+}
+
+/* Only emoji: big, without a bubble. */
+.msg .bubble.is-emoji {
+  padding: 2px 4px;
+  background: none;
+  box-shadow: none;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: 4px;
 }
 
 /* A message that looked private: blurred until clicked, for both people. */
@@ -708,6 +1235,9 @@ button.friend-main:focus-visible {
 }
 
 .msg-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin: 4px 6px 0;
   color: var(--text-3);
   font-size: var(--fs-2xs);
@@ -729,11 +1259,11 @@ button.friend-main:focus-visible {
 
 /* "Alex is typing…": a strip kept above the composer, so nothing moves when it shows. */
 .chat-typing {
-  height: 16px;
-  margin: 2px 18px -4px;
+  height: 18px;
+  margin: 2px 24px -2px;
   overflow: hidden;
   font-size: var(--fs-xs);
-  line-height: 16px;
+  line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
   opacity: 0;
@@ -744,28 +1274,58 @@ button.friend-main:focus-visible {
   opacity: 1;
 }
 
+/* Three still dots before "Alex is typing…" (no loop: the line itself comes and goes). */
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  margin-right: 8px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  vertical-align: top;
+}
+
+.typing-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.typing-dots i:nth-child(2) {
+  opacity: 0.75;
+}
+
+.typing-dots i:nth-child(3) {
+  opacity: 0.5;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  margin: 6px 14px 14px;
-  padding: 5px 5px 5px 15px;
+  gap: 6px;
+  margin: 6px 16px 14px;
+  padding: 6px;
   border-radius: var(--r-md);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   transition: box-shadow var(--t-fast) var(--ease);
 }
 
-/* Usually focused while a chat is open, so only its edge warms, without a glow. */
+/* Usually focused while a chat is open: a neutral edge, never the accent (Cherry's red would read as an error). */
 .composer:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.32);
+  box-shadow:
+    inset 0 0 0 1px var(--line-focus),
+    0 0 0 3px rgba(var(--ink-rgb), 0.05);
 }
 
 .composer textarea {
   flex: 1;
-  min-height: 34px;
+  min-height: 36px;
   max-height: 168px;
-  padding: 7px 0;
+  padding: 8px 0;
   border: 0;
   background: transparent;
   color: var(--fg);
@@ -774,6 +1334,13 @@ button.friend-main:focus-visible {
   line-height: 1.45;
   resize: none;
   outline: none;
+}
+
+/* The box's own edge shows focus; the field inside never draws the global focus ring. */
+.composer textarea:focus,
+.composer textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .composer textarea::placeholder {
@@ -791,8 +1358,25 @@ button.friend-main:focus-visible {
   color: var(--danger);
 }
 
+/* The paperclip and the emoji button: quiet until hovered or open. */
+.composer .composer-tool {
+  flex: none;
+  margin-bottom: 2px;
+  color: var(--text-3);
+  transition:
+    color var(--t-micro) var(--ease),
+    background-color var(--t-micro) var(--ease);
+}
+
+.composer .composer-tool:hover,
+.composer .composer-tool.is-on {
+  color: var(--text);
+}
+
 .composer .composer-send {
   flex: none;
+  width: 36px;
+  height: 36px;
   border-radius: var(--r-sm);
   transition:
     background-color var(--t-fast) var(--ease),
@@ -847,6 +1431,163 @@ button.friend-main:focus-visible {
   line-height: 1.55;
 }
 
+/* While "This looks private" is open, the draft behind it is blurred too: the secret is never shown in the clear. */
+.composer.is-checking textarea {
+  filter: blur(5px);
+  transition: filter 160ms var(--ease);
+}
+
+/* ---------- Friends settings: a sheet over the right card ---------- */
+
+.friends-sheet {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, 100%);
+  border-left: 1px solid var(--line);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  outline: none;
+  animation: sheet-in 240ms var(--ease-out);
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+.friends-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 22px 16px 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.friends-sheet-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.friends-sheet-head h2 {
+  font-size: var(--fs-xl);
+}
+
+.friends-sheet-head p {
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.friends-sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 24px 20px;
+  overflow-y: auto;
+}
+
+.sheet-group {
+  padding-top: 18px;
+}
+
+.sheet-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.sheet-group-head svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.sheet-group-head small {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-group > .sheet-row:last-of-type {
+  border-bottom: 0;
+}
+
+.sheet-row-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sheet-row .segmented button {
+  padding-inline: 12px;
+}
+
+.sheet-row-text strong {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.sheet-row-text span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.sheet-row .segmented {
+  flex: none;
+}
+
+.sheet-row.is-linked {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.sheet-discord {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.friends-sheet-note {
+  display: block;
+  margin: -4px 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.friends-sheet-note:hover {
+  color: var(--text);
+}
+
 /* ---------- Waiting ---------- */
 
 .me-card.is-skeleton {
@@ -857,12 +1598,7 @@ button.friend-main:focus-visible {
   flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 28%;
-}
-
-.fsk-head.is-small {
-  width: 34px;
-  height: 34px;
+  border-radius: 22%;
 }
 
 .fsk-lines {
@@ -874,28 +1610,657 @@ button.friend-main:focus-visible {
 
 .fsk-field {
   display: block;
-  height: 40px;
+  height: 44px;
   border-radius: var(--r-sm);
 }
 
-.friend-row.is-skeleton {
-  gap: 12px;
-  padding: 8px 10px;
+/* ---------- Files in the chat (ChatFiles.tsx) ---------- */
+
+/* A picture: its box is sized before it loads, so nothing below it moves; it fades in once decoded. */
+.chat-picture {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface-3);
+  cursor: zoom-in;
 }
 
-.chat.is-skeleton .faint {
+.chat-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease-out);
+}
+
+.chat-picture.is-shown img {
+  opacity: 1;
+}
+
+.chat-picture:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.file-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(72%, 360px);
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.msg.is-mine .file-card {
+  background: rgba(var(--accent-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.18);
+}
+
+/* A picture or a file and its text: the file first, the text close under it. */
+.msg .chat-picture + .bubble,
+.msg .file-card + .bubble {
+  margin-top: 3px;
+}
+
+.file-card.is-gone {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+}
+
+.file-card.is-gone strong {
+  font-weight: 500;
+}
+
+.file-card.is-failed {
+  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.4);
+}
+
+.file-card.is-pending:not(.is-failed) {
+  opacity: 0.85;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.file-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  background: var(--surface-4);
+  color: var(--text-2);
+}
+
+.file-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.file-text strong {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-text span {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.file-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-4);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.file-action:hover {
+  background: var(--surface-2);
+}
+
+.file-action:focus-visible,
+.file-more:focus-visible,
+.file-chip-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* A resource pack: whom to trust, before anyone opens it. */
+.file-trust {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.file-trust svg {
+  flex: none;
+}
+
+.file-more {
+  align-self: flex-start;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color var(--t-micro) var(--ease);
+}
+
+.file-more:hover {
+  color: var(--text);
+}
+
+.file-preview {
+  max-height: 220px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Upload progress: one bar that only scales (no layout per tick). */
+.file-progress {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-4);
+}
+
+.file-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--t-fast) linear;
+}
+
+/* The composer's file, picked or dropped, before it is sent. */
+.composer-area {
+  position: relative;
+}
+
+.composer-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 16px 0;
+}
+
+.file-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(100%, 360px);
+  padding: 6px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  animation: msg-in var(--t-fast) var(--ease-out);
+}
+
+.file-chip .file-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.file-chip-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  color: var(--text-3);
+  transition: color var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease);
+}
+
+.file-chip-remove:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.composer-error {
+  margin: 0;
+  color: var(--danger);
   font-size: var(--fs-sm);
 }
 
-@media (max-width: 980px) {
-  .page-body.friends {
-    grid-template-columns: 260px minmax(0, 1fr);
+/* Files dragged over the window: the whole chat says where they go. */
+.chat-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(var(--accent-rgb), 0.07);
+  box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.chat-drop span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 24px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  color: var(--text);
+  font-weight: 600;
+  transform: scale(0.98);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+
+.chat-drop.is-on {
+  opacity: 1;
+}
+
+.chat-drop.is-on span {
+  transform: none;
+}
+
+/* A picture shown whole. */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 32px 32px;
+  background: var(--scrim);
+  animation: fade-in var(--t-fast) var(--ease-out);
+}
+
+.lightbox-bar {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-2);
+}
+
+/* The viewer's own feedback (Download failed and the like), under its bar; nothing when there is none. */
+.lightbox-notice {
+  position: absolute;
+  top: 66px;
+  right: 16px;
+  left: 16px;
+  z-index: 1;
+}
+
+.lightbox-notice:empty {
+  display: none;
+}
+
+.lightbox-notice > .toast-notice {
+  margin: 0;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong), var(--shadow-2);
+}
+
+.lightbox-error {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 40%;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-action.is-saved {
+  color: var(--success);
+}
+
+.lightbox-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lightbox-name strong {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lightbox-name span {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.lightbox-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  transition: color var(--t-micro) var(--ease), background-color var(--t-micro) var(--ease);
+}
+
+.lightbox-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.lightbox-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-3);
+  animation: lightbox-in var(--t-panel) var(--ease-out);
+}
+
+.lightbox-note {
+  padding: 14px 18px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* ---------- The emoji picker (EmojiPicker.tsx) ---------- */
+
+.emoji-picker {
+  position: absolute;
+  right: 14px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 348px;
+  height: 392px;
+  max-height: 60vh;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    var(--shadow-3);
+  transform-origin: bottom right;
+  animation: pop-in-bottom var(--t-popover) var(--ease-out);
+}
+
+.emoji-top {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  padding: 10px 10px 6px;
+}
+
+.emoji-search {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  outline: none;
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+
+/* Neutral like the message box: the accent (Cherry's red) would read as an error. */
+.emoji-search:focus,
+.emoji-search:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--line-focus);
+}
+
+.emoji-tone-btn,
+.emoji-tone,
+.emoji-tab,
+.emoji-cell,
+.emoji-foot-glyph {
+  font-family: var(--font-emoji), sans-serif;
+  line-height: 1;
+}
+
+.emoji-tone-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 17px;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.emoji-tone-btn:hover {
+  background: var(--surface-3);
+}
+
+.emoji-tones {
+  position: absolute;
+  top: 44px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    var(--shadow-2);
+  transform-origin: top right;
+  animation: pop-in-top var(--t-popover) var(--ease-out);
+}
+
+.emoji-tone {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  font-size: 18px;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.emoji-tone:hover {
+  background: var(--surface-4);
+}
+
+.emoji-tone.is-on {
+  box-shadow: var(--ring-selected);
+}
+
+.emoji-tabs {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.emoji-tab {
+  width: 30px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  font-size: 16px;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.emoji-tab:hover {
+  background: var(--surface-3);
+}
+
+.emoji-body {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Groups off screen skip layout and paint: the whole list costs about one screen. */
+.emoji-group {
+  content-visibility: auto;
+}
+
+.emoji-group-title {
+  margin: 0;
+  padding: 10px 4px 4px;
+  color: var(--text-3);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+}
+
+.emoji-cell {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  border-radius: var(--r-sm);
+  font-size: 22px;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.emoji-cell:hover,
+.emoji-cell:focus-visible {
+  background: var(--surface-4);
+}
+
+.emoji-cell:focus-visible,
+.emoji-tone:focus-visible,
+.emoji-tab:focus-visible,
+.emoji-tone-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.emoji-none {
+  padding: 28px 12px;
+  text-align: center;
+}
+
+.emoji-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+}
+
+.emoji-foot-glyph {
+  font-size: 22px;
+}
+
+.emoji-foot-name {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Smaller windows ---------- */
+
+@media (max-width: 1440px) {
+  .page-body.friends-page {
+    --side-w: 300px;
+  }
+
+  .friends-cols {
     gap: 20px;
   }
 }
 
-/* While "This looks private" is open, the draft behind it is blurred too: the secret is never shown in the clear. */
-.composer.is-checking textarea {
-  filter: blur(5px);
-  transition: filter 160ms var(--ease);
+@media (max-width: 1100px) {
+  .page-body.friends-page {
+    --side-w: 270px;
+  }
+
+  .chat-actions .btn {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-height: 760px) {
+  .page-body.friends-page {
+    gap: 14px;
+  }
+
+  .friends-head p {
+    margin-top: 2px;
+  }
+
+  .chat-head {
+    min-height: 64px;
+    padding-block: 10px;
+  }
 }

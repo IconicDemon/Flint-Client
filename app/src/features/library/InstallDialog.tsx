@@ -4,6 +4,7 @@ import { isCurseForge } from "../../lib/contentSource";
 import { bytes } from "../../lib/format";
 import { t, useT, type MessageKey, type PluralKey } from "../../lib/i18n";
 import { liveInstall } from "../../lib/livePacks";
+import { cleanDescription } from "../../lib/modDescription";
 import { iconSources, shownIcon } from "../../lib/projectIcon";
 import { useStoreSelect } from "../../lib/store";
 import { loaderLabel } from "../../lib/versions";
@@ -81,21 +82,31 @@ export const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
 };
 
 /** The symbol a project without an icon of its own shows, by Modrinth project type. */
-const KIND_ICON: Record<string, IconName> = { mod: "puzzle", resourcepack: "image", shader: "sun", datapack: "database", modpack: "box" };
-
 /**
- * A project's Modrinth icon. Without one (or when it fails to load) it shows a symbol for what the
- * project is (`kind`), or `icon` for Flint's own sets, which get the accent tint.
+ * A project's Modrinth icon. Without one (or when it fails to load) it shows the neutral cube tile, or `icon` for
+ * Flint's own sets, which get the accent tint.
  */
 /** `fallback`: a second picture to try if `src` doesn't load (a mod's own logo when Modrinth's can't be reached). */
 export function ProjectIcon({ src, fallback, title, size = 44, kind, icon }: { src?: string | null; fallback?: string | null; title: string; size?: number; kind?: string; icon?: IconName }) {
   // Failures are kept by address (lib/projectIcon.ts): a Modrinth icon that arrives later is still tried.
   const [failed, setFailed] = useState<string[]>([]);
   const current = shownIcon(iconSources(src, fallback), failed);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const showImage = !!current;
+  // Without a picture (none, or it failed): the neutral cube tile, never a broken image. While one loads: a soft skeleton.
   return (
-    <span className={`project-icon ${showImage ? "" : "is-fallback"} ${!showImage && icon ? "is-feature" : ""}`} style={{ width: size, height: size }} aria-hidden title={showImage ? undefined : title}>
-      {showImage ? <img key={current} src={current} alt="" loading="lazy" onError={() => setFailed((f) => (f.includes(current) ? f : [...f, current]))} /> : <Icon name={icon ?? (kind ? KIND_ICON[kind] : undefined) ?? "cube"} size={Math.max(14, Math.round(size * 0.46))} />}
+    <span
+      className={`project-icon ${showImage ? (loaded === current ? "" : "is-loading") : "is-fallback"} ${!showImage && icon ? "is-feature" : ""}`}
+      style={{ width: size, height: size }}
+      aria-hidden
+      title={showImage ? undefined : title}
+      data-kind={kind}
+    >
+      {showImage ? (
+        <img key={current} src={current} alt="" loading="lazy" onLoad={() => setLoaded(current)} onError={() => setFailed((f) => (f.includes(current) ? f : [...f, current]))} />
+      ) : (
+        <Icon name={icon ?? "cube"} size={Math.max(14, Math.round(size * 0.46))} />
+      )}
     </span>
   );
 }
@@ -135,7 +146,7 @@ export function PlanRow({ item, checked, onToggle, locked, summary }: { item: Pl
       <ProjectIcon src={item.iconUrl} title={item.title} kind={item.kind} size={36} />
       <span className="plan-text">
         <strong>{item.title}</strong>
-        {summary && item.description && <span className="plan-summary">{item.description}</span>}
+        {summary && cleanDescription(item.description) && <span className="plan-summary">{cleanDescription(item.description)}</span>}
         <span className="faint">
           {[item.versionNumber, item.size ? bytes(item.size) : null, rowNote(item)].filter(Boolean).join(" · ")}
         </span>
@@ -294,7 +305,7 @@ export function InstallDialog({ target, profile, onClose }: { target: InstallTar
           <Button variant="ghost" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button variant="primary" icon="download" onClick={() => void confirm()} loading={busy} disabled={!canInstall}>
+          <Button variant="primary" onClick={() => void confirm()} loading={busy} disabled={!canInstall}>
             {isPack
               ? t("library.install.createProfile")
               : nothing

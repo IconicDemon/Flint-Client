@@ -45,6 +45,14 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		// A two-target @Pseudo hook (the session join retry: each authlib keeps joinServer in one of two classes) skips the
+		// target this authlib doesn't have, so Mixin never tries to load it and logs no "Error loading class" warning.
+		// The class file is only looked up, not loaded. Both targets stay declared, so an authlib that moves joinServer
+		// again still gets the hook; if neither can be found the lookup is not trusted and both stay as before.
+		if (mixinClassName.endsWith(".network.AuthlibJoinRetryMixin")
+			&& !pseudoTargetPresent(targetClassName, AUTHLIB_JOIN_TARGETS, FlintMixinPlugin::classFileExists)) {
+			return false;
+		}
 		// A release built without Recap (FlintFeatures.RECAP) merges none of its hooks: no capture, no POV recorder, no cost.
 		if (!FlintFeatures.RECAP && FlintFeatures.recapMixin(mixinClassName)) {
 			return false;
@@ -63,6 +71,32 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 		return com.flintclient.client.integrity.Integrity.active();
 	}
 
+	/** The join retry's two declared targets (AuthlibJoinRetryMixin): authlib 7.x/9.x use the first, 10.x/13.x the second. */
+	static final List<String> AUTHLIB_JOIN_TARGETS = List.of(
+		"com.mojang.authlib.yggdrasil.YggdrasilMinecraftSessionService",
+		"com.mojang.authlib.services.MinecraftServicesSessionService");
+
+	/**
+	 * Whether a target of a multi-target @Pseudo hook should be kept: yes when its class file exists, and also when none of
+	 * the hook's targets can be found (then the lookup itself is what failed, and skipping all of them would lose the hook).
+	 */
+	static boolean pseudoTargetPresent(String target, List<String> targets, java.util.function.Predicate<String> exists) {
+		if (exists.test(target)) {
+			return true;
+		}
+		for (String other : targets) {
+			if (!other.equals(target) && exists.test(other)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean classFileExists(String className) {
+		ClassLoader loader = FlintMixinPlugin.class.getClassLoader();
+		return loader != null && loader.getResource(className.replace('.', '/') + ".class") != null;
+	}
+
 	@Override
 	public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
 	}
@@ -78,6 +112,28 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+		if (mixinClassName.endsWith(".FontGammaMixin")) {
+			// Dark text's raised coverage is drawn on this line (platform.FontGamma); a property, so no game class loads here.
+			System.setProperty("flint.fontGamma", "true");
+		}
+		String fade = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
+		if (fade.startsWith("GuiFade")) {
+			// The fading pictures' hooks (render.GuiFade): noted as in only when each handler is really called from Minecraft's
+			// code (an injection that found no target leaves none), so a picture fades from the first frame of the first menu,
+			// not only after some item went through the hook (review 12-22, round 3: the Home card's player popped in on the
+			// first Right Shift open). Platform-free; no game class loads here.
+			String[] handlers = switch (fade) {
+				case "GuiFadeStateMixin" -> new String[] {"flint$fadeItem", "flint$fadePicture"};
+				case "GuiFadeRendererMixin" -> new String[] {"flint$fadeItemQuad", "flint$fadeFrameDone"};
+				case "GuiFadePictureMixin" -> new String[] {"flint$fadePictureQuad"};
+				default -> new String[0];
+			};
+			boolean all = handlers.length > 0;
+			for (String handler : handlers) {
+				all &= called(targetClass, handler);
+			}
+			com.flintclient.client.render.GuiFade.hooked(fade, all);
+		}
 		if (!FlintPreLaunch.untested() || (targetClass.access & Opcodes.ACC_INTERFACE) != 0) {
 			return;
 		}
@@ -86,6 +142,25 @@ public final class FlintMixinPlugin implements IMixinConfigPlugin {
 				guard(targetClassName, method);
 			}
 		}
+	}
+
+	/**
+	 * Whether Minecraft's own code in {@code target} calls the handler first named {@code handler} (Mixin merges it under that
+	 * name or a prefixed one ending in {@code $handler}): the injection found its target.
+	 */
+	private static boolean called(ClassNode target, String handler) {
+		String tail = "$" + handler;
+		for (MethodNode method : target.methods) {
+			if (method.name.equals(handler) || method.name.endsWith(tail)) {
+				continue;
+			}
+			for (AbstractInsnNode insn : method.instructions) {
+				if (insn instanceof MethodInsnNode call && (call.name.equals(handler) || call.name.endsWith(tail))) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** Already guarded (a second Flint mixin on the same class is applied later). */

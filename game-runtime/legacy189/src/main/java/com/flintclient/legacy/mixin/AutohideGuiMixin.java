@@ -41,7 +41,21 @@ public abstract class AutohideGuiMixin {
 
 	@Unique
 	private static float flint$shift(int part) {
+		// Under a Flint menu with its top bar (Right Shift, Cosmetics, Store, Social) the hotbar and the bars over it are not drawn,
+		// whatever Autohide says: they read as part of the page in a short window (fit review 12-22). Back when it closes.
+		if (flint$underMenu()) {
+			return AutohideHud.GONE;
+		}
 		return Flint.ready() ? Flint.modules().autohideHud.shift(part) : 0;
+	}
+
+	@Unique
+	private static boolean flint$underMenu() {
+		try {
+			return com.flintclient.client.ui.kit.KitScreen.flintMenuOpen();
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
 	}
 
 	/** Starts drawing a hotbar part {@code shift} down (pushed when moved); false when it is not drawn at all. */
@@ -113,6 +127,10 @@ public abstract class AutohideGuiMixin {
 
 	@Inject(method = "renderStatusBars(Lnet/minecraft/client/render/Window;)V", at = @At("HEAD"), cancellable = true)
 	private void flint$statusStart(Window window, CallbackInfo ci) {
+		if (!flint$splitting && flint$underMenu()) {
+			ci.cancel();
+			return;
+		}
 		if (flint$splitting || !Flint.ready() || !Flint.modules().autohideHud.enabled()) {
 			return;
 		}

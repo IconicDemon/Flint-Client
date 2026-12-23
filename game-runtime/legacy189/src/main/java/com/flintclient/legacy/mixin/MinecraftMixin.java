@@ -27,6 +27,19 @@ public abstract class MinecraftMixin {
 	@org.spongepowered.asm.mixin.Shadow
 	public ClientWorld world;
 
+	@Inject(method = "openScreen", at = @At("HEAD"), cancellable = true)
+	private void flint$menuKeyAnswered(net.minecraft.client.gui.screen.Screen screen, CallbackInfo ci) {
+		// Another mod's screen right after a Right Shift press: that mod answered the key (Flint steps aside, MenuKeyYield), or,
+		// with Flint menu chosen, it stays closed and Flint's menu stays up.
+		try {
+			if (Flint.screenOpening((Minecraft) (Object) this, screen)) {
+				ci.cancel();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			// Never in the way of a screen opening.
+		}
+	}
+
 	/**
 	 * Every way a screen is shown: Minecraft's title screen (asked for, or shown because nothing is open without a world) becomes
 	 * the one the player chose, Flint's main menu or Minecraft's own, as {@code Gui.setScreen} does on every line
@@ -87,7 +100,8 @@ public abstract class MinecraftMixin {
 	@Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/living/player/PlayerInventory;scrollInHotbar(I)V"))
 	private void flint$scroll(PlayerInventory inventory, int amount) {
 		// Zoom takes the wheel while zoomed; Drop Prevention holds on to a protected item for its Scroll resistance notches.
-		if (!Flint.ready() || !Flint.modules().zoom.scrolled(amount) && !Flint.modules().dropPrevention.holdScroll()) {
+		if (!Flint.ready() || !Flint.modules().zoom.scrolled(amount) && !Flint.modules().dropPrevention.holdScroll()
+			&& !com.flintclient.legacy.GameplayKeys189.noHotbarScroll()) {
 			inventory.scrollInHotbar(amount);
 		}
 	}

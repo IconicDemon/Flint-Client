@@ -7,7 +7,7 @@ import { Icon } from "../../ui/Icon";
 
 /**
  * Home's small sponsored card: Flint's own slides (sponsors, partners, promotions) from Flint Admin, 3:1, under the side
- * column's other cards. Labelled "Sponsored" so players always know what it is. Rotates with a thin progress line, pauses
+ * column's other cards. Labelled "Sponsored" so players always know what it is. Rotates (small dots say which slide, never a progress line: owner checklist 12-20), pauses
  * while the pointer or keyboard is on it (and while Home isn't shown), fades between slides (no animation with reduced
  * motion), and a click opens the slide's link in the system browser. With no slides, or none whose picture loaded, nothing
  * is rendered: no gap, no error. When the side column has no room for it (a small window with a featured partner), it steps
@@ -24,14 +24,21 @@ export function ShowcaseCard({ active }: { active: boolean }) {
   // minute ago) or won't decode is skipped.
   const [pictures, setPictures] = useState<Record<string, string>>(() => known(slides));
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  /** Every slide's picture has been tried: until then the card shows its first slide without dots, so the dots never
+   * count up (2, then 3) while pictures arrive (review v4, P2-2). */
+  const [settled, setSettled] = useState("");
   useEffect(() => {
     let live = true;
     void (async () => {
       for (const slide of slides) {
         const url = await slidePicture(slide);
+        // Decoded before it joins the rotation, so a slide never fades in as an empty frame while its picture paints.
+        const painted = url ? await decoded(url) : false;
         if (!live) return;
-        if (url) setPictures((p) => (p[slide.imageKey] === url ? p : { ...p, [slide.imageKey]: url }));
+        if (url && painted) setPictures((p) => (p[slide.imageKey] === url ? p : { ...p, [slide.imageKey]: url }));
+        else if (url) setBroken((b) => new Set(b).add(slide.imageKey));
       }
+      if (live) setSettled(keys);
     })();
     return () => {
       live = false;
@@ -44,6 +51,18 @@ export function ShowcaseCard({ active }: { active: boolean }) {
   // The Store's order, from its first slide; the slide on screen stays while it is still showing.
   const index = Math.max(0, ready.findIndex((s) => s.id === chosen));
   const current: Slide | undefined = ready[index];
+  // The slide that was on screen stays under the next one until it has faded in, so the frame is never empty mid-fade.
+  const [under, setUnder] = useState<string | null>(null);
+  const shownId = useRef<string | undefined>(undefined);
+  // Before paint (review v5, P2-7), so the outgoing slide never starts fading for a frame; it leaves when the fade ends.
+  useLayoutEffect(() => {
+    const before = shownId.current;
+    shownId.current = current?.id;
+    if (!before || before === current?.id) return;
+    setUnder(before);
+    const timer = window.setTimeout(() => setUnder(null), FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [current?.id]);
   const card = useRef<HTMLElement>(null);
   const room = useRoom(card, !!current);
 
@@ -53,7 +72,7 @@ export function ShowcaseCard({ active }: { active: boolean }) {
   const [focus, setFocus] = useState(false);
   const hidden = useWindowHidden();
   const paused = hover || focus || !active || hidden || !room;
-  const rotates = ready.length > 1;
+  const rotates = ready.length > 1 && settled === keys;
 
   const clock = useRef(rotation(rotateMs));
   const step = `${current?.id}:${cycle}:${rotateMs}`;
@@ -97,13 +116,14 @@ export function ShowcaseCard({ active }: { active: boolean }) {
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocus(false)}
     >
       <header>
+        {/* One heading for the slot, whatever the slide (review v4, P2-3); a slide of Flint's own says so in its source line. */}
         <h2 id="showcase-title">{t("home.showcase.sponsored")}</h2>
-        {current.linkHost && <span className="showcase-host">{current.linkHost}</span>}
+        {current.linkHost && <span className="showcase-host">{/(^|\.)flintclient\.com$/.test(current.linkHost) ? t("home.showcase.fromFlint") : current.linkHost}</span>}
       </header>
       <div className="showcase-frame">
         {ready.map((slide) => {
           const shown = slide.id === current.id;
-          const className = `showcase-slide${shown ? " is-current" : ""}${slide.linkHost ? " is-link" : ""}`;
+          const className = `showcase-slide${shown ? " is-current" : slide.id === under ? " is-under" : ""}${slide.linkHost ? " is-link" : ""}`;
           const picture = (
             <img
               src={pictures[slide.imageKey]}
@@ -145,13 +165,11 @@ export function ShowcaseCard({ active }: { active: boolean }) {
             <button
               key={slide.id}
               type="button"
-              className={`showcase-step${i < index ? " is-done" : i === index ? " is-current" : ""}`}
+              className={`showcase-step${i === index ? " is-current" : ""}`}
               aria-label={t("home.showcase.goTo", { index: i + 1, count: ready.length })}
               aria-current={i === index}
               onClick={() => i !== index && go(i)}
-            >
-              <span key={i === index ? step : "rest"} className="showcase-fill" style={i === index ? { animationDuration: `${rotateMs}ms` } : undefined} />
-            </button>
+            />
           ))}
         </div>
       )}
@@ -159,12 +177,32 @@ export function ShowcaseCard({ active }: { active: boolean }) {
   );
 }
 
+/** The slides' fade (home.css .showcase-slide transition). */
+const FADE_MS = 240;
+
+/** Pictures that decoded this run: only these join the rotation, from the first render on (review v5, P2-7). */
+const painted = new Set<string>();
+
+/** Whether a picture decodes (it is then ready to paint the moment its slide shows). */
+async function decoded(url: string): Promise<boolean> {
+  if (painted.has(url)) return true;
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+    painted.add(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Pictures already fetched this run, so the card shows at once when Home comes back. */
 function known(slides: Slide[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const slide of slides) {
     const url = knownPicture(slide);
-    if (url) out[slide.imageKey] = url;
+    if (url && painted.has(url)) out[slide.imageKey] = url;
   }
   return out;
 }
@@ -182,13 +220,17 @@ function useScheduleClock(slides: Slide[]): number {
 }
 
 /**
- * Whether Home's side column has room for the card: with it, the column (news, the featured partner, friends) must still
- * end on the launch row's baseline without running past the bottom of the window. Without room the card steps aside
- * (hidden, not rotating) and comes back when the window grows or the column gets shorter.
+ * Whether Home's side column has room for the card: with it, the column (Quick Play, the featured partner, friends),
+ * anchored to the bottom level with the Play button, must still fit under the top bar. A Sponsored card that is on keeps
+ * its place (owner 12-20): the blocks above it tighten first, in two steps (`data-fit` on the column, home.css), and
+ * loosen again when the window grows. Only when even the tightest column can't fit does the card step aside.
  */
 function useRoom(card: RefObject<HTMLElement | null>, present: boolean): boolean {
   const [room, setRoom] = useState(true);
   const measured = useRef(0);
+  // How many pixels each tightening step saved (measured when it was taken), so it is undone only when that fits.
+  const saved = useRef([0, 0, 0]);
+  const pending = useRef<{ level: number; before: number } | null>(null);
   useLayoutEffect(() => {
     const el = card.current;
     const side = el?.parentElement;
@@ -196,19 +238,47 @@ function useRoom(card: RefObject<HTMLElement | null>, present: boolean): boolean
     if (!el || !side || !layout || typeof ResizeObserver === "undefined") return;
     const check = () => {
       const style = getComputedStyle(layout);
-      const available = layout.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      // Stacked (half a screen): the launch controls stand above the column in the same track and take their share.
+      const launch = layout.querySelector<HTMLElement>(".home-launch");
+      const over = !!launch && launch.offsetLeft < side.offsetLeft + side.offsetWidth && side.offsetLeft < launch.offsetLeft + launch.offsetWidth;
+      const above = over && launch ? launch.offsetHeight + (parseFloat(style.rowGap) || 0) : 0;
+      const available = layout.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - (parseFloat(getComputedStyle(side).marginBottom) || 0) - above;
       const gap = parseFloat(getComputedStyle(side).rowGap) || 0;
       if (!el.hidden) measured.current = el.offsetHeight;
       // Before it was ever shown: its 3:1 picture plus the label and progress line.
       const height = measured.current || side.clientWidth / 3 + 52;
-      const others = side.offsetHeight - (el.hidden ? 0 : height + gap);
-      setRoom(others + gap + height <= available + 1);
+      const total = side.offsetHeight + (el.hidden ? height + gap : 0);
+      const level = Number(side.dataset.fit ?? 0);
+      const setLevel = (n: number) => {
+        if (n) side.dataset.fit = String(n);
+        else delete side.dataset.fit;
+        requestAnimationFrame(check);
+      };
+      const step = pending.current;
+      if (step) {
+        saved.current[step.level] = Math.max(0, step.before - total);
+        pending.current = null;
+      }
+      if (total > available + 1) {
+        if (level < 2) {
+          pending.current = { level: level + 1, before: total };
+          setLevel(level + 1);
+          return;
+        }
+        setRoom(false);
+        return;
+      }
+      setRoom(true);
+      if (level > 0 && total + saved.current[level] <= available + 1) setLevel(level - 1);
     };
     check();
     const observer = new ResizeObserver(check);
     observer.observe(side);
     observer.observe(layout);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      delete side.dataset.fit;
+    };
   }, [card, present]);
   return room;
 }

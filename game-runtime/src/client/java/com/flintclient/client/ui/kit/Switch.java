@@ -2,12 +2,14 @@ package com.flintclient.client.ui.kit;
 
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Palette;
+import com.flintclient.client.ui.kit.ds.DsTheme;
 import org.jspecify.annotations.Nullable;
 
 /**
  * An on/off switch: a 20×11 track (fully rounded) with a 9-unit knob, right-aligned and vertically centred in
- * its bounds (which may be larger, as a hit target). Off: a dark track and a muted knob on the left; on: an ember
- * track and a dark knob on the right, so the state is a position as well as a colour. The knob slides in about
+ * its bounds (which may be larger, as a hit target). Off: an edged track and a muted knob on the left; on: the accent
+ * track and its ink knob on the right, so the state is a position as well as a colour ({@link DsTheme#SWITCH_ON_TRACK}
+ * and the rest of the kit's switch colours). The knob slides in about
  * 120 ms. The narrator says "on" or "off". Rows that toggle on Space themselves can take it out of the tab order
  * ({@link #tabStop(boolean)}).
  */
@@ -131,15 +133,15 @@ public class Switch extends Node {
 		int ty = c.px(y);
 		int tw = c.px(x + TRACK_W) - tx;
 		int th = c.px(y + TRACK_H) - ty;
-		int offTrack = Palette.lerp(Tokens2.SWITCH_OFF_TRACK, 0xFF34302C, hover);
-		int onTrack = Palette.lerp(Tokens2.EMBER, Tokens2.EMBER_HOVER, hover);
-		int track = Palette.lerp(offTrack, onTrack, knob);
-		int knobColor = Palette.lerp(Palette.lerp(Tokens2.muted(), Tokens2.TEXT_DIM, hover), Tokens2.SWITCH_ON_KNOB, knob);
+		// The kit's one switch look (DsTheme.SWITCH_*): an off track whose edge keeps 3:1 on any surface and a knob that keeps
+		// 3:1 on its track; on, the accent track with the accent's ink knob.
+		int offTrack = Palette.lerp(DsTheme.SWITCH_OFF_TRACK, DsTheme.over(DsTheme.SWITCH_OFF_TRACK, DsTheme.HOVER), hover);
+		int track = Palette.lerp(offTrack, DsTheme.SWITCH_ON_TRACK, knob);
+		int edge = Palette.lerp(DsTheme.SWITCH_OFF_EDGE, DsTheme.SWITCH_ON_TRACK, knob);
+		int knobColor = Palette.lerp(DsTheme.SWITCH_OFF_KNOB, DsTheme.SWITCH_ON_KNOB, knob);
 		float alpha = enabled ? 1 : 0.4F;
 		c.roundRect(tx, ty, tw, th, th / 2, Palette.withAlpha(track, alpha));
-		if (Kit.prefs().highContrast() && knob < 0.5F) {
-			c.ring(tx, ty, tw, th, th / 2, 1, Tokens2.hairlineStrong());
-		}
+		c.ring(tx, ty, tw, th, th / 2, 1, Palette.withAlpha(edge, alpha));
 		float inset = (TRACK_H - KNOB) / 2;
 		int ks = c.px(KNOB);
 		int travel = tw - ks - 2 * c.px(inset);

@@ -66,6 +66,14 @@ abstract class ModuleView {
 		return 1;
 	}
 
+	/**
+	 * How far, in pixels, the module draws past its box on every side (the minimap's compass letters on its frame), after
+	 * {@link #measure}: kept clear when mods at their default spots stack ({@link HudStack}). 0 for most.
+	 */
+	int outsetPx(HudPen p, ModuleState state) {
+		return 0;
+	}
+
 	/** Whether the style's panel and padding go around the content (Keystrokes draws a panel per key instead). */
 	boolean panelled() {
 		return true;

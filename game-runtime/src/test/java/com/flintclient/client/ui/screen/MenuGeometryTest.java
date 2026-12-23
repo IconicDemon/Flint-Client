@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.flintclient.client.control.model.GameOptions;
@@ -14,494 +15,505 @@ import com.flintclient.client.ui.screen.MenuGeometry.Part;
 import com.flintclient.client.ui.screen.MenuGeometry.Result;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class MenuGeometryTest {
-	/** Windows from the menu's least size (520 × 240 units) to a large one. */
-	private static final int[][] WINDOWS = windows();
-	private static final float[] UNITS = {1.0F, 1.6F, 2.0F, 2.7F, 3.7F};
+	/**
+	 * Windows in pixels: the owner's checklist (854×480 to 3840×2160, half-screen 960×1080, an odd 1366×768), short and wide,
+	 * 640×480, Minecraft's least window, and a sweep of everything between.
+	 */
+	private static final int[][] NAMED = {
+		{854, 480}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}, {960, 1080}, {1366, 768}, {1920, 600}, {640, 480},
+		{320, 240}, {1600, 900}, {1440, 900}, {2880, 1800}, {1280, 1024}, {800, 600}, {1024, 768}, {3440, 1440}, {2560, 1080},
+	};
 
 	private static int[][] windows() {
-		List<int[]> out = new ArrayList<>();
-		for (int w = 520; w <= 1500; w += 61) {
-			for (int h = 240; h <= 560; h += 23) {
+		List<int[]> out = new ArrayList<>(List.of(NAMED));
+		for (int w = 320; w <= 3840; w += 173) {
+			for (int h = 240; h <= 2160; h += 97) {
 				out.add(new int[] {w, h});
 			}
 		}
-		out.add(new int[] {520, 240});
-		out.add(new int[] {662, 372});
-		out.add(new int[] {691, 370});
 		return out.toArray(int[][]::new);
 	}
 
-	private static Input input(int w, int h, float unit, int footerWidth, int slots) {
+	/** The title for a window of {@code wPx × hPx} pixels, with text about as wide as the real menu's. */
+	private static Input input(int wPx, int hPx, int squares, int slots) {
 		Input in = new Input();
-		in.width = w;
-		in.height = h;
-		in.unit = unit;
-		in.logo = s -> Math.round(58 * s);
-		in.footer = s -> Math.round(footerWidth * s);
-		in.pill = s -> Math.round(62 * s);
-		in.toggle = s -> Math.round(71 * s);
-		in.footerCap = 2.54F;
-		in.footerDescent = 1.08F;
+		in.unit = MenuGeometry.unitFor(wPx, hPx);
+		in.width = Math.max(1, (int) (wPx / in.unit));
+		in.height = Math.max(1, (int) (hPx / in.unit));
+		in.footer = s -> Math.round(140 * s);
+		in.footerFirst = s -> Math.round(52 * s);
+		in.footerSecond = s -> Math.round(140 * s);
+		in.footerOne = s -> Math.round(150 * s);
+		in.copyrightW = s -> Math.round(170 * s);
+		in.footerH = 20.0F;
+		in.pill = s -> Math.round(84 * s);
+		in.pillCompact = s -> Math.round(34 * s);
+		in.toggle = s -> Math.round(78 * s);
+		// Utilities, the only item before the account (no daily reward on the title, owner 12-20).
+		in.icons = 1;
+		in.iconWidth = i -> s -> Math.round(52 * s);
+		in.iconCompact = i -> s -> Math.round(52 * s);
+		in.squares = squares;
 		in.slots = slots;
-		in.copyright = (int) Math.ceil(11.0F * 3 / unit) + 3;
 		return in;
 	}
 
-	// ---------- 100 %: exactly the layout from before menu sizes ----------
-
-	/** The main menu's layout as it was before part sizes (1.0.2's MenuLayout.apply), for comparison. */
-	private record Old(int topBarBottom, int logoY, int[][] column, int[] quit, int footerY, int[][] icons, int[] pill, int[] toggle,
-		boolean rail, int[] railBox, int[] news, boolean newsShown, int[] rewards, boolean rewardsShown) {
+	private static Input input(int wPx, int hPx) {
+		return input(wPx, hPx, 4, 0);
 	}
 
-	private static Old old(Input in, int pillW, int toggleW) {
-		int width = in.width;
-		int height = in.height;
-		int marginTop = Math.clamp(Math.round(height * 0.028F), 6, 11);
-		int marginSide = Math.clamp(Math.round(width * 0.018F), 6, 12);
-		int marginBottom = Math.clamp(Math.round(height * 0.066F), 8, 18);
-		int topBarBottom = marginTop + 13;
-		int logoGap = 14;
-		int buttonGap = 4;
-		int storeGap = 6;
-		int quitGap = 20;
-		int footerGap = 9;
-		int available = height - topBarBottom - 6 - marginBottom;
-		int total = 15 + logoGap + (5 * 15 + 3 * buttonGap + storeGap) + quitGap + 13 + footerGap;
-		if (total > available) {
-			logoGap = 8;
-			quitGap = 10;
-			storeGap = 4;
-			buttonGap = 3;
-			footerGap = 7;
-			total = 15 + logoGap + (5 * 15 + 3 * buttonGap + storeGap) + quitGap + 13 + footerGap;
+	// ---------- the title's own size and the reference proportions (owner 12-21, 11:05 PM) ----------
+
+	/** Minecraft's automatic GUI scale for a window: the largest with at least 320 × 240 GUI units. */
+	private static int autoScale(int w, int h) {
+		int g = 1;
+		while (w / (g + 1) >= 320 && h / (g + 1) >= 240) {
+			g++;
 		}
-		int top = Math.round(height * 0.54F - total / 2.0F);
-		top = Math.max(top, topBarBottom + 6);
-		top = Math.min(top, Math.max(topBarBottom + 6, height - marginBottom - total));
-		int columnX = (width - 96) / 2;
-		int y = top + 15 + logoGap;
-		int[][] column = new int[5][];
-		for (int i = 0; i < 5; i++) {
-			if (i == 4) {
-				y += storeGap - buttonGap;
-			}
-			column[i] = new int[] {columnX, y, 96, 15};
-			y += 15 + buttonGap;
-		}
-		y += quitGap - buttonGap;
-		int[] quit = {(width - 66) / 2, y, 66, 13};
-		int footerY = y + 13 + footerGap;
-		int x = width - marginSide;
-		int[][] icons = new int[4][];
-		for (int i = 3; i >= 0; i--) {
-			x -= 13;
-			icons[i] = new int[] {x, marginTop, 13, 13};
-			x -= 3;
-		}
-		int[] pill = {x - pillW, marginTop, pillW, 13};
-		int[] toggle = {marginSide, marginTop, toggleW, 13};
-		int railW = 13 + 6;
-		int railH = in.slots * 13 + (in.slots - 1) * 4 + 6;
-		int railX = Math.clamp(Math.round(width * 0.013F), 4, 8);
-		int railY = Math.round(height / 2.0F - railH / 2.0F);
-		boolean rail = in.slots > 0 && railX + railW + 8 <= columnX && railY >= topBarBottom + 4 && railY + railH <= height - 4;
-		int clearRight = columnX + 96 + 8;
-		int cardSide = Math.clamp(Math.round(width * 0.036F), 8, 20);
-		int cardBottom = Math.max(Math.clamp(Math.round(height * 0.066F), 8, 18), in.copyright);
-		int cardW = Math.min(88, width - cardSide - clearRight);
-		// The What's new card is NEWS_H tall since owner round 5 (its summary on two lines).
-		int cardY = height - cardBottom - MenuGeometry.NEWS_H;
-		int[] news = {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), MenuGeometry.NEWS_H};
-		boolean newsShown = cardW >= 64 && cardY >= topBarBottom + 8;
-		cardY -= 33 + 5;
-		int[] rewards = {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), 33};
-		boolean rewardsShown = cardW >= 64 && cardY >= topBarBottom + 8;
-		return new Old(topBarBottom, top, column, quit, footerY, icons, pill, toggle, rail, new int[] {railX, railY, railW, railH}, news,
-			newsShown, rewards, rewardsShown);
+		return g;
 	}
 
-	private static int[] rect(Box box) {
-		return new int[] {box.x(), box.y(), box.w(), box.h()};
+	/** The title as the game lays it out: the window's own size on. */
+	private static Input real(int wPx, int hPx) {
+		Input in = input(wPx, hPx);
+		in.adaptive = true;
+		in.pxWidth = wPx;
+		in.pxHeight = hPx;
+		return in;
 	}
+
+	private static final int[][] DEVICES = {{1366, 768}, {1440, 900}, {1600, 900}, {1920, 1080}, {1920, 1200}, {2560, 1440},
+		{2560, 1600}, {3440, 1440}, {3840, 2160}, {5120, 2880}, {1024, 768}, {1280, 1024}, {1280, 720}, {1413, 796}};
 
 	@Test
-	void atOneHundredPercentEverythingIsWhereItAlwaysWas() {
-		for (int footerWidth : new int[] {70, 100, 130}) {
-			for (int slots = 0; slots <= 5; slots += 5) {
-				for (float unit : UNITS) {
-					for (int[] window : WINDOWS) {
-						Input in = input(window[0], window[1], unit, footerWidth, slots);
-						Result r = MenuGeometry.compute(in);
-						Old o = old(in, 62, 71);
-						String at = window[0] + "×" + window[1] + " @" + unit + " footer " + footerWidth;
-						assertEquals(o.topBarBottom(), r.topBarBottom, at);
-						assertEquals(o.logoY(), r.logo.y(), at);
-						assertEquals(15, r.logo.h(), at);
-						for (int i = 0; i < 5; i++) {
-							assertArrayEquals(o.column()[i], rect(r.column[i]), at + " button " + i);
-						}
-						assertArrayEquals(o.quit(), rect(r.quit), at);
-						assertEquals(o.footerY(), r.footerY, at);
-						for (int i = 0; i < 4; i++) {
-							assertArrayEquals(o.icons()[i], rect(r.icons[i]), at + " icon " + i);
-						}
-						assertArrayEquals(o.pill(), rect(r.pill), at);
-						assertArrayEquals(o.toggle(), rect(r.toggle), at);
-						assertEquals(o.rail(), r.railVisible, at);
-						assertArrayEquals(o.railBox(), new int[] {r.railX, r.railY, r.railW, r.railH}, at);
-						assertEquals(o.newsShown(), r.news.shown(), at);
-						assertArrayEquals(o.news(), rect(r.news), at);
-						assertEquals(o.rewardsShown(), r.rewards.shown(), at);
-						if (o.rewardsShown()) {
-							assertArrayEquals(o.rewards(), rect(r.rewards), at);
-						}
-						for (Part part : Part.values()) {
-							assertEquals(1.0F, r.scale(part), at + " " + part);
-						}
-					}
-				}
+	void theTitleTakesTheSameShareOfEveryScreen() {
+		for (int[] wh : DEVICES) {
+			Result r = MenuGeometry.compute(real(wh[0], wh[1]));
+			Input in = real(wh[0], wh[1]);
+			String at = wh[0] + "x" + wh[1];
+			float px = MenuGeometry.adaptive(wh[0], wh[1]);
+			// The buttons: 224 design units wide, 20 tall, at the window's own size (a pixel of rounding either way).
+			assertEquals(MenuGeometry.BUTTON_W * px, r.column[0].w() * in.unit, in.unit + 1.0F, at + ": the buttons' width");
+			assertEquals(MenuGeometry.BUTTON_H * px, r.column[0].h() * in.unit, in.unit + 1.0F, at + ": the buttons' height");
+			// Height-limited or width-limited: on 16:9 the reference's share, about 23 % of the width; never more than a third.
+			float share = r.column[0].w() / (float) in.width;
+			assertTrue(share >= 0.15F && share <= 0.34F, at + ": the buttons take " + share + " of the width");
+			// The logo near the top, clear space, the stack from a third down; the whole of it on screen, under the top bar.
+			assertTrue(r.logo.shown(), at);
+			assertTrue(r.logo.y() >= r.topBarBottom || r.logo.x() >= r.toggle.right(), at + ": the logo clear of the switch");
+			assertTrue(r.logo.y() < in.height * 0.12F, at + ": the logo near the top");
+			assertTrue(r.column[0].y() > in.height * 0.3F && r.column[0].y() < in.height * 0.42F, at + ": Singleplayer about a third down");
+			assertTrue(r.logo.bottom() < r.column[0].y(), at + ": room between the logo and the stack");
+			assertTrue(r.quit.bottom() <= in.height, at + ": on screen");
+			if (r.corners) {
+				assertTrue(r.quit.bottom() <= r.footer.y() || r.options.x() >= r.footer.right(), at + ": clear of the corner lines");
 			}
+			// Even gutters: between rows, halves and squares.
+			int gutter = r.column[1].y() - r.column[0].bottom();
+			assertEquals(gutter, r.column[3].x() - r.column[2].right(), 1, at + ": the halves' gutter");
+			assertEquals(gutter, r.squares[1].x() - r.squares[0].right(), 1, at + ": the squares' gutter");
 		}
 	}
 
 	@Test
-	void minecraftsTitleScreenPlacesItsCardsAsBeforeAtOneHundredPercent() {
-		// Minecraft's own title screen keeps its cards right of its button column, wherever that ends.
-		for (int[] window : WINDOWS) {
-			for (int clearRight = window[0] / 2; clearRight < window[0]; clearRight += 17) {
-				int width = window[0];
-				int height = window[1];
-				int topBarBottom = Math.clamp(Math.round(height * 0.028F), 6, 11) + 13;
-				int copyright = 14;
-				Box[] cards = MenuGeometry.cards(true, true, 1.0F, 1.0F, 2.7F, width, height, clearRight, topBarBottom, copyright);
-				int cardSide = Math.clamp(Math.round(width * 0.036F), 8, 20);
-				int cardBottom = Math.max(Math.clamp(Math.round(height * 0.066F), 8, 18), copyright);
-				int cardW = Math.min(88, width - cardSide - clearRight);
-				int cardY = height - cardBottom - MenuGeometry.NEWS_H;
-				String at = width + "×" + height + " clear " + clearRight;
-				boolean newsShown = cardW >= 64 && cardY >= topBarBottom + 8;
-				assertEquals(newsShown, cards[0].shown(), at);
-				assertArrayEquals(new int[] {width - cardSide - Math.max(cardW, 1), cardY, Math.max(cardW, 1), MenuGeometry.NEWS_H}, rect(cards[0]), at);
-				cardY -= 38;
-				boolean rewardsShown = cardW >= 64 && cardY >= topBarBottom + 8;
-				assertEquals(rewardsShown, cards[1].shown(), at);
-				if (rewardsShown) {
-					assertArrayEquals(new int[] {width - cardSide - cardW, cardY, cardW, 33}, rect(cards[1]), at);
-				}
-			}
-		}
-	}
-
-	// ---------- any sizes: nothing overlaps, nothing leaves the screen ----------
-
-	private static List<Box> shown(Result r, Input in) {
-		List<Box> boxes = new ArrayList<>();
-		boxes.add(r.logo);
-		for (Box b : r.column) {
-			boxes.add(b);
-		}
-		boxes.add(r.quit);
-		boxes.add(r.footer);
-		boxes.add(r.toggle);
-		boxes.add(r.pill);
-		for (Box b : r.icons) {
-			boxes.add(b);
-		}
-		if (r.news != null && r.news.shown()) {
-			boxes.add(r.news);
-		}
-		if (r.rewards != null && r.rewards.shown()) {
-			boxes.add(r.rewards);
-		}
-		if (r.railVisible) {
-			boxes.add(new Box(r.railX, r.railY, r.railW, r.railH, 1.0F, true));
-		}
-		return boxes;
-	}
-
-	private static void assertSound(Result r, Input in, String at) {
-		List<Box> boxes = shown(r, in);
-		for (Box b : boxes) {
-			assertTrue(b.x() >= 0 && b.y() >= 0 && b.right() <= in.width && b.bottom() <= in.height, at + ": off screen " + b);
-			assertTrue(b.w() > 0 && b.h() > 0, at + ": empty " + b);
-		}
-		for (int i = 0; i < boxes.size(); i++) {
-			for (int j = i + 1; j < boxes.size(); j++) {
-				assertFalse(boxes.get(i).overlaps(boxes.get(j)), at + ": " + boxes.get(i) + " overlaps " + boxes.get(j));
-			}
-		}
-		// Clear room round the parts that hold text: the top bar's two ends, the stack under the bar.
-		assertTrue(r.toggle.right() + MenuGeometry.CLEAR <= r.pill.x(), at + ": the switch comes too near the account");
-		assertTrue(r.logo.y() >= r.topBarBottom + 6, at + ": the logo under the top bar");
-		float floor = MenuGeometry.least(in.unit);
-		for (Part part : Part.values()) {
-			float asked = Math.max(floor, in.asked[part.ordinal()]);
-			float drawn = r.scale(part);
-			assertTrue(drawn <= asked + 0.0001F, at + ": " + part + " drawn larger than asked");
-			assertTrue(drawn >= Math.min(asked, 1.0F) - 0.0001F, at + ": " + part + " drawn " + drawn + ", under both 100 % and " + asked);
-			assertTrue(drawn * in.unit >= 0.999F, at + ": " + part + " under a pixel per unit");
-		}
-		// The hit areas are the drawn sizes.
-		float sb = r.scale(Part.BUTTONS);
-		for (Box b : r.column) {
-			assertEquals(MenuGeometry.scaled(MenuGeometry.BUTTON_W, sb), b.w(), at);
-			assertEquals(MenuGeometry.scaled(MenuGeometry.BUTTON_H, sb), b.h(), at);
-			assertEquals(sb, b.scale(), at);
-		}
-		float st = r.scale(Part.TOP_RIGHT);
-		for (Box b : r.icons) {
-			assertEquals(MenuGeometry.scaled(MenuGeometry.ICON_BUTTON, st), b.w(), at);
-		}
-		assertEquals(Math.round(62 * st), r.pill.w(), at);
-		assertEquals(Math.round(71 * r.scale(Part.SWITCH)), r.toggle.w(), at);
-		for (Box card : new Box[] {r.news, r.rewards}) {
-			if (card != null && card.shown()) {
-				assertEquals(MenuGeometry.scaled(card == r.news ? MenuGeometry.NEWS_H : MenuGeometry.CARD_H, card.scale()), card.h(), at);
-				assertTrue(card.w() >= MenuGeometry.scaled(MenuGeometry.CARD_MIN_W, card.scale()) - 1, at + ": a card narrower than its least");
-			}
+	void onSixteenByNineTheStackIsTheReferencesShare() {
+		for (int[] wh : new int[][] {{1920, 1080}, {2560, 1440}, {3840, 2160}, {1366, 768}}) {
+			Input in = real(wh[0], wh[1]);
+			Result r = MenuGeometry.compute(in);
+			float stack = (r.quit.bottom() - r.logo.y()) / (float) in.height;
+			assertEquals(0.54F, stack, 0.03F, wh[0] + "x" + wh[1] + ": logo top to Quit's foot");
+			assertEquals(0.233F, r.column[0].w() / (float) in.width, 0.015F, wh[0] + "x" + wh[1] + ": the buttons' width");
 		}
 	}
 
 	@Test
-	void noSizesOverlapOrLeaveTheScreen() {
-		float[] sizes = {0.5F, 0.6F, 0.8F, 1.0F, 1.3F, 1.5F, 1.8F, 2.0F};
-		Random random = new Random(1_003);
-		for (float unit : UNITS) {
-			for (int[] window : WINDOWS) {
-				for (int round = 0; round < 60; round++) {
-					Input in = input(window[0], window[1], unit, 70 + random.nextInt(70), random.nextInt(6));
-					for (Part part : Part.values()) {
-						in.size(part, round == 0 ? 2.0F : round == 1 ? 0.5F : sizes[random.nextInt(sizes.length)]);
-					}
-					in.news = round % 7 != 3;
-					assertSound(MenuGeometry.compute(in), in, window[0] + "×" + window[1] + " @" + unit + " round " + round);
-				}
+	void theLogoIsCrispOrFilteredNeverUneven() {
+		for (int[] wh : DEVICES) {
+			Result r = MenuGeometry.compute(real(wh[0], wh[1]));
+			float p = r.logoPx;
+			float whole = Math.round(p);
+			assertTrue(p == whole || Math.abs(p - whole) > MenuGeometry.LOGO_SNAP, wh[0] + "x" + wh[1] + ": " + p);
+		}
+		assertEquals(3.0F, MenuGeometry.logoPx(1.0F / 0.94F, 2.5F), "close to 3 px per texel: snapped");
+	}
+
+	@Test
+	void menuSizesScaleAboutTheirAnchorsOnTopOfTheWindowsSize() {
+		Input in = real(1920, 1080);
+		Result base = MenuGeometry.compute(in);
+		in.size(Part.BUTTONS, 1.2F);
+		Result big = MenuGeometry.compute(in);
+		assertTrue(big.column[0].w() > base.column[0].w());
+		assertEquals(base.column[0].x() + base.column[0].w() / 2.0F, big.column[0].x() + big.column[0].w() / 2.0F, 1.0F, "about its centre");
+		assertEquals(base.logo.y(), big.logo.y(), "the logo stays put");
+		in.size(Part.BUTTONS, 1.0F).size(Part.LOGO, 1.3F);
+		Result logo = MenuGeometry.compute(in);
+		assertEquals(base.logo.y(), logo.logo.y(), "the logo grows from its top");
+		assertTrue(logo.logo.w() > base.logo.w());
+	}
+
+	@Test
+	void aWindowTooShortForTheProportionsStillReflows() {
+		for (int[] wh : new int[][] {{320, 240}, {854, 480}, {640, 480}, {1920, 600}}) {
+			Input in = real(wh[0], wh[1]);
+			Result r = MenuGeometry.compute(in);
+			for (Box b : r.stackBoxes()) {
+				assertTrue(b.y() >= 0 && b.bottom() <= in.height && b.x() >= 0 && b.right() <= in.width, wh[0] + "x" + wh[1] + " on screen: " + b);
+			}
+		}
+	}
+
+	// ---------- where Minecraft's own title draws its parts (the switch's glide targets) ----------
+
+	// ---------- the unit: the window's height over 540, in half pixels ----------
+
+	@Test
+	void theUnitFollowsTheWindowsHeightInHalfPixels() {
+		assertEquals(2.0F, MenuGeometry.unitFor(1920, 1080));
+		assertEquals(1.5F, MenuGeometry.unitFor(1280, 720));
+		assertEquals(2.5F, MenuGeometry.unitFor(2560, 1440));
+		assertEquals(4.0F, MenuGeometry.unitFor(3840, 2160));
+		assertEquals(1.5F, MenuGeometry.unitFor(1366, 768));
+		assertEquals(2.0F, MenuGeometry.unitFor(960, 1080), "half-screen: still the height's");
+		assertEquals(1.5F, MenuGeometry.unitFor(854, 480), "small windows stay legible (1.5 where the layout fits)");
+		assertEquals(1.5F, MenuGeometry.unitFor(640, 480));
+		assertEquals(1.0F, MenuGeometry.unitFor(320, 240), "never under one pixel");
+		assertEquals(1.5F, MenuGeometry.unitFor(1920, 600));
+		assertEquals(1.0F, MenuGeometry.unitFor(400, 1080), "a very narrow window: smaller, to keep 300 units across");
+		// The Interface size applies to the title as to every Flint screen.
+		assertEquals(2.5F, MenuGeometry.unitFor(1, 1920, 1080), "Larger");
+		assertEquals(1.5F, MenuGeometry.unitFor(-1, 1920, 1080), "Smaller");
+		assertEquals(com.flintclient.client.ui.kit.UiScale.flint(0, 2560, 1440, 300, 240), MenuGeometry.unitFor(2560, 1440), "the kit's rule");
+	}
+
+	// ---------- 1080p: the reference proportions ----------
+
+	@Test
+	void at1080pTheButtonsAreSlimAndTheGroupIsCentred() {
+		Input in = input(1920, 1080);
+		Result r = MenuGeometry.compute(in);
+		// r6: 40 px buttons, 464 px wide, one 12 px gutter between rows, halves and squares; Singleplayer and Multiplayer full width.
+		for (int i = 0; i < 2; i++) {
+			assertEquals(MenuGeometry.BUTTON_W, r.column[i].w());
+			assertEquals(MenuGeometry.BUTTON_H, r.column[i].h());
+			assertEquals(r.column[0].y() + i * MenuGeometry.ROW, r.column[i].y());
+			assertEquals((960 - MenuGeometry.BUTTON_W) / 2, r.column[i].x());
+		}
+		// Owner 12-21 (no badge, no event button): the logo and the stack one group, centred in the window (owner 9 PM: "not in
+		// the middle" at 36 %), the air under the logo r6's air under the badge (16 % of the height), so no gap is left where either was.
+		int groupTop = r.logo.y();
+		int groupBottom = r.quit.bottom();
+		assertEquals(Math.round(540 * MenuGeometry.GROUP_MIDDLE), (groupTop + groupBottom) / 2.0F, 1.0F, "the group's middle");
+		assertEquals(groupTop, 540 - groupBottom, 1, "as much room above the group as below it");
+		assertEquals(Math.round(540 * MenuGeometry.LOGO_AIR), r.column[0].y() - r.logo.bottom(), "the air under the logo");
+		assertEquals(MenuGeometry.LOGO_H, r.logo.h(), "the logo alone: no badge under it");
+		assertTrue(r.column[0].y() > Math.round(540 * 0.45F) && r.column[0].y() < Math.round(540 * 0.55F), "the stack about halfway down");
+		assertEquals(MenuGeometry.ROW, r.pitch);
+		assertEquals(r.column[2].y(), r.column[3].y(), "Partnered Servers | Screenshots side by side");
+		assertEquals(MenuGeometry.HALF_W, r.column[2].w());
+		assertEquals(r.column[2].x(), r.column[0].x());
+		assertEquals(r.column[0].right(), r.column[3].right());
+		assertEquals(r.column[3].y() + MenuGeometry.ROW, r.squares[0].y());
+		assertEquals(r.squares[0].y() + MenuGeometry.ROW, r.options.y());
+		assertEquals(r.options.y(), r.quit.y(), "Options | Quit side by side");
+		assertEquals(r.squares[0].y() + MenuGeometry.ROW, r.stackBoxes().stream().mapToInt(Box::y).max().getAsInt(), "Options | Quit the last row");
+		assertFalse(r.folded);
+		assertFalse(r.stacked);
+		assertFalse(r.compactBar);
+		// The logo: whole pixels per texel (2 at 1080p: 512 px), centred, rising beside the account and switch.
+		assertEquals(2, r.logoPixels);
+		assertEquals(256, r.logo.w());
+		assertEquals((960 - 256) / 2, r.logo.x());
+		assertTrue(r.logo.bottom() < r.column[0].y());
+		// The switch top-left on the corner margins (owner 12-21: where it was before r6), the account top-right, one row.
+		assertEquals(MenuGeometry.barSide(960), r.toggle.x());
+		assertEquals(MenuGeometry.barTop(540), r.toggle.y());
+		assertEquals(r.toggle.y(), r.pill.y(), "the switch and the account on one row");
+		assertEquals(960 - MenuGeometry.barSide(960), r.pill.right());
+		assertFalse(r.wrappedBar);
+		assertEquals(2, r.footerLines);
+		assertTrue(r.corners);
+		assertTrue(r.copyrightShown);
+		assertSound(r, in, "1920×1080");
+	}
+
+	@Test
+	void theSwitchIsInTheSameCornerOnBothMenus() {
+		int[][] sizes = {{854, 480}, {1280, 720}, {1920, 1080}, {2560, 1440}};
+		for (int[] s : sizes) {
+			Input in = input(s[0], s[1]);
+			Result r = MenuGeometry.compute(in);
+			Box vanilla = MenuGeometry.switchBox(in.toggle, in.width, in.height, r.scale(Part.SWITCH));
+			String at = s[0] + "×" + s[1];
+			assertEquals(r.toggle.x(), vanilla.x(), at);
+			assertEquals(r.toggle.y(), vanilla.y(), at);
+			assertEquals(r.toggle.w(), vanilla.w(), at);
+			assertEquals(r.toggle.h(), vanilla.h(), at);
+			assertEquals(MenuGeometry.barSide(in.width), vanilla.x(), at + ": its left edge on the corner margin");
+			assertEquals(MenuGeometry.barTop(in.height), vanilla.y(), at + ": its top on the corner margin");
+		}
+	}
+
+	@Test
+	void theLogoStaysCrispAndAboutAThirdWiderThanTheButtons() {
+		int[][] sizes = {{1280, 720, 2}, {1920, 1080, 2}, {2560, 1440, 3}, {3840, 2160, 5}, {854, 480, 2}};
+		for (int[] s : sizes) {
+			Result r = MenuGeometry.compute(input(s[0], s[1]));
+			assertEquals(s[2], r.logoPixels, s[0] + "×" + s[1]);
+		}
+	}
+
+	// ---------- re-flow ----------
+
+	@Test
+	void everyWindowKeepsEveryControlOnScreenAndApart() {
+		for (int[] w : windows()) {
+			for (int squares : new int[] {3, 4, 9}) {
+				Input in = input(w[0], w[1], squares, 3);
+				assertSound(MenuGeometry.compute(in), in, w[0] + "×" + w[1] + " with " + squares + " squares");
 			}
 		}
 	}
 
 	@Test
-	void everyPartAtTwiceItsSizeFitsTheSmallestWindow() {
-		Input in = input(520, 240, 2.0F, 110, 5);
+	void everyPartAtTwiceItsSizeStaysSound() {
+		for (int[] w : NAMED) {
+			Input in = input(w[0], w[1]);
+			for (Part part : Part.values()) {
+				in.size(part, 2.0F);
+			}
+			assertSound(MenuGeometry.compute(in), in, w[0] + "×" + w[1] + " at 200 %");
+		}
+	}
+
+	@Test
+	void aShortWindowFoldsTheSquaresBesideOptionsAndQuit() {
+		Input in = input(800, 150);
+		Result r = MenuGeometry.compute(in);
+		assertTrue(r.folded, "folded");
+		assertEquals(MenuGeometry.PITCHES[MenuGeometry.PITCHES.length - 1], r.pitch, "the rows tightened first");
+		for (Box square : r.squares) {
+			assertEquals(r.options.y(), square.y(), "beside Options | Quit");
+		}
+		assertTrue(r.squares[1].right() < r.options.x());
+		assertTrue(r.squares[2].x() > r.quit.right());
+		assertSound(r, in, "800×150");
+	}
+
+	@Test
+	void aNarrowWindowStacksItsHalvesAndWrapsItsSquares() {
+		Input in = input(200, 600, 9, 0);
+		Result r = MenuGeometry.compute(in);
+		assertTrue(r.stacked, "halves under 90 units stack");
+		assertEquals(r.column[2].w(), r.column[0].w());
+		assertTrue(r.column[3].y() > r.column[2].y());
+		assertTrue(r.quit.y() > r.options.y());
+		assertTrue(r.squares[r.squares.length - 1].y() > r.squares[0].y(), "the squares wrap onto another row");
+		assertEquals(0, r.logoPixels, "narrower than the logo at one pixel per texel: the stack alone");
+		assertFalse(r.logo.shown(), "no logo, and nothing in its place");
+		assertSound(r, in, "200×600");
+	}
+
+	@Test
+	void aNarrowerWindowPutsTheAccountOnARowUnderTheSwitch() {
+		Input in = input(160, 600);
+		Result r = MenuGeometry.compute(in);
+		assertTrue(r.compactBar);
+		assertTrue(r.wrappedBar);
+		assertTrue(r.pill.y() >= r.toggle.bottom(), "the account on a row under the switch");
+		assertEquals(r.pill.y(), r.icons[0].y());
+		assertTrue(r.column[0].y() >= r.pill.bottom(), "the stack under both rows");
+		assertSound(r, in, "160×600");
+	}
+
+	@Test
+	void minecraftsLeastWindowStillHoldsTheWholeMenu() {
+		Input in = input(320, 240);
+		Result r = MenuGeometry.compute(in);
+		assertSound(r, in, "320×240");
+	}
+
+	@Test
+	void theSmallWindowsTheOwnerChecksKeepTheLogoAndTheWholeStack() {
+		for (int[] s : new int[][] {{854, 480}, {1280, 720}, {1366, 768}, {1920, 1080}, {2560, 1440}}) {
+			Result r = MenuGeometry.compute(input(s[0], s[1]));
+			String at = s[0] + "×" + s[1];
+			assertTrue(r.logo.shown() && r.logoPixels > 0, at + ": the logo");
+			assertFalse(r.folded, at + ": not folded");
+			assertFalse(r.compactBar, at + ": the full account pill");
+			assertTrue(r.corners && r.copyrightShown, at + ": the corner lines");
+			assertTrue(r.column[0].y() - r.logo.bottom() >= MenuGeometry.LOGO_GAPS[0], at + ": air under the logo");
+		}
+	}
+
+	@Test
+	void partsAskedLargerGiveWayOnASmallWindowBeforeTheLogoHides() {
+		Input in = input(320, 240);
 		for (Part part : Part.values()) {
 			in.size(part, 2.0F);
 		}
 		Result r = MenuGeometry.compute(in);
-		assertSound(r, in, "520×240 at 200 %");
-		assertEquals(2.0F, r.scale(Part.SWITCH), "the top bar has room for both ends at 200 %");
-		assertEquals(2.0F, r.scale(Part.TOP_RIGHT));
-		assertTrue(r.scale(Part.BUTTONS) < 2.0F, "the stack gives way in a short window");
-		assertTrue(r.scale(Part.BUTTONS) > 1.0F, "but only as far as it must");
+		float sb = r.scale(Part.BUTTONS);
+		assertTrue(sb >= 1.0F && sb < 2.0F, "the buttons gave way: " + sb);
+		// The 44 px top bar (r5) leaves no room for Minecraft's logo here at 200 %; the title no longer draws it (the Flint lockup).
+		assertSound(r, in, "320×240 at 200 %");
 	}
 
 	@Test
-	void eachPartGrowsAboutItsOwnAnchor() {
-		int w = 800;
-		int h = 450;
-		Input base = input(w, h, 2.7F, 100, 0);
-		Result normal = MenuGeometry.compute(base);
-		for (float s : new float[] {0.5F, 1.5F, 2.0F}) {
-			Input in = input(w, h, 2.7F, 100, 0);
-			for (Part part : Part.values()) {
-				in.size(part, s);
-			}
-			Result r = MenuGeometry.compute(in);
-			assertSound(r, in, "800×450 at " + s);
-			// The logo and the buttons about the middle.
-			assertEquals(w / 2.0F, r.logo.x() + r.logo.w() / 2.0F, 1.0F);
-			assertEquals(w / 2.0F, r.column[0].x() + r.column[0].w() / 2.0F, 1.0F);
-			assertEquals(w / 2.0F, r.footer.x() + r.footer.w() / 2.0F, 1.0F);
-			// The switch from its top-left corner, the account and icons from the top-right one.
-			assertEquals(normal.toggle.x(), r.toggle.x());
-			assertEquals(normal.toggle.y(), r.toggle.y());
-			assertEquals(normal.icons[3].right(), r.icons[3].right());
-			assertEquals(normal.icons[3].y(), r.icons[3].y());
-			// The cards from the bottom-right one.
-			assertEquals(normal.news.right(), r.news.right());
-			assertEquals(normal.news.bottom(), r.news.bottom());
-			assertEquals(s, r.news.scale(), 0.0001F);
-			assertEquals(MenuGeometry.scaled(MenuGeometry.CARD_W, s), r.news.w());
-		}
-	}
-
-	@Test
-	void aCardWithoutRoomIsDrawnSmallerThenHides() {
-		// 200 % asked, room for a card a little over 1.5 times its least width: drawn at 1.5.
-		int width = 600;
-		int clearRight = width - 20 - 100;
-		Box[] cards = MenuGeometry.cards(true, true, 2.0F, 2.0F, 2.7F, width, 400, clearRight, 24, 14);
-		assertTrue(cards[0].shown());
-		assertEquals(1.55F, cards[0].scale(), 0.0001F);
-		assertTrue(cards[0].w() <= 100);
-		assertTrue(cards[1].bottom() <= cards[0].y(), "Daily rewards stays above What's new");
-		// Less room than the card's least width at 100 %: hidden, as it always was.
-		Box[] none = MenuGeometry.cards(true, true, 2.0F, 2.0F, 2.7F, width, 400, width - 20 - 60, 24, 14);
-		assertFalse(none[0].shown());
-		assertFalse(none[1].shown());
-		// A card asked smaller fits where 100 % wouldn't.
-		Box[] small = MenuGeometry.cards(true, false, 0.5F, 1.0F, 2.7F, width, 400, width - 20 - 60, 24, 14);
-		assertTrue(small[0].shown());
-		assertEquals(0.5F, small[0].scale(), 0.0001F);
-		assertEquals(44, small[0].w());
-	}
-
-	@Test
-	void theNewPartsKeepClearOfEverythingInEveryWindow() {
-		for (int[] window : WINDOWS) {
-			for (float unit : UNITS) {
-				for (int slots : new int[] {0, 3, 5}) {
-					Input in = input(window[0], window[1], unit, 120, slots);
-					in.buttons = 6;
-					in.discord = true;
-					in.showcase = true;
-					in.externals = 3;
-					Result r = MenuGeometry.compute(in);
-					String at = window[0] + "x" + window[1] + " @" + unit + " slots " + slots;
-					List<Box> placed = new ArrayList<>();
-					for (Box b : r.column) {
-						placed.add(b);
-					}
-					placed.add(r.quit);
-					placed.add(r.logo);
-					placed.add(r.footer);
-					placed.add(r.pill);
-					placed.add(r.toggle);
-					for (Box b : r.icons) {
-						placed.add(b);
-					}
-					for (Box card : new Box[] {r.news, r.rewards}) {
-						if (card != null && card.shown()) {
-							placed.add(card);
-						}
-					}
-					if (r.railVisible) {
-						placed.add(new Box(r.railX, r.railY, r.railW, r.railH, 1, true));
-					}
-					List<Box> added = new ArrayList<>();
-					if (r.discord.shown()) {
-						added.add(r.discord);
-						assertTrue(r.rewards.shown() && r.discord.bottom() <= r.rewards.y(), "the Discord card sits above Daily rewards " + at);
-					}
-					if (r.showcase.shown()) {
-						added.add(r.showcase);
-					}
-					for (Box b : r.externals) {
-						added.add(b);
-					}
-					for (Box a : added) {
-						assertTrue(a.x() >= 0 && a.y() >= 0 && a.right() <= window[0] && a.bottom() <= window[1], "on screen " + at);
-						for (Box b : placed) {
-							assertFalse(a.overlaps(b), a + " overlaps " + b + " " + at);
-						}
-					}
-					for (int i = 0; i < added.size(); i++) {
-						for (int j = i + 1; j < added.size(); j++) {
-							assertFalse(added.get(i).overlaps(added.get(j)), added.get(i) + " overlaps " + added.get(j) + " " + at);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	@Test
-	void libraryStaysRightBeforeUtilitiesWithOtherModsButtonsBeforeThem() {
-		Input in = input(711, 400, 2.7F, 120, 0);
-		in.icons = 4;
-		in.tailIcons = 2;
-		in.externals = 1;
+	void theHalfScreenWindowKeepsItsHalves() {
+		Input in = input(960, 1080);
 		Result r = MenuGeometry.compute(in);
-		int gap = MenuGeometry.scaled(MenuGeometry.TOP_GAP, r.scale(Part.TOP_RIGHT));
-		Box settings = r.icons[1];
-		Box library = r.icons[2];
-		Box utilities = r.icons[3];
-		assertEquals(1, r.externals.length);
-		assertEquals(settings.right() + gap, r.externals[0].x(), "other mods' button after Settings");
-		assertEquals(r.externals[0].right() + gap, library.x(), "then Library");
-		assertEquals(library.right() + gap, utilities.x(), "Library right before Utilities");
-		assertTrue(r.pill.x() >= r.toggle.right() + MenuGeometry.CLEAR, "the account clear of the switch");
+		assertFalse(r.stacked);
+		assertFalse(r.compactBar);
+		assertEquals(2, r.logoPixels);
+		assertSound(r, in, "960×1080");
 	}
 
-	@Test
-	void theNewPartsShowInAnOrdinaryWindow() {
-		Input in = input(711, 400, 2.7F, 120, 0);
-		in.buttons = 6;
-		in.discord = true;
-		in.showcase = true;
-		in.externals = 2;
-		Result r = MenuGeometry.compute(in);
-		assertTrue(r.discord.shown());
-		assertEquals(MenuGeometry.DISCORD_H, r.discord.h());
-		assertTrue(r.showcase.shown());
-		assertEquals(MenuGeometry.SHOW_W, r.showcase.w());
-		assertEquals(2, r.externals.length);
-		// Other mods' buttons: inside the top-right row, after Settings and before Utilities (still last), as large as its
-		// icons and one gap apart, as if they were its own.
-		Box first = r.externals[0];
-		Box last = r.externals[1];
-		Box settings = r.icons[2];
-		Box utilities = r.icons[3];
-		assertEquals(r.pill.y(), first.y(), "in the top-right row");
-		assertEquals(r.icons[0].w(), first.w());
-		assertEquals(r.icons[0].h(), first.h());
-		int gap = MenuGeometry.scaled(MenuGeometry.TOP_GAP, r.scale(Part.TOP_RIGHT));
-		assertEquals(settings.right() + gap, first.x(), "right after Settings");
-		assertEquals(first.right() + gap, last.x(), "in the order found, left to right");
-		assertEquals(last.right() + gap, utilities.x(), "Utilities right after them");
-		assertTrue(r.pill.x() >= r.toggle.right() + MenuGeometry.CLEAR, "the account clear of the switch");
-		// The showcase keeps the bottom left to itself, where it is without them.
-		Input noExternals = input(711, 400, 2.7F, 120, 0);
-		noExternals.buttons = 6;
-		noExternals.discord = true;
-		noExternals.showcase = true;
-		Result n = MenuGeometry.compute(noExternals);
-		assertEquals(n.showcase, r.showcase);
-		assertEquals(n.icons[3], r.icons[3], "Utilities keeps its corner");
-		assertEquals(r.scale(Part.TOP_RIGHT), n.scale(Part.TOP_RIGHT), 0.0001F, "the row isn't made smaller for them");
-		assertEquals(n.pill.x() - 2 * (first.w() + gap), r.pill.x(), "the rest of the row makes room for them");
-		assertEquals(n.bounds(Part.TOP_RIGHT).right(), r.bounds(Part.TOP_RIGHT).right());
-		// Without the new parts, nothing changes for the rest of the menu.
-		Input plain = input(711, 400, 2.7F, 120, 0);
-		plain.buttons = 6;
-		Result p = MenuGeometry.compute(plain);
-		assertEquals(p.news, r.news);
-		assertEquals(p.rewards, r.rewards);
-		assertEquals(0, p.externals.length);
-		assertEquals(null, p.discord);
-		assertEquals(null, p.showcase);
-	}
-
-	@Test
-	void otherModsButtonsNeverReachTheSwitch() {
-		// A narrow window and many mods: as many as fit stay, the rest are left off; the row keeps its size and Utilities its
-		// corner, and the account pill never comes within CLEAR of the switch.
-		for (int width : new int[] {320, 427, 480, 640, 960}) {
-			Input in = input(width, 240, 2.0F, 60, 0);
-			in.externals = 12;
-			Result r = MenuGeometry.compute(in);
-			Result plain = MenuGeometry.compute(input(width, 240, 2.0F, 60, 0));
-			String at = "width " + width;
-			assertEquals(plain.icons[3], r.icons[3], at);
-			assertEquals(plain.scale(Part.TOP_RIGHT), r.scale(Part.TOP_RIGHT), 0.0001F, at);
-			assertTrue(r.pill.x() >= r.toggle.right() + MenuGeometry.CLEAR || r.externals.length == 0, "the account clear of the switch at " + at);
-			assertTrue(r.externals.length <= 12);
-			for (Box b : r.externals) {
-				assertTrue(b.x() >= r.icons[2].right() && b.right() <= r.icons[3].x(), b + " between Settings and Utilities at " + at);
-			}
-			// One more would have reached the switch.
-			if (r.externals.length < 12) {
-				int step = r.icons[3].x() - r.icons[2].x();
-				assertTrue(r.pill.x() - step < r.toggle.right() + MenuGeometry.CLEAR, "as many as fit at " + at);
+	/**
+	 * Everything on screen, nothing overlapping: the stack, the logo, the top bar, the corner lines (as shown), Quick Play;
+	 * halves at least {@link MenuGeometry#HALF_MIN} wide or stacked.
+	 */
+	private static void assertSound(Result r, Input in, String at) {
+		List<Box> stack = r.stackBoxes();
+		List<Box> all = new ArrayList<>(stack);
+		all.add(r.logo);
+		all.add(r.toggle);
+		all.add(r.pill);
+		java.util.Collections.addAll(all, r.icons);
+		for (Box b : all) {
+			assertTrue(b.x() >= 0 && b.y() >= 0 && b.right() <= in.width && b.bottom() <= in.height, at + ": on screen " + b);
+		}
+		for (Box b : stack) {
+			assertTrue(b.y() >= r.logo.bottom(), at + ": below the logo " + b);
+			assertTrue(b.w() >= MenuGeometry.HALF_MIN || b.w() == b.h() || b.w() == r.column[0].w(), at + ": halves wide enough " + b);
+		}
+		List<Box> top = new ArrayList<>(List.of(r.toggle, r.pill));
+		java.util.Collections.addAll(top, r.icons);
+		for (Box b : top) {
+			assertFalse(r.logo.overlaps(b), at + ": logo and the top bar " + b);
+			for (Box s : stack) {
+				assertFalse(s.overlaps(b), at + ": " + s + " and the top bar " + b);
 			}
 		}
-		assertEquals(0, MenuGeometry.externalsThatFit(3, 0, 600, 40, 13, 3, 10), "none without the row's own icons");
-		assertEquals(2, MenuGeometry.externalsThatFit(2, 4, 600, 40, 13, 3, 10));
+		for (int i = 0; i < stack.size(); i++) {
+			for (int j = i + 1; j < stack.size(); j++) {
+				assertFalse(stack.get(i).overlaps(stack.get(j)), at + ": " + stack.get(i) + " and " + stack.get(j));
+			}
+		}
+		List<Box> bar = new ArrayList<>(List.of(r.toggle, r.pill));
+		java.util.Collections.addAll(bar, r.icons);
+		for (int i = 0; i < bar.size(); i++) {
+			for (int j = i + 1; j < bar.size(); j++) {
+				assertFalse(bar.get(i).overlaps(bar.get(j)), at + ": top bar " + bar.get(i) + " and " + bar.get(j));
+			}
+		}
+		if (r.corners) {
+			assertTrue(r.footer.bottom() <= in.height && r.footer.x() >= 0, at + ": footer on screen");
+			for (Box b : stack) {
+				assertFalse(b.overlaps(r.footer), at + ": footer and " + b);
+			}
+			assertFalse(r.logo.overlaps(r.footer), at + ": footer and the logo");
+		}
+		if (r.copyrightShown) {
+			float sv = r.scale(Part.VERSION);
+			int copyW = in.copyrightW.at(sv);
+			int side = MenuGeometry.barSide(in.width);
+			int line = (int) Math.ceil(in.footerH / 2.0F * sv);
+			int lineTop = r.copyrightOnFirst ? r.footerY - 2 * line : r.footerY - line;
+			Box copyright = new Box(in.width - side - copyW, lineTop, copyW, line, sv, true);
+			assertTrue(copyright.x() >= 0, at + ": copyright on screen");
+			for (Box b : stack) {
+				assertFalse(b.overlaps(copyright), at + ": copyright and " + b);
+			}
+			int leftW = r.footerLines == 2 ? (r.copyrightOnFirst ? in.footerFirst.at(sv) : in.footerSecond.at(sv)) : in.footerOne.at(sv);
+			assertTrue(side + leftW < copyright.x(), at + ": copyright clear of the version line");
+		}
+		if (r.railVisible) {
+			Box rail = new Box(r.railX, r.railY, r.railW, r.railH, 1.0F, true);
+			for (Box b : stack) {
+				assertFalse(rail.overlaps(b), at + ": Quick Play and " + b);
+			}
+		}
 	}
+
+	// ---------- the fit audit (12-22) ----------
+
+	@Test
+	void theTitleIsNotStaleRightAfterItLaysItselfOut() {
+		// Snap's half screen, 1280x1440, portrait, and the usual ones, each on the title's own unit.
+		for (int[] wh : new int[][] {{960, 1080}, {1280, 1440}, {1080, 1920}, {1920, 2160}, {1920, 1080}, {854, 480}, {5120, 1440}}) {
+			float unit = MenuGeometry.unitFor(wh[0], wh[1]);
+			int w = MenuGeometry.units(wh[0], unit);
+			int h = MenuGeometry.units(wh[1], unit);
+			assertFalse(MenuGeometry.stale(w, h, wh[0], wh[1], unit), wh[0] + "x" + wh[1] + ": stale right after it was laid out");
+		}
+		// The pages' unit (at least 520 units wide) differs on the narrow ones: tested against it, the title was stale every frame.
+		for (int[] wh : new int[][] {{960, 1080}, {1280, 1440}, {1080, 1920}}) {
+			float title = MenuGeometry.unitFor(wh[0], wh[1]);
+			float pages = com.flintclient.client.ui.kit.UiScale.flint(0, wh[0], wh[1], 520, 240, 1.0F);
+			assertTrue(pages != title, wh[0] + "x" + wh[1] + ": the pages' unit is the title's here");
+			assertTrue(MenuGeometry.stale(MenuGeometry.units(wh[0], title), MenuGeometry.units(wh[1], title), wh[0], wh[1], pages));
+		}
+		// A real resize still lays it out again.
+		float unit = MenuGeometry.unitFor(960, 1080);
+		assertTrue(MenuGeometry.stale(MenuGeometry.units(960, unit), MenuGeometry.units(1080, unit), 1000, 1080, MenuGeometry.unitFor(1000, 1080)));
+	}
+
+	@Test
+	void aTallWindowKeepsTheStackUnderTheLogoAsOnSixteenByNine() {
+		for (int[] wh : new int[][] {{1080, 1920}, {1440, 2560}, {900, 1600}, {768, 1366}}) {
+			Input in = real(wh[0], wh[1]);
+			Result r = MenuGeometry.compute(in);
+			String at = wh[0] + "x" + wh[1];
+			float sb = r.scale(Part.BUTTONS);
+			assertTrue(r.logo.shown() && r.logo.y() < in.height * 0.1F, at + ": the logo near the top");
+			int gap = r.column[0].y() - r.logo.bottom();
+			assertTrue(gap <= Math.round(MenuGeometry.LOGO_TO_FIRST * sb) + 1, at + ": the stack right under the logo (" + gap + ")");
+			assertTrue(gap >= MenuGeometry.LOGO_GAPS[0] * sb, at + ": clear space under the logo (" + gap + ")");
+			for (Box b : r.stackBoxes()) {
+				assertTrue(b.x() >= 0 && b.right() <= in.width && b.y() >= r.logo.bottom() && b.bottom() <= in.height, at + ": on screen, under the logo " + b);
+			}
+		}
+		// Square and wider keep their composition: Singleplayer a quarter down plus 58 design units.
+		for (int[] wh : new int[][] {{1920, 1080}, {2560, 1440}, {1280, 1024}, {1024, 768}, {1080, 1080}, {5120, 1440}}) {
+			Input in = real(wh[0], wh[1]);
+			Result r = MenuGeometry.compute(in);
+			float first = in.height / 4.0F + MenuGeometry.FIRST_BELOW_QUARTER * r.scale(Part.BUTTONS);
+			assertEquals(first, r.column[0].y(), 1.0F, wh[0] + "x" + wh[1] + ": Singleplayer's place");
+		}
+		// Between square and 4:5 it eases in: no jump through square.
+		float last = MenuGeometry.compute(real(1080, 1080)).column[0].y() * real(1080, 1080).unit;
+		for (int h = 1090; h <= 1400; h += 10) {
+			float y = MenuGeometry.compute(real(1080, h)).column[0].y() * real(1080, h).unit;
+			assertTrue(Math.abs(y - last) <= 16, "1080x" + h + ": Singleplayer moved " + (y - last) + " px in a 10 px step");
+			last = y;
+		}
+	}
+
+	@Test
+	void theCornerLinesClearTheRowsNotTheLogo() {
+		// The logo is at the top and the corner lines at the foot: a logo wider than the rows doesn't push the version lines onto
+		// one line (the audit's 1280x720) or away.
+		for (int[] wh : DEVICES) {
+			Input in = real(wh[0], wh[1]);
+			Result r = MenuGeometry.compute(in);
+			String at = wh[0] + "x" + wh[1];
+			assertTrue(r.corners, at + ": the corner lines show");
+			assertEquals(2, r.footerLines, at + ": both version lines");
+		}
+		// A short window, its rows level with the corner lines: these clear the rows (narrower than the logo) sideways, so both
+		// version lines stay (measured against the logo's width they went to one line).
+		Input in = real(640, 280);
+		Result r = MenuGeometry.compute(in);
+		assertTrue(r.logo.w() > r.column[0].w(), "640x280: the logo wider than the rows");
+		assertEquals(2, r.footerLines, "640x280: both version lines");
+		assertSound(r, in, "640x280");
+	}
+
+	// ---------- sizing helpers ----------
 
 	@Test
 	void fittingCapsTheLargestPartsFirst() {

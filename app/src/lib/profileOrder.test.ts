@@ -38,3 +38,11 @@ test("more pinned than fit: the first five pinned", () => {
   assert.deepEqual(shown.map((p) => p.id), ["a", "b", "c", "d", "e"]);
   assert.equal(more, true);
 });
+
+test("a short rail shows fewer profiles, at least one, never more than ${SIDEBAR_PROFILES}", () => {
+  const many = Array.from({ length: 8 }, (_, i) => ({ id: String(i), pinnedAt: null, playSeconds: 8 - i, lastPlayed: 0, createdAt: i }) as unknown as Parameters<typeof sidebarProfiles>[0][number]);
+  assert.equal(sidebarProfiles(many, 1).shown.length, 1);
+  assert.equal(sidebarProfiles(many, -3).shown.length, 1);
+  assert.equal(sidebarProfiles(many, 99).shown.length, SIDEBAR_PROFILES);
+  assert.equal(sidebarProfiles(many, 2).more, true);
+});

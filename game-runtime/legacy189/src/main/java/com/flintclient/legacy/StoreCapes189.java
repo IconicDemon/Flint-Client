@@ -9,6 +9,7 @@ import com.flintclient.client.control.store.AssetCache;
 import com.flintclient.client.control.store.StoreCosmeticsClient;
 import com.flintclient.client.control.store.StoreEndpoint;
 import com.flintclient.client.control.store.StoreHandoff;
+import com.flintclient.client.control.store.StoreStart;
 import com.flintclient.legacy.shared.Shared;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -290,19 +291,27 @@ public final class StoreCapes189 {
 		}
 	};
 
-	private static StoreCapes<Cape> service(Minecraft mc) {
+	/** The capes service, or null while its first set-up still runs on its worker ({@link StoreStart}). */
+	private static @Nullable StoreCapes<Cape> service(Minecraft mc) {
 		StoreCapes<Cape> service = capes;
 		if (service == null) {
 			StoreHandoff h = handoff;
+			Path cache = mc.gameDir.toPath().resolve("flint").resolve("cache").resolve("cosmetics");
+			AssetCache files;
 			if (h == null) {
-				h = new StoreHandoff(FabricLoader.getInstance().getGameDir());
-				h.poll();
+				// The handoff read, the asset cache and the HTTP client are made on a worker (they stalled the title screen).
+				StoreStart.Parts parts = StoreStart.first(FabricLoader.getInstance().getGameDir(), cache);
+				if (parts == null) {
+					return null;
+				}
+				h = parts.handoff();
 				equipRevision = h.equipRevision();
 				handoff = h;
+				files = parts.files();
+			} else {
+				files = AssetCache.forGame(h.assetCacheDir(), cache);
 			}
 			StoreEndpoint endpoint = h.endpoint();
-			Path cache = mc.gameDir.toPath().resolve("flint").resolve("cache").resolve("cosmetics");
-			AssetCache files = AssetCache.forGame(h.assetCacheDir(), cache);
 			service = new StoreCapes<>(new StoreCosmeticsClient(endpoint, StoreCosmeticsClient.http()), files, TEXTURES,
 				StoreCapes.loaderThread());
 			Flint.LOG.info("Flint Store capes: using " + endpoint);
@@ -321,6 +330,9 @@ public final class StoreCapes189 {
 		}
 		try {
 			StoreCapes<Cape> service = service(mc);
+			if (service == null) {
+				return;
+			}
 			service.upload(UPLOADS);
 			++ticks;
 			boolean soon = service.refreshing() || ticks % HANDOFF_EVERY == 0 && handoffChanged();

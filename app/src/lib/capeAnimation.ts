@@ -113,6 +113,36 @@ export function textureSize(a: Pick<CapeAnimation, "scale">): { width: number; h
 export const decodesHalved = (a: Pick<CapeAnimation, "scale">) => a.scale > MAX_PREVIEW_SCALE;
 
 /**
+ * Whether YOUR PLAYER (the big stage) plays this animation's full strips too, at their own 32 px per unit, once they are all in
+ * (bug 8, 1.0.9: its 16 px-per-unit copy, magnified two to three times on the stage's canvas, was the soft cape the owner saw).
+ * The 16 px set plays first (a quarter of the bytes, shared with the tiles), then the sharp one takes over. Development builds
+ * with VITE_QA_HALF_STAGE=1 keep 1.0.8's half-resolution stage, for QA's before/after.
+ */
+export function playsSharp(a: Pick<CapeAnimation, "scale">): boolean {
+  if ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_QA_HALF_STAGE === "1") return false;
+  return a.scale > MAX_PREVIEW_SCALE;
+}
+
+/** Pixels per unit a set of strips draws at: the animation's, or half of it for strips decoded halved (`stripWidth`: a strip's). */
+export const drawnScale = (a: Pick<CapeAnimation, "scale" | "width">, stripWidth: number) => (a.scale * stripWidth) / a.width;
+
+/**
+ * Device pixels per model unit (one texel of a 64×32 cape texture) that a camera of vertical field of view `fovDegrees` draws
+ * at `distance`, on a canvas `deviceHeight` device pixels tall (a skinview3d viewer: the player stands at the origin).
+ */
+export function pixelsPerUnit(deviceHeight: number, fovDegrees: number, distance: number): number {
+  if (!(deviceHeight > 0 && fovDegrees > 0 && distance > 0)) return 0;
+  return deviceHeight / (2 * Math.tan((fovDegrees * Math.PI) / 360) * distance);
+}
+
+/**
+ * Whether a launcher preview drawing a cape at `pxPerUnit` device pixels per unit plays an HD cape's full set (bug 8, 1.0.9):
+ * once the Store's 16 px-per-unit copy would be magnified past one device pixel per texel. Home's character on a tall
+ * window, the Skins page zoomed in (lib/capeTexture.ts `createCapeDriver`'s `onSharpWanted`); YOUR PLAYER always.
+ */
+export const wantsSharpSet = (pxPerUnit: number) => pxPerUnit > MAX_PREVIEW_SCALE;
+
+/**
  * Points `t` (a strip of `n` frames) at its frame `local`: the cape's UV (u, v) over the 64×32 texture, the 22×17 atlas at
  * its top left (v = 1 at the top), lands on that frame of the strip (v' = 0 at the strip's top, as it isn't flipped).
  */

@@ -27,9 +27,15 @@
 //! - The project address and key come from the build (`FLINT_SUPABASE_URL`, `FLINT_SUPABASE_ANON_KEY`, as for the game
 //!   runtime's services); a secret (service role) key is refused. Tokens never appear in logs, errors or `Debug`.
 
+pub mod attachments;
+#[cfg(test)]
+mod attachments_tests;
 #[cfg(test)]
 pub mod fake;
 pub mod game;
+pub mod groups;
+#[cfg(test)]
+mod groups_tests;
 pub mod live;
 pub mod emote_room;
 #[cfg(test)]
@@ -41,6 +47,7 @@ mod tests;
 
 use crate::core::*;
 use crate::store::{canonical, rfc3339_secs};
+pub use attachments::Attachment;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use futures_util::StreamExt;
@@ -59,6 +66,13 @@ pub const MOJANG_SESSION_SERVER: &str = "https://sessionserver.mojang.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// While a chat is open.
 pub const CHAT_POLL: Duration = Duration::from_secs(4);
+/// The push socket down and a chat open: right after a message went or came, Friends asks every second, then every 2 s,
+/// and every [`CHAT_POLL`] again once the conversation has been quiet for [`WARM_FOR`]. A conversation stays quick without
+/// the socket; a chat left open and quiet costs the server what it did before.
+pub const HOT_CHAT_POLL: Duration = Duration::from_secs(1);
+pub const WARM_CHAT_POLL: Duration = Duration::from_secs(2);
+pub const HOT_FOR: Duration = Duration::from_secs(30);
+pub const WARM_FOR: Duration = Duration::from_secs(90);
 pub const IDLE_POLL: Duration = Duration::from_secs(15);
 /// The server doesn't have the Friends functions yet.
 pub const UNAVAILABLE_RETRY: Duration = Duration::from_secs(600);
@@ -160,6 +174,16 @@ impl Endpoints {
     }
 }
 
+/// `-Dflint.services.url=<project, no trailing slash>` and `-Dflint.services.key=<publishable key>` for `endpoints`, or
+/// nothing (see `Social::game_args`).
+pub fn game_services_args(endpoints: Option<&Endpoints>) -> Vec<String> {
+    let Some(endpoints) = endpoints else {
+        return Vec::new();
+    };
+    let url = endpoints.project.as_str().trim_end_matches('/');
+    vec![format!("-Dflint.services.url={url}"), format!("-Dflint.services.key={}", endpoints.key)]
+}
+
 // ---------- what the server sends ----------
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -230,6 +254,9 @@ pub struct Message {
     /// "sending" copy with this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
+    /// Its file (attachments.rs); the text may then be empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<Attachment>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -282,6 +309,8 @@ pub struct Snapshot {
     pub live: bool,
     /// Friends typing to the player now.
     pub typing: Vec<String>,
+    /// Group chats (groups.rs): only when the server has them on.
+    pub groups: groups::GroupsView,
 }
 
 impl Snapshot {
@@ -312,6 +341,7 @@ impl Snapshot {
             stale: self.stale,
             live: self.live,
             typing: &self.typing,
+            groups: self.groups.window(self.focus.as_deref()),
         }
     }
 }
@@ -336,6 +366,7 @@ pub struct WindowView<'a> {
     stale: bool,
     live: bool,
     typing: &'a [String],
+    groups: groups::GroupsWindow<'a>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -345,6 +376,11 @@ pub enum SocialEvent {
     Accepted { uuid: String, name: String },
     Message { name: String, message: Message },
     Online { uuid: String, name: String, status: String },
+    /// A message in a group (not muted) from someone else: `group` its id, `title` its name, `name` the sender's.
+    GroupMessage { group: String, title: String, name: String, message: groups::GroupMessage },
+    /// A friend the player invited joined (`state` joined), played (progress), counts (counted) or can't (not_counted);
+    /// `count` and `tiers`: where the player stands now, when the server said.
+    Invite { uuid: String, name: String, state: String, count: Option<u32>, tiers: Vec<groups::InviteStep> },
 }
 
 fn clip(text: &str, max: usize) -> String {
@@ -417,15 +453,23 @@ fn parse_request(value: &Value) -> Option<FriendRequest> {
 }
 
 pub fn parse_message(value: &Value) -> Option<Message> {
+    let attachment = attachments::parse_attachment(&value["attachment"]);
+    // With a file the text may be empty (or missing).
+    let body = match value["body"].as_str() {
+        Some(body) => body,
+        None if attachment.is_some() => "",
+        None => return None,
+    };
     Some(Message {
         id: value["id"].as_i64().or_else(|| value["id"].as_str().and_then(|s| s.parse().ok()))?,
         from: uuid_of(&value["from"])?,
         to: uuid_of(&value["to"])?,
-        body: clip(value["body"].as_str()?, MAX_BODY),
+        body: clip(body, MAX_BODY),
         sensitive: value["sensitive"].as_bool().unwrap_or(false),
         at: millis(&value["at"]),
         read: value["read"].as_bool().unwrap_or(false),
         client_id: value["client_id"].as_str().filter(|id| id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).map(str::to_ascii_lowercase),
+        attachment,
     })
 }
 
@@ -665,6 +709,10 @@ struct Inner {
     /// While a sync is on its way: the pushes applied since it left, applied again over its answer (which may be from
     /// before them), so nothing pushed disappears until the next sync.
     journal: Option<Vec<live::LiveEvent>>,
+    /// The files of messages seen, by id: only these can be fetched (attachments.rs).
+    files: HashMap<String, Attachment>,
+    /// Group chats (groups.rs).
+    groups: groups::Groups,
 }
 
 impl Inner {
@@ -691,11 +739,19 @@ impl Inner {
     /// most recent `CONVERSATION_CAP`.
     fn add_messages(&mut self, messages: &[Message]) {
         let Some(me) = self.me_uuid().map(str::to_owned) else { return };
+        self.remember_files(messages);
         for message in messages {
             let other = if message.from == me { &message.to } else { &message.from };
             let conversation = self.conversations.entry(other.clone()).or_default();
             match conversation.messages.binary_search_by_key(&message.id, |m| m.id) {
-                Ok(at) => conversation.messages[at] = message.clone(),
+                Ok(at) => {
+                    // A copy without the sender's id (a sync, a push) keeps the one the send's answer had.
+                    let client_id = conversation.messages[at].client_id.take();
+                    conversation.messages[at] = message.clone();
+                    if conversation.messages[at].client_id.is_none() {
+                        conversation.messages[at].client_id = client_id;
+                    }
+                }
                 Err(at) => conversation.messages.insert(at, message.clone()),
             }
             let extra = conversation.messages.len().saturating_sub(CONVERSATION_CAP);
@@ -715,12 +771,16 @@ pub struct Social {
     endpoints: Option<Endpoints>,
     inner: Mutex<Inner>,
     focus: Mutex<Option<String>>,
+    /// When a message last went or came (an open chat's poll pace while the push socket is down).
+    talked_at: Mutex<Option<Instant>>,
     pub wake: Notify,
     sign_in: tokio::sync::Mutex<()>,
     pacing: Pacing,
     pub(crate) live: live::Live,
     /// The emote room of the server a game plays on (emote_room.rs).
     pub(crate) emotes: emote_room::Room,
+    /// Chat files: uploads on their way, where downloads go (attachments.rs).
+    pub(crate) attach: attachments::Attachments,
 }
 
 impl Social {
@@ -730,16 +790,26 @@ impl Social {
             endpoints,
             inner: Mutex::default(),
             focus: Mutex::default(),
+            talked_at: Mutex::default(),
             wake: Notify::new(),
             sign_in: tokio::sync::Mutex::new(()),
             pacing: PACING,
             live: live::Live::new(None),
             emotes: emote_room::Room::default(),
+            attach: attachments::Attachments::default(),
         }
     }
 
     pub fn configured(&self) -> bool {
         self.endpoints.is_some()
+    }
+
+    /// The game's copy of this project (`-Dflint.services.url`, `-Dflint.services.key`; the game's FlintServices): the game
+    /// uses it when its jar was built without the services, so daily rewards, Flint marks and short profile codes reach the
+    /// same project as the app (owner 12-21: the 1.0.9 jars said "configured": false and Daily rewards said they weren't in
+    /// this version). The key is the publishable one, public by design. Nothing without a project.
+    pub fn game_args(&self) -> Vec<String> {
+        game_services_args(self.endpoints.as_ref())
     }
 
     /// The request that ends a Friends session at the server (whoever holds it sends it, in the background).
@@ -782,6 +852,7 @@ impl Social {
             stale: inner.stale,
             live: self.live_up(),
             typing,
+            groups: inner.groups.view(),
         }
     }
 
@@ -794,15 +865,30 @@ impl Social {
         changed
     }
 
-    /// The next sync's wait: 4 s with a chat open (in the app or a game) and 15 s otherwise; while the push socket is live,
-    /// 10 s and 60 s (it is only the safety net then, and the presence heartbeat).
+    /// The next sync's wait: 4 s with a chat open (in the app or a game; 1-2 s while a conversation goes on, see
+    /// [`HOT_CHAT_POLL`]) and 15 s otherwise; while the push socket is live, 10 s and 60 s (it is only the safety net then,
+    /// and the presence heartbeat).
     pub fn poll_interval(&self) -> Duration {
         match (self.live_up(), self.chat_open()) {
-            (false, true) => CHAT_POLL,
+            (false, true) => self.open_chat_poll(),
             (false, false) => IDLE_POLL,
             (true, true) => live::LIVE_CHAT_POLL,
             (true, false) => live::LIVE_IDLE_POLL,
         }
+    }
+
+    /// An open chat's poll without the socket: by how long ago a message last went or came.
+    fn open_chat_poll(&self) -> Duration {
+        match self.talked_at.lock().unwrap().map(|at| at.elapsed()) {
+            Some(since) if since < HOT_FOR => HOT_CHAT_POLL,
+            Some(since) if since < WARM_FOR => WARM_CHAT_POLL,
+            _ => CHAT_POLL,
+        }
+    }
+
+    /// A message went or came: an open chat polls at its quickest for a while (when the socket is down).
+    pub(crate) fn talked(&self) {
+        *self.talked_at.lock().unwrap() = Some(Instant::now());
     }
 
     /// The next step runs now, and a pending "almost here" or offline wait is cut short.
@@ -985,24 +1071,30 @@ impl Social {
             match self.write(name, args(&token)).await {
                 Err(Fail::Expired) if attempt == 0 => {
                     attempt += 1;
-                    {
-                        let mut inner = self.inner.lock().unwrap();
-                        // Signed in a moment ago and already ended (more than 10 sessions elsewhere): not again yet.
-                        if !inner.restored && inner.signed_in_at.is_some_and(|at| at.elapsed() < self.pacing.resign_gap) {
-                            return Err(Fail::Expired);
-                        }
-                        if inner.token.as_deref() == Some(token.as_str()) {
-                            inner.token = None;
-                            inner.expires_at = None;
-                            inner.restored = false;
-                        }
-                    }
-                    mc.forget_session(&who.uuid);
+                    self.drop_session(mc, &who, &token)?;
                 }
                 Err(failure) => return Err(failure),
                 Ok(body) => return Ok((who, body)),
             }
         }
+    }
+
+    /// The server no longer takes `token`: it is forgotten here and on this computer, so the next call signs in again.
+    /// Err(Expired) when this account signed in a moment ago (more than 10 sessions elsewhere): not again yet.
+    fn drop_session(&self, mc: &dyn Minecraft, who: &Identity, token: &str) -> Result<(), Fail> {
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if !inner.restored && inner.signed_in_at.is_some_and(|at| at.elapsed() < self.pacing.resign_gap) {
+                return Err(Fail::Expired);
+            }
+            if inner.token.as_deref() == Some(token) {
+                inner.token = None;
+                inner.expires_at = None;
+                inner.restored = false;
+            }
+        }
+        mc.forget_session(&who.uuid);
+        Ok(())
     }
 
     /// The state from the server, merged into what was known; events for what changed since the previous sync.
@@ -1088,7 +1180,8 @@ impl Social {
     /// One pass of the background task: follow the active account, sync, and say when to come back. The push socket then
     /// looks at the session (it opens once there is one, and follows a switch).
     pub async fn step(&self, mc: &dyn Minecraft) -> Step {
-        let step = self.sync_step(mc).await;
+        let mut step = self.sync_step(mc).await;
+        step.events.extend(self.groups_step(mc).await);
         self.live.kick.notify_one();
         step
     }
@@ -1119,10 +1212,12 @@ impl Social {
         {
             let mut inner = self.inner.lock().unwrap();
             if inner.me_uuid() == Some(who.uuid.as_str()) {
-                // However often it's woken (focus changes, actions), never faster than an open chat's poll; one the push
-                // socket asks for (it is live again, or said `resync`) may come a second after the last.
+                // However often it's woken (focus changes, actions), never faster than an open chat's poll (1-2 s while a
+                // conversation goes on without the socket); one the push socket asks for (it is live again, or said
+                // `resync`) may come a second after the last.
                 let urgent = self.live.urgent.load(std::sync::atomic::Ordering::Relaxed);
-                let gap = if urgent { self.pacing.min_gap.min(live::URGENT_GAP) } else { self.pacing.min_gap };
+                let floor = if !self.live_up() && self.chat_open() { self.pacing.min_gap.min(self.open_chat_poll()) } else { self.pacing.min_gap };
+                let gap = if urgent { floor.min(live::URGENT_GAP) } else { floor };
                 if let Some(since) = inner.last_sync.map(|at| at.elapsed()).filter(|since| *since < gap) {
                     return Step { wait: gap - since, ..idle };
                 }
@@ -1155,6 +1250,9 @@ impl Social {
                 inner.failures = 0;
                 inner.retry_at = None;
                 inner.stale = false;
+                if events.iter().any(|e| matches!(e, SocialEvent::Message { .. })) {
+                    self.talked();
+                }
                 // The view kept on disk for the next start, written only when it changed.
                 let view = inner.view();
                 let changed = inner.saved_view.as_ref() != Some(&view);
@@ -1304,9 +1402,14 @@ impl Social {
     /// Sends a message. `client_id` (a uuid the interface picks per message and keeps for its retries) makes a retry after
     /// a timeout answer the message already stored instead of storing a second copy.
     pub async fn send(&self, mc: &dyn Minecraft, to: &str, body: &str, sensitive: bool, client_id: Option<&str>) -> Result<Message, Fail> {
+        self.send_with(mc, to, body, sensitive, client_id, None).await
+    }
+
+    /// [`Social::send`] with a file already uploaded (`p_attachment`): the text may then be empty.
+    pub async fn send_with(&self, mc: &dyn Minecraft, to: &str, body: &str, sensitive: bool, client_id: Option<&str>, attachment: Option<&Attachment>) -> Result<Message, Fail> {
         let to = canonical(to).ok_or(Fail::Refused("not_friends".into()))?;
         let body = body.trim();
-        if body.is_empty() {
+        if body.is_empty() && attachment.is_none() {
             return Err(Fail::Refused("empty".into()));
         }
         if body.chars().count() > MAX_BODY {
@@ -1319,10 +1422,21 @@ impl Social {
                 if let Some(id) = &client_id {
                     args["p_client_id"] = json!(id);
                 }
+                if let Some(file) = attachment {
+                    args["p_attachment"] = json!(file.id);
+                }
                 args
             })
             .await?;
-        let message = parse_message(&answer["message"]).filter(|m| m.from == who.uuid && m.to == to).ok_or(Fail::Invalid)?;
+        let mut message = parse_message(&answer["message"]).filter(|m| m.from == who.uuid && m.to == to).ok_or(Fail::Invalid)?;
+        if message.attachment.is_none() {
+            message.attachment = attachment.cloned();
+        }
+        // The interface keeps the "sending" row in place by this id: kept even when the server doesn't say it back.
+        if message.client_id.is_none() {
+            message.client_id = client_id;
+        }
+        self.talked();
         let mut inner = self.inner.lock().unwrap();
         if inner.me_uuid() == Some(who.uuid.as_str()) {
             // `last_message` stays: the next sync still brings anything sent to this player before it.
@@ -1347,13 +1461,17 @@ impl Social {
             .await?;
         let mut messages: Vec<Message> = list(&body["messages"], parse_message, 200).into_iter().filter(|m| m.from == with || m.to == with).collect();
         messages.sort_by_key(|m| m.id);
-        if before.is_none() {
-            let mut inner = self.inner.lock().unwrap();
-            if inner.me_uuid() == Some(who.uuid.as_str()) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.me_uuid() == Some(who.uuid.as_str()) {
+            if before.is_none() {
                 inner.add_messages(&messages);
                 inner.conversations.entry(with).or_default().loaded = true;
+            } else {
+                // An older page's files can be opened too.
+                inner.remember_files(&messages);
             }
         }
+        drop(inner);
         Ok(messages)
     }
 
@@ -1383,7 +1501,7 @@ impl Social {
 
 /// The active Flint account, and its Minecraft session. The background task never asks the player anything: where
 /// reading the saved sign-in could (the macOS Keychain), it uses only a session Flint already has this run.
-struct AppMinecraft {
+pub(crate) struct AppMinecraft {
     app: AppHandle,
     interactive: bool,
 }
@@ -1520,6 +1638,10 @@ struct AppOut(AppHandle);
 
 impl live::Out for AppOut {
     fn event(&self, event: &SocialEvent) {
+        if let SocialEvent::Message { name, message } = event {
+            // A world invite (or its closed note) is kept for the games' toasts too.
+            crate::invite::joins().note_message(name, message, crate::core::now_secs() as i64);
+        }
         let _ = self.0.emit("social:event", event);
     }
     fn update(&self, snapshot: &Snapshot) {
@@ -1527,7 +1649,7 @@ impl live::Out for AppOut {
     }
 }
 
-fn publish(app: &AppHandle, social: &Social) {
+pub(crate) fn publish(app: &AppHandle, social: &Social) {
     social.publish_to(&AppOut(app.clone()));
 }
 
@@ -1571,9 +1693,10 @@ pub fn start(app: &AppHandle) {
         let state = room.state::<AppState>();
         emote_room::run(&state.social, live::TIMING).await;
     });
+    attachments::start(app);
 }
 
-fn interactive(app: &AppHandle) -> AppMinecraft {
+pub(crate) fn interactive(app: &AppHandle) -> AppMinecraft {
     AppMinecraft { app: app.clone(), interactive: true }
 }
 

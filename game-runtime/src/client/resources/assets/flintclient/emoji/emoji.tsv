@@ -1,0 +1,1871 @@
+# unicode-emoji-json 0.9.0 and emojilib 4.0.3 (MIT, Mu-An Chiou); pictures: Noto Emoji 32 px (Apache 2.0)
+smileys_emotion	😀	grinning face	smile happy joy	0
+smileys_emotion	😃	grinning face with big eyes	happy joy haha	1
+smileys_emotion	😄	grinning face with smiling eyes	happy joy funny	2
+smileys_emotion	😁	beaming face with smiling eyes	happy smile joy	3
+smileys_emotion	😆	grinning squinting face	happy joy lol	4
+smileys_emotion	😅	grinning face with sweat	hot happy laugh	5
+smileys_emotion	🤣	rolling on the floor laughing	face lol haha	6
+smileys_emotion	😂	face with tears of joy	cry weep happy	7
+smileys_emotion	🙂	slightly smiling face	smile fine happy	8
+smileys_emotion	🙃	upside-down face	flipped silly smile	9
+smileys_emotion	🫠	melting face	hot heat disappear	10
+smileys_emotion	😉	winking face	happy mischievous secret	11
+smileys_emotion	😊	smiling face with smiling eyes	smile happy flushed	12
+smileys_emotion	😇	smiling face with halo	angel heaven innocent	13
+smileys_emotion	🥰	smiling face with hearts	love like affection	14
+smileys_emotion	😍	smiling face with heart-eyes	love like affection	15
+smileys_emotion	🤩	star-struck	face smile starry	16
+smileys_emotion	😘	face blowing a kiss	love like affection	17
+smileys_emotion	😗	kissing face	love like 3	18
+smileys_emotion	☺️	smiling face	blush massage happiness	19
+smileys_emotion	😚	kissing face with closed eyes	love like affection	20
+smileys_emotion	😙	kissing face with smiling eyes	affection valentines infatuation	21
+smileys_emotion	🥲	smiling face with tear	sad cry pretend	22
+smileys_emotion	😋	face savoring food	happy joy tongue	23
+smileys_emotion	😛	face with tongue	prank childish playful	24
+smileys_emotion	😜	winking face with tongue	prank childish playful	25
+smileys_emotion	🤪	zany face	goofy crazy excited	26
+smileys_emotion	😝	squinting face with tongue	prank playful mischievous	27
+smileys_emotion	🤑	money-mouth face	rich dollar eyes	28
+smileys_emotion	🤗	smiling face with open hands	hugging face smile hug	29
+smileys_emotion	🤭	face with hand over mouth	whoops shock surprise	30
+smileys_emotion	🫢	face with open eyes and hand over mouth	silence secret shock	31
+smileys_emotion	🫣	face with peeking eye	scared frightening embarrassing	32
+smileys_emotion	🤫	shushing face	quiet shhh closed	33
+smileys_emotion	🤔	thinking face	hmmm think consider	34
+smileys_emotion	🫡	saluting face	respect salute ok	35
+smileys_emotion	🤐	zipper-mouth face	sealed secret hush	36
+smileys_emotion	🤨	face with raised eyebrow	distrust scepticism disapproval	37
+smileys_emotion	😐	neutral face	indifference meh deadpan	38
+smileys_emotion	😑	expressionless face	indifferent meh deadpan	39
+smileys_emotion	😶	face without mouth	blank mouthless mute	40
+smileys_emotion	🫥	dotted line face	invisible lonely isolation	41
+smileys_emotion	😶‍🌫️	face in clouds	shower steam dream	42
+smileys_emotion	😏	smirking face	smile mean prank	43
+smileys_emotion	😒	unamused face	indifference bored straight face	44
+smileys_emotion	🙄	face with rolling eyes	eyeroll frustrated eye	45
+smileys_emotion	😬	grimacing face	grimace teeth awkward	46
+smileys_emotion	😮‍💨	face exhaling	relieve relief tired	47
+smileys_emotion	🤥	lying face	lie pinocchio liar	48
+smileys_emotion	🫨	shaking face	dizzy shock blurry	49
+smileys_emotion	😌	relieved face	relaxed phew massage	50
+smileys_emotion	😔	pensive face	sad depressed upset	51
+smileys_emotion	😪	sleepy face	tired rest nap	52
+smileys_emotion	🤤	drooling face	drool	53
+smileys_emotion	😴	sleeping face	tired sleepy night	54
+smileys_emotion	😷	face with medical mask	sick ill disease	55
+smileys_emotion	🤒	face with thermometer	sick temperature cold	56
+smileys_emotion	🤕	face with head-bandage	injured clumsy hurt	57
+smileys_emotion	🤢	nauseated face	vomit gross green	58
+smileys_emotion	🤮	face vomiting	sick barf ill	59
+smileys_emotion	🤧	sneezing face	gesundheit sneeze sick	60
+smileys_emotion	🥵	hot face	feverish heat red	61
+smileys_emotion	🥶	cold face	blue freezing frozen	62
+smileys_emotion	🥴	woozy face	dizzy intoxicated tipsy	63
+smileys_emotion	😵	face with crossed-out eyes	dizzy face spent unconscious	64
+smileys_emotion	😵‍💫	face with spiral eyes	sick ill confused	65
+smileys_emotion	🤯	exploding head	face shocked mind	66
+smileys_emotion	🤠	cowboy hat face	cowgirl	67
+smileys_emotion	🥳	partying face	celebration woohoo birthday	68
+smileys_emotion	🥸	disguised face	pretent brows glasses	69
+smileys_emotion	😎	smiling face with sunglasses	cool smile summer	70
+smileys_emotion	🤓	nerd face	nerdy geek dork	71
+smileys_emotion	🧐	face with monocle	stuffy wealthy rich	72
+smileys_emotion	😕	confused face	indifference huh weird	73
+smileys_emotion	🫤	face with diagonal mouth	skeptic confuse frustrated	74
+smileys_emotion	😟	worried face	concern nervous sad	75
+smileys_emotion	🙁	slightly frowning face	disappointed sad upset	76
+smileys_emotion	☹️	frowning face	sad upset frown	77
+smileys_emotion	😮	face with open mouth	surprise impressed wow	78
+smileys_emotion	😯	hushed face	woo shh silence	79
+smileys_emotion	😲	astonished face	xox surprised poisoned	80
+smileys_emotion	😳	flushed face	blush shy flattered	81
+smileys_emotion	🥺	pleading face	begging mercy cry	82
+smileys_emotion	🥹	face holding back tears	touched gratitude cry	83
+smileys_emotion	😦	frowning face with open mouth	aw what frown	84
+smileys_emotion	😧	anguished face	stunned nervous pained	85
+smileys_emotion	😨	fearful face	scared terrified nervous	86
+smileys_emotion	😰	anxious face with sweat	nervous blue cold	87
+smileys_emotion	😥	sad but relieved face	phew sweat nervous	88
+smileys_emotion	😢	crying face	tears sad depressed	89
+smileys_emotion	😭	loudly crying face	sobbing cry tears	90
+smileys_emotion	😱	face screaming in fear	munch scared omg	91
+smileys_emotion	😖	confounded face	confused sick unwell	92
+smileys_emotion	😣	persevering face	sick no upset	93
+smileys_emotion	😞	disappointed face	sad upset depressed	94
+smileys_emotion	😓	downcast face with sweat	hot sad tired	95
+smileys_emotion	😩	weary face	tired sleepy sad	96
+smileys_emotion	😫	tired face	sick whine upset	97
+smileys_emotion	🥱	yawning face	tired sleepy bored	98
+smileys_emotion	😤	face with steam from nose	gas phew proud	99
+smileys_emotion	😡	enraged face	pouting face angry mad	100
+smileys_emotion	😠	angry face	mad annoyed frustrated	101
+smileys_emotion	🤬	face with symbols on mouth	swearing cursing cussing	102
+smileys_emotion	😈	smiling face with horns	devil evil fairy	103
+smileys_emotion	👿	angry face with horns	devil demon evil	104
+smileys_emotion	💀	skull	dead skeleton creepy	105
+smileys_emotion	☠️	skull and crossbones	poison danger deadly	106
+smileys_emotion	💩	pile of poo	hankey shitface fail	107
+smileys_emotion	🤡	clown face	mock	108
+smileys_emotion	👹	ogre	monster red mask	109
+smileys_emotion	👺	goblin	red evil mask	110
+smileys_emotion	👻	ghost	halloween spooky scary	111
+smileys_emotion	👽	alien	ufo paul weird	112
+smileys_emotion	👾	alien monster	game arcade play	113
+smileys_emotion	🤖	robot	computer machine bot	114
+smileys_emotion	😺	grinning cat	animal cats happy	115
+smileys_emotion	😸	grinning cat with smiling eyes	animal cats smile	116
+smileys_emotion	😹	cat with tears of joy	animal cats haha	117
+smileys_emotion	😻	smiling cat with heart-eyes	animal love like	118
+smileys_emotion	😼	cat with wry smile	animal cats smirk	119
+smileys_emotion	😽	kissing cat	animal cats kiss	120
+smileys_emotion	🙀	weary cat	animal cats munch	121
+smileys_emotion	😿	crying cat	animal tears weep	122
+smileys_emotion	😾	pouting cat	animal cats face	123
+smileys_emotion	🙈	see-no-evil monkey	animal nature haha	124
+smileys_emotion	🙉	hear-no-evil monkey	animal nature covering	125
+smileys_emotion	🙊	speak-no-evil monkey	animal nature omg	126
+smileys_emotion	💌	love letter	email like affection	127
+smileys_emotion	💘	heart with arrow	love like affection	128
+smileys_emotion	💝	heart with ribbon	love valentines box	129
+smileys_emotion	💖	sparkling heart	love like affection	130
+smileys_emotion	💗	growing heart	like love affection	131
+smileys_emotion	💓	beating heart	love like affection	132
+smileys_emotion	💞	revolving hearts	love like affection	133
+smileys_emotion	💕	two hearts	love like affection	134
+smileys_emotion	💟	heart decoration	love like	135
+smileys_emotion	❣️	heart exclamation	decoration love above	136
+smileys_emotion	💔	broken heart	sad sorry break	137
+smileys_emotion	❤️‍🔥	heart on fire	passionate enthusiastic burn	138
+smileys_emotion	❤️‍🩹	mending heart	broken heart bandage wounded	139
+smileys_emotion	❤️	red heart	love like valentines	140
+smileys_emotion	🩷	pink heart	valentines	141
+smileys_emotion	🧡	orange heart	love like affection	142
+smileys_emotion	💛	yellow heart	love like affection	143
+smileys_emotion	💚	green heart	love like affection	144
+smileys_emotion	💙	blue heart	love like affection	145
+smileys_emotion	🩵	light blue heart	ice baby blue	146
+smileys_emotion	💜	purple heart	love like affection	147
+smileys_emotion	🤎	brown heart	coffee	148
+smileys_emotion	🖤	black heart	evil dark wicked	149
+smileys_emotion	🩶	grey heart	silver monochrome	150
+smileys_emotion	🤍	white heart	pure	151
+smileys_emotion	💋	kiss mark	face lips love	152
+smileys_emotion	💯	hundred points	score perfect numbers	153
+smileys_emotion	💢	anger symbol	angry mad comic	154
+smileys_emotion	💥	collision	bomb explode explosion	155
+smileys_emotion	💫	dizzy	star sparkle shoot	156
+smileys_emotion	💦	sweat droplets	water drip oops	157
+smileys_emotion	💨	dashing away	wind air fast	158
+smileys_emotion	🕳️	hole	embarrassing	159
+smileys_emotion	💬	speech balloon	bubble words message	160
+smileys_emotion	👁️‍🗨️	eye in speech bubble	info am i	161
+smileys_emotion	🗨️	left speech bubble	words message talk	162
+smileys_emotion	🗯️	right anger bubble	caption speech thinking	163
+smileys_emotion	💭	thought balloon	bubble cloud speech	164
+smileys_emotion	💤	ZZZ	sleepy tired dream	165
+people_body	👋	waving hand	wave hands gesture	166	👋🏻:167	👋🏼:168	👋🏽:169	👋🏾:170	👋🏿:171
+people_body	🤚	raised back of hand	fingers backhand body	172	🤚🏻:173	🤚🏼:174	🤚🏽:175	🤚🏾:176	🤚🏿:177
+people_body	🖐️	hand with fingers splayed	palm body finger	178	🖐🏻:179	🖐🏼:180	🖐🏽:181	🖐🏾:182	🖐🏿:183
+people_body	✋	raised hand	fingers stop highfive	184	✋🏻:185	✋🏼:186	✋🏽:187	✋🏾:188	✋🏿:189
+people_body	🖖	vulcan salute	hand fingers spock	190	🖖🏻:191	🖖🏼:192	🖖🏽:193	🖖🏾:194	🖖🏿:195
+people_body	🫱	rightwards hand	palm offer right	196	🫱🏻:197	🫱🏼:198	🫱🏽:199	🫱🏾:200	🫱🏿:201
+people_body	🫲	leftwards hand	palm offer left	202	🫲🏻:203	🫲🏼:204	🫲🏽:205	🫲🏾:206	🫲🏿:207
+people_body	🫳	palm down hand	drop dismiss shoo	208	🫳🏻:209	🫳🏼:210	🫳🏽:211	🫳🏾:212	🫳🏿:213
+people_body	🫴	palm up hand	lift offer demand	214	🫴🏻:215	🫴🏼:216	🫴🏽:217	🫴🏾:218	🫴🏿:219
+people_body	🫷	leftwards pushing hand	highfive pressing stop	220	🫷🏻:221	🫷🏼:222	🫷🏽:223	🫷🏾:224	🫷🏿:225
+people_body	🫸	rightwards pushing hand	highfive pressing stop	226	🫸🏻:227	🫸🏼:228	🫸🏽:229	🫸🏾:230	🫸🏿:231
+people_body	👌	OK hand	fingers limbs perfect	232	👌🏻:233	👌🏼:234	👌🏽:235	👌🏾:236	👌🏿:237
+people_body	🤌	pinched fingers	size tiny small	238	🤌🏻:239	🤌🏼:240	🤌🏽:241	🤌🏾:242	🤌🏿:243
+people_body	🤏	pinching hand	tiny small size	244	🤏🏻:245	🤏🏼:246	🤏🏽:247	🤏🏾:248	🤏🏿:249
+people_body	✌️	victory hand	fingers ohyeah peace	250	✌🏻:251	✌🏼:252	✌🏽:253	✌🏾:254	✌🏿:255
+people_body	🤞	crossed fingers	good lucky body	256	🤞🏻:257	🤞🏼:258	🤞🏽:259	🤞🏾:260	🤞🏿:261
+people_body	🫰	hand with index finger and thumb crossed	heart love money	262	🫰🏻:263	🫰🏼:264	🫰🏽:265	🫰🏾:266	🫰🏿:267
+people_body	🤟	love-you gesture	hand fingers body	268	🤟🏻:269	🤟🏼:270	🤟🏽:271	🤟🏾:272	🤟🏿:273
+people_body	🤘	sign of the horns	hand fingers evil eye	274	🤘🏻:275	🤘🏼:276	🤘🏽:277	🤘🏾:278	🤘🏿:279
+people_body	🤙	call me hand	hands gesture shaka	280	🤙🏻:281	🤙🏼:282	🤙🏽:283	🤙🏾:284	🤙🏿:285
+people_body	👈	backhand index pointing left	direction fingers hand	286	👈🏻:287	👈🏼:288	👈🏽:289	👈🏾:290	👈🏿:291
+people_body	👉	backhand index pointing right	fingers hand direction	292	👉🏻:293	👉🏼:294	👉🏽:295	👉🏾:296	👉🏿:297
+people_body	👆	backhand index pointing up	fingers hand direction	298	👆🏻:299	👆🏼:300	👆🏽:301	👆🏾:302	👆🏿:303
+people_body	🖕	middle finger	hand fingers rude	304	🖕🏻:305	🖕🏼:306	🖕🏽:307	🖕🏾:308	🖕🏿:309
+people_body	👇	backhand index pointing down	fingers hand direction	310	👇🏻:311	👇🏼:312	👇🏽:313	👇🏾:314	👇🏿:315
+people_body	☝️	index pointing up	hand fingers direction	316	☝🏻:317	☝🏼:318	☝🏽:319	☝🏾:320	☝🏿:321
+people_body	🫵	index pointing at the viewer	you recruit point	322	🫵🏻:323	🫵🏼:324	🫵🏽:325	🫵🏾:326	🫵🏿:327
+people_body	👍	thumbs up	thumbsup yes awesome	328	👍🏻:329	👍🏼:330	👍🏽:331	👍🏾:332	👍🏿:333
+people_body	👎	thumbs down	thumbsdown no dislike	334	👎🏻:335	👎🏼:336	👎🏽:337	👎🏾:338	👎🏿:339
+people_body	✊	raised fist	fingers hand grasp	340	✊🏻:341	✊🏼:342	✊🏽:343	✊🏾:344	✊🏿:345
+people_body	👊	oncoming fist	angry violence hit	346	👊🏻:347	👊🏼:348	👊🏽:349	👊🏾:350	👊🏿:351
+people_body	🤛	left-facing fist	hand fistbump body	352	🤛🏻:353	🤛🏼:354	🤛🏽:355	🤛🏾:356	🤛🏿:357
+people_body	🤜	right-facing fist	hand fistbump body	358	🤜🏻:359	🤜🏼:360	🤜🏽:361	🤜🏾:362	🤜🏿:363
+people_body	👏	clapping hands	praise applause congrats	364	👏🏻:365	👏🏼:366	👏🏽:367	👏🏾:368	👏🏿:369
+people_body	🙌	raising hands	gesture hooray yea	370	🙌🏻:371	🙌🏼:372	🙌🏽:373	🙌🏾:374	🙌🏿:375
+people_body	🫶	heart hands	love appreciation support	376	🫶🏻:377	🫶🏼:378	🫶🏽:379	🫶🏾:380	🫶🏿:381
+people_body	👐	open hands	fingers butterfly body	382	👐🏻:383	👐🏼:384	👐🏽:385	👐🏾:386	👐🏿:387
+people_body	🤲	palms up together	hands gesture cupped	388	🤲🏻:389	🤲🏼:390	🤲🏽:391	🤲🏾:392	🤲🏿:393
+people_body	🤝	handshake	agreement shake deal	394	🤝🏻:395	🤝🏼:396	🤝🏽:397	🤝🏾:398	🤝🏿:399
+people_body	🙏	folded hands	please hope wish	400	🙏🏻:401	🙏🏼:402	🙏🏽:403	🙏🏾:404	🙏🏿:405
+people_body	✍️	writing hand	lower left ballpoint pen stationery write	406	✍🏻:407	✍🏼:408	✍🏽:409	✍🏾:410	✍🏿:411
+people_body	💅	nail polish	nail care beauty manicure	412	💅🏻:413	💅🏼:414	💅🏽:415	💅🏾:416	💅🏿:417
+people_body	🤳	selfie	camera phone arm	418	🤳🏻:419	🤳🏼:420	🤳🏽:421	🤳🏾:422	🤳🏿:423
+people_body	💪	flexed biceps	arm flex hand	424	💪🏻:425	💪🏼:426	💪🏽:427	💪🏾:428	💪🏿:429
+people_body	🦾	mechanical arm	accessibility body prosthetic	430
+people_body	🦿	mechanical leg	accessibility body prosthetic	431
+people_body	🦵	leg	kick limb body	432	🦵🏻:433	🦵🏼:434	🦵🏽:435	🦵🏾:436	🦵🏿:437
+people_body	🦶	foot	kick stomp body	438	🦶🏻:439	🦶🏼:440	🦶🏽:441	🦶🏾:442	🦶🏿:443
+people_body	👂	ear	face hear sound	444	👂🏻:445	👂🏼:446	👂🏽:447	👂🏾:448	👂🏿:449
+people_body	🦻	ear with hearing aid	accessibility body hard	450	🦻🏻:451	🦻🏼:452	🦻🏽:453	🦻🏾:454	🦻🏿:455
+people_body	👃	nose	smell sniff body	456	👃🏻:457	👃🏼:458	👃🏽:459	👃🏾:460	👃🏿:461
+people_body	🧠	brain	smart intelligent body	462
+people_body	🫀	anatomical heart	health heartbeat cardiology	463
+people_body	🫁	lungs	breathe breath exhalation	464
+people_body	🦷	tooth	teeth dentist body	465
+people_body	🦴	bone	skeleton body	466
+people_body	👀	eyes	look watch stalk	467
+people_body	👁️	eye	face look see	468
+people_body	👅	tongue	mouth playful body	469
+people_body	👄	mouth	kiss body kissing	470
+people_body	🫦	biting lip	flirt sexy pain	471
+people_body	👶	baby	child boy girl	472	👶🏻:473	👶🏼:474	👶🏽:475	👶🏾:476	👶🏿:477
+people_body	🧒	child	young boy gender	478	🧒🏻:479	🧒🏼:480	🧒🏽:481	🧒🏾:482	🧒🏿:483
+people_body	👦	boy	man male guy	484	👦🏻:485	👦🏼:486	👦🏽:487	👦🏾:488	👦🏿:489
+people_body	👧	girl	female woman teenager	490	👧🏻:491	👧🏼:492	👧🏽:493	👧🏾:494	👧🏿:495
+people_body	🧑	person	adult female gender	496	🧑🏻:497	🧑🏼:498	🧑🏽:499	🧑🏾:500	🧑🏿:501
+people_body	👱	person blond hair	hairstyle blonde haired	502	👱🏻:503	👱🏼:504	👱🏽:505	👱🏾:506	👱🏿:507
+people_body	👨	man	mustache father dad	508	👨🏻:509	👨🏼:510	👨🏽:511	👨🏾:512	👨🏿:513
+people_body	🧔	person beard	man beard bewhiskered bearded	514	🧔🏻:515	🧔🏼:516	🧔🏽:517	🧔🏾:518	🧔🏿:519
+people_body	🧔‍♂️	man beard	facial hair bearded bewhiskered	520	🧔🏻‍♂️:521	🧔🏼‍♂️:522	🧔🏽‍♂️:523	🧔🏾‍♂️:524	🧔🏿‍♂️:525
+people_body	🧔‍♀️	woman beard	facial hair bearded bewhiskered	526	🧔🏻‍♀️:527	🧔🏼‍♀️:528	🧔🏽‍♀️:529	🧔🏾‍♀️:530	🧔🏿‍♀️:531
+people_body	👨‍🦰	man red hair	hairstyle adult ginger	532	👨🏻‍🦰:533	👨🏼‍🦰:534	👨🏽‍🦰:535	👨🏾‍🦰:536	👨🏿‍🦰:537
+people_body	👨‍🦱	man curly hair	hairstyle adult haired	538	👨🏻‍🦱:539	👨🏼‍🦱:540	👨🏽‍🦱:541	👨🏾‍🦱:542	👨🏿‍🦱:543
+people_body	👨‍🦳	man white hair	old elder adult	544	👨🏻‍🦳:545	👨🏼‍🦳:546	👨🏽‍🦳:547	👨🏾‍🦳:548	👨🏿‍🦳:549
+people_body	👨‍🦲	man bald	hairless adult hair	550	👨🏻‍🦲:551	👨🏼‍🦲:552	👨🏽‍🦲:553	👨🏾‍🦲:554	👨🏿‍🦲:555
+people_body	👩	woman	female girls lady	556	👩🏻:557	👩🏼:558	👩🏽:559	👩🏾:560	👩🏿:561
+people_body	👩‍🦰	woman red hair	hairstyle adult female	562	👩🏻‍🦰:563	👩🏼‍🦰:564	👩🏽‍🦰:565	👩🏾‍🦰:566	👩🏿‍🦰:567
+people_body	🧑‍🦰	person red hair	hairstyle adult gender	568	🧑🏻‍🦰:569	🧑🏼‍🦰:570	🧑🏽‍🦰:571	🧑🏾‍🦰:572	🧑🏿‍🦰:573
+people_body	👩‍🦱	woman curly hair	hairstyle adult female	574	👩🏻‍🦱:575	👩🏼‍🦱:576	👩🏽‍🦱:577	👩🏾‍🦱:578	👩🏿‍🦱:579
+people_body	🧑‍🦱	person curly hair	hairstyle adult gender	580	🧑🏻‍🦱:581	🧑🏼‍🦱:582	🧑🏽‍🦱:583	🧑🏾‍🦱:584	🧑🏿‍🦱:585
+people_body	👩‍🦳	woman white hair	old elder adult	586	👩🏻‍🦳:587	👩🏼‍🦳:588	👩🏽‍🦳:589	👩🏾‍🦳:590	👩🏿‍🦳:591
+people_body	🧑‍🦳	person white hair	elder old adult	592	🧑🏻‍🦳:593	🧑🏼‍🦳:594	🧑🏽‍🦳:595	🧑🏾‍🦳:596	🧑🏿‍🦳:597
+people_body	👩‍🦲	woman bald	hairless adult female	598	👩🏻‍🦲:599	👩🏼‍🦲:600	👩🏽‍🦲:601	👩🏾‍🦲:602	👩🏿‍🦲:603
+people_body	🧑‍🦲	person bald	hairless adult gender	604	🧑🏻‍🦲:605	🧑🏼‍🦲:606	🧑🏽‍🦲:607	🧑🏾‍🦲:608	🧑🏿‍🦲:609
+people_body	👱‍♀️	woman blond hair	female girl blonde	610	👱🏻‍♀️:611	👱🏼‍♀️:612	👱🏽‍♀️:613	👱🏾‍♀️:614	👱🏿‍♀️:615
+people_body	👱‍♂️	man blond hair	male boy blonde	616	👱🏻‍♂️:617	👱🏼‍♂️:618	👱🏽‍♂️:619	👱🏾‍♂️:620	👱🏿‍♂️:621
+people_body	🧓	older person	human elder senior	622	🧓🏻:623	🧓🏼:624	🧓🏽:625	🧓🏾:626	🧓🏿:627
+people_body	👴	old man	human male men	628	👴🏻:629	👴🏼:630	👴🏽:631	👴🏾:632	👴🏿:633
+people_body	👵	old woman	human female women	634	👵🏻:635	👵🏼:636	👵🏽:637	👵🏾:638	👵🏿:639
+people_body	🙍	person frowning	worried frown gesture	640	🙍🏻:641	🙍🏼:642	🙍🏽:643	🙍🏾:644	🙍🏿:645
+people_body	🙍‍♂️	man frowning	male boy sad	646	🙍🏻‍♂️:647	🙍🏼‍♂️:648	🙍🏽‍♂️:649	🙍🏾‍♂️:650	🙍🏿‍♂️:651
+people_body	🙍‍♀️	woman frowning	female girl sad	652	🙍🏻‍♀️:653	🙍🏼‍♀️:654	🙍🏽‍♀️:655	🙍🏾‍♀️:656	🙍🏿‍♀️:657
+people_body	🙎	person pouting	upset blank face	658	🙎🏻:659	🙎🏼:660	🙎🏽:661	🙎🏾:662	🙎🏿:663
+people_body	🙎‍♂️	man pouting	male boy gesture	664	🙎🏻‍♂️:665	🙎🏼‍♂️:666	🙎🏽‍♂️:667	🙎🏾‍♂️:668	🙎🏿‍♂️:669
+people_body	🙎‍♀️	woman pouting	female girl gesture	670	🙎🏻‍♀️:671	🙎🏼‍♀️:672	🙎🏽‍♀️:673	🙎🏾‍♀️:674	🙎🏿‍♀️:675
+people_body	🙅	person gesturing NO	decline arms deal	676	🙅🏻:677	🙅🏼:678	🙅🏽:679	🙅🏾:680	🙅🏿:681
+people_body	🙅‍♂️	man gesturing NO	male boy nope	682	🙅🏻‍♂️:683	🙅🏼‍♂️:684	🙅🏽‍♂️:685	🙅🏾‍♂️:686	🙅🏿‍♂️:687
+people_body	🙅‍♀️	woman gesturing NO	female girl nope	688	🙅🏻‍♀️:689	🙅🏼‍♀️:690	🙅🏽‍♀️:691	🙅🏾‍♀️:692	🙅🏿‍♀️:693
+people_body	🙆	person gesturing OK	agree ballerina face	694	🙆🏻:695	🙆🏼:696	🙆🏽:697	🙆🏾:698	🙆🏿:699
+people_body	🙆‍♂️	man gesturing OK	men boy male	700	🙆🏻‍♂️:701	🙆🏼‍♂️:702	🙆🏽‍♂️:703	🙆🏾‍♂️:704	🙆🏿‍♂️:705
+people_body	🙆‍♀️	woman gesturing OK	women girl female	706	🙆🏻‍♀️:707	🙆🏼‍♀️:708	🙆🏽‍♀️:709	🙆🏾‍♀️:710	🙆🏿‍♀️:711
+people_body	💁	person tipping hand	information attendant bellhop	712	💁🏻:713	💁🏼:714	💁🏽:715	💁🏾:716	💁🏿:717
+people_body	💁‍♂️	man tipping hand	male boy human	718	💁🏻‍♂️:719	💁🏼‍♂️:720	💁🏽‍♂️:721	💁🏾‍♂️:722	💁🏿‍♂️:723
+people_body	💁‍♀️	woman tipping hand	female girl human	724	💁🏻‍♀️:725	💁🏼‍♀️:726	💁🏽‍♀️:727	💁🏾‍♀️:728	💁🏿‍♀️:729
+people_body	🙋	person raising hand	question answering gesture	730	🙋🏻:731	🙋🏼:732	🙋🏽:733	🙋🏾:734	🙋🏿:735
+people_body	🙋‍♂️	man raising hand	male boy gesture	736	🙋🏻‍♂️:737	🙋🏼‍♂️:738	🙋🏽‍♂️:739	🙋🏾‍♂️:740	🙋🏿‍♂️:741
+people_body	🙋‍♀️	woman raising hand	female girl gesture	742	🙋🏻‍♀️:743	🙋🏼‍♀️:744	🙋🏽‍♀️:745	🙋🏾‍♀️:746	🙋🏿‍♀️:747
+people_body	🧏	deaf person	accessibility ear hear	748	🧏🏻:749	🧏🏼:750	🧏🏽:751	🧏🏾:752	🧏🏿:753
+people_body	🧏‍♂️	deaf man	accessibility male men	754	🧏🏻‍♂️:755	🧏🏼‍♂️:756	🧏🏽‍♂️:757	🧏🏾‍♂️:758	🧏🏿‍♂️:759
+people_body	🧏‍♀️	deaf woman	accessibility female women	760	🧏🏻‍♀️:761	🧏🏼‍♀️:762	🧏🏽‍♀️:763	🧏🏾‍♀️:764	🧏🏿‍♀️:765
+people_body	🙇	person bowing	respectiful apology bow	766	🙇🏻:767	🙇🏼:768	🙇🏽:769	🙇🏾:770	🙇🏿:771
+people_body	🙇‍♂️	man bowing	male boy apology	772	🙇🏻‍♂️:773	🙇🏼‍♂️:774	🙇🏽‍♂️:775	🙇🏾‍♂️:776	🙇🏿‍♂️:777
+people_body	🙇‍♀️	woman bowing	female girl apology	778	🙇🏻‍♀️:779	🙇🏼‍♀️:780	🙇🏽‍♀️:781	🙇🏾‍♀️:782	🙇🏿‍♀️:783
+people_body	🤦	person facepalming	disappointed disbelief exasperation	784	🤦🏻:785	🤦🏼:786	🤦🏽:787	🤦🏾:788	🤦🏿:789
+people_body	🤦‍♂️	man facepalming	male boy disbelief	790	🤦🏻‍♂️:791	🤦🏼‍♂️:792	🤦🏽‍♂️:793	🤦🏾‍♂️:794	🤦🏿‍♂️:795
+people_body	🤦‍♀️	woman facepalming	female girl disbelief	796	🤦🏻‍♀️:797	🤦🏼‍♀️:798	🤦🏽‍♀️:799	🤦🏾‍♀️:800	🤦🏿‍♀️:801
+people_body	🤷	person shrugging	regardless doubt ignorance	802	🤷🏻:803	🤷🏼:804	🤷🏽:805	🤷🏾:806	🤷🏿:807
+people_body	🤷‍♂️	man shrugging	male boy confused	808	🤷🏻‍♂️:809	🤷🏼‍♂️:810	🤷🏽‍♂️:811	🤷🏾‍♂️:812	🤷🏿‍♂️:813
+people_body	🤷‍♀️	woman shrugging	female girl confused	814	🤷🏻‍♀️:815	🤷🏼‍♀️:816	🤷🏽‍♀️:817	🤷🏾‍♀️:818	🤷🏿‍♀️:819
+people_body	🧑‍⚕️	health worker	hospital dentist doctor	820	🧑🏻‍⚕️:821	🧑🏼‍⚕️:822	🧑🏽‍⚕️:823	🧑🏾‍⚕️:824	🧑🏿‍⚕️:825
+people_body	👨‍⚕️	man health worker	doctor nurse therapist	826	👨🏻‍⚕️:827	👨🏼‍⚕️:828	👨🏽‍⚕️:829	👨🏾‍⚕️:830	👨🏿‍⚕️:831
+people_body	👩‍⚕️	woman health worker	doctor nurse therapist	832	👩🏻‍⚕️:833	👩🏼‍⚕️:834	👩🏽‍⚕️:835	👩🏾‍⚕️:836	👩🏿‍⚕️:837
+people_body	🧑‍🎓	student	learn education graduate	838	🧑🏻‍🎓:839	🧑🏼‍🎓:840	🧑🏽‍🎓:841	🧑🏾‍🎓:842	🧑🏿‍🎓:843
+people_body	👨‍🎓	man student	graduate human education	844	👨🏻‍🎓:845	👨🏼‍🎓:846	👨🏽‍🎓:847	👨🏾‍🎓:848	👨🏿‍🎓:849
+people_body	👩‍🎓	woman student	graduate human education	850	👩🏻‍🎓:851	👩🏼‍🎓:852	👩🏽‍🎓:853	👩🏾‍🎓:854	👩🏿‍🎓:855
+people_body	🧑‍🏫	teacher	professor education educator	856	🧑🏻‍🏫:857	🧑🏼‍🏫:858	🧑🏽‍🏫:859	🧑🏾‍🏫:860	🧑🏿‍🏫:861
+people_body	👨‍🏫	man teacher	instructor professor human	862	👨🏻‍🏫:863	👨🏼‍🏫:864	👨🏽‍🏫:865	👨🏾‍🏫:866	👨🏿‍🏫:867
+people_body	👩‍🏫	woman teacher	instructor professor human	868	👩🏻‍🏫:869	👩🏼‍🏫:870	👩🏽‍🏫:871	👩🏾‍🏫:872	👩🏿‍🏫:873
+people_body	🧑‍⚖️	judge	law court justice	874	🧑🏻‍⚖️:875	🧑🏼‍⚖️:876	🧑🏽‍⚖️:877	🧑🏾‍⚖️:878	🧑🏿‍⚖️:879
+people_body	👨‍⚖️	man judge	justice court human	880	👨🏻‍⚖️:881	👨🏼‍⚖️:882	👨🏽‍⚖️:883	👨🏾‍⚖️:884	👨🏿‍⚖️:885
+people_body	👩‍⚖️	woman judge	justice court human	886	👩🏻‍⚖️:887	👩🏼‍⚖️:888	👩🏽‍⚖️:889	👩🏾‍⚖️:890	👩🏿‍⚖️:891
+people_body	🧑‍🌾	farmer	crops farm farming	892	🧑🏻‍🌾:893	🧑🏼‍🌾:894	🧑🏽‍🌾:895	🧑🏾‍🌾:896	🧑🏿‍🌾:897
+people_body	👨‍🌾	man farmer	rancher gardener human	898	👨🏻‍🌾:899	👨🏼‍🌾:900	👨🏽‍🌾:901	👨🏾‍🌾:902	👨🏿‍🌾:903
+people_body	👩‍🌾	woman farmer	rancher gardener human	904	👩🏻‍🌾:905	👩🏼‍🌾:906	👩🏽‍🌾:907	👩🏾‍🌾:908	👩🏿‍🌾:909
+people_body	🧑‍🍳	cook	food kitchen culinary	910	🧑🏻‍🍳:911	🧑🏼‍🍳:912	🧑🏽‍🍳:913	🧑🏾‍🍳:914	🧑🏿‍🍳:915
+people_body	👨‍🍳	man cook	chef human cooking	916	👨🏻‍🍳:917	👨🏼‍🍳:918	👨🏽‍🍳:919	👨🏾‍🍳:920	👨🏿‍🍳:921
+people_body	👩‍🍳	woman cook	chef human cooking	922	👩🏻‍🍳:923	👩🏼‍🍳:924	👩🏽‍🍳:925	👩🏾‍🍳:926	👩🏿‍🍳:927
+people_body	🧑‍🔧	mechanic	worker technician electrician	928	🧑🏻‍🔧:929	🧑🏼‍🔧:930	🧑🏽‍🔧:931	🧑🏾‍🔧:932	🧑🏿‍🔧:933
+people_body	👨‍🔧	man mechanic	plumber human wrench	934	👨🏻‍🔧:935	👨🏼‍🔧:936	👨🏽‍🔧:937	👨🏾‍🔧:938	👨🏿‍🔧:939
+people_body	👩‍🔧	woman mechanic	plumber human wrench	940	👩🏻‍🔧:941	👩🏼‍🔧:942	👩🏽‍🔧:943	👩🏾‍🔧:944	👩🏿‍🔧:945
+people_body	🧑‍🏭	factory worker	labor assembly industrial	946	🧑🏻‍🏭:947	🧑🏼‍🏭:948	🧑🏽‍🏭:949	🧑🏾‍🏭:950	🧑🏿‍🏭:951
+people_body	👨‍🏭	man factory worker	assembly industrial human	952	👨🏻‍🏭:953	👨🏼‍🏭:954	👨🏽‍🏭:955	👨🏾‍🏭:956	👨🏿‍🏭:957
+people_body	👩‍🏭	woman factory worker	assembly industrial human	958	👩🏻‍🏭:959	👩🏼‍🏭:960	👩🏽‍🏭:961	👩🏾‍🏭:962	👩🏿‍🏭:963
+people_body	🧑‍💼	office worker	business accountant adviser	964	🧑🏻‍💼:965	🧑🏼‍💼:966	🧑🏽‍💼:967	🧑🏾‍💼:968	🧑🏿‍💼:969
+people_body	👨‍💼	man office worker	business manager human	970	👨🏻‍💼:971	👨🏼‍💼:972	👨🏽‍💼:973	👨🏾‍💼:974	👨🏿‍💼:975
+people_body	👩‍💼	woman office worker	business manager human	976	👩🏻‍💼:977	👩🏼‍💼:978	👩🏽‍💼:979	👩🏾‍💼:980	👩🏿‍💼:981
+people_body	🧑‍🔬	scientist	chemistry biologist chemist	982	🧑🏻‍🔬:983	🧑🏼‍🔬:984	🧑🏽‍🔬:985	🧑🏾‍🔬:986	🧑🏿‍🔬:987
+people_body	👨‍🔬	man scientist	biologist chemist engineer	988	👨🏻‍🔬:989	👨🏼‍🔬:990	👨🏽‍🔬:991	👨🏾‍🔬:992	👨🏿‍🔬:993
+people_body	👩‍🔬	woman scientist	biologist chemist engineer	994	👩🏻‍🔬:995	👩🏼‍🔬:996	👩🏽‍🔬:997	👩🏾‍🔬:998	👩🏿‍🔬:999
+people_body	🧑‍💻	technologist	computer coder engineer	1000	🧑🏻‍💻:1001	🧑🏼‍💻:1002	🧑🏽‍💻:1003	🧑🏾‍💻:1004	🧑🏿‍💻:1005
+people_body	👨‍💻	man technologist	coder developer engineer	1006	👨🏻‍💻:1007	👨🏼‍💻:1008	👨🏽‍💻:1009	👨🏾‍💻:1010	👨🏿‍💻:1011
+people_body	👩‍💻	woman technologist	coder developer engineer	1012	👩🏻‍💻:1013	👩🏼‍💻:1014	👩🏽‍💻:1015	👩🏾‍💻:1016	👩🏿‍💻:1017
+people_body	🧑‍🎤	singer	song artist performer	1018	🧑🏻‍🎤:1019	🧑🏼‍🎤:1020	🧑🏽‍🎤:1021	🧑🏾‍🎤:1022	🧑🏿‍🎤:1023
+people_body	👨‍🎤	man singer	rockstar entertainer human	1024	👨🏻‍🎤:1025	👨🏼‍🎤:1026	👨🏽‍🎤:1027	👨🏾‍🎤:1028	👨🏿‍🎤:1029
+people_body	👩‍🎤	woman singer	rockstar entertainer human	1030	👩🏻‍🎤:1031	👩🏼‍🎤:1032	👩🏽‍🎤:1033	👩🏾‍🎤:1034	👩🏿‍🎤:1035
+people_body	🧑‍🎨	artist	painting draw creativity	1036	🧑🏻‍🎨:1037	🧑🏼‍🎨:1038	🧑🏽‍🎨:1039	🧑🏾‍🎨:1040	🧑🏿‍🎨:1041
+people_body	👨‍🎨	man artist	painter human art	1042	👨🏻‍🎨:1043	👨🏼‍🎨:1044	👨🏽‍🎨:1045	👨🏾‍🎨:1046	👨🏿‍🎨:1047
+people_body	👩‍🎨	woman artist	painter human art	1048	👩🏻‍🎨:1049	👩🏼‍🎨:1050	👩🏽‍🎨:1051	👩🏾‍🎨:1052	👩🏿‍🎨:1053
+people_body	🧑‍✈️	pilot	fly plane airplane	1054	🧑🏻‍✈️:1055	🧑🏼‍✈️:1056	🧑🏽‍✈️:1057	🧑🏾‍✈️:1058	🧑🏿‍✈️:1059
+people_body	👨‍✈️	man pilot	aviator plane human	1060	👨🏻‍✈️:1061	👨🏼‍✈️:1062	👨🏽‍✈️:1063	👨🏾‍✈️:1064	👨🏿‍✈️:1065
+people_body	👩‍✈️	woman pilot	aviator plane human	1066	👩🏻‍✈️:1067	👩🏼‍✈️:1068	👩🏽‍✈️:1069	👩🏾‍✈️:1070	👩🏿‍✈️:1071
+people_body	🧑‍🚀	astronaut	outerspace moon planets	1072	🧑🏻‍🚀:1073	🧑🏼‍🚀:1074	🧑🏽‍🚀:1075	🧑🏾‍🚀:1076	🧑🏿‍🚀:1077
+people_body	👨‍🚀	man astronaut	space rocket human	1078	👨🏻‍🚀:1079	👨🏼‍🚀:1080	👨🏽‍🚀:1081	👨🏾‍🚀:1082	👨🏿‍🚀:1083
+people_body	👩‍🚀	woman astronaut	space rocket human	1084	👩🏻‍🚀:1085	👩🏼‍🚀:1086	👩🏽‍🚀:1087	👩🏾‍🚀:1088	👩🏿‍🚀:1089
+people_body	🧑‍🚒	firefighter	fire firetruck	1090	🧑🏻‍🚒:1091	🧑🏼‍🚒:1092	🧑🏽‍🚒:1093	🧑🏾‍🚒:1094	🧑🏿‍🚒:1095
+people_body	👨‍🚒	man firefighter	fireman human fire	1096	👨🏻‍🚒:1097	👨🏼‍🚒:1098	👨🏽‍🚒:1099	👨🏾‍🚒:1100	👨🏿‍🚒:1101
+people_body	👩‍🚒	woman firefighter	fireman human female	1102	👩🏻‍🚒:1103	👩🏼‍🚒:1104	👩🏽‍🚒:1105	👩🏾‍🚒:1106	👩🏿‍🚒:1107
+people_body	👮	police officer	cop law policeman	1108	👮🏻:1109	👮🏼:1110	👮🏽:1111	👮🏾:1112	👮🏿:1113
+people_body	👮‍♂️	man police officer	law legal enforcement	1114	👮🏻‍♂️:1115	👮🏼‍♂️:1116	👮🏽‍♂️:1117	👮🏾‍♂️:1118	👮🏿‍♂️:1119
+people_body	👮‍♀️	woman police officer	law legal enforcement	1120	👮🏻‍♀️:1121	👮🏼‍♀️:1122	👮🏽‍♀️:1123	👮🏾‍♀️:1124	👮🏿‍♀️:1125
+people_body	🕵️	detective	human spy eye	1126	🕵🏻:1127	🕵🏼:1128	🕵🏽:1129	🕵🏾:1130	🕵🏿:1131
+people_body	🕵️‍♂️	man detective	crime male men	1132	🕵🏻‍♂️:1133	🕵🏼‍♂️:1134	🕵🏽‍♂️:1135	🕵🏾‍♂️:1136	🕵🏿‍♂️:1137
+people_body	🕵️‍♀️	woman detective	human spy female	1138	🕵🏻‍♀️:1139	🕵🏼‍♀️:1140	🕵🏽‍♀️:1141	🕵🏾‍♀️:1142	🕵🏿‍♀️:1143
+people_body	💂	guard	protect british guardsman	1144	💂🏻:1145	💂🏼:1146	💂🏽:1147	💂🏾:1148	💂🏿:1149
+people_body	💂‍♂️	man guard	uk gb british	1150	💂🏻‍♂️:1151	💂🏼‍♂️:1152	💂🏽‍♂️:1153	💂🏾‍♂️:1154	💂🏿‍♂️:1155
+people_body	💂‍♀️	woman guard	uk gb british	1156	💂🏻‍♀️:1157	💂🏼‍♀️:1158	💂🏽‍♀️:1159	💂🏾‍♀️:1160	💂🏿‍♀️:1161
+people_body	🥷	ninja	ninjutsu skills japanese	1162	🥷🏻:1163	🥷🏼:1164	🥷🏽:1165	🥷🏾:1166	🥷🏿:1167
+people_body	👷	construction worker	labor build builder	1168	👷🏻:1169	👷🏼:1170	👷🏽:1171	👷🏾:1172	👷🏿:1173
+people_body	👷‍♂️	man construction worker	male human wip	1174	👷🏻‍♂️:1175	👷🏼‍♂️:1176	👷🏽‍♂️:1177	👷🏾‍♂️:1178	👷🏿‍♂️:1179
+people_body	👷‍♀️	woman construction worker	female human wip	1180	👷🏻‍♀️:1181	👷🏼‍♀️:1182	👷🏽‍♀️:1183	👷🏾‍♀️:1184	👷🏿‍♀️:1185
+people_body	🫅	person with crown	royalty power monarch	1186	🫅🏻:1187	🫅🏼:1188	🫅🏽:1189	🫅🏾:1190	🫅🏿:1191
+people_body	🤴	prince	boy man male	1192	🤴🏻:1193	🤴🏼:1194	🤴🏽:1195	🤴🏾:1196	🤴🏿:1197
+people_body	👸	princess	girl woman female	1198	👸🏻:1199	👸🏼:1200	👸🏽:1201	👸🏾:1202	👸🏿:1203
+people_body	👳	person wearing turban	headdress arab man	1204	👳🏻:1205	👳🏼:1206	👳🏽:1207	👳🏾:1208	👳🏿:1209
+people_body	👳‍♂️	man wearing turban	male indian hinduism	1210	👳🏻‍♂️:1211	👳🏼‍♂️:1212	👳🏽‍♂️:1213	👳🏾‍♂️:1214	👳🏿‍♂️:1215
+people_body	👳‍♀️	woman wearing turban	female indian hinduism	1216	👳🏻‍♀️:1217	👳🏼‍♀️:1218	👳🏽‍♀️:1219	👳🏾‍♀️:1220	👳🏿‍♀️:1221
+people_body	👲	person with skullcap	man with skullcap male boy	1222	👲🏻:1223	👲🏼:1224	👲🏽:1225	👲🏾:1226	👲🏿:1227
+people_body	🧕	woman with headscarf	female hijab mantilla	1228	🧕🏻:1229	🧕🏼:1230	🧕🏽:1231	🧕🏾:1232	🧕🏿:1233
+people_body	🤵	person in tuxedo	man in tuxedo couple marriage	1234	🤵🏻:1235	🤵🏼:1236	🤵🏽:1237	🤵🏾:1238	🤵🏿:1239
+people_body	🤵‍♂️	man in tuxedo	formal fashion groom	1240	🤵🏻‍♂️:1241	🤵🏼‍♂️:1242	🤵🏽‍♂️:1243	🤵🏾‍♂️:1244	🤵🏿‍♂️:1245
+people_body	🤵‍♀️	woman in tuxedo	formal fashion female	1246	🤵🏻‍♀️:1247	🤵🏼‍♀️:1248	🤵🏽‍♀️:1249	🤵🏾‍♀️:1250	🤵🏿‍♀️:1251
+people_body	👰	person with veil	bride with veil couple marriage	1252	👰🏻:1253	👰🏼:1254	👰🏽:1255	👰🏾:1256	👰🏿:1257
+people_body	👰‍♂️	man with veil	wedding marriage bride	1258	👰🏻‍♂️:1259	👰🏼‍♂️:1260	👰🏽‍♂️:1261	👰🏾‍♂️:1262	👰🏿‍♂️:1263
+people_body	👰‍♀️	woman with veil	wedding marriage bride	1264	👰🏻‍♀️:1265	👰🏼‍♀️:1266	👰🏽‍♀️:1267	👰🏾‍♀️:1268	👰🏿‍♀️:1269
+people_body	🤰	pregnant woman	baby female pregnancy	1270	🤰🏻:1271	🤰🏼:1272	🤰🏽:1273	🤰🏾:1274	🤰🏿:1275
+people_body	🫃	pregnant man	baby belly bloated	1276	🫃🏻:1277	🫃🏼:1278	🫃🏽:1279	🫃🏾:1280	🫃🏿:1281
+people_body	🫄	pregnant person	baby belly bloated	1282	🫄🏻:1283	🫄🏼:1284	🫄🏽:1285	🫄🏾:1286	🫄🏿:1287
+people_body	🤱	breast-feeding	nursing baby breastfeeding	1288	🤱🏻:1289	🤱🏼:1290	🤱🏽:1291	🤱🏾:1292	🤱🏿:1293
+people_body	👩‍🍼	woman feeding baby	birth food bottle	1294	👩🏻‍🍼:1295	👩🏼‍🍼:1296	👩🏽‍🍼:1297	👩🏾‍🍼:1298	👩🏿‍🍼:1299
+people_body	👨‍🍼	man feeding baby	birth food bottle	1300	👨🏻‍🍼:1301	👨🏼‍🍼:1302	👨🏽‍🍼:1303	👨🏾‍🍼:1304	👨🏿‍🍼:1305
+people_body	🧑‍🍼	person feeding baby	birth food bottle	1306	🧑🏻‍🍼:1307	🧑🏼‍🍼:1308	🧑🏽‍🍼:1309	🧑🏾‍🍼:1310	🧑🏿‍🍼:1311
+people_body	👼	baby angel	heaven wings halo	1312	👼🏻:1313	👼🏼:1314	👼🏽:1315	👼🏾:1316	👼🏿:1317
+people_body	🎅	Santa Claus	festival man male	1318	🎅🏻:1319	🎅🏼:1320	🎅🏽:1321	🎅🏾:1322	🎅🏿:1323
+people_body	🤶	Mrs. Claus	woman female xmas	1324	🤶🏻:1325	🤶🏼:1326	🤶🏽:1327	🤶🏾:1328	🤶🏿:1329
+people_body	🧑‍🎄	Mx Claus	christmas activity celebration	1330	🧑🏻‍🎄:1331	🧑🏼‍🎄:1332	🧑🏽‍🎄:1333	🧑🏾‍🎄:1334	🧑🏿‍🎄:1335
+people_body	🦸	superhero	marvel fantasy good	1336	🦸🏻:1337	🦸🏼:1338	🦸🏽:1339	🦸🏾:1340	🦸🏿:1341
+people_body	🦸‍♂️	man superhero	male good hero	1342	🦸🏻‍♂️:1343	🦸🏼‍♂️:1344	🦸🏽‍♂️:1345	🦸🏾‍♂️:1346	🦸🏿‍♂️:1347
+people_body	🦸‍♀️	woman superhero	female good heroine	1348	🦸🏻‍♀️:1349	🦸🏼‍♀️:1350	🦸🏽‍♀️:1351	🦸🏾‍♀️:1352	🦸🏿‍♀️:1353
+people_body	🦹	supervillain	marvel bad criminal	1354	🦹🏻:1355	🦹🏼:1356	🦹🏽:1357	🦹🏾:1358	🦹🏿:1359
+people_body	🦹‍♂️	man supervillain	male evil bad	1360	🦹🏻‍♂️:1361	🦹🏼‍♂️:1362	🦹🏽‍♂️:1363	🦹🏾‍♂️:1364	🦹🏿‍♂️:1365
+people_body	🦹‍♀️	woman supervillain	female evil bad	1366	🦹🏻‍♀️:1367	🦹🏼‍♀️:1368	🦹🏽‍♀️:1369	🦹🏾‍♀️:1370	🦹🏿‍♀️:1371
+people_body	🧙	mage	magic fantasy sorcerer	1372	🧙🏻:1373	🧙🏼:1374	🧙🏽:1375	🧙🏾:1376	🧙🏿:1377
+people_body	🧙‍♂️	man mage	male sorcerer fantasy	1378	🧙🏻‍♂️:1379	🧙🏼‍♂️:1380	🧙🏽‍♂️:1381	🧙🏾‍♂️:1382	🧙🏿‍♂️:1383
+people_body	🧙‍♀️	woman mage	female witch fantasy	1384	🧙🏻‍♀️:1385	🧙🏼‍♀️:1386	🧙🏽‍♀️:1387	🧙🏾‍♀️:1388	🧙🏿‍♀️:1389
+people_body	🧚	fairy	wings magical fantasy	1390	🧚🏻:1391	🧚🏼:1392	🧚🏽:1393	🧚🏾:1394	🧚🏿:1395
+people_body	🧚‍♂️	man fairy	male fantasy men	1396	🧚🏻‍♂️:1397	🧚🏼‍♂️:1398	🧚🏽‍♂️:1399	🧚🏾‍♂️:1400	🧚🏿‍♂️:1401
+people_body	🧚‍♀️	woman fairy	female fantasy titania	1402	🧚🏻‍♀️:1403	🧚🏼‍♀️:1404	🧚🏽‍♀️:1405	🧚🏾‍♀️:1406	🧚🏿‍♀️:1407
+people_body	🧛	vampire	blood twilight dracula	1408	🧛🏻:1409	🧛🏼:1410	🧛🏽:1411	🧛🏾:1412	🧛🏿:1413
+people_body	🧛‍♂️	man vampire	male dracula fantasy	1414	🧛🏻‍♂️:1415	🧛🏼‍♂️:1416	🧛🏽‍♂️:1417	🧛🏾‍♂️:1418	🧛🏿‍♂️:1419
+people_body	🧛‍♀️	woman vampire	female fantasy undead	1420	🧛🏻‍♀️:1421	🧛🏼‍♀️:1422	🧛🏽‍♀️:1423	🧛🏾‍♀️:1424	🧛🏿‍♀️:1425
+people_body	🧜	merperson	sea fantasy merboy	1426	🧜🏻:1427	🧜🏼:1428	🧜🏽:1429	🧜🏾:1430	🧜🏿:1431
+people_body	🧜‍♂️	merman	man male triton	1432	🧜🏻‍♂️:1433	🧜🏼‍♂️:1434	🧜🏽‍♂️:1435	🧜🏾‍♂️:1436	🧜🏿‍♂️:1437
+people_body	🧜‍♀️	mermaid	woman female merwoman	1438	🧜🏻‍♀️:1439	🧜🏼‍♀️:1440	🧜🏽‍♀️:1441	🧜🏾‍♀️:1442	🧜🏿‍♀️:1443
+people_body	🧝	elf	magical ears fantasy	1444	🧝🏻:1445	🧝🏼:1446	🧝🏽:1447	🧝🏾:1448	🧝🏿:1449
+people_body	🧝‍♂️	man elf	male ears fantasy	1450	🧝🏻‍♂️:1451	🧝🏼‍♂️:1452	🧝🏽‍♂️:1453	🧝🏾‍♂️:1454	🧝🏿‍♂️:1455
+people_body	🧝‍♀️	woman elf	female ears fantasy	1456	🧝🏻‍♀️:1457	🧝🏼‍♀️:1458	🧝🏽‍♀️:1459	🧝🏾‍♀️:1460	🧝🏿‍♀️:1461
+people_body	🧞	genie	magical wishes djinn	1462
+people_body	🧞‍♂️	man genie	male djinn fantasy	1463
+people_body	🧞‍♀️	woman genie	female djinn fantasy	1464
+people_body	🧟	zombie	dead fantasy undead	1465
+people_body	🧟‍♂️	man zombie	male dracula undead	1466
+people_body	🧟‍♀️	woman zombie	female undead walking dead	1467
+people_body	🧌	troll	mystical monster fairy	1468
+people_body	💆	person getting massage	relax face head	1469	💆🏻:1470	💆🏼:1471	💆🏽:1472	💆🏾:1473	💆🏿:1474
+people_body	💆‍♂️	man getting massage	male boy head	1475	💆🏻‍♂️:1476	💆🏼‍♂️:1477	💆🏽‍♂️:1478	💆🏾‍♂️:1479	💆🏿‍♂️:1480
+people_body	💆‍♀️	woman getting massage	female girl head	1481	💆🏻‍♀️:1482	💆🏼‍♀️:1483	💆🏽‍♀️:1484	💆🏾‍♀️:1485	💆🏿‍♀️:1486
+people_body	💇	person getting haircut	hairstyle barber beauty	1487	💇🏻:1488	💇🏼:1489	💇🏽:1490	💇🏾:1491	💇🏿:1492
+people_body	💇‍♂️	man getting haircut	male boy barber	1493	💇🏻‍♂️:1494	💇🏼‍♂️:1495	💇🏽‍♂️:1496	💇🏾‍♂️:1497	💇🏿‍♂️:1498
+people_body	💇‍♀️	woman getting haircut	female girl barber	1499	💇🏻‍♀️:1500	💇🏼‍♀️:1501	💇🏽‍♀️:1502	💇🏾‍♀️:1503	💇🏿‍♀️:1504
+people_body	🚶	person walking	move hike pedestrian	1505	🚶🏻:1506	🚶🏼:1507	🚶🏽:1508	🚶🏾:1509	🚶🏿:1510
+people_body	🚶‍♂️	man walking	human feet steps	1511	🚶🏻‍♂️:1512	🚶🏼‍♂️:1513	🚶🏽‍♂️:1514	🚶🏾‍♂️:1515	🚶🏿‍♂️:1516
+people_body	🚶‍♀️	woman walking	human feet steps	1517	🚶🏻‍♀️:1518	🚶🏼‍♀️:1519	🚶🏽‍♀️:1520	🚶🏾‍♀️:1521	🚶🏿‍♀️:1522
+people_body	🧍	person standing	still stand	1523	🧍🏻:1524	🧍🏼:1525	🧍🏽:1526	🧍🏾:1527	🧍🏿:1528
+people_body	🧍‍♂️	man standing	still male men	1529	🧍🏻‍♂️:1530	🧍🏼‍♂️:1531	🧍🏽‍♂️:1532	🧍🏾‍♂️:1533	🧍🏿‍♂️:1534
+people_body	🧍‍♀️	woman standing	still female stand	1535	🧍🏻‍♀️:1536	🧍🏼‍♀️:1537	🧍🏽‍♀️:1538	🧍🏾‍♀️:1539	🧍🏿‍♀️:1540
+people_body	🧎	person kneeling	pray respectful kneel	1541	🧎🏻:1542	🧎🏼:1543	🧎🏽:1544	🧎🏾:1545	🧎🏿:1546
+people_body	🧎‍♂️	man kneeling	pray respectful kneel	1547	🧎🏻‍♂️:1548	🧎🏼‍♂️:1549	🧎🏽‍♂️:1550	🧎🏾‍♂️:1551	🧎🏿‍♂️:1552
+people_body	🧎‍♀️	woman kneeling	respectful pray female	1553	🧎🏻‍♀️:1554	🧎🏼‍♀️:1555	🧎🏽‍♀️:1556	🧎🏾‍♀️:1557	🧎🏿‍♀️:1558
+people_body	🧑‍🦯	person with white cane	person with probing cane blind accessibility	1559	🧑🏻‍🦯:1560	🧑🏼‍🦯:1561	🧑🏽‍🦯:1562	🧑🏾‍🦯:1563	🧑🏿‍🦯:1564
+people_body	👨‍🦯	man with white cane	man with probing cane blind accessibility	1565	👨🏻‍🦯:1566	👨🏼‍🦯:1567	👨🏽‍🦯:1568	👨🏾‍🦯:1569	👨🏿‍🦯:1570
+people_body	👩‍🦯	woman with white cane	woman with probing cane blind accessibility	1571	👩🏻‍🦯:1572	👩🏼‍🦯:1573	👩🏽‍🦯:1574	👩🏾‍🦯:1575	👩🏿‍🦯:1576
+people_body	🧑‍🦼	person in motorized wheelchair	disability accessibility	1577	🧑🏻‍🦼:1578	🧑🏼‍🦼:1579	🧑🏽‍🦼:1580	🧑🏾‍🦼:1581	🧑🏿‍🦼:1582
+people_body	👨‍🦼	man in motorized wheelchair	disability accessibility male	1583	👨🏻‍🦼:1584	👨🏼‍🦼:1585	👨🏽‍🦼:1586	👨🏾‍🦼:1587	👨🏿‍🦼:1588
+people_body	👩‍🦼	woman in motorized wheelchair	disability accessibility female	1589	👩🏻‍🦼:1590	👩🏼‍🦼:1591	👩🏽‍🦼:1592	👩🏾‍🦼:1593	👩🏿‍🦼:1594
+people_body	🧑‍🦽	person in manual wheelchair	disability accessibility	1595	🧑🏻‍🦽:1596	🧑🏼‍🦽:1597	🧑🏽‍🦽:1598	🧑🏾‍🦽:1599	🧑🏿‍🦽:1600
+people_body	👨‍🦽	man in manual wheelchair	disability accessibility male	1601	👨🏻‍🦽:1602	👨🏼‍🦽:1603	👨🏽‍🦽:1604	👨🏾‍🦽:1605	👨🏿‍🦽:1606
+people_body	👩‍🦽	woman in manual wheelchair	disability accessibility female	1607	👩🏻‍🦽:1608	👩🏼‍🦽:1609	👩🏽‍🦽:1610	👩🏾‍🦽:1611	👩🏿‍🦽:1612
+people_body	🏃	person running	move exercise jogging	1613	🏃🏻:1614	🏃🏼:1615	🏃🏽:1616	🏃🏾:1617	🏃🏿:1618
+people_body	🏃‍♂️	man running	walking exercise race	1619	🏃🏻‍♂️:1620	🏃🏼‍♂️:1621	🏃🏽‍♂️:1622	🏃🏾‍♂️:1623	🏃🏿‍♂️:1624
+people_body	🏃‍♀️	woman running	walking exercise race	1625	🏃🏻‍♀️:1626	🏃🏼‍♀️:1627	🏃🏽‍♀️:1628	🏃🏾‍♀️:1629	🏃🏿‍♀️:1630
+people_body	💃	woman dancing	female girl fun	1631	💃🏻:1632	💃🏼:1633	💃🏽:1634	💃🏾:1635	💃🏿:1636
+people_body	🕺	man dancing	male boy fun	1637	🕺🏻:1638	🕺🏼:1639	🕺🏽:1640	🕺🏾:1641	🕺🏿:1642
+people_body	🕴️	person in suit levitating	man in suit levitating business levitate	1643	🕴🏻:1644	🕴🏼:1645	🕴🏽:1646	🕴🏾:1647	🕴🏿:1648
+people_body	👯	people with bunny ears	perform costume dancer	1649	👯🏻:1650	👯🏼:1651	👯🏽:1652	👯🏾:1653	👯🏿:1654
+people_body	👯‍♂️	men with bunny ears	male boys dancer	1655	👯🏻‍♂️:1656	👯🏼‍♂️:1657	👯🏽‍♂️:1658	👯🏾‍♂️:1659	👯🏿‍♂️:1660
+people_body	👯‍♀️	women with bunny ears	female girls dancer	1661	👯🏻‍♀️:1662	👯🏼‍♀️:1663	👯🏽‍♀️:1664	👯🏾‍♀️:1665	👯🏿‍♀️:1666
+people_body	🧖	person in steamy room	relax spa hamam	1667	🧖🏻:1668	🧖🏼:1669	🧖🏽:1670	🧖🏾:1671	🧖🏿:1672
+people_body	🧖‍♂️	man in steamy room	male spa steamroom	1673	🧖🏻‍♂️:1674	🧖🏼‍♂️:1675	🧖🏽‍♂️:1676	🧖🏾‍♂️:1677	🧖🏿‍♂️:1678
+people_body	🧖‍♀️	woman in steamy room	female spa steamroom	1679	🧖🏻‍♀️:1680	🧖🏼‍♀️:1681	🧖🏽‍♀️:1682	🧖🏾‍♀️:1683	🧖🏿‍♀️:1684
+people_body	🧗	person climbing	sport bouldering climber	1685	🧗🏻:1686	🧗🏼:1687	🧗🏽:1688	🧗🏾:1689	🧗🏿:1690
+people_body	🧗‍♂️	man climbing	sports hobby male	1691	🧗🏻‍♂️:1692	🧗🏼‍♂️:1693	🧗🏽‍♂️:1694	🧗🏾‍♂️:1695	🧗🏿‍♂️:1696
+people_body	🧗‍♀️	woman climbing	sports hobby female	1697	🧗🏻‍♀️:1698	🧗🏼‍♀️:1699	🧗🏽‍♀️:1700	🧗🏾‍♀️:1701	🧗🏿‍♀️:1702
+people_body	🤺	person fencing	sports sword fencer	1703
+people_body	🏇	horse racing	animal betting competition	1704	🏇🏻:1705	🏇🏼:1706	🏇🏽:1707	🏇🏾:1708	🏇🏿:1709
+people_body	⛷️	skier	sports winter snow	1710
+people_body	🏂	snowboarder	sports winter ski	1711	🏂🏻:1712	🏂🏼:1713	🏂🏽:1714	🏂🏾:1715	🏂🏿:1716
+people_body	🏌️	person golfing	sports business ball	1717	🏌🏻:1718	🏌🏼:1719	🏌🏽:1720	🏌🏾:1721	🏌🏿:1722
+people_body	🏌️‍♂️	man golfing	sport ball golf	1723	🏌🏻‍♂️:1724	🏌🏼‍♂️:1725	🏌🏽‍♂️:1726	🏌🏾‍♂️:1727	🏌🏿‍♂️:1728
+people_body	🏌️‍♀️	woman golfing	sports business female	1729	🏌🏻‍♀️:1730	🏌🏼‍♀️:1731	🏌🏽‍♀️:1732	🏌🏾‍♀️:1733	🏌🏿‍♀️:1734
+people_body	🏄	person surfing	sport sea surf	1735	🏄🏻:1736	🏄🏼:1737	🏄🏽:1738	🏄🏾:1739	🏄🏿:1740
+people_body	🏄‍♂️	man surfing	sports ocean sea	1741	🏄🏻‍♂️:1742	🏄🏼‍♂️:1743	🏄🏽‍♂️:1744	🏄🏾‍♂️:1745	🏄🏿‍♂️:1746
+people_body	🏄‍♀️	woman surfing	sports ocean sea	1747	🏄🏻‍♀️:1748	🏄🏼‍♀️:1749	🏄🏽‍♀️:1750	🏄🏾‍♀️:1751	🏄🏿‍♀️:1752
+people_body	🚣	person rowing boat	sport move paddles	1753	🚣🏻:1754	🚣🏼:1755	🚣🏽:1756	🚣🏾:1757	🚣🏿:1758
+people_body	🚣‍♂️	man rowing boat	sports hobby water	1759	🚣🏻‍♂️:1760	🚣🏼‍♂️:1761	🚣🏽‍♂️:1762	🚣🏾‍♂️:1763	🚣🏿‍♂️:1764
+people_body	🚣‍♀️	woman rowing boat	sports hobby water	1765	🚣🏻‍♀️:1766	🚣🏼‍♀️:1767	🚣🏽‍♀️:1768	🚣🏾‍♀️:1769	🚣🏿‍♀️:1770
+people_body	🏊	person swimming	sport pool swim	1771	🏊🏻:1772	🏊🏼:1773	🏊🏽:1774	🏊🏾:1775	🏊🏿:1776
+people_body	🏊‍♂️	man swimming	sports exercise human	1777	🏊🏻‍♂️:1778	🏊🏼‍♂️:1779	🏊🏽‍♂️:1780	🏊🏾‍♂️:1781	🏊🏿‍♂️:1782
+people_body	🏊‍♀️	woman swimming	sports exercise human	1783	🏊🏻‍♀️:1784	🏊🏼‍♀️:1785	🏊🏽‍♀️:1786	🏊🏾‍♀️:1787	🏊🏿‍♀️:1788
+people_body	⛹️	person bouncing ball	sports human basketball	1789	⛹🏻:1790	⛹🏼:1791	⛹🏽:1792	⛹🏾:1793	⛹🏿:1794
+people_body	⛹️‍♂️	man bouncing ball	sport basketball male	1795	⛹🏻‍♂️:1796	⛹🏼‍♂️:1797	⛹🏽‍♂️:1798	⛹🏾‍♂️:1799	⛹🏿‍♂️:1800
+people_body	⛹️‍♀️	woman bouncing ball	sports human female	1801	⛹🏻‍♀️:1802	⛹🏼‍♀️:1803	⛹🏽‍♀️:1804	⛹🏾‍♀️:1805	⛹🏿‍♀️:1806
+people_body	🏋️	person lifting weights	sports training exercise	1807	🏋🏻:1808	🏋🏼:1809	🏋🏽:1810	🏋🏾:1811	🏋🏿:1812
+people_body	🏋️‍♂️	man lifting weights	sport gym lifter	1813	🏋🏻‍♂️:1814	🏋🏼‍♂️:1815	🏋🏽‍♂️:1816	🏋🏾‍♂️:1817	🏋🏿‍♂️:1818
+people_body	🏋️‍♀️	woman lifting weights	sports training exercise	1819	🏋🏻‍♀️:1820	🏋🏼‍♀️:1821	🏋🏽‍♀️:1822	🏋🏾‍♀️:1823	🏋🏿‍♀️:1824
+people_body	🚴	person biking	bicycle bike cyclist	1825	🚴🏻:1826	🚴🏼:1827	🚴🏽:1828	🚴🏾:1829	🚴🏿:1830
+people_body	🚴‍♂️	man biking	bicycle bike cyclist	1831	🚴🏻‍♂️:1832	🚴🏼‍♂️:1833	🚴🏽‍♂️:1834	🚴🏾‍♂️:1835	🚴🏿‍♂️:1836
+people_body	🚴‍♀️	woman biking	bicycle bike cyclist	1837	🚴🏻‍♀️:1838	🚴🏼‍♀️:1839	🚴🏽‍♀️:1840	🚴🏾‍♀️:1841	🚴🏿‍♀️:1842
+people_body	🚵	person mountain biking	bicycle bike cyclist	1843	🚵🏻:1844	🚵🏼:1845	🚵🏽:1846	🚵🏾:1847	🚵🏿:1848
+people_body	🚵‍♂️	man mountain biking	bicycle bike cyclist	1849	🚵🏻‍♂️:1850	🚵🏼‍♂️:1851	🚵🏽‍♂️:1852	🚵🏾‍♂️:1853	🚵🏿‍♂️:1854
+people_body	🚵‍♀️	woman mountain biking	bicycle bike cyclist	1855	🚵🏻‍♀️:1856	🚵🏼‍♀️:1857	🚵🏽‍♀️:1858	🚵🏾‍♀️:1859	🚵🏿‍♀️:1860
+people_body	🤸	person cartwheeling	sport gymnastic cartwheel	1861	🤸🏻:1862	🤸🏼:1863	🤸🏽:1864	🤸🏾:1865	🤸🏿:1866
+people_body	🤸‍♂️	man cartwheeling	gymnastics cartwheel doing	1867	🤸🏻‍♂️:1868	🤸🏼‍♂️:1869	🤸🏽‍♂️:1870	🤸🏾‍♂️:1871	🤸🏿‍♂️:1872
+people_body	🤸‍♀️	woman cartwheeling	gymnastics cartwheel doing	1873	🤸🏻‍♀️:1874	🤸🏼‍♀️:1875	🤸🏽‍♀️:1876	🤸🏾‍♀️:1877	🤸🏿‍♀️:1878
+people_body	🤼	people wrestling	sport wrestle wrestler	1879	🤼🏻:1880	🤼🏼:1881	🤼🏽:1882	🤼🏾:1883	🤼🏿:1884
+people_body	🤼‍♂️	men wrestling	sports wrestlers male	1885	🤼🏻‍♂️:1886	🤼🏼‍♂️:1887	🤼🏽‍♂️:1888	🤼🏾‍♂️:1889	🤼🏿‍♂️:1890
+people_body	🤼‍♀️	women wrestling	sports wrestlers female	1891	🤼🏻‍♀️:1892	🤼🏼‍♀️:1893	🤼🏽‍♀️:1894	🤼🏾‍♀️:1895	🤼🏿‍♀️:1896
+people_body	🤽	person playing water polo	sport	1897	🤽🏻:1898	🤽🏼:1899	🤽🏽:1900	🤽🏾:1901	🤽🏿:1902
+people_body	🤽‍♂️	man playing water polo	sports pool male	1903	🤽🏻‍♂️:1904	🤽🏼‍♂️:1905	🤽🏽‍♂️:1906	🤽🏾‍♂️:1907	🤽🏿‍♂️:1908
+people_body	🤽‍♀️	woman playing water polo	sports pool female	1909	🤽🏻‍♀️:1910	🤽🏼‍♀️:1911	🤽🏽‍♀️:1912	🤽🏾‍♀️:1913	🤽🏿‍♀️:1914
+people_body	🤾	person playing handball	sport ball	1915	🤾🏻:1916	🤾🏼:1917	🤾🏽:1918	🤾🏾:1919	🤾🏿:1920
+people_body	🤾‍♂️	man playing handball	sports ball male	1921	🤾🏻‍♂️:1922	🤾🏼‍♂️:1923	🤾🏽‍♂️:1924	🤾🏾‍♂️:1925	🤾🏿‍♂️:1926
+people_body	🤾‍♀️	woman playing handball	sports ball female	1927	🤾🏻‍♀️:1928	🤾🏼‍♀️:1929	🤾🏽‍♀️:1930	🤾🏾‍♀️:1931	🤾🏿‍♀️:1932
+people_body	🤹	person juggling	performance balance juggle	1933	🤹🏻:1934	🤹🏼:1935	🤹🏽:1936	🤹🏾:1937	🤹🏿:1938
+people_body	🤹‍♂️	man juggling	juggle balance skill	1939	🤹🏻‍♂️:1940	🤹🏼‍♂️:1941	🤹🏽‍♂️:1942	🤹🏾‍♂️:1943	🤹🏿‍♂️:1944
+people_body	🤹‍♀️	woman juggling	juggle balance skill	1945	🤹🏻‍♀️:1946	🤹🏼‍♀️:1947	🤹🏽‍♀️:1948	🤹🏾‍♀️:1949	🤹🏿‍♀️:1950
+people_body	🧘	person in lotus position	meditate meditation serenity	1951	🧘🏻:1952	🧘🏼:1953	🧘🏽:1954	🧘🏾:1955	🧘🏿:1956
+people_body	🧘‍♂️	man in lotus position	male meditation yoga	1957	🧘🏻‍♂️:1958	🧘🏼‍♂️:1959	🧘🏽‍♂️:1960	🧘🏾‍♂️:1961	🧘🏿‍♂️:1962
+people_body	🧘‍♀️	woman in lotus position	female meditation yoga	1963	🧘🏻‍♀️:1964	🧘🏼‍♀️:1965	🧘🏽‍♀️:1966	🧘🏾‍♀️:1967	🧘🏿‍♀️:1968
+people_body	🛀	person taking bath	clean shower bathroom	1969	🛀🏻:1970	🛀🏼:1971	🛀🏽:1972	🛀🏾:1973	🛀🏿:1974
+people_body	🛌	person in bed	rest accommodation hotel	1975	🛌🏻:1976	🛌🏼:1977	🛌🏽:1978	🛌🏾:1979	🛌🏿:1980
+people_body	🧑‍🤝‍🧑	people holding hands	friendship couple date	1981	🧑🏻‍🤝‍🧑🏻:1982	🧑🏼‍🤝‍🧑🏼:1983	🧑🏽‍🤝‍🧑🏽:1984	🧑🏾‍🤝‍🧑🏾:1985	🧑🏿‍🤝‍🧑🏿:1986
+people_body	👭	women holding hands	pair friendship couple	1987	👭🏻:1988	👭🏼:1989	👭🏽:1990	👭🏾:1991	👭🏿:1992
+people_body	👫	woman and man holding hands	pair people human	1993	👫🏻:1994	👫🏼:1995	👫🏽:1996	👫🏾:1997	👫🏿:1998
+people_body	👬	men holding hands	pair couple love	1999	👬🏻:2000	👬🏼:2001	👬🏽:2002	👬🏾:2003	👬🏿:2004
+people_body	💏	kiss	pair valentines love	2005	💏🏻:2006	💏🏼:2007	💏🏽:2008	💏🏾:2009	💏🏿:2010
+people_body	👩‍❤️‍💋‍👨	kiss woman, man	love couple couplekiss	2011	👩🏻‍❤️‍💋‍👨🏻:2012	👩🏼‍❤️‍💋‍👨🏼:2013	👩🏽‍❤️‍💋‍👨🏽:2014	👩🏾‍❤️‍💋‍👨🏾:2015	👩🏿‍❤️‍💋‍👨🏿:2016
+people_body	👨‍❤️‍💋‍👨	kiss man, man	pair valentines love	2017	👨🏻‍❤️‍💋‍👨🏻:2018	👨🏼‍❤️‍💋‍👨🏼:2019	👨🏽‍❤️‍💋‍👨🏽:2020	👨🏾‍❤️‍💋‍👨🏾:2021	👨🏿‍❤️‍💋‍👨🏿:2022
+people_body	👩‍❤️‍💋‍👩	kiss woman, woman	pair valentines love	2023	👩🏻‍❤️‍💋‍👩🏻:2024	👩🏼‍❤️‍💋‍👩🏼:2025	👩🏽‍❤️‍💋‍👩🏽:2026	👩🏾‍❤️‍💋‍👩🏾:2027	👩🏿‍❤️‍💋‍👩🏿:2028
+people_body	💑	couple with heart	pair love like	2029	💑🏻:2030	💑🏼:2031	💑🏽:2032	💑🏾:2033	💑🏿:2034
+people_body	👩‍❤️‍👨	couple with heart woman, man	love female male	2035	👩🏻‍❤️‍👨🏻:2036	👩🏼‍❤️‍👨🏼:2037	👩🏽‍❤️‍👨🏽:2038	👩🏾‍❤️‍👨🏾:2039	👩🏿‍❤️‍👨🏿:2040
+people_body	👨‍❤️‍👨	couple with heart man, man	pair love like	2041	👨🏻‍❤️‍👨🏻:2042	👨🏼‍❤️‍👨🏼:2043	👨🏽‍❤️‍👨🏽:2044	👨🏾‍❤️‍👨🏾:2045	👨🏿‍❤️‍👨🏿:2046
+people_body	👩‍❤️‍👩	couple with heart woman, woman	pair love like	2047	👩🏻‍❤️‍👩🏻:2048	👩🏼‍❤️‍👩🏼:2049	👩🏽‍❤️‍👩🏽:2050	👩🏾‍❤️‍👩🏾:2051	👩🏿‍❤️‍👩🏿:2052
+people_body	👨‍👩‍👦	family man, woman, boy	love father mother	2053
+people_body	👨‍👩‍👧	family man, woman, girl	home parents people	2054
+people_body	👨‍👩‍👧‍👦	family man, woman, girl, boy	home parents people	2055
+people_body	👨‍👩‍👦‍👦	family man, woman, boy, boy	home parents people	2056
+people_body	👨‍👩‍👧‍👧	family man, woman, girl, girl	home parents people	2057
+people_body	👨‍👨‍👦	family man, man, boy	home parents people	2058
+people_body	👨‍👨‍👧	family man, man, girl	home parents people	2059
+people_body	👨‍👨‍👧‍👦	family man, man, girl, boy	home parents people	2060
+people_body	👨‍👨‍👦‍👦	family man, man, boy, boy	home parents people	2061
+people_body	👨‍👨‍👧‍👧	family man, man, girl, girl	home parents people	2062
+people_body	👩‍👩‍👦	family woman, woman, boy	home parents people	2063
+people_body	👩‍👩‍👧	family woman, woman, girl	home parents people	2064
+people_body	👩‍👩‍👧‍👦	family woman, woman, girl, boy	home parents people	2065
+people_body	👩‍👩‍👦‍👦	family woman, woman, boy, boy	home parents people	2066
+people_body	👩‍👩‍👧‍👧	family woman, woman, girl, girl	home parents people	2067
+people_body	👨‍👦	family man, boy	home parent people	2068
+people_body	👨‍👦‍👦	family man, boy, boy	home parent people	2069
+people_body	👨‍👧	family man, girl	home parent people	2070
+people_body	👨‍👧‍👦	family man, girl, boy	home parent people	2071
+people_body	👨‍👧‍👧	family man, girl, girl	home parent people	2072
+people_body	👩‍👦	family woman, boy	home parent people	2073
+people_body	👩‍👦‍👦	family woman, boy, boy	home parent people	2074
+people_body	👩‍👧	family woman, girl	home parent people	2075
+people_body	👩‍👧‍👦	family woman, girl, boy	home parent people	2076
+people_body	👩‍👧‍👧	family woman, girl, girl	home parent people	2077
+people_body	🗣️	speaking head	user person human	2078
+people_body	👤	bust in silhouette	user person human	2079
+people_body	👥	busts in silhouette	user person human	2080
+people_body	🫂	people hugging	care goodbye hello	2081
+people_body	👪	family	home parents child	2082
+people_body	👣	footprints	feet tracking walking	2083
+animals_nature	🐵	monkey face	animal nature circus	2084
+animals_nature	🐒	monkey	animal nature banana	2085
+animals_nature	🦍	gorilla	animal nature circus	2086
+animals_nature	🦧	orangutan	animal ape	2087
+animals_nature	🐶	dog face	animal friend nature	2088
+animals_nature	🐕	dog	animal nature friend	2089
+animals_nature	🦮	guide dog	animal blind accessibility	2090
+animals_nature	🐕‍🦺	service dog	blind animal accessibility	2091
+animals_nature	🐩	poodle	dog animal 101	2092
+animals_nature	🐺	wolf	animal nature wild	2093
+animals_nature	🦊	fox	animal nature face	2094
+animals_nature	🦝	raccoon	animal nature curious	2095
+animals_nature	🐱	cat face	animal meow nature	2096
+animals_nature	🐈	cat	animal meow pet	2097
+animals_nature	🐈‍⬛	black cat	superstition luck halloween	2098
+animals_nature	🦁	lion	animal nature face	2099
+animals_nature	🐯	tiger face	animal cat danger	2100
+animals_nature	🐅	tiger	animal nature roar	2101
+animals_nature	🐆	leopard	animal nature african	2102
+animals_nature	🐴	horse face	animal brown nature	2103
+animals_nature	🫎	moose	canada sweden sven	2104
+animals_nature	🫏	donkey	eeyore mule	2105
+animals_nature	🐎	horse	animal gamble luck	2106
+animals_nature	🦄	unicorn	animal nature mystical	2107
+animals_nature	🦓	zebra	animal nature stripes	2108
+animals_nature	🦌	deer	animal nature horns	2109
+animals_nature	🦬	bison	ox buffalo herd	2110
+animals_nature	🐮	cow face	beef ox animal	2111
+animals_nature	🐂	ox	animal cow beef	2112
+animals_nature	🐃	water buffalo	animal nature ox	2113
+animals_nature	🐄	cow	beef ox animal	2114
+animals_nature	🐷	pig face	animal oink nature	2115
+animals_nature	🐖	pig	animal nature hog	2116
+animals_nature	🐗	boar	animal nature pig	2117
+animals_nature	🐽	pig nose	animal oink face	2118
+animals_nature	🐏	ram	animal sheep nature	2119
+animals_nature	🐑	ewe	animal nature wool	2120
+animals_nature	🐐	goat	animal nature capricorn	2121
+animals_nature	🐪	camel	animal hot desert	2122
+animals_nature	🐫	two-hump camel	animal nature hot	2123
+animals_nature	🦙	llama	animal nature alpaca	2124
+animals_nature	🦒	giraffe	animal nature spots	2125
+animals_nature	🐘	elephant	animal nature nose	2126
+animals_nature	🦣	mammoth	elephant tusks extinct	2127
+animals_nature	🦏	rhinoceros	animal nature horn	2128
+animals_nature	🦛	hippopotamus	animal nature hippo	2129
+animals_nature	🐭	mouse face	animal nature cheese wedge	2130
+animals_nature	🐁	mouse	animal nature rodent	2131
+animals_nature	🐀	rat	animal mouse rodent	2132
+animals_nature	🐹	hamster	animal nature face	2133
+animals_nature	🐰	rabbit face	animal nature pet	2134
+animals_nature	🐇	rabbit	animal nature pet	2135
+animals_nature	🐿️	chipmunk	animal nature rodent	2136
+animals_nature	🦫	beaver	animal rodent dam	2137
+animals_nature	🦔	hedgehog	animal nature spiny	2138
+animals_nature	🦇	bat	animal nature blind	2139
+animals_nature	🐻	bear	animal nature wild	2140
+animals_nature	🐻‍❄️	polar bear	animal arctic face	2141
+animals_nature	🐨	koala	animal nature bear	2142
+animals_nature	🐼	panda	animal nature face	2143
+animals_nature	🦥	sloth	animal lazy slow	2144
+animals_nature	🦦	otter	animal fishing playful	2145
+animals_nature	🦨	skunk	animal smelly stink	2146
+animals_nature	🦘	kangaroo	animal nature australia	2147
+animals_nature	🦡	badger	animal nature honey	2148
+animals_nature	🐾	paw prints	animal tracking footprints	2149
+animals_nature	🦃	turkey	animal bird thanksgiving	2150
+animals_nature	🐔	chicken	animal cluck nature	2151
+animals_nature	🐓	rooster	animal nature chicken	2152
+animals_nature	🐣	hatching chick	animal chicken egg	2153
+animals_nature	🐤	baby chick	animal chicken bird	2154
+animals_nature	🐥	front-facing baby chick	animal chicken bird	2155
+animals_nature	🐦	bird	animal nature fly	2156
+animals_nature	🐧	penguin	animal nature bird	2157
+animals_nature	🕊️	dove	animal bird fly	2158
+animals_nature	🦅	eagle	animal nature bird	2159
+animals_nature	🦆	duck	animal nature bird	2160
+animals_nature	🦢	swan	animal nature bird	2161
+animals_nature	🦉	owl	animal nature bird	2162
+animals_nature	🦤	dodo	animal bird extinct	2163
+animals_nature	🪶	feather	bird fly flight	2164
+animals_nature	🦩	flamingo	animal flamboyant tropical	2165
+animals_nature	🦚	peacock	animal nature peahen	2166
+animals_nature	🦜	parrot	animal nature bird	2167
+animals_nature	🪽	wing	angel birds flying	2168
+animals_nature	🐦‍⬛	black bird	crow	2169
+animals_nature	🪿	goose	silly jemima goosebumps	2170
+animals_nature	🐸	frog	animal nature croak	2171
+animals_nature	🐊	crocodile	animal nature reptile	2172
+animals_nature	🐢	turtle	animal slow nature	2173
+animals_nature	🦎	lizard	animal nature reptile	2174
+animals_nature	🐍	snake	animal evil nature	2175
+animals_nature	🐲	dragon face	animal myth nature	2176
+animals_nature	🐉	dragon	animal myth nature	2177
+animals_nature	🦕	sauropod	animal nature dinosaur	2178
+animals_nature	🦖	T-Rex	animal nature dinosaur	2179
+animals_nature	🐳	spouting whale	animal nature sea	2180
+animals_nature	🐋	whale	animal nature sea	2181
+animals_nature	🐬	dolphin	animal nature fish	2182
+animals_nature	🦭	seal	animal creature sea	2183
+animals_nature	🐟	fish	animal food nature	2184
+animals_nature	🐠	tropical fish	animal swim ocean	2185
+animals_nature	🐡	blowfish	animal nature food	2186
+animals_nature	🦈	shark	animal nature fish	2187
+animals_nature	🐙	octopus	animal creature ocean	2188
+animals_nature	🐚	spiral shell	nature sea beach	2189
+animals_nature	🪸	coral	ocean sea reef	2190
+animals_nature	🪼	jellyfish	sting tentacles	2191
+animals_nature	🦀	crab	animal crustacean cancer	2192
+animals_nature	🦞	lobster	animal nature bisque	2193
+animals_nature	🦐	shrimp	animal ocean nature	2194
+animals_nature	🦑	squid	animal nature ocean	2195
+animals_nature	🦪	oyster	food diving pearl	2196
+animals_nature	🐌	snail	slow animal shell	2197
+animals_nature	🦋	butterfly	animal insect nature	2198
+animals_nature	🐛	bug	animal insect nature	2199
+animals_nature	🐜	ant	animal insect nature	2200
+animals_nature	🐝	honeybee	animal insect nature	2201
+animals_nature	🪲	beetle	insect bug	2202
+animals_nature	🐞	lady beetle	animal insect nature	2203
+animals_nature	🦗	cricket	animal chirp grasshopper	2204
+animals_nature	🪳	cockroach	insect pests pest	2205
+animals_nature	🕷️	spider	animal arachnid insect	2206
+animals_nature	🕸️	spider web	animal insect arachnid	2207
+animals_nature	🦂	scorpion	animal arachnid scorpio	2208
+animals_nature	🦟	mosquito	animal nature insect	2209
+animals_nature	🪰	fly	insect disease maggot	2210
+animals_nature	🪱	worm	animal annelid earthworm	2211
+animals_nature	🦠	microbe	amoeba bacteria germs	2212
+animals_nature	💐	bouquet	flowers nature spring	2213
+animals_nature	🌸	cherry blossom	nature plant spring	2214
+animals_nature	💮	white flower	japanese spring blossom	2215
+animals_nature	🪷	lotus	flower calm meditation	2216
+animals_nature	🏵️	rosette	flower decoration military	2217
+animals_nature	🌹	rose	flowers valentines love	2218
+animals_nature	🥀	wilted flower	plant nature rose	2219
+animals_nature	🌺	hibiscus	plant vegetable flowers	2220
+animals_nature	🌻	sunflower	nature plant fall	2221
+animals_nature	🌼	blossom	nature flowers yellow	2222
+animals_nature	🌷	tulip	flowers plant nature	2223
+animals_nature	🪻	hyacinth	flower lavender	2224
+animals_nature	🌱	seedling	plant nature grass	2225
+animals_nature	🪴	potted plant	greenery house boring	2226
+animals_nature	🌲	evergreen tree	plant nature fir	2227
+animals_nature	🌳	deciduous tree	plant nature rounded	2228
+animals_nature	🌴	palm tree	plant vegetable nature	2229
+animals_nature	🌵	cactus	vegetable plant nature	2230
+animals_nature	🌾	sheaf of rice	nature plant crop	2231
+animals_nature	🌿	herb	vegetable plant medicine	2232
+animals_nature	☘️	shamrock	vegetable plant nature	2233
+animals_nature	🍀	four leaf clover	vegetable plant nature	2234
+animals_nature	🍁	maple leaf	nature plant vegetable	2235
+animals_nature	🍂	fallen leaf	nature plant vegetable	2236
+animals_nature	🍃	leaf fluttering in wind	nature plant tree	2237
+animals_nature	🪹	empty nest	bird nesting	2238
+animals_nature	🪺	nest with eggs	bird nesting	2239
+animals_nature	🍄	mushroom	plant vegetable fungus	2240
+food_drink	🍇	grapes	fruit food wine	2241
+food_drink	🍈	melon	fruit nature food	2242
+food_drink	🍉	watermelon	fruit food picnic	2243
+food_drink	🍊	tangerine	food fruit nature	2244
+food_drink	🍋	lemon	fruit nature citrus	2245
+food_drink	🍌	banana	fruit food monkey	2246
+food_drink	🍍	pineapple	fruit nature food	2247
+food_drink	🥭	mango	fruit food tropical	2248
+food_drink	🍎	red apple	fruit mac school	2249
+food_drink	🍏	green apple	fruit nature delicious	2250
+food_drink	🍐	pear	fruit nature food	2251
+food_drink	🍑	peach	fruit nature food	2252
+food_drink	🍒	cherries	food fruit berries	2253
+food_drink	🍓	strawberry	fruit food nature	2254
+food_drink	🫐	blueberries	fruit berry bilberry	2255
+food_drink	🥝	kiwi fruit	food chinese gooseberry	2256
+food_drink	🍅	tomato	fruit vegetable nature	2257
+food_drink	🫒	olive	fruit food olives	2258
+food_drink	🥥	coconut	fruit nature food	2259
+food_drink	🥑	avocado	fruit food	2260
+food_drink	🍆	eggplant	vegetable nature food	2261
+food_drink	🥔	potato	food tuber vegatable	2262
+food_drink	🥕	carrot	vegetable food orange	2263
+food_drink	🌽	ear of corn	food vegetable plant	2264
+food_drink	🌶️	hot pepper	food spicy chilli	2265
+food_drink	🫑	bell pepper	fruit plant capsicum	2266
+food_drink	🥒	cucumber	fruit food pickle	2267
+food_drink	🥬	leafy green	food vegetable plant	2268
+food_drink	🥦	broccoli	fruit food vegetable	2269
+food_drink	🧄	garlic	food spice cook	2270
+food_drink	🧅	onion	cook food spice	2271
+food_drink	🥜	peanuts	food nut nuts	2272
+food_drink	🫘	beans	food kidney legume	2273
+food_drink	🌰	chestnut	food squirrel acorn	2274
+food_drink	🫚	ginger root	spice yellow cooking	2275
+food_drink	🫛	pea pod	cozy green	2276
+food_drink	🍞	bread	food wheat breakfast	2277
+food_drink	🥐	croissant	food bread french	2278
+food_drink	🥖	baguette bread	food french france	2279
+food_drink	🫓	flatbread	flour food bakery	2280
+food_drink	🥨	pretzel	food bread twisted	2281
+food_drink	🥯	bagel	food bread bakery	2282
+food_drink	🥞	pancakes	food breakfast flapjacks	2283
+food_drink	🧇	waffle	food breakfast brunch	2284
+food_drink	🧀	cheese wedge	food chadder swiss	2285
+food_drink	🍖	meat on bone	good food drumstick	2286
+food_drink	🍗	poultry leg	food meat drumstick	2287
+food_drink	🥩	cut of meat	food cow chop	2288
+food_drink	🥓	bacon	food breakfast pork	2289
+food_drink	🍔	hamburger	meat fast food beef	2290
+food_drink	🍟	french fries	chips snack fast food	2291
+food_drink	🍕	pizza	food party italy	2292
+food_drink	🌭	hot dog	food frankfurter america	2293
+food_drink	🥪	sandwich	food lunch bread	2294
+food_drink	🌮	taco	food mexican	2295
+food_drink	🌯	burrito	food mexican wrap	2296
+food_drink	🫔	tamale	food masa mexican	2297
+food_drink	🥙	stuffed flatbread	food gyro mediterranean	2298
+food_drink	🧆	falafel	food mediterranean chickpea	2299
+food_drink	🥚	egg	food chicken breakfast	2300
+food_drink	🍳	cooking	food breakfast kitchen	2301
+food_drink	🥘	shallow pan of food	cooking casserole paella	2302
+food_drink	🍲	pot of food	meat soup hot pot	2303
+food_drink	🫕	fondue	cheese pot food	2304
+food_drink	🥣	bowl with spoon	food breakfast cereal	2305
+food_drink	🥗	green salad	food healthy lettuce	2306
+food_drink	🍿	popcorn	food movie theater films	2307
+food_drink	🧈	butter	food cook dairy	2308
+food_drink	🧂	salt	condiment shaker	2309
+food_drink	🥫	canned food	soup tomatoes can	2310
+food_drink	🍱	bento box	food japanese lunch	2311
+food_drink	🍘	rice cracker	food japanese snack	2312
+food_drink	🍙	rice ball	food japanese onigiri	2313
+food_drink	🍚	cooked rice	food asian boiled	2314
+food_drink	🍛	curry rice	food spicy hot	2315
+food_drink	🍜	steaming bowl	food japanese noodle	2316
+food_drink	🍝	spaghetti	food italian pasta	2317
+food_drink	🍠	roasted sweet potato	food nature plant	2318
+food_drink	🍢	oden	skewer food japanese	2319
+food_drink	🍣	sushi	food fish japanese	2320
+food_drink	🍤	fried shrimp	food animal appetizer	2321
+food_drink	🍥	fish cake with swirl	food japan sea	2322
+food_drink	🥮	moon cake	food autumn dessert	2323
+food_drink	🍡	dango	food dessert sweet	2324
+food_drink	🥟	dumpling	food empanada pierogi	2325
+food_drink	🥠	fortune cookie	food prophecy dessert	2326
+food_drink	🥡	takeout box	food leftovers chinese	2327
+food_drink	🍦	soft ice cream	food hot dessert	2328
+food_drink	🍧	shaved ice	hot dessert summer	2329
+food_drink	🍨	ice cream	food hot dessert	2330
+food_drink	🍩	doughnut	food dessert snack	2331
+food_drink	🍪	cookie	food snack oreo	2332
+food_drink	🎂	birthday cake	food dessert candles	2333
+food_drink	🍰	shortcake	food dessert cake	2334
+food_drink	🧁	cupcake	food dessert bakery	2335
+food_drink	🥧	pie	food dessert pastry	2336
+food_drink	🍫	chocolate bar	food snack dessert	2337
+food_drink	🍬	candy	snack dessert sweet	2338
+food_drink	🍭	lollipop	food snack candy	2339
+food_drink	🍮	custard	dessert food pudding	2340
+food_drink	🍯	honey pot	bees sweet kitchen	2341
+food_drink	🍼	baby bottle	food container milk	2342
+food_drink	🥛	glass of milk	beverage drink cow	2343
+food_drink	☕	hot beverage	caffeine latte espresso	2344
+food_drink	🫖	teapot	drink hot kettle	2345
+food_drink	🍵	teacup without handle	drink bowl breakfast	2346
+food_drink	🍶	sake	wine drink drunk	2347
+food_drink	🍾	bottle with popping cork	drink wine celebration	2348
+food_drink	🍷	wine glass	drink beverage drunk	2349
+food_drink	🍸	cocktail glass	drink drunk alcohol	2350
+food_drink	🍹	tropical drink	beverage cocktail summer	2351
+food_drink	🍺	beer mug	relax beverage drink	2352
+food_drink	🍻	clinking beer mugs	relax beverage drink	2353
+food_drink	🥂	clinking glasses	beverage drink party	2354
+food_drink	🥃	tumbler glass	drink beverage drunk	2355
+food_drink	🫗	pouring liquid	cup water drink	2356
+food_drink	🥤	cup with straw	drink soda go	2357
+food_drink	🧋	bubble tea	taiwan boba milk tea	2358
+food_drink	🧃	beverage box	drink juice straw	2359
+food_drink	🧉	mate	drink tea beverage	2360
+food_drink	🧊	ice	water cold cube	2361
+food_drink	🥢	chopsticks	food hashi jeotgarak	2362
+food_drink	🍽️	fork and knife with plate	food eat meal	2363
+food_drink	🍴	fork and knife	cutlery kitchen cooking	2364
+food_drink	🥄	spoon	cutlery kitchen tableware	2365
+food_drink	🔪	kitchen knife	blade cutlery weapon	2366
+food_drink	🫙	jar	container sauce condiment	2367
+food_drink	🏺	amphora	vase jar aquarius	2368
+travel_places	🌍	globe showing Europe-Africa	world earth international	2369
+travel_places	🌎	globe showing Americas	world usa earth	2370
+travel_places	🌏	globe showing Asia-Australia	world east earth	2371
+travel_places	🌐	globe with meridians	earth international world	2372
+travel_places	🗺️	world map	location direction travel	2373
+travel_places	🗾	map of Japan	nation country japanese	2374
+travel_places	🧭	compass	magnetic navigation orienteering	2375
+travel_places	🏔️	snow-capped mountain	photo nature environment	2376
+travel_places	⛰️	mountain	photo nature environment	2377
+travel_places	🌋	volcano	photo nature disaster	2378
+travel_places	🗻	mount fuji	photo mountain nature	2379
+travel_places	🏕️	camping	photo outdoors tent	2380
+travel_places	🏖️	beach with umbrella	weather summer sunny	2381
+travel_places	🏜️	desert	photo warm saharah	2382
+travel_places	🏝️	desert island	photo tropical mojito	2383
+travel_places	🏞️	national park	photo environment nature	2384
+travel_places	🏟️	stadium	photo place sports	2385
+travel_places	🏛️	classical building	art culture history	2386
+travel_places	🏗️	building construction	wip working progress	2387
+travel_places	🧱	brick	bricks clay construction	2388
+travel_places	🪨	rock	stone boulder construction	2389
+travel_places	🪵	wood	nature timber trunk	2390
+travel_places	🛖	hut	house structure roundhouse	2391
+travel_places	🏘️	houses	buildings photo building	2392
+travel_places	🏚️	derelict house	abandon evict broken	2393
+travel_places	🏠	house	building home	2394
+travel_places	🏡	house with garden	home plant nature	2395
+travel_places	🏢	office building	bureau work city	2396
+travel_places	🏣	Japanese post office	building envelope communication	2397
+travel_places	🏤	post office	building email european	2398
+travel_places	🏥	hospital	building health surgery	2399
+travel_places	🏦	bank	building money sales	2400
+travel_places	🏨	hotel	building accomodation checkin	2401
+travel_places	🏩	love hotel	like affection dating	2402
+travel_places	🏪	convenience store	building shopping groceries	2403
+travel_places	🏫	school	building student education	2404
+travel_places	🏬	department store	building shopping mall	2405
+travel_places	🏭	factory	building industry pollution	2406
+travel_places	🏯	Japanese castle	photo building fortress	2407
+travel_places	🏰	castle	building royalty history	2408
+travel_places	💒	wedding	love like affection	2409
+travel_places	🗼	Tokyo tower	photo japanese eiffel	2410
+travel_places	🗽	Statue of Liberty	american newyork new	2411
+travel_places	⛪	church	building religion christ	2412
+travel_places	🕌	mosque	islam worship minaret	2413
+travel_places	🛕	hindu temple	religion	2414
+travel_places	🕍	synagogue	judaism worship temple	2415
+travel_places	⛩️	shinto shrine	temple japan kyoto	2416
+travel_places	🕋	kaaba	mecca mosque islam	2417
+travel_places	⛲	fountain	photo summer water	2418
+travel_places	⛺	tent	photo camping outdoors	2419
+travel_places	🌁	foggy	photo mountain bridge	2420
+travel_places	🌃	night with stars	evening city downtown	2421
+travel_places	🏙️	cityscape	photo night life urban	2422
+travel_places	🌄	sunrise over mountains	view vacation photo	2423
+travel_places	🌅	sunrise	morning view vacation	2424
+travel_places	🌆	cityscape at dusk	photo evening sky	2425
+travel_places	🌇	sunset	photo good morning dawn	2426
+travel_places	🌉	bridge at night	photo sanfrancisco gate	2427
+travel_places	♨️	hot springs	bath warm relax	2428
+travel_places	🎠	carousel horse	photo carnival activity	2429
+travel_places	🛝	playground slide	fun park amusement	2430
+travel_places	🎡	ferris wheel	photo carnival londoneye	2431
+travel_places	🎢	roller coaster	carnival playground photo	2432
+travel_places	💈	barber pole	hair salon style	2433
+travel_places	🎪	circus tent	festival carnival party	2434
+travel_places	🚂	locomotive	transportation vehicle train	2435
+travel_places	🚃	railway car	transportation vehicle carriage	2436
+travel_places	🚄	high-speed train	transportation vehicle bullettrain	2437
+travel_places	🚅	bullet train	transportation vehicle speed	2438
+travel_places	🚆	train	transportation vehicle diesel	2439
+travel_places	🚇	metro	transportation mrt underground	2440
+travel_places	🚈	light rail	transportation vehicle railway	2441
+travel_places	🚉	station	transportation vehicle public	2442
+travel_places	🚊	tram	transportation vehicle trolleybus	2443
+travel_places	🚝	monorail	transportation vehicle	2444
+travel_places	🚞	mountain railway	transportation vehicle car	2445
+travel_places	🚋	tram car	transportation vehicle carriage	2446
+travel_places	🚌	bus	car vehicle transportation	2447
+travel_places	🚍	oncoming bus	vehicle transportation front	2448
+travel_places	🚎	trolleybus	bart transportation vehicle	2449
+travel_places	🚐	minibus	vehicle car transportation	2450
+travel_places	🚑	ambulance	health 911 hospital	2451
+travel_places	🚒	fire engine	transportation cars vehicle	2452
+travel_places	🚓	police car	vehicle cars transportation	2453
+travel_places	🚔	oncoming police car	vehicle law legal	2454
+travel_places	🚕	taxi	uber vehicle cars	2455
+travel_places	🚖	oncoming taxi	vehicle cars uber	2456
+travel_places	🚗	automobile	red transportation vehicle	2457
+travel_places	🚘	oncoming automobile	car vehicle transportation	2458
+travel_places	🚙	sport utility vehicle	transportation blue campervan	2459
+travel_places	🛻	pickup truck	car transportation vehicle	2460
+travel_places	🚚	delivery truck	cars transportation vehicle	2461
+travel_places	🚛	articulated lorry	vehicle cars transportation	2462
+travel_places	🚜	tractor	vehicle car farming	2463
+travel_places	🏎️	racing car	sports race fast	2464
+travel_places	🏍️	motorcycle	race sports fast	2465
+travel_places	🛵	motor scooter	vehicle vespa sasha	2466
+travel_places	🦽	manual wheelchair	accessibility	2467
+travel_places	🦼	motorized wheelchair	accessibility	2468
+travel_places	🛺	auto rickshaw	move transportation tuk	2469
+travel_places	🚲	bicycle	bike sports exercise	2470
+travel_places	🛴	kick scooter	vehicle razor	2471
+travel_places	🛹	skateboard	board skate	2472
+travel_places	🛼	roller skate	footwear sports derby	2473
+travel_places	🚏	bus stop	transportation wait busstop	2474
+travel_places	🛣️	motorway	road cupertino interstate	2475
+travel_places	🛤️	railway track	train transportation	2476
+travel_places	🛢️	oil drum	barrell	2477
+travel_places	⛽	fuel pump	gas station petroleum diesel	2478
+travel_places	🛞	wheel	car transport circle	2479
+travel_places	🚨	police car light	ambulance 911 emergency	2480
+travel_places	🚥	horizontal traffic light	transportation signal	2481
+travel_places	🚦	vertical traffic light	transportation driving semaphore	2482
+travel_places	🛑	stop sign	octagonal	2483
+travel_places	🚧	construction	wip progress caution	2484
+travel_places	⚓	anchor	ship ferry sea	2485
+travel_places	🛟	ring buoy	life saver life preserver float	2486
+travel_places	⛵	sailboat	ship summer transportation	2487
+travel_places	🛶	canoe	boat paddle water	2488
+travel_places	🚤	speedboat	ship transportation vehicle	2489
+travel_places	🛳️	passenger ship	yacht cruise ferry	2490
+travel_places	⛴️	ferry	boat ship yacht	2491
+travel_places	🛥️	motor boat	ship motorboat vehicle	2492
+travel_places	🚢	ship	transportation titanic deploy	2493
+travel_places	✈️	airplane	vehicle transportation flight	2494
+travel_places	🛩️	small airplane	flight transportation fly	2495
+travel_places	🛫	airplane departure	airport flight landing	2496
+travel_places	🛬	airplane arrival	airport flight boarding	2497
+travel_places	🪂	parachute	fly glide hang	2498
+travel_places	💺	seat	sit airplane transport	2499
+travel_places	🚁	helicopter	transportation vehicle fly	2500
+travel_places	🚟	suspension railway	vehicle transportation	2501
+travel_places	🚠	mountain cableway	transportation vehicle ski	2502
+travel_places	🚡	aerial tramway	transportation vehicle ski	2503
+travel_places	🛰️	satellite	communication gps orbit	2504
+travel_places	🚀	rocket	launch ship staffmode	2505
+travel_places	🛸	flying saucer	transportation vehicle ufo	2506
+travel_places	🛎️	bellhop bell	service hotel	2507
+travel_places	🧳	luggage	packing travel suitcase	2508
+travel_places	⌛	hourglass done	time clock oldschool	2509
+travel_places	⏳	hourglass not done	oldschool time countdown	2510
+travel_places	⌚	watch	time accessories apple	2511
+travel_places	⏰	alarm clock	time wake morning	2512
+travel_places	⏱️	stopwatch	time deadline clock	2513
+travel_places	⏲️	timer clock	alarm	2514
+travel_places	🕰️	mantelpiece clock	time	2515
+travel_places	🕛	twelve o’clock	12 0000 1200	2516
+travel_places	🕧	twelve-thirty	0030 1230 time	2517
+travel_places	🕐	one o’clock	1 100 1300	2518
+travel_places	🕜	one-thirty	130 1330 time	2519
+travel_places	🕑	two o’clock	2 200 1400	2520
+travel_places	🕝	two-thirty	230 1430 time	2521
+travel_places	🕒	three o’clock	3 300 1500	2522
+travel_places	🕞	three-thirty	330 1530 time	2523
+travel_places	🕓	four o’clock	4 400 1600	2524
+travel_places	🕟	four-thirty	430 1630 time	2525
+travel_places	🕔	five o’clock	5 500 1700	2526
+travel_places	🕠	five-thirty	530 1730 time	2527
+travel_places	🕕	six o’clock	6 600 1800	2528
+travel_places	🕡	six-thirty	630 1830 time	2529
+travel_places	🕖	seven o’clock	7 700 1900	2530
+travel_places	🕢	seven-thirty	730 1930 time	2531
+travel_places	🕗	eight o’clock	8 800 2000	2532
+travel_places	🕣	eight-thirty	830 2030 time	2533
+travel_places	🕘	nine o’clock	9 900 2100	2534
+travel_places	🕤	nine-thirty	930 2130 time	2535
+travel_places	🕙	ten o’clock	10 1000 2200	2536
+travel_places	🕥	ten-thirty	1030 2230 time	2537
+travel_places	🕚	eleven o’clock	11 1100 2300	2538
+travel_places	🕦	eleven-thirty	1130 2330 time	2539
+travel_places	🌑	new moon	nature twilight planet	2540
+travel_places	🌒	waxing crescent moon	nature twilight planet	2541
+travel_places	🌓	first quarter moon	nature twilight planet	2542
+travel_places	🌔	waxing gibbous moon	nature night sky	2543
+travel_places	🌕	full moon	nature yellow twilight	2544
+travel_places	🌖	waning gibbous moon	nature twilight planet	2545
+travel_places	🌗	last quarter moon	nature twilight planet	2546
+travel_places	🌘	waning crescent moon	nature twilight planet	2547
+travel_places	🌙	crescent moon	night sleep sky	2548
+travel_places	🌚	new moon face	nature twilight planet	2549
+travel_places	🌛	first quarter moon face	nature twilight planet	2550
+travel_places	🌜	last quarter moon face	nature twilight planet	2551
+travel_places	🌡️	thermometer	weather temperature hot	2552
+travel_places	☀️	sun	weather nature brightness	2553
+travel_places	🌝	full moon face	nature twilight planet	2554
+travel_places	🌞	sun with face	nature morning sky	2555
+travel_places	🪐	ringed planet	outerspace planets saturn	2556
+travel_places	⭐	star	night yellow gold	2557
+travel_places	🌟	glowing star	night sparkle awesome	2558
+travel_places	🌠	shooting star	night photo activity	2559
+travel_places	🌌	milky way	photo space stars	2560
+travel_places	☁️	cloud	weather sky cloudy	2561
+travel_places	⛅	sun behind cloud	weather nature cloudy	2562
+travel_places	⛈️	cloud with lightning and rain	weather thunder	2563
+travel_places	🌤️	sun behind small cloud	weather white	2564
+travel_places	🌥️	sun behind large cloud	weather white	2565
+travel_places	🌦️	sun behind rain cloud	weather white	2566
+travel_places	🌧️	cloud with rain	weather	2567
+travel_places	🌨️	cloud with snow	weather cold	2568
+travel_places	🌩️	cloud with lightning	weather thunder	2569
+travel_places	🌪️	tornado	weather cyclone twister	2570
+travel_places	🌫️	fog	weather cloud	2571
+travel_places	🌬️	wind face	gust air blow	2572
+travel_places	🌀	cyclone	weather swirl blue	2573
+travel_places	🌈	rainbow	nature happy unicorn face	2574
+travel_places	🌂	closed umbrella	weather rain drizzle	2575
+travel_places	☂️	umbrella	weather spring clothing	2576
+travel_places	☔	umbrella with rain drops	rainy weather spring	2577
+travel_places	⛱️	umbrella on ground	weather summer beach	2578
+travel_places	⚡	high voltage	thunder weather lightning bolt	2579
+travel_places	❄️	snowflake	winter season cold	2580
+travel_places	☃️	snowman	winter season cold	2581
+travel_places	⛄	snowman without snow	winter season cold	2582
+travel_places	☄️	comet	space	2583
+travel_places	🔥	fire	hot cook flame	2584
+travel_places	💧	droplet	water drip faucet	2585
+travel_places	🌊	water wave	sea nature tsunami	2586
+activities	🎃	jack-o-lantern	halloween light pumpkin	2587
+activities	🎄	Christmas tree	festival vacation december	2588
+activities	🎆	fireworks	photo festival carnival	2589
+activities	🎇	sparkler	stars night shine	2590
+activities	🧨	firecracker	dynamite boom explode	2591
+activities	✨	sparkles	stars shine shiny	2592
+activities	🎈	balloon	party celebration birthday	2593
+activities	🎉	party popper	congratulations birthday magic	2594
+activities	🎊	confetti ball	festival party birthday	2595
+activities	🎋	tanabata tree	plant nature branch	2596
+activities	🎍	pine decoration	japanese plant nature	2597
+activities	🎎	Japanese dolls	toy kimono activity	2598
+activities	🎏	carp streamer	fish japanese koinobori	2599
+activities	🎐	wind chime	nature ding spring	2600
+activities	🎑	moon viewing ceremony	photo japan asia	2601
+activities	🧧	red envelope	gift ang good	2602
+activities	🎀	ribbon	decoration pink girl	2603
+activities	🎁	wrapped gift	present birthday christmas	2604
+activities	🎗️	reminder ribbon	sports cause support	2605
+activities	🎟️	admission tickets	sports concert entrance	2606
+activities	🎫	ticket	event concert pass	2607
+activities	🎖️	military medal	award winning army	2608
+activities	🏆	trophy	win award contest	2609
+activities	🏅	sports medal	award winning gold	2610
+activities	🥇	1st place medal	award winning first	2611
+activities	🥈	2nd place medal	award second silver	2612
+activities	🥉	3rd place medal	award third bronze	2613
+activities	⚽	soccer ball	sports football	2614
+activities	⚾	baseball	sports balls ball	2615
+activities	🥎	softball	sports balls ball	2616
+activities	🏀	basketball	sports balls nba	2617
+activities	🏐	volleyball	sports balls ball	2618
+activities	🏈	american football	sports balls nfl	2619
+activities	🏉	rugby football	sports team ball	2620
+activities	🎾	tennis	sports balls green	2621
+activities	🥏	flying disc	sports frisbee ultimate	2622
+activities	🎳	bowling	sports fun play	2623
+activities	🏏	cricket game	sports ball bat	2624
+activities	🏑	field hockey	sports ball game	2625
+activities	🏒	ice hockey	sports game puck	2626
+activities	🥍	lacrosse	sports ball stick	2627
+activities	🏓	ping pong	sports pingpong ball	2628
+activities	🏸	badminton	sports birdie game	2629
+activities	🥊	boxing glove	sports fighting	2630
+activities	🥋	martial arts uniform	judo karate taekwondo	2631
+activities	🥅	goal net	sports catch	2632
+activities	⛳	flag in hole	sports business summer	2633
+activities	⛸️	ice skate	sports skating	2634
+activities	🎣	fishing pole	food hobby summer	2635
+activities	🤿	diving mask	sport ocean scuba	2636
+activities	🎽	running shirt	play pageant athletics	2637
+activities	🎿	skis	sports winter cold	2638
+activities	🛷	sled	sleigh luge toboggan	2639
+activities	🥌	curling stone	sports game rock	2640
+activities	🎯	bullseye	direct hit game play	2641
+activities	🪀	yo-yo	toy fluctuate yoyo	2642
+activities	🪁	kite	wind fly soar	2643
+activities	🔫	water pistol	violence weapon revolver	2644
+activities	🎱	pool 8 ball	hobby game luck	2645
+activities	🔮	crystal ball	disco party magic	2646
+activities	🪄	magic wand	supernature power witch	2647
+activities	🎮	video game	play console ps4	2648
+activities	🕹️	joystick	game play entertainment	2649
+activities	🎰	slot machine	bet gamble vegas	2650
+activities	🎲	game die	dice random tabletop	2651
+activities	🧩	puzzle piece	interlocking clue jigsaw	2652
+activities	🧸	teddy bear	plush stuffed plaything	2653
+activities	🪅	piñata	pinata mexico candy	2654
+activities	🪩	mirror ball	disco dance party	2655
+activities	🪆	nesting dolls	matryoshka toy doll	2656
+activities	♠️	spade suit	poker cards suits	2657
+activities	♥️	heart suit	poker cards magic	2658
+activities	♦️	diamond suit	poker cards magic	2659
+activities	♣️	club suit	poker cards magic	2660
+activities	♟️	chess pawn	expendable black dupe	2661
+activities	🃏	joker	poker cards game	2662
+activities	🀄	mahjong red dragon	game play chinese	2663
+activities	🎴	flower playing cards	game sunset red	2664
+activities	🎭	performing arts	acting theater drama	2665
+activities	🖼️	framed picture	photography art frame	2666
+activities	🎨	artist palette	design paint draw	2667
+activities	🧵	thread	needle sewing spool	2668
+activities	🪡	sewing needle	stitches embroidery sutures	2669
+activities	🧶	yarn	ball crochet knit	2670
+activities	🪢	knot	rope scout tangled	2671
+objects	👓	glasses	fashion accessories eyesight	2672
+objects	🕶️	sunglasses	face cool accessories	2673
+objects	🥽	goggles	eyes protection safety	2674
+objects	🥼	lab coat	doctor experiment scientist	2675
+objects	🦺	safety vest	protection emergency	2676
+objects	👔	necktie	shirt suitup formal	2677
+objects	👕	t-shirt	fashion cloth casual	2678
+objects	👖	jeans	fashion shopping clothing	2679
+objects	🧣	scarf	neck winter clothes	2680
+objects	🧤	gloves	hands winter clothes	2681
+objects	🧥	coat	jacket clothing	2682
+objects	🧦	socks	stockings clothes clothing	2683
+objects	👗	dress	clothes fashion shopping	2684
+objects	👘	kimono	dress fashion women	2685
+objects	🥻	sari	dress clothing saree	2686
+objects	🩱	one-piece swimsuit	fashion bathing clothing	2687
+objects	🩲	briefs	clothing bathing brief	2688
+objects	🩳	shorts	clothing bathing pants	2689
+objects	👙	bikini	swimming female woman	2690
+objects	👚	woman’s clothes	fashion shopping bags female	2691
+objects	🪭	folding hand fan	flamenco hot sensu	2692
+objects	👛	purse	fashion accessories money	2693
+objects	👜	handbag	fashion accessory accessories	2694
+objects	👝	clutch bag	accessories shopping clothing	2695
+objects	🛍️	shopping bags	mall buy purchase	2696
+objects	🎒	backpack	student education bag	2697
+objects	🩴	thong sandal	footwear summer beach	2698
+objects	👞	man’s shoe	fashion male brown	2699
+objects	👟	running shoe	shoes sports sneakers	2700
+objects	🥾	hiking boot	backpacking camping clothing	2701
+objects	🥿	flat shoe	ballet slipper clothing	2702
+objects	👠	high-heeled shoe	fashion shoes female	2703
+objects	👡	woman’s sandal	shoes fashion flip flops	2704
+objects	🩰	ballet shoes	dance clothing pointe	2705
+objects	👢	woman’s boot	shoes fashion boots	2706
+objects	🪮	hair pick	afro comb	2707
+objects	👑	crown	king kod leader	2708
+objects	👒	woman’s hat	fashion accessories female	2709
+objects	🎩	top hat	magic gentleman classy	2710
+objects	🎓	graduation cap	school college degree	2711
+objects	🧢	billed cap	baseball clothing hat	2712
+objects	🪖	military helmet	army protection soldier	2713
+objects	⛑️	rescue worker’s helmet	construction build aid	2714
+objects	📿	prayer beads	dhikr religious clothing	2715
+objects	💄	lipstick	female girl fashion	2716
+objects	💍	ring	wedding propose marriage	2717
+objects	💎	gem stone	blue ruby diamond	2718
+objects	🔇	muted speaker	sound volume silence	2719
+objects	🔈	speaker low volume	sound silence broadcast	2720
+objects	🔉	speaker medium volume	broadcast low one	2721
+objects	🔊	speaker high volume	noise noisy broadcast	2722
+objects	📢	loudspeaker	volume sound address	2723
+objects	📣	megaphone	sound speaker volume	2724
+objects	📯	postal horn	instrument music bugle	2725
+objects	🔔	bell	sound notification christmas	2726
+objects	🔕	bell with slash	sound volume mute	2727
+objects	🎼	musical score	treble clef compose	2728
+objects	🎵	musical note	score tone sound	2729
+objects	🎶	musical notes	music score activity	2730
+objects	🎙️	studio microphone	sing recording artist	2731
+objects	🎚️	level slider	scale music	2732
+objects	🎛️	control knobs	dial music	2733
+objects	🎤	microphone	sound music pa	2734
+objects	🎧	headphone	music score gadgets	2735
+objects	📻	radio	communication music podcast	2736
+objects	🎷	saxophone	music instrument jazz	2737
+objects	🎺	trumpet	music brass activity	2738
+objects	🪗	accordion	music accordian box	2739
+objects	🎸	guitar	music instrument activity	2740
+objects	🎹	musical keyboard	piano instrument compose	2741
+objects	🎻	violin	music instrument orchestra	2742
+objects	🪕	banjo	music instructment activity	2743
+objects	🥁	drum	music instrument drumsticks	2744
+objects	🪘	long drum	music beat conga	2745
+objects	🪇	maracas	music instrument percussion	2746
+objects	🪈	flute	bamboo music instrument	2747
+objects	📱	mobile phone	technology apple gadgets	2748
+objects	📲	mobile phone with arrow	iphone incoming call	2749
+objects	☎️	telephone	technology communication dial	2750
+objects	📞	telephone receiver	technology communication dial	2751
+objects	📟	pager	bbcall oldschool 90s	2752
+objects	📠	fax machine	communication technology facsimile	2753
+objects	🔋	battery	power energy sustain	2754
+objects	🪫	low battery	drained dead electronic	2755
+objects	🔌	electric plug	charger power ac	2756
+objects	💻	laptop	technology screen display	2757
+objects	🖥️	desktop computer	technology computing screen	2758
+objects	🖨️	printer	paper ink computer	2759
+objects	⌨️	keyboard	technology computer type	2760
+objects	🖱️	computer mouse	click button three	2761
+objects	🖲️	trackball	technology trackpad computer	2762
+objects	💽	computer disk	technology record data	2763
+objects	💾	floppy disk	oldschool technology save	2764
+objects	💿	optical disk	technology dvd disc	2765
+objects	📀	dvd	cd disk disc	2766
+objects	🧮	abacus	calculation count counting	2767
+objects	🎥	movie camera	film record activity	2768
+objects	🎞️	film frames	movie cinema entertainment	2769
+objects	📽️	film projector	video tape record	2770
+objects	🎬	clapper board	movie film record	2771
+objects	📺	television	technology program oldschool	2772
+objects	📷	camera	gadgets photography digital	2773
+objects	📸	camera with flash	photography gadgets photo	2774
+objects	📹	video camera	film record camcorder	2775
+objects	📼	videocassette	record video oldschool	2776
+objects	🔍	magnifying glass tilted left	search zoom find	2777
+objects	🔎	magnifying glass tilted right	search zoom find	2778
+objects	🕯️	candle	fire wax light	2779
+objects	💡	light bulb	electricity idea comic	2780
+objects	🔦	flashlight	dark camping sight	2781
+objects	🏮	red paper lantern	light halloween spooky	2782
+objects	🪔	diya lamp	lighting oil	2783
+objects	📔	notebook with decorative cover	classroom notes record	2784
+objects	📕	closed book	read library knowledge	2785
+objects	📖	open book	read library knowledge	2786
+objects	📗	green book	read library knowledge	2787
+objects	📘	blue book	read library knowledge	2788
+objects	📙	orange book	read library knowledge	2789
+objects	📚	books	literature library study	2790
+objects	📓	notebook	stationery record notes	2791
+objects	📒	ledger	notes paper binder	2792
+objects	📃	page with curl	documents office paper	2793
+objects	📜	scroll	documents ancient history	2794
+objects	📄	page facing up	documents office paper	2795
+objects	📰	newspaper	press headline communication	2796
+objects	🗞️	rolled-up newspaper	press headline delivery	2797
+objects	📑	bookmark tabs	favorite save order	2798
+objects	🔖	bookmark	favorite label save	2799
+objects	🏷️	label	sale tag	2800
+objects	🪙	coin	money currency gold	2801
+objects	💰	money bag	dollar payment coins	2802
+objects	💴	yen banknote	money sales japanese	2803
+objects	💵	dollar banknote	money sales bill	2804
+objects	💶	euro banknote	money sales dollar	2805
+objects	💷	pound banknote	british sterling money	2806
+objects	💸	money with wings	dollar bills payment	2807
+objects	💳	credit card	money sales dollar	2808
+objects	🧾	receipt	accounting expenses bookkeeping	2809
+objects	💹	chart increasing with yen	graph presentation stats	2810
+objects	✉️	envelope	letter postal inbox	2811
+objects	📧	e-mail	communication inbox email	2812
+objects	📨	incoming envelope	email inbox communication	2813
+objects	📩	envelope with arrow	email communication above	2814
+objects	📤	outbox tray	inbox email box	2815
+objects	📥	inbox tray	email documents box	2816
+objects	📦	package	mail gift cardboard	2817
+objects	📫	closed mailbox with raised flag	email inbox communication	2818
+objects	📪	closed mailbox with lowered flag	email communication inbox	2819
+objects	📬	open mailbox with raised flag	email inbox communication	2820
+objects	📭	open mailbox with lowered flag	email inbox communication	2821
+objects	📮	postbox	email letter envelope	2822
+objects	🗳️	ballot box with ballot	election vote voting	2823
+objects	✏️	pencil	stationery write paper	2824
+objects	✒️	black nib	pen stationery writing	2825
+objects	🖋️	fountain pen	stationery writing write	2826
+objects	🖊️	pen	stationery writing write	2827
+objects	🖌️	paintbrush	drawing creativity art	2828
+objects	🖍️	crayon	drawing creativity communication	2829
+objects	📝	memo	write documents stationery	2830
+objects	💼	briefcase	business documents work	2831
+objects	📁	file folder	documents business office	2832
+objects	📂	open file folder	documents load	2833
+objects	🗂️	card index dividers	organizing business stationery	2834
+objects	📅	calendar	schedule date day	2835
+objects	📆	tear-off calendar	schedule date planning	2836
+objects	🗒️	spiral notepad	memo stationery note	2837
+objects	🗓️	spiral calendar	date schedule planning	2838
+objects	📇	card index	business stationery rolodex	2839
+objects	📈	chart increasing	graph presentation stats	2840
+objects	📉	chart decreasing	graph presentation stats	2841
+objects	📊	bar chart	graph presentation stats	2842
+objects	📋	clipboard	stationery documents	2843
+objects	📌	pushpin	stationery mark here	2844
+objects	📍	round pushpin	stationery location map	2845
+objects	📎	paperclip	documents stationery clippy	2846
+objects	🖇️	linked paperclips	documents stationery communication	2847
+objects	📏	straight ruler	stationery calculate length	2848
+objects	📐	triangular ruler	stationery math architect	2849
+objects	✂️	scissors	stationery cut black	2850
+objects	🗃️	card file box	business stationery database	2851
+objects	🗄️	file cabinet	filing organizing	2852
+objects	🗑️	wastebasket	bin trash rubbish	2853
+objects	🔒	locked	security password padlock	2854
+objects	🔓	unlocked	privacy security lock	2855
+objects	🔏	locked with pen	security secret fountain	2856
+objects	🔐	locked with key	security privacy closed	2857
+objects	🔑	key	lock door password	2858
+objects	🗝️	old key	lock door password	2859
+objects	🔨	hammer	tools build create	2860
+objects	🪓	axe	tool chop cut	2861
+objects	⛏️	pick	tools dig mining	2862
+objects	⚒️	hammer and pick	tools build create	2863
+objects	🛠️	hammer and wrench	tools build create	2864
+objects	🗡️	dagger	weapon knife	2865
+objects	⚔️	crossed swords	weapon	2866
+objects	💣	bomb	boom explode explosion	2867
+objects	🪃	boomerang	weapon australia rebound	2868
+objects	🏹	bow and arrow	sports archer archery	2869
+objects	🛡️	shield	protection security weapon	2870
+objects	🪚	carpentry saw	cut chop carpenter	2871
+objects	🔧	wrench	tools diy ikea	2872
+objects	🪛	screwdriver	tools screw tool	2873
+objects	🔩	nut and bolt	handy tools fix	2874
+objects	⚙️	gear	cog cogwheel tool	2875
+objects	🗜️	clamp	tool compress compression	2876
+objects	⚖️	balance scale	law fairness weight	2877
+objects	🦯	white cane	probing cane accessibility blind	2878
+objects	🔗	link	rings url chain	2879
+objects	⛓️	chains	lock arrest chain	2880
+objects	🪝	hook	tools catch crook	2881
+objects	🧰	toolbox	tools diy fix	2882
+objects	🧲	magnet	attraction magnetic horseshoe	2883
+objects	🪜	ladder	tools climb rung	2884
+objects	⚗️	alembic	distilling science experiment	2885
+objects	🧪	test tube	chemistry experiment lab	2886
+objects	🧫	petri dish	bacteria biology culture	2887
+objects	🧬	dna	biologist genetics life	2888
+objects	🔬	microscope	laboratory experiment zoomin	2889
+objects	🔭	telescope	stars space zoom	2890
+objects	📡	satellite antenna	communication future radio	2891
+objects	💉	syringe	health hospital drugs	2892
+objects	🩸	drop of blood	period hurt harm	2893
+objects	💊	pill	health medicine doctor	2894
+objects	🩹	adhesive bandage	heal aid band	2895
+objects	🩼	crutch	accessibility assist aid	2896
+objects	🩺	stethoscope	health doctor heart	2897
+objects	🩻	x-ray	skeleton medicine bones	2898
+objects	🚪	door	house entry exit	2899
+objects	🛗	elevator	lift accessibility hoist	2900
+objects	🪞	mirror	reflection reflector speculum	2901
+objects	🪟	window	scenery air frame	2902
+objects	🛏️	bed	sleep rest bedroom	2903
+objects	🛋️	couch and lamp	read chill hotel	2904
+objects	🪑	chair	sit furniture seat	2905
+objects	🚽	toilet	restroom wc washroom	2906
+objects	🪠	plunger	toilet cup force	2907
+objects	🚿	shower	clean water bathroom	2908
+objects	🛁	bathtub	clean shower bathroom	2909
+objects	🪤	mouse trap	cheese bait mousetrap	2910
+objects	🪒	razor	cut sharp shave	2911
+objects	🧴	lotion bottle	moisturizer sunscreen shampoo	2912
+objects	🧷	safety pin	diaper punk rock	2913
+objects	🧹	broom	cleaning sweeping witch	2914
+objects	🧺	basket	laundry farming picnic	2915
+objects	🧻	roll of paper	toilet towels	2916
+objects	🪣	bucket	water container cask	2917
+objects	🧼	soap	bar bathing cleaning	2918
+objects	🫧	bubbles	soap fun carbonation	2919
+objects	🪥	toothbrush	hygiene dental bathroom	2920
+objects	🧽	sponge	absorbing cleaning porous	2921
+objects	🧯	fire extinguisher	quench extinguish	2922
+objects	🛒	shopping cart	trolley	2923
+objects	🚬	cigarette	kills tobacco joint	2924
+objects	⚰️	coffin	vampire dead die	2925
+objects	🪦	headstone	death rip grave	2926
+objects	⚱️	funeral urn	dead die death	2927
+objects	🧿	nazar amulet	bead charm evil	2928
+objects	🪬	hamsa	religion protection amulet	2929
+objects	🗿	moai	rock easter island carving	2930
+objects	🪧	placard	announcement demonstration lawn	2931
+objects	🪪	identification card	document credentials id	2932
+symbols	🏧	ATM sign	money sales cash	2933
+symbols	🚮	litter in bin sign	human info its	2934
+symbols	🚰	potable water	liquid restroom cleaning	2935
+symbols	♿	wheelchair symbol	disabled accessibility access	2936
+symbols	🚹	men’s room	toilet restroom wc	2937
+symbols	🚺	women’s room	woman female toilet	2938
+symbols	🚻	restroom	toilet refresh wc	2939
+symbols	🚼	baby symbol	child change changing	2940
+symbols	🚾	water closet	toilet restroom lavatory	2941
+symbols	🛂	passport control	custom border permissions	2942
+symbols	🛃	customs	passport border	2943
+symbols	🛄	baggage claim	airport transport	2944
+symbols	🛅	left luggage	travel baggage key	2945
+symbols	⚠️	warning	exclamation wip alert	2946
+symbols	🚸	children crossing	school warning danger	2947
+symbols	⛔	no entry	limit security privacy	2948
+symbols	🚫	prohibited	forbid stop limit	2949
+symbols	🚳	no bicycles	no bikes bicycle bike	2950
+symbols	🚭	no smoking	cigarette smell smoke	2951
+symbols	🚯	no littering	trash bin garbage	2952
+symbols	🚱	non-potable water	drink faucet tap	2953
+symbols	🚷	no pedestrians	rules crossing walking	2954
+symbols	📵	no mobile phones	iphone mute circle	2955
+symbols	🔞	no one under eighteen	18 drink pub	2956
+symbols	☢️	radioactive	nuclear danger international	2957
+symbols	☣️	biohazard	danger sign	2958
+symbols	⬆️	up arrow	continue top direction	2959
+symbols	↗️	up-right arrow	point direction diagonal	2960
+symbols	➡️	right arrow	next black cardinal	2961
+symbols	↘️	down-right arrow	direction diagonal southeast	2962
+symbols	⬇️	down arrow	direction bottom black	2963
+symbols	↙️	down-left arrow	direction diagonal southwest	2964
+symbols	⬅️	left arrow	previous back black	2965
+symbols	↖️	up-left arrow	point direction diagonal	2966
+symbols	↕️	up-down arrow	direction way vertical	2967
+symbols	↔️	left-right arrow	shape direction horizontal	2968
+symbols	↩️	right arrow curving left	back return undo	2969
+symbols	↪️	left arrow curving right	return rotate direction	2970
+symbols	⤴️	right arrow curving up	direction top heading	2971
+symbols	⤵️	right arrow curving down	direction bottom curved	2972
+symbols	🔃	clockwise vertical arrows	sync cycle round	2973
+symbols	🔄	counterclockwise arrows button	sync cycle anticlockwise	2974
+symbols	🔙	BACK arrow	words return above	2975
+symbols	🔚	END arrow	words above leftwards	2976
+symbols	🔛	ON! arrow	words above exclamation	2977
+symbols	🔜	SOON arrow	words above rightwards	2978
+symbols	🔝	TOP arrow	words above up	2979
+symbols	🛐	place of worship	religion church temple	2980
+symbols	⚛️	atom symbol	science physics chemistry	2981
+symbols	🕉️	om	hinduism buddhism sikhism	2982
+symbols	✡️	star of David	judaism jew jewish	2983
+symbols	☸️	wheel of dharma	hinduism buddhism sikhism	2984
+symbols	☯️	yin yang	balance religion tao	2985
+symbols	✝️	latin cross	christianity christian religion	2986
+symbols	☦️	orthodox cross	suppedaneum religion christian	2987
+symbols	☪️	star and crescent	islam muslim religion	2988
+symbols	☮️	peace symbol	hippie sign	2989
+symbols	🕎	menorah	hanukkah candles jewish	2990
+symbols	🔯	dotted six-pointed star	religion jewish hexagram	2991
+symbols	🪯	khanda	sikhism religion	2992
+symbols	♈	Aries	sign zodiac astrology	2993
+symbols	♉	Taurus	sign zodiac astrology	2994
+symbols	♊	Gemini	sign zodiac astrology	2995
+symbols	♋	Cancer	sign zodiac astrology	2996
+symbols	♌	Leo	sign zodiac astrology	2997
+symbols	♍	Virgo	sign zodiac astrology	2998
+symbols	♎	Libra	sign zodiac astrology	2999
+symbols	♏	Scorpio	sign zodiac astrology	3000
+symbols	♐	Sagittarius	sign zodiac astrology	3001
+symbols	♑	Capricorn	sign zodiac astrology	3002
+symbols	♒	Aquarius	sign zodiac astrology	3003
+symbols	♓	Pisces	sign zodiac astrology	3004
+symbols	⛎	Ophiuchus	sign constellation astrology	3005
+symbols	🔀	shuffle tracks button	music random arrow	3006
+symbols	🔁	repeat button	loop record arrow	3007
+symbols	🔂	repeat single button	loop arrow arrows	3008
+symbols	▶️	play button	right direction arrow	3009
+symbols	⏩	fast-forward button	play speed continue	3010
+symbols	⏭️	next track button	forward arrow bar	3011
+symbols	⏯️	play or pause button	arrow bar black	3012
+symbols	◀️	reverse button	left direction arrow	3013
+symbols	⏪	fast reverse button	play arrow black	3014
+symbols	⏮️	last track button	backward arrow bar	3015
+symbols	🔼	upwards button	triangle direction point	3016
+symbols	⏫	fast up button	direction top arrow	3017
+symbols	🔽	downwards button	direction bottom arrow	3018
+symbols	⏬	fast down button	direction bottom arrow	3019
+symbols	⏸️	pause button	bar double symbol	3020
+symbols	⏹️	stop button	black for square	3021
+symbols	⏺️	record button	black circle for	3022
+symbols	⏏️	eject button	symbol	3023
+symbols	🎦	cinema	record film movie	3024
+symbols	🔅	dim button	sun afternoon warm	3025
+symbols	🔆	bright button	sun light brightness	3026
+symbols	📶	antenna bars	reception phone internet	3027
+symbols	🛜	wireless	wifi internet contactless	3028
+symbols	📳	vibration mode	phone cell communication	3029
+symbols	📴	mobile phone off	mute silence quiet	3030
+symbols	♀️	female sign	woman women lady	3031
+symbols	♂️	male sign	man boy men	3032
+symbols	⚧️	transgender symbol	lgbtq female lgbt	3033
+symbols	✖️	multiply	multiplication sign math calculation	3034
+symbols	➕	plus	plus sign math calculation	3035
+symbols	➖	minus	minus sign math calculation	3036
+symbols	➗	divide	division sign math calculation	3037
+symbols	🟰	heavy equals sign	math equality	3038
+symbols	♾️	infinity	forever paper permanent	3039
+symbols	‼️	double exclamation mark	surprise bangbang punctuation	3040
+symbols	⁉️	exclamation question mark	wat punctuation surprise	3041
+symbols	❓	red question mark	doubt confused black	3042
+symbols	❔	white question mark	doubts gray huh	3043
+symbols	❕	white exclamation mark	surprise punctuation gray	3044
+symbols	❗	red exclamation mark	heavy exclamation mark danger surprise	3045
+symbols	〰️	wavy dash	draw line moustache	3046
+symbols	💱	currency exchange	money sales dollar	3047
+symbols	💲	heavy dollar sign	money sales payment	3048
+symbols	⚕️	medical symbol	health hospital aesculapius	3049
+symbols	♻️	recycling symbol	arrow environment garbage	3050
+symbols	⚜️	fleur-de-lis	decorative scout new	3051
+symbols	🔱	trident emblem	weapon spear anchor	3052
+symbols	📛	name badge	fire forbid tag	3053
+symbols	🔰	Japanese symbol for beginner	badge shield chevron	3054
+symbols	⭕	hollow red circle	round correct heavy	3055
+symbols	✅	check mark button	ok agree vote	3056
+symbols	☑️	check box with check	ok agree confirm	3057
+symbols	✔️	check mark	ok nike answer	3058
+symbols	❌	cross mark	no delete remove	3059
+symbols	❎	cross mark button	x no deny	3060
+symbols	➰	curly loop	scribble draw shape	3061
+symbols	➿	double curly loop	tape cassette curl	3062
+symbols	〽️	part alternation mark	graph presentation stats	3063
+symbols	✳️	eight-spoked asterisk	star sparkle	3064
+symbols	✴️	eight-pointed star	shape polygon black	3065
+symbols	❇️	sparkle	stars awesome good	3066
+symbols	©️	copyright	ip license circle	3067
+symbols	®️	registered	alphabet circle r	3068
+symbols	™️	trade mark	trademark brand law	3069
+symbols	#️⃣	keycap #	symbol twitter hash	3070
+symbols	*️⃣	keycap *	star asterisk	3071
+symbols	0️⃣	keycap 0	numbers null zero	3072
+symbols	1️⃣	keycap 1	numbers one digit	3073
+symbols	2️⃣	keycap 2	numbers prime two	3074
+symbols	3️⃣	keycap 3	numbers prime three	3075
+symbols	4️⃣	keycap 4	numbers four digit	3076
+symbols	5️⃣	keycap 5	numbers prime five	3077
+symbols	6️⃣	keycap 6	numbers six digit	3078
+symbols	7️⃣	keycap 7	numbers prime seven	3079
+symbols	8️⃣	keycap 8	numbers eight digit	3080
+symbols	9️⃣	keycap 9	numbers nine digit	3081
+symbols	🔟	keycap 10	numbers ten number	3082
+symbols	🔠	input latin uppercase	alphabet words letters	3083
+symbols	🔡	input latin lowercase	letters alphabet abcd	3084
+symbols	🔢	input numbers	1234 1 2	3085
+symbols	🔣	input symbols	music note ampersand	3086
+symbols	🔤	input latin letters	alphabet abc for	3087
+symbols	🅰️	A button (blood type)	alphabet letter capital	3088
+symbols	🆎	AB button (blood type)	alphabet negative squared	3089
+symbols	🅱️	B button (blood type)	alphabet letter capital	3090
+symbols	🆑	CL button	alphabet words clear	3091
+symbols	🆒	COOL button	words sign square	3092
+symbols	🆓	FREE button	words sign squared	3093
+symbols	ℹ️	information	alphabet letter i	3094
+symbols	🆔	ID button	words identification identity	3095
+symbols	Ⓜ️	circled M	alphabet letter capital	3096
+symbols	🆕	NEW button	words start fresh	3097
+symbols	🆖	NG button	words shape icon	3098
+symbols	🅾️	O button (blood type)	alphabet letter capital	3099
+symbols	🆗	OK button	good agree yes	3100
+symbols	🅿️	P button	cars alphabet letter	3101
+symbols	🆘	SOS button	help words emergency	3102
+symbols	🆙	UP! button	above high exclamation	3103
+symbols	🆚	VS button	words squared versus	3104
+symbols	🈁	Japanese “here” button	katakana destination koko	3105
+symbols	🈂️	Japanese “service charge” button	katakana meaning or	3106
+symbols	🈷️	Japanese “monthly amount” button	chinese month moon	3107
+symbols	🈶	Japanese “not free of charge” button	chinese have kanji	3108
+symbols	🈯	Japanese “reserved” button	chinese point kanji	3109
+symbols	🉐	Japanese “bargain” button	chinese kanji obtain	3110
+symbols	🈹	Japanese “discount” button	cut divide chinese	3111
+symbols	🈚	Japanese “free of charge” button	nothing chinese kanji	3112
+symbols	🈲	Japanese “prohibited” button	kanji chinese forbidden	3113
+symbols	🉑	Japanese “acceptable” button	ok good chinese	3114
+symbols	🈸	Japanese “application” button	chinese kanji apply	3115
+symbols	🈴	Japanese “passing grade” button	chinese join kanji	3116
+symbols	🈳	Japanese “vacancy” button	kanji chinese empty	3117
+symbols	㊗️	Japanese “congratulations” button	chinese kanji circled	3118
+symbols	㊙️	Japanese “secret” button	privacy chinese sshh	3119
+symbols	🈺	Japanese “open for business” button	opening hours 55b6 chinese	3120
+symbols	🈵	Japanese “no vacancy” button	full chinese kanji	3121
+symbols	🔴	red circle	shape error danger	3122
+symbols	🟠	orange circle	round geometric large	3123
+symbols	🟡	yellow circle	round geometric large	3124
+symbols	🟢	green circle	round geometric large	3125
+symbols	🔵	blue circle	shape icon button	3126
+symbols	🟣	purple circle	round geometric large	3127
+symbols	🟤	brown circle	round geometric large	3128
+symbols	⚫	black circle	shape button round	3129
+symbols	⚪	white circle	shape round geometric	3130
+symbols	🟥	red square	card geometric large	3131
+symbols	🟧	orange square	geometric large	3132
+symbols	🟨	yellow square	card geometric large	3133
+symbols	🟩	green square	geometric large	3134
+symbols	🟦	blue square	geometric large	3135
+symbols	🟪	purple square	geometric large	3136
+symbols	🟫	brown square	geometric large	3137
+symbols	⬛	black large square	shape icon button	3138
+symbols	⬜	white large square	shape icon stone	3139
+symbols	◼️	black medium square	shape button icon	3140
+symbols	◻️	white medium square	shape stone icon	3141
+symbols	◾	black medium-small square	icon shape button	3142
+symbols	◽	white medium-small square	shape stone icon	3143
+symbols	▪️	black small square	shape icon geometric	3144
+symbols	▫️	white small square	shape icon geometric	3145
+symbols	🔶	large orange diamond	shape jewel gem	3146
+symbols	🔷	large blue diamond	shape jewel gem	3147
+symbols	🔸	small orange diamond	shape jewel gem	3148
+symbols	🔹	small blue diamond	shape jewel gem	3149
+symbols	🔺	red triangle pointed up	shape direction top	3150
+symbols	🔻	red triangle pointed down	shape direction bottom	3151
+symbols	💠	diamond with a dot	jewel blue gem	3152
+symbols	🔘	radio button	input old music	3153
+symbols	🔳	white square button	shape input geometric	3154
+symbols	🔲	black square button	shape input frame	3155
+flags	🏁	chequered flag	contest finishline race	3156
+flags	🚩	triangular flag	mark milestone place	3157
+flags	🎌	crossed flags	japanese nation country	3158
+flags	🏴	black flag	pirate waving	3159
+flags	🏳️	white flag	losing loser lost	3160
+flags	🏳️‍🌈	rainbow flag	pride gay lgbt	3161
+flags	🏳️‍⚧️	transgender flag	pride lgbtq blue	3162
+flags	🏴‍☠️	pirate flag	skull crossbones banner	3163
+flags	🇦🇨	flag Ascension Island		3164
+flags	🇦🇩	flag Andorra	ad nation country	3165
+flags	🇦🇪	flag United Arab Emirates	nation country banner	3166
+flags	🇦🇫	flag Afghanistan	af nation country	3167
+flags	🇦🇬	flag Antigua & Barbuda	nation country banner	3168
+flags	🇦🇮	flag Anguilla	ai nation country	3169
+flags	🇦🇱	flag Albania	al nation country	3170
+flags	🇦🇲	flag Armenia	am nation country	3171
+flags	🇦🇴	flag Angola	ao nation country	3172
+flags	🇦🇶	flag Antarctica	aq nation country	3173
+flags	🇦🇷	flag Argentina	ar nation country	3174
+flags	🇦🇸	flag American Samoa	ws nation country	3175
+flags	🇦🇹	flag Austria	at nation country	3176
+flags	🇦🇺	flag Australia	au nation country	3177
+flags	🇦🇼	flag Aruba	aw nation country	3178
+flags	🇦🇽	flag Åland Islands	flag aland islands nation country	3179
+flags	🇦🇿	flag Azerbaijan	az nation country	3180
+flags	🇧🇦	flag Bosnia & Herzegovina	nation country banner	3181
+flags	🇧🇧	flag Barbados	bb nation country	3182
+flags	🇧🇩	flag Bangladesh	bd nation country	3183
+flags	🇧🇪	flag Belgium	be nation country	3184
+flags	🇧🇫	flag Burkina Faso	nation country banner	3185
+flags	🇧🇬	flag Bulgaria	bg nation country	3186
+flags	🇧🇭	flag Bahrain	bh nation country	3187
+flags	🇧🇮	flag Burundi	bi nation country	3188
+flags	🇧🇯	flag Benin	bj nation country	3189
+flags	🇧🇱	flag St. Barthélemy	flag st barthelemy saint nation	3190
+flags	🇧🇲	flag Bermuda	bm nation country	3191
+flags	🇧🇳	flag Brunei	bn darussalam nation	3192
+flags	🇧🇴	flag Bolivia	bo nation country	3193
+flags	🇧🇶	flag Caribbean Netherlands	bonaire nation country	3194
+flags	🇧🇷	flag Brazil	br nation country	3195
+flags	🇧🇸	flag Bahamas	bs nation country	3196
+flags	🇧🇹	flag Bhutan	bt nation country	3197
+flags	🇧🇻	flag Bouvet Island	norway	3198
+flags	🇧🇼	flag Botswana	bw nation country	3199
+flags	🇧🇾	flag Belarus	by nation country	3200
+flags	🇧🇿	flag Belize	bz nation country	3201
+flags	🇨🇦	flag Canada	ca nation country	3202
+flags	🇨🇨	flag Cocos (Keeling) Islands	nation country banner	3203
+flags	🇨🇩	flag Congo - Kinshasa	democratic republic nation	3204
+flags	🇨🇫	flag Central African Republic	nation country banner	3205
+flags	🇨🇬	flag Congo - Brazzaville	nation country banner	3206
+flags	🇨🇭	flag Switzerland	ch nation country	3207
+flags	🇨🇮	flag Côte d’Ivoire	flag cote d ivoire ivory coast	3208
+flags	🇨🇰	flag Cook Islands	nation country banner	3209
+flags	🇨🇱	flag Chile	nation country banner	3210
+flags	🇨🇲	flag Cameroon	cm nation country	3211
+flags	🇨🇳	flag China	chinese prc country	3212
+flags	🇨🇴	flag Colombia	co nation country	3213
+flags	🇨🇵	flag Clipperton Island		3214
+flags	🇨🇷	flag Costa Rica	nation country banner	3215
+flags	🇨🇺	flag Cuba	cu nation country	3216
+flags	🇨🇻	flag Cape Verde	cabo nation country	3217
+flags	🇨🇼	flag Curaçao	flag curacao nation country	3218
+flags	🇨🇽	flag Christmas Island	nation country banner	3219
+flags	🇨🇾	flag Cyprus	cy nation country	3220
+flags	🇨🇿	flag Czechia	cz nation country	3221
+flags	🇩🇪	flag Germany	german nation country	3222
+flags	🇩🇬	flag Diego Garcia		3223
+flags	🇩🇯	flag Djibouti	dj nation country	3224
+flags	🇩🇰	flag Denmark	dk nation country	3225
+flags	🇩🇲	flag Dominica	dm nation country	3226
+flags	🇩🇴	flag Dominican Republic	nation country banner	3227
+flags	🇩🇿	flag Algeria	dz nation country	3228
+flags	🇪🇦	flag Ceuta & Melilla		3229
+flags	🇪🇨	flag Ecuador	ec nation country	3230
+flags	🇪🇪	flag Estonia	ee nation country	3231
+flags	🇪🇬	flag Egypt	eg nation country	3232
+flags	🇪🇭	flag Western Sahara	nation country banner	3233
+flags	🇪🇷	flag Eritrea	er nation country	3234
+flags	🇪🇸	flag Spain	nation country banner	3235
+flags	🇪🇹	flag Ethiopia	et nation country	3236
+flags	🇪🇺	flag European Union	banner eu	3237
+flags	🇫🇮	flag Finland	fi nation country	3238
+flags	🇫🇯	flag Fiji	fj nation country	3239
+flags	🇫🇰	flag Falkland Islands	malvinas nation country	3240
+flags	🇫🇲	flag Micronesia	federated states nation	3241
+flags	🇫🇴	flag Faroe Islands	nation country banner	3242
+flags	🇫🇷	flag France	banner nation french	3243
+flags	🇬🇦	flag Gabon	ga nation country	3244
+flags	🇬🇧	flag United Kingdom	great britain northern	3245
+flags	🇬🇩	flag Grenada	gd nation country	3246
+flags	🇬🇪	flag Georgia	ge nation country	3247
+flags	🇬🇫	flag French Guiana	nation country banner	3248
+flags	🇬🇬	flag Guernsey	gg nation country	3249
+flags	🇬🇭	flag Ghana	gh nation country	3250
+flags	🇬🇮	flag Gibraltar	gi nation country	3251
+flags	🇬🇱	flag Greenland	gl nation country	3252
+flags	🇬🇲	flag Gambia	gm nation country	3253
+flags	🇬🇳	flag Guinea	gn nation country	3254
+flags	🇬🇵	flag Guadeloupe	gp nation country	3255
+flags	🇬🇶	flag Equatorial Guinea	gn nation country	3256
+flags	🇬🇷	flag Greece	gr nation country	3257
+flags	🇬🇸	flag South Georgia & South Sandwich Islands	nation country banner	3258
+flags	🇬🇹	flag Guatemala	gt nation country	3259
+flags	🇬🇺	flag Guam	gu nation country	3260
+flags	🇬🇼	flag Guinea-Bissau	gw nation country	3261
+flags	🇬🇾	flag Guyana	gy nation country	3262
+flags	🇭🇰	flag Hong Kong SAR China	nation country banner	3263
+flags	🇭🇲	flag Heard & McDonald Islands		3264
+flags	🇭🇳	flag Honduras	hn nation country	3265
+flags	🇭🇷	flag Croatia	hr nation country	3266
+flags	🇭🇹	flag Haiti	ht nation country	3267
+flags	🇭🇺	flag Hungary	hu nation country	3268
+flags	🇮🇨	flag Canary Islands	nation country banner	3269
+flags	🇮🇩	flag Indonesia	nation country banner	3270
+flags	🇮🇪	flag Ireland	ie nation country	3271
+flags	🇮🇱	flag Israel	il nation country	3272
+flags	🇮🇲	flag Isle of Man	nation country banner	3273
+flags	🇮🇳	flag India	in nation country	3274
+flags	🇮🇴	flag British Indian Ocean Territory	nation country banner	3275
+flags	🇮🇶	flag Iraq	iq nation country	3276
+flags	🇮🇷	flag Iran	islamic republic nation	3277
+flags	🇮🇸	flag Iceland	is nation country	3278
+flags	🇮🇹	flag Italy	nation country banner	3279
+flags	🇯🇪	flag Jersey	je nation country	3280
+flags	🇯🇲	flag Jamaica	jm nation country	3281
+flags	🇯🇴	flag Jordan	jo nation country	3282
+flags	🇯🇵	flag Japan	japanese nation country	3283
+flags	🇰🇪	flag Kenya	ke nation country	3284
+flags	🇰🇬	flag Kyrgyzstan	kg nation country	3285
+flags	🇰🇭	flag Cambodia	kh nation country	3286
+flags	🇰🇮	flag Kiribati	ki nation country	3287
+flags	🇰🇲	flag Comoros	km nation country	3288
+flags	🇰🇳	flag St. Kitts & Nevis	saint nation country	3289
+flags	🇰🇵	flag North Korea	nation country banner	3290
+flags	🇰🇷	flag South Korea	nation country banner	3291
+flags	🇰🇼	flag Kuwait	kw nation country	3292
+flags	🇰🇾	flag Cayman Islands	nation country banner	3293
+flags	🇰🇿	flag Kazakhstan	kz nation country	3294
+flags	🇱🇦	flag Laos	lao democratic republic	3295
+flags	🇱🇧	flag Lebanon	lb nation country	3296
+flags	🇱🇨	flag St. Lucia	saint nation country	3297
+flags	🇱🇮	flag Liechtenstein	li nation country	3298
+flags	🇱🇰	flag Sri Lanka	nation country banner	3299
+flags	🇱🇷	flag Liberia	lr nation country	3300
+flags	🇱🇸	flag Lesotho	ls nation country	3301
+flags	🇱🇹	flag Lithuania	lt nation country	3302
+flags	🇱🇺	flag Luxembourg	lu nation country	3303
+flags	🇱🇻	flag Latvia	lv nation country	3304
+flags	🇱🇾	flag Libya	ly nation country	3305
+flags	🇲🇦	flag Morocco	ma nation country	3306
+flags	🇲🇨	flag Monaco	mc nation country	3307
+flags	🇲🇩	flag Moldova	republic nation country	3308
+flags	🇲🇪	flag Montenegro	me nation country	3309
+flags	🇲🇫	flag St. Martin		3310
+flags	🇲🇬	flag Madagascar	mg nation country	3311
+flags	🇲🇭	flag Marshall Islands	nation country banner	3312
+flags	🇲🇰	flag North Macedonia	nation country banner	3313
+flags	🇲🇱	flag Mali	ml nation country	3314
+flags	🇲🇲	flag Myanmar (Burma)	mm nation country	3315
+flags	🇲🇳	flag Mongolia	mn nation country	3316
+flags	🇲🇴	flag Macao SAR China	nation country banner	3317
+flags	🇲🇵	flag Northern Mariana Islands	nation country banner	3318
+flags	🇲🇶	flag Martinique	mq nation country	3319
+flags	🇲🇷	flag Mauritania	mr nation country	3320
+flags	🇲🇸	flag Montserrat	ms nation country	3321
+flags	🇲🇹	flag Malta	mt nation country	3322
+flags	🇲🇺	flag Mauritius	mu nation country	3323
+flags	🇲🇻	flag Maldives	mv nation country	3324
+flags	🇲🇼	flag Malawi	mw nation country	3325
+flags	🇲🇽	flag Mexico	mx nation country	3326
+flags	🇲🇾	flag Malaysia	my nation country	3327
+flags	🇲🇿	flag Mozambique	mz nation country	3328
+flags	🇳🇦	flag Namibia	na nation country	3329
+flags	🇳🇨	flag New Caledonia	nation country banner	3330
+flags	🇳🇪	flag Niger	ne nation country	3331
+flags	🇳🇫	flag Norfolk Island	nation country banner	3332
+flags	🇳🇬	flag Nigeria	nation country banner	3333
+flags	🇳🇮	flag Nicaragua	ni nation country	3334
+flags	🇳🇱	flag Netherlands	nl nation country	3335
+flags	🇳🇴	flag Norway	no nation country	3336
+flags	🇳🇵	flag Nepal	np nation country	3337
+flags	🇳🇷	flag Nauru	nr nation country	3338
+flags	🇳🇺	flag Niue	nu nation country	3339
+flags	🇳🇿	flag New Zealand	nation country banner	3340
+flags	🇴🇲	flag Oman	om symbol nation country	3341
+flags	🇵🇦	flag Panama	pa nation country	3342
+flags	🇵🇪	flag Peru	pe nation country	3343
+flags	🇵🇫	flag French Polynesia	nation country banner	3344
+flags	🇵🇬	flag Papua New Guinea	nation country banner	3345
+flags	🇵🇭	flag Philippines	ph nation country	3346
+flags	🇵🇰	flag Pakistan	pk nation country	3347
+flags	🇵🇱	flag Poland	pl nation country	3348
+flags	🇵🇲	flag St. Pierre & Miquelon	saint nation country	3349
+flags	🇵🇳	flag Pitcairn Islands	nation country banner	3350
+flags	🇵🇷	flag Puerto Rico	nation country banner	3351
+flags	🇵🇸	flag Palestinian Territories	palestine nation country	3352
+flags	🇵🇹	flag Portugal	pt nation country	3353
+flags	🇵🇼	flag Palau	pw nation country	3354
+flags	🇵🇾	flag Paraguay	py nation country	3355
+flags	🇶🇦	flag Qatar	qa nation country	3356
+flags	🇷🇪	flag Réunion	flag reunion nation country	3357
+flags	🇷🇴	flag Romania	ro nation country	3358
+flags	🇷🇸	flag Serbia	rs nation country	3359
+flags	🇷🇺	flag Russia	russian federation nation	3360
+flags	🇷🇼	flag Rwanda	rw nation country	3361
+flags	🇸🇦	flag Saudi Arabia	nation country banner	3362
+flags	🇸🇧	flag Solomon Islands	nation country banner	3363
+flags	🇸🇨	flag Seychelles	sc nation country	3364
+flags	🇸🇩	flag Sudan	sd nation country	3365
+flags	🇸🇪	flag Sweden	se nation country	3366
+flags	🇸🇬	flag Singapore	sg nation country	3367
+flags	🇸🇭	flag St. Helena	saint ascension tristan	3368
+flags	🇸🇮	flag Slovenia	si nation country	3369
+flags	🇸🇯	flag Svalbard & Jan Mayen		3370
+flags	🇸🇰	flag Slovakia	sk nation country	3371
+flags	🇸🇱	flag Sierra Leone	nation country banner	3372
+flags	🇸🇲	flag San Marino	nation country banner	3373
+flags	🇸🇳	flag Senegal	sn nation country	3374
+flags	🇸🇴	flag Somalia	so nation country	3375
+flags	🇸🇷	flag Suriname	sr nation country	3376
+flags	🇸🇸	flag South Sudan	sd nation country	3377
+flags	🇸🇹	flag São Tomé & Príncipe	flag sao tome principe sao tome	3378
+flags	🇸🇻	flag El Salvador	nation country banner	3379
+flags	🇸🇽	flag Sint Maarten	dutch nation country	3380
+flags	🇸🇾	flag Syria	syrian arab republic	3381
+flags	🇸🇿	flag Eswatini	sz nation country	3382
+flags	🇹🇦	flag Tristan da Cunha		3383
+flags	🇹🇨	flag Turks & Caicos Islands	nation country banner	3384
+flags	🇹🇩	flag Chad	td nation country	3385
+flags	🇹🇫	flag French Southern Territories	nation country banner	3386
+flags	🇹🇬	flag Togo	tg nation country	3387
+flags	🇹🇭	flag Thailand	th nation country	3388
+flags	🇹🇯	flag Tajikistan	tj nation country	3389
+flags	🇹🇰	flag Tokelau	tk nation country	3390
+flags	🇹🇱	flag Timor-Leste	nation country banner	3391
+flags	🇹🇲	flag Turkmenistan	nation country banner	3392
+flags	🇹🇳	flag Tunisia	tn nation country	3393
+flags	🇹🇴	flag Tonga	to nation country	3394
+flags	🇹🇷	flag Türkiye	flag turkey turkey nation	3395
+flags	🇹🇹	flag Trinidad & Tobago	nation country banner	3396
+flags	🇹🇻	flag Tuvalu	nation country banner	3397
+flags	🇹🇼	flag Taiwan	tw nation country	3398
+flags	🇹🇿	flag Tanzania	united republic nation	3399
+flags	🇺🇦	flag Ukraine	ua nation country	3400
+flags	🇺🇬	flag Uganda	ug nation country	3401
+flags	🇺🇲	flag U.S. Outlying Islands	us	3402
+flags	🇺🇳	flag United Nations	un banner	3403
+flags	🇺🇸	flag United States	america nation country	3404
+flags	🇺🇾	flag Uruguay	uy nation country	3405
+flags	🇺🇿	flag Uzbekistan	uz nation country	3406
+flags	🇻🇦	flag Vatican City	nation country banner	3407
+flags	🇻🇨	flag St. Vincent & Grenadines	saint nation country	3408
+flags	🇻🇪	flag Venezuela	ve bolivarian republic	3409
+flags	🇻🇬	flag British Virgin Islands	bvi nation country	3410
+flags	🇻🇮	flag U.S. Virgin Islands	us nation country	3411
+flags	🇻🇳	flag Vietnam	viet nam nation	3412
+flags	🇻🇺	flag Vanuatu	vu nation country	3413
+flags	🇼🇫	flag Wallis & Futuna	nation country banner	3414
+flags	🇼🇸	flag Samoa	ws nation country	3415
+flags	🇽🇰	flag Kosovo	xk nation country	3416
+flags	🇾🇪	flag Yemen	ye nation country	3417
+flags	🇾🇹	flag Mayotte	yt nation country	3418
+flags	🇿🇦	flag South Africa	nation country banner	3419
+flags	🇿🇲	flag Zambia	zm nation country	3420
+flags	🇿🇼	flag Zimbabwe	zw nation country	3421
+flags	🏴󠁧󠁢󠁥󠁮󠁧󠁿	flag England	english cross st	3422
+flags	🏴󠁧󠁢󠁳󠁣󠁴󠁿	flag Scotland	scottish cross saltire	3423
+flags	🏴󠁧󠁢󠁷󠁬󠁳󠁿	flag Wales	welsh baner cymru	3424

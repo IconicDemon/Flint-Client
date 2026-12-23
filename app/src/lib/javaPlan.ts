@@ -27,20 +27,19 @@ export function andList(items: string[]): string {
   return list(items);
 }
 
-/** What a row runs on, in words: "Java 25", or "Java 25 with Flint's in-game menu (Fabric), otherwise Java 21". */
+/**
+ * What a row runs on, in one line: "Java 25", or "Java 25 (Java 21 where Mojang has no Java 25)". With Flint's in-game
+ * menu turned off, every version runs on its own Java.
+ */
 export function rowJava(row: JavaRow, inGameMenu: boolean): string {
-  if (row.withMenu.major === row.withoutMenu.major) return `Java ${row.withMenu.major}`;
-  if (!inGameMenu) return `Java ${row.withoutMenu.major}`;
-  return t("settings.java.plan.withMenu", { menu: row.withMenu.major, own: row.withoutMenu.major });
+  const use = inGameMenu ? row.withMenu : row.withoutMenu;
+  if (use.fallback && use.fallback !== use.major) return t("settings.java.plan.withFallback", { major: use.major, fallback: use.fallback });
+  return `Java ${use.major}`;
 }
 
-/** The detail under a row: the fallback where Mojang has no build, and anything this computer can't run. */
-export function rowDetail(row: JavaRow, inGameMenu: boolean): string | null {
-  const parts: string[] = [];
-  if (inGameMenu && row.withMenu.fallback && row.withMenu.fallback !== row.withMenu.major)
-    parts.push(t("settings.java.plan.fallback", { fallback: row.withMenu.fallback, major: row.withMenu.major }));
-  if (row.note) parts.push(row.note);
-  return parts.length ? parts.join(" ") : null;
+/** The line under a row: only what this computer can't run. */
+export function rowDetail(row: JavaRow): string | null {
+  return row.note ?? null;
 }
 
 /** "Java 25" for a runtime component Flint keeps, from its release file or its name. */

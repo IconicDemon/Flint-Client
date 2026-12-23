@@ -1,34 +1,59 @@
 package com.flintclient.client.ui.widget;
 
 import com.flintclient.client.control.feature.DailyRewards;
+import com.flintclient.client.control.store.RewardDay;
 import com.flintclient.client.control.store.RewardsClient;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.MeritIcon;
 import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
+import java.util.Arrays;
 import java.util.Locale;
 import net.minecraft.network.chat.Component;
 
 /**
  * The main menu's "Daily rewards" card, above "What's new": today's reward waiting ("Claim 15 Merits", the card edged in
- * the theme's accent, held still), or the time to the next one, with the streak and the balance; opens the Daily Rewards window.
- * Its texts are remade only when what they say changes (the countdown once a minute).
+ * the theme's accent, held still), or the time to the next one, with when reward days turn over (4:00 PM Pacific, in the player's
+ * own time), the balance and the streak as far as the card's width allows; opens the Daily Rewards window. Its texts are
+ * remade only when what they say changes (the countdown once a minute).
  */
 public final class RewardsCard extends FlintButton {
 	private static final int GOLD = 0xFFE3B23C;
 
 	private final DailyRewards rewards = DailyRewards.get();
 	private final TextLine heading;
-	private final Fit title = new Fit(FlintFonts.STRONG);
-	private final Fit summary = new Fit(FlintFonts.STRONG);
+	private final Fit title = new Fit(com.flintclient.client.ui.kit.ds.DsType.STRONG);
+	private final Fit summary = new Fit(com.flintclient.client.ui.kit.ds.DsType.BODY);
 	private final TextLine badge = new TextLine(FlintFonts.SMALL, "");
 	private String badgeText = "";
 	private boolean summaryGold;
+	private long resetsForMinute = Long.MIN_VALUE;
+	private String resets = "";
 
 	public RewardsCard(Runnable action) {
 		super(Component.translatable("flintclient.rewards.open"), action);
 		this.heading = new TextLine(FlintFonts.CAPS, Component.translatable("flintclient.rewards.heading").getString().toUpperCase(Locale.ROOT), 0.22F);
+	}
+
+	/** Where the Claim button was last drawn, in units (none: NaN). */
+	private float claimX = Float.NaN;
+	private float claimY;
+	private float claimW;
+	private float claimH;
+	private final TextLine claimText = com.flintclient.client.ui.kit.ds.DsType.line(com.flintclient.client.ui.kit.ds.DsType.LABEL, "");
+
+	/** A press on the Claim button claims today's reward right here (the Store's own claim); anywhere else opens Daily Rewards. */
+	@Override
+	public void activate() {
+		long now = System.currentTimeMillis();
+		boolean onClaim = !Float.isNaN(claimX) && pointerX >= claimX && pointerX < claimX + claimW && pointerY >= claimY && pointerY < claimY + claimH;
+		if (onClaim && rewards.claimable(now)) {
+			rewards.claim(now);
+			com.flintclient.client.ui.kit.ds.DsSound.confirm();
+			return;
+		}
+		super.activate();
 	}
 
 	@Override
@@ -37,40 +62,50 @@ public final class RewardsCard extends FlintButton {
 		rewards.update(now);
 		boolean waiting = rewards.claimable(now);
 		refresh(now, waiting);
-
-		int x = c.px(getX());
-		int y = c.px(getY());
-		int w = c.px(getWidth());
-		int h = c.px(getHeight());
-		int borderPx = Math.max(1, Math.round(c.scale() / 4.0F));
-		int fill = Palette.lerp(Palette.SURFACE, Palette.SURFACE_HOVER, hover * 0.7F);
-		int border = Palette.lerp(Palette.BORDER, Palette.BORDER_HOVER, hover);
-		if (waiting) {
-			// A reward waiting: the card's edge in the theme's accent, held still (nothing breathes or floats on the menu).
-			border = Palette.lerp(border, Palette.ACCENT, 0.55F + 0.3F * hover);
-		}
-		border = Palette.lerp(border, Palette.ACCENT, focus * 0.85F);
-		c.panel(x, y, w, h, c.px(3.2F), borderPx + (focus > 0.5F ? borderPx : 0), border, fill);
-
-		// The Merit on the left, its "+15" as a small accent pill at its top right while a reward waits.
-		int pad = c.px(NewsCard.PAD_X);
-		int icon = MeritIcon.crispSize(Math.max(1, h - 2 * c.px(7.5F)));
-		int iconCx = x + pad + icon / 2;
-		MeritIcon.draw(c, iconCx, y + h / 2, icon, waiting ? 0xFFFFFFFF : 0xB3FFFFFF);
+		float x = getX();
+		float y = getY();
+		float w = getWidth();
+		float h = getHeight();
+		TitleSkin.card(c, x, y, w, h, hover, focus, 1);
+		float pad = com.flintclient.client.ui.kit.ds.Ds.S8;
+		// The flame in a well at the left (Merit gold while a reward waits).
+		float well = h - 2 * pad;
+		com.flintclient.client.ui.kit.ds.DsPaint.surface(c, x + pad, y + pad, well, well, com.flintclient.client.ui.kit.ds.Ds.rControl(),
+			com.flintclient.client.ui.kit.ds.DsTheme.WELL, 0);
+		// The streak: Flint's own flame mark (owner 12-20: not a fire glyph), in the accent while a reward waits.
+		TitleSkin.icon(c, com.flintclient.client.ui.kit.ds.DsIcon.FLINT, x + pad + well / 2, y + h / 2, com.flintclient.client.ui.kit.ds.Ds.ICON_16,
+			waiting ? com.flintclient.client.ui.kit.ds.DsTheme.ACCENT_MARK : com.flintclient.client.ui.kit.ds.DsTheme.TEXT_3);
+		float left = x + pad + well + com.flintclient.client.ui.kit.ds.Ds.S12;
+		float right = x + w - pad;
+		claimX = Float.NaN;
 		if (waiting && !badgeText.isEmpty()) {
-			int bw = c.width(badge) + c.px(3);
-			int bh = c.px(6.5F);
-			int bx = iconCx + icon / 2 - bw + c.px(1);
-			int by = y + c.px(3.5F);
-			c.roundRect(bx, by, bw, bh, bh / 2, Palette.ACCENT);
-			c.text(badge, bx + c.px(1.5F), c.baselineFor(badge, by + bh / 2), onAccent());
+			// Claim +5: the card's own secondary button (the Store's claim, right here).
+			claimText.set("Claim " + badgeText);
+			float bh = com.flintclient.client.ui.kit.ds.Ds.H_SM;
+			float bw = com.flintclient.client.ui.kit.ds.DsPaint.width(c, claimText) + com.flintclient.client.ui.kit.ds.Ds.ICON_16
+				+ com.flintclient.client.ui.kit.ds.Ds.S8 + 2 * com.flintclient.client.ui.kit.ds.Ds.S12;
+			if (right - bw - left > 70) {
+				claimX = right - bw;
+				claimY = y + (h - bh) / 2;
+				claimW = bw;
+				claimH = bh;
+				boolean over = pointerX >= claimX && pointerX < claimX + claimW && pointerY >= claimY && pointerY < claimY + claimH;
+				int ink = TitleSkin.button(c, claimX, claimY, claimW, claimH, TitleSkin.Kind.SECONDARY, over ? hover : 0, over ? press : 0, 0, true);
+				// The Merit mark (TitleSkin.merit: the real Merit icon goes there when the design team has it).
+				TitleSkin.merit(c, claimX + com.flintclient.client.ui.kit.ds.Ds.S12 + com.flintclient.client.ui.kit.ds.Ds.ICON_16 / 2, claimY + bh / 2, com.flintclient.client.ui.kit.ds.Ds.ICON_16);
+				com.flintclient.client.ui.kit.ds.DsPaint.text(c, claimText, claimX + com.flintclient.client.ui.kit.ds.Ds.S12 + com.flintclient.client.ui.kit.ds.Ds.ICON_16
+					+ com.flintclient.client.ui.kit.ds.Ds.S8, claimY + bh / 2, 0, ink);
+				right = claimX - com.flintclient.client.ui.kit.ds.Ds.S8;
+			}
 		}
-		int left = iconCx + icon / 2 + c.px(6);
-		int inner = x + w - pad - left;
-		c.text(heading, left, y + c.px(8.6F), Palette.ACCENT_TEXT);
-		paintWeek(c, left, x + w - pad, y + h - c.px(3.4F), waiting);
-		c.text(title.fit(c, inner), left, y + c.px(17.2F), Palette.TEXT, inner);
-		c.text(summary.fit(c, inner), left, y + c.px(25.6F), Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, summaryGold ? 1 : hover), inner);
+		float inner = right - left;
+		int innerPx = c.px(right) - c.px(left);
+		float cy = y + h / 2;
+		float half = com.flintclient.client.ui.kit.ds.DsType.lineHeight(com.flintclient.client.ui.kit.ds.DsType.BODY) / 2;
+		com.flintclient.client.ui.kit.ds.DsPaint.text(c, title.fit(c, innerPx), left, cy - half, inner, com.flintclient.client.ui.kit.ds.DsTheme.TEXT);
+		com.flintclient.client.ui.kit.ds.DsPaint.text(c, summary.fit(c, innerPx), left, cy + half, inner,
+			summaryGold ? com.flintclient.client.ui.kit.ds.DsTheme.SUCCESS : com.flintclient.client.ui.kit.ds.DsTheme.TEXT_2);
+		paintWeek(c, c.px(left), c.px(right), c.px(y + h - 4), waiting);
 	}
 
 	/** The ink on an accent fill: dark on a light accent (Flint's orange), light on a deep one. */
@@ -105,9 +140,9 @@ public final class RewardsCard extends FlintButton {
 			boolean claimed = data.streak() > 0 && day.day() <= data.streak();
 			boolean today = waiting && day.day() == data.nextDay();
 			float sw = bonus ? unit * 1.5F : unit;
-			int ink = claimed ? Palette.ACCENT
-				: today ? Palette.withAlpha(Palette.TEXT, 0.75F)
-				: bonus ? Palette.withAlpha(GOLD, 0.4F) : Palette.withAlpha(Palette.TEXT, 0.14F);
+			int ink = claimed ? com.flintclient.client.ui.kit.ds.DsTheme.ACCENT_MARK
+				: today ? com.flintclient.client.ui.kit.ds.DsTheme.TEXT_2
+				: bonus ? com.flintclient.client.ui.kit.ds.DsTheme.alpha(com.flintclient.client.ui.kit.ds.DsTheme.MERIT, 0.4F) : com.flintclient.client.ui.kit.ds.DsTheme.LINE_STRONG;
 			int x0 = Math.round(at);
 			c.roundRect(x0, top, Math.max(1, Math.round(at + sw) - x0), pip, Math.max(1, pip / 2), ink);
 			at += sw + gap;
@@ -123,19 +158,26 @@ public final class RewardsCard extends FlintButton {
 		String t2;
 		String s;
 		String s2;
+		String[] more = {};
 		if (data != null) {
 			if (waiting) {
 				t = "Check in now";
 				t2 = "Check in";
-				s = "for " + data.nextReward() + " Merits!";
-				s2 = "+" + data.nextReward() + " Merits";
+				s = "for " + data.nextReward() + (data.nextReward() == 1 ? " Merit" : " Merits");
+				s2 = "+" + data.nextReward() + (data.nextReward() == 1 ? " Merit" : " Merits");
 			} else {
 				long minutes = (rewards.untilNext(now) + 59_999) / 60_000;
 				t = minutes >= 60 ? "Back in " + minutes / 60 + "h " + minutes % 60 + "m" : "Back in " + Math.max(1, minutes) + "m";
 				t2 = minutes >= 60 ? minutes / 60 + "h " + minutes % 60 + "m" : Math.max(1, minutes) + "m";
-				String balance = String.format(Locale.ROOT, "%,d", rewards.shownBalance(now)) + " Merits";
-				s = (data.streak() > 0 ? data.streak() + " day streak · " : "") + balance;
-				s2 = balance;
+				long balanceNow = rewards.shownBalance(now);
+				String balance = String.format(Locale.ROOT, "%,d", balanceNow) + (balanceNow == 1 ? " Merit" : " Merits");
+				// Reward days run 4 PM to 4 PM Pacific (RewardDay): the next opens at 4:00 PM there, said in the player's own time, with the
+				// balance and the streak as far as the card's width allows. Where no wording with the time fits, the balance
+				// alone (1.0.8's line, which fits the card); never a cut-off time. The window always says when it resets.
+				String time = resetTime(now);
+				s = (data.streak() > 0 ? data.streak() + " day streak · " : "") + balance + " · resets " + time;
+				s2 = balance + " · resets " + time;
+				more = new String[] {"Resets daily at " + time, "Resets at " + time, "Resets " + time, balance};
 			}
 			summaryGold = waiting;
 			String b = "+" + data.nextReward();
@@ -168,32 +210,45 @@ public final class RewardsCard extends FlintButton {
 				}
 			}
 			t = "Merits every day";
-			t2 = "Daily Merits";
+			t2 = "Daily rewards";
 		}
 		title.say(t, t2);
-		summary.say(s, s2);
+		String[] words = new String[2 + more.length];
+		words[0] = s;
+		words[1] = s2;
+		System.arraycopy(more, 0, words, 2, more.length);
+		summary.say(words);
+	}
+
+	/** When the next reward day opens, in the player's own time; worked out once a minute. */
+	private String resetTime(long now) {
+		long minute = now / 60_000;
+		if (minute != resetsForMinute) {
+			resetsForMinute = minute;
+			RewardsClient.Rewards data = rewards.rewards();
+			resets = RewardDay.resetTime(data == null ? null : data.rewardDate(), now);
+		}
+		return resets;
 	}
 
 	/**
-	 * One of the card's lines, said in its longer or its shorter wording: the longer while it fits the card's width, else the
-	 * shorter. Measured again only when the wording, the width or the scale changes.
+	 * One of the card's lines, said in the first of its wordings that fits the card's width (the last when none does).
+	 * Measured again only when the wordings, the width or the scale change.
 	 */
 	private static final class Fit {
 		private final TextLine line;
-		private String longer = "";
-		private String shorter = "";
+		private String[] wordings = {""};
 		private String shown = "";
 		private int forWidth = -1;
 		private int forScale = -1;
 
-		Fit(FlintFonts face) {
+		Fit(com.flintclient.client.render.FontFace face) {
 			this.line = new TextLine(face, "");
 		}
 
-		void say(String longer, String shorter) {
-			if (!longer.equals(this.longer) || !shorter.equals(this.shorter)) {
-				this.longer = longer;
-				this.shorter = shorter;
+		void say(String... wordings) {
+			if (!Arrays.equals(wordings, this.wordings)) {
+				this.wordings = wordings;
 				forWidth = -1;
 			}
 		}
@@ -202,9 +257,11 @@ public final class RewardsCard extends FlintButton {
 			if (maxPx != forWidth || c.scale() != forScale) {
 				forWidth = maxPx;
 				forScale = c.scale();
-				show(longer);
-				if (c.width(line) > maxPx) {
-					show(shorter);
+				for (int i = 0; i < wordings.length; i++) {
+					show(wordings[i]);
+					if (c.width(line) <= maxPx) {
+						break;
+					}
 				}
 			}
 			return line;

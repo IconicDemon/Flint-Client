@@ -67,131 +67,307 @@
   margin-bottom: 16px;
 }
 
-.page-body.settings {
-  /* The menu, the gap and the widest group: the two columns stay together in the middle of a wide window. */
-  --page-max: calc(240px + 36px + 860px + 6px);
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 36px;
-  overflow: hidden;
-  padding-bottom: 0;
-  scrollbar-gutter: auto;
-}
-
-.settings-side {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-}
-
-.settings-side h1 {
-  font-size: var(--fs-page);
-}
-
-.settings-side nav {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-/* The selected section's highlight, one piece that slides between sections. */
-.settings-nav-thumb {
+/* Settings (1.0.9): the page sidebar (ui/PageSidebar.tsx) | the section | "On this page". */
+/* It starts below the floating top bar (64 px: the season and account chips, the window buttons), so rows never slide
+   under them. */
+.settings-scroll {
   position: absolute;
-  z-index: -1;
-  top: 0;
-  right: 0;
-  left: 0;
-  border-radius: var(--r-sm);
-  background: var(--surface-3);
-  pointer-events: none;
-}
-
-.settings-nav-thumb.is-ready {
-  transition:
-    transform var(--t-panel) var(--ease),
-    height var(--t-panel) var(--ease);
-}
-
-/* With the sliding highlight in place, the selected row itself stays clear so the highlight shows through. */
-.settings-side nav.has-thumb .settings-nav.is-active {
-  background: transparent;
-}
-
-.settings-nav {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: var(--r-sm);
-  color: var(--text-2);
-  font-weight: 500;
-  text-align: left;
-  transition:
-    background var(--t-micro) var(--ease),
-    color var(--t-micro) var(--ease),
-    transform var(--t-micro) var(--ease);
-}
-
-.settings-nav:active {
-  transform: scale(0.985);
-  transition-duration: var(--t-press);
-}
-
-.settings-nav:hover {
-  background: rgba(var(--ink-rgb), 0.04);
-  color: var(--fg);
-}
-
-.settings-nav.is-active {
-  background: var(--surface-3);
-  color: var(--fg);
-}
-
-.settings-nav.is-active svg {
-  color: var(--accent-text);
-}
-
-.settings-main {
-  min-height: 0;
-  padding: 4px 6px 40px 0;
+  inset: 64px 0 0;
+  overflow: auto;
+  overflow-x: hidden;
+  padding: 4px 40px 48px;
   scrollbar-gutter: stable;
 }
 
+/* The column and "On this page" as one centred block, so a wide window keeps even margins on both sides. The index's
+   track stays on pages without one, so the column never shifts sideways between pages. */
+.settings-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 960px) 220px;
+  justify-content: center;
+  gap: 40px;
+}
+
+.settings-col {
+  min-width: 0;
+  animation: page-in var(--t-panel) var(--ease-out) backwards;
+}
+
+.settings-head {
+  margin-bottom: 22px;
+}
+
+.settings-head h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.settings-head p {
+  margin: 2px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.settings-index {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 64px;
+}
+
+.settings-index-title {
+  padding: 0 12px 8px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.settings-index button {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+  font-size: 13.5px;
+  text-align: left;
+  transition: background-color var(--t-micro) var(--ease-out), color var(--t-micro) var(--ease-out);
+}
+
+.settings-index button:hover {
+  color: var(--text);
+}
+
+.settings-index button.is-active {
+  background: var(--selected);
+  color: var(--text);
+}
+
+/* A run inside a headed section (Storage → Free up space): one step in, a line shorter. */
+.settings-index button.is-sub {
+  min-height: 30px;
+  padding-left: 24px;
+  font-size: 13px;
+}
+
+.settings-index button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (max-width: 1400px) {
+  .settings-cols {
+    grid-template-columns: minmax(0, 960px);
+  }
+
+  .settings-index {
+    display: none;
+  }
+}
+
+/* Half a 1080p screen (960 wide) and down to the 940 px minimum: the page list leaves the side and becomes a header
+   under the top bar, the back arrow, title and search on one line and the six pages as a row of tabs (it scrolls
+   sideways if a translation runs long), so the rows get the window's whole width. */
+@media (max-width: 1040px) {
+  .shell.page-settings.is-focus {
+    --psb-w: 0px;
+  }
+
+  .settings-page {
+    flex-direction: column;
+  }
+
+  .settings-page .psb {
+    flex: none;
+    width: auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "head search"
+      "nav nav";
+    align-items: center;
+    column-gap: 16px;
+    margin-top: 64px;
+    padding: 0 24px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+
+  .settings-page .psb-head {
+    grid-area: head;
+    padding: 0;
+  }
+
+  .settings-page .psb-top {
+    grid-area: search;
+    justify-self: end;
+    width: min(300px, 100%);
+    margin: 0;
+  }
+
+  .settings-page .psb-nav {
+    grid-area: nav;
+    margin: 12px -24px 0;
+    padding: 0 16px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-page .psb-group {
+    display: flex;
+  }
+
+  .settings-page .psb-item,
+  .settings-page .psb-item:not(.has-sub) {
+    flex: none;
+    width: auto;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: var(--r-sm) var(--r-sm) 0 0;
+    white-space: nowrap;
+  }
+
+  .settings-page .psb-item + .psb-item {
+    margin-top: 0;
+  }
+
+  .settings-page .psb-item.is-active {
+    background: transparent;
+  }
+
+  /* The accent marker moves from the window's edge to under the tab. */
+  .settings-page .psb-item.is-active::before,
+  .settings-page .psb-item.is-active:not(.has-sub)::before {
+    top: auto;
+    right: 12px;
+    bottom: 0;
+    left: 12px;
+    width: auto;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+  }
+
+  .settings-scroll {
+    inset: 0;
+    padding: 20px 24px 40px;
+  }
+}
+
+/* Settings → General: the version card, first on the page. */
+.version-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 26px;
+  /* 20 px all round, so the button's right edge sits on the same line as the rows' controls below. */
+  padding: 20px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The real Flint mark, bare on the card (owner 12-21: no tile or background behind it); the version itself is in the title, once. */
+.version-art {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 56px;
+}
+
+.version-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.version-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.version-title strong {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.version-text .muted {
+  font-size: var(--fs-sm);
+}
+
+/* The sidebar search with its shortcut hint. */
+.psb-search {
+  position: relative;
+}
+
+.psb-search .field {
+  margin: 0;
+}
+
+.psb-search .field-control input {
+  padding-right: 64px;
+}
+
+.psb-kbd {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  height: 22px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--text-3);
+  font: 600 11px/1 var(--font-ui);
+  pointer-events: none;
+}
+
 .settings-group {
-  max-width: 860px;
   margin-bottom: 36px;
   /* Picking another section eases its rows in rather than swapping them in place. */
   animation: page-in var(--t-panel) var(--ease-out) backwards;
 }
 
-.settings-group h2 {
-  margin-bottom: 14px;
+/* One heading style and one gap for the whole page: a section's name (a merged page's later section, like General →
+   Notifications) and a card's name (When you play, Storage) look the same, 36px after what comes before and 12px above
+   their card. No rules between sections: the gap does that. */
+.settings-group h2,
+.settings-subhead {
+  margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: var(--fs-xl);
+  font-size: 20px;
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
+  line-height: 1.3;
   color: var(--text);
 }
 
-/* A long section in a few cards, each under a quiet heading (Settings → General: When you play, Discord, About). */
-.settings-run + .settings-run {
-  margin-top: 22px;
+.settings-run {
+  scroll-margin-top: 24px;
 }
 
-.settings-subhead {
-  margin: 0 0 8px 2px;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+.settings-run + .settings-run {
+  margin-top: 36px;
 }
 
 .settings-rows {
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
@@ -200,8 +376,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  min-height: 66px;
-  padding: 16px 20px;
+  min-height: 64px;
+  padding: 12px 20px;
 }
 
 .settings-row + .settings-row {
@@ -236,37 +412,18 @@
   text-wrap-style: pretty;
 }
 
-/* Settings → Minecraft → Flint FPS mods: the mods a new profile starts with, dimmed while the switch is off. */
+/* Settings → Minecraft → Flint FPS mods: the mods a new profile starts with, as a plain list under the description,
+   dimmed while the switch is off. */
 .perf-mods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-  transition: opacity 200ms var(--ease), filter 200ms var(--ease);
+  display: block;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  transition: opacity 200ms var(--ease);
 }
 
 .perf-mods.is-off {
-  opacity: 0.4;
-  filter: grayscale(1);
-}
-
-.perf-mod {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 10px 0 8px;
-  border-radius: var(--r-pill);
-  background: rgba(var(--accent-rgb), 0.1);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.24);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.perf-mod > svg {
-  color: var(--accent-text);
+  opacity: 0.5;
 }
 
 .settings-row-control {
@@ -352,6 +509,10 @@
   box-shadow: var(--ring-selected);
 }
 
+.lang-option.is-active:focus-visible {
+  box-shadow: var(--ring-selected), var(--focus-ring);
+}
+
 .lang-mark {
   display: grid;
   place-items: center;
@@ -366,9 +527,9 @@
   letter-spacing: 0.04em;
 }
 
+/* Selected shows in the ring and the check; the mark stays neutral (no tinted wells). */
 .lang-option.is-active .lang-mark {
-  background: rgba(var(--accent-rgb), 0.16);
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 .lang-names {
@@ -552,10 +713,6 @@
 }
 
 @media (max-width: 1180px) {
-  .page-body.settings {
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: 24px;
-  }
 
   .settings-row-control .slider {
     width: 200px;
@@ -597,7 +754,6 @@
 /* On the light theme a black floor reads as a grey smudge: a softer, warm one instead. */
 :root[data-theme="icecream"] .skins-stage {
   background:
-    radial-gradient(ellipse 46% 38% at 50% 0%, rgba(255, 255, 255, 0.6), transparent 70%),
     radial-gradient(ellipse 60% 16% at 50% 86%, rgba(var(--ink-rgb), 0.08), transparent 70%),
     linear-gradient(to bottom, var(--surface-1), var(--surface-2) 62%, var(--surface-3));
 }
@@ -682,7 +838,6 @@
   min-width: 0;
   overflow-y: auto;
   padding-right: 2px;
-  scrollbar-width: thin;
 }
 
 /* A premium, softly top-lit card: a 1px line, a faint light from above, and a quiet lift off the page. */
@@ -1065,10 +1220,10 @@
   width: 100%;
 }
 
+/* The full width of its row, so the track never stops partway across the card. */
 .memory-control .memory-slider {
   flex: 1;
   min-width: 260px;
-  max-width: 560px;
 }
 
 .java-control {
@@ -1204,17 +1359,36 @@
   font-size: var(--fs-sm);
 }
 
-/* Settings → Storage. The categories' colours: one fixed order, checked for colour-blind separation on Flint's dark
-   surfaces (every theme is dark), with a 2px gap between segments and a legend that names each one. */
-.page-body.settings {
-  --storage-game: #3987e5;
-  --storage-profiles: #d95926;
-  --storage-runtimes: #199e70;
-  --storage-cache: #c98500;
-  --storage-rollback: #d55181;
-  --storage-sync: #008300;
-  --storage-temporary: #9085e9;
-  --storage-other: #6e6a64;
+/* Settings → Storage. The bar's colours go by size, not by kind: the largest part in the accent, the next two in greys
+   that step down, and the small ones together as "Other" in the faintest grey. The legend names every category. */
+.settings-page .tone-0 {
+  --storage-swatch: var(--accent);
+}
+
+.settings-page .tone-1 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.5);
+}
+
+.settings-page .tone-2 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.32);
+}
+
+.settings-page .tone-3 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.22);
+}
+
+/* Ice Cream is light: the greys step down from 7:1 to 3.2:1 on cream, so even "Other" reads as a key (WCAG 3:1 for
+   graphics), and the dots stay the very colour of their bar segment. */
+:root[data-theme="icecream"] .settings-page .tone-1 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.78);
+}
+
+:root[data-theme="icecream"] .settings-page .tone-2 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.62);
+}
+
+:root[data-theme="icecream"] .settings-page .tone-3 {
+  --storage-swatch: rgba(var(--ink-rgb), 0.5);
 }
 
 .storage-card {
@@ -1299,12 +1473,14 @@
   opacity: 0.55;
 }
 
+/* An edge on every swatch, so the faintest grey still reads as a key on cream (Ice Cream). */
 .storage-swatch {
   width: 10px;
   height: 10px;
   margin-top: 4px;
   border-radius: 3px;
   background: var(--storage-swatch);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.16);
 }
 
 .storage-legend li.is-empty .storage-swatch {
@@ -1438,7 +1614,7 @@
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: var(--storage-profiles);
+  background: var(--accent);
 }
 
 .storage-profile-size {
@@ -1586,19 +1762,11 @@
 }
 
 .errors-list li {
-  display: grid;
-  grid-template-columns: 15px minmax(0, 1fr);
-  gap: 11px;
   padding: 11px 14px;
 }
 
 .errors-list li + li {
   border-top: 1px solid var(--line);
-}
-
-.errors-list li > svg {
-  margin-top: 2px;
-  color: var(--danger);
 }
 
 .errors-text {
@@ -1885,57 +2053,6 @@
   margin: 0;
 }
 
-/* Settings → Appearance → Accent colour: round swatches; the first is the theme's own accent. */
-.accent-pick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.accent-swatch {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 50%;
-  color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
-  transition: box-shadow var(--t-micro) var(--ease);
-}
-
-.accent-swatch.is-theme {
-  background: conic-gradient(from 210deg, var(--accent) 0 50%, var(--surface-4) 50% 100%);
-}
-
-.accent-swatch:hover:not(.is-active) {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--line-strong);
-}
-
-.accent-swatch.is-active {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--line-focus);
-}
-
-.accent-swatch svg {
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
-}
-
-/* Settings → General → Sidebar: the optional pages side by side, each a label and its switch. */
-.sidebar-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 20px;
-}
-
-.sidebar-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-
 /* "Open this link?" (features/shell/ExternalLinkConfirm.tsx). */
 .link-confirm {
   display: grid;
@@ -1952,4 +2069,198 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   user-select: text;
+}
+
+/* ---------- Settings 1.0.9: notes beside a card's heading ---------- */
+
+.settings-subhead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.settings-subhead-note {
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+/* Settings → Appearance → App icon: a tab per style, then the style in every colour as cards like the theme and font cards
+   above (one card style, one border, the badge only on the icon in use). Every icon sits on its card, never on a tile. */
+.app-icon-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  container-type: inline-size;
+}
+
+/* One row (tabs, note, preview) where it fits; else the tabs, then the note and the preview sharing the row under them, so
+   the preview never sits alone on a line. */
+.app-icon-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "tabs note preview";
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.app-icon-head > :first-child {
+  grid-area: tabs;
+}
+
+.app-icon-note {
+  grid-area: note;
+  min-width: 0;
+}
+
+@container (max-width: 759px) {
+  .app-icon-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "tabs tabs"
+      "note preview";
+  }
+
+  .app-icon-head > :first-child {
+    justify-self: start;
+  }
+}
+
+.app-icon-note,
+.app-icon-taskbar-label {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+/* On your taskbar: a slice of the taskbar itself, its colour and height (sized in device pixels by the picker), square like
+   the taskbar, with the icon in use at the taskbar's own size, one image pixel to one screen pixel. The slice is one canvas
+   (never scaled); its 1 px edge is drawn over it. */
+.app-icon-taskbar {
+  grid-area: preview;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-icon-taskbar-bar {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.app-icon-taskbar-bar canvas {
+  display: block;
+}
+
+.app-icon-taskbar-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Nine colours: one row of nine where each card has room for its name under the icon; else three rows of three, each card
+   the icon beside its name, so the whole picker stays in view on a short window. */
+.pick-grid.app-icon-colours {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pick-card.app-icon-colour {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* The badge on the icon in use sits in the corner, over the padding: the name keeps the card's whole width. */
+  padding: 8px;
+}
+
+/* The mark is narrow in its square: beside a name, the square's empty sides don't count. */
+.app-icon-colour > svg,
+.app-icon-colour > .app-icon-bitmap {
+  flex: none;
+  margin: 0 -10px;
+}
+
+.app-icon-colour > .pick-check {
+  top: 4px;
+  right: 4px;
+}
+
+/* Pressed: a step darker than hover, while the button is held. */
+.pick-card.app-icon-colour:active {
+  background: var(--surface-3);
+}
+
+/* Keyboard focus is a quiet secondary-text outline just off the card, never the selected ring and never louder than it: only
+   the icon in use looks chosen. */
+.pick-card.app-icon-colour:focus-visible {
+  outline: 2px solid var(--text-2);
+  outline-offset: 1px;
+}
+
+.pick-card.app-icon-colour:focus-visible:not(.is-active) {
+  box-shadow: none;
+}
+
+.app-icon-colour-name {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.25;
+  text-wrap: balance;
+  /* Names wrap between words only, never inside one. */
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  color: var(--text-2);
+}
+
+@container (min-width: 760px) {
+  .pick-grid.app-icon-colours {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+
+  .pick-card.app-icon-colour {
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 8px;
+  }
+
+  .app-icon-colour > svg,
+  .app-icon-colour > .app-icon-bitmap {
+    margin: 0;
+  }
+
+  .app-icon-colour > .pick-check {
+    top: 11px;
+    right: 11px;
+  }
+
+  /* Names start on the same line across the row; a long one wraps below it. */
+  .app-icon-colour-name {
+    font-size: var(--fs-xs);
+    text-align: center;
+  }
+}
+
+.app-icon-colour.is-active .app-icon-colour-name {
+  color: var(--fg);
+}
+
+/* Applying: the card keeps its name and colours (it isn't disabled), the note above says so, and the others wait. */
+.app-icon-colours[aria-busy="true"] .app-icon-colour {
+  cursor: progress;
+}
+
+.app-icon-colour.is-busy {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.app-icon-colour.is-busy .app-icon-colour-name {
+  color: var(--fg);
 }

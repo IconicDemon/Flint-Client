@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { api, errorText, type SupportedCreator } from "../../lib/api";
 import { useT } from "../../lib/i18n";
 import { Button, TextField } from "../../ui/controls";
@@ -6,15 +6,14 @@ import { Icon } from "../../ui/Icon";
 import { Popover, useToast } from "../../ui/overlays";
 
 /**
- * "Support a creator" in the Store's header (Store contract "Creator referral links" > "Launcher contract"): type a creator's
+ * "Support a creator", opened from the Store's "⋯" menu and shown beside it (owner checklist 12-20: no extra button in the
+ * top bar) (Store contract "Creator referral links" > "Launcher contract"): type a creator's
  * code, the Store names the creator, and the launcher keeps it for 30 days. While kept, the Store pages the launcher opens
  * carry it (`ref=<code>`, added by the app when it opens a link), so purchases there credit that creator.
  */
-export function SupportCreator() {
+export function SupportCreator({ anchor, open, onClose }: { anchor: RefObject<HTMLElement | null>; open: boolean; onClose: () => void }) {
   const t = useT();
   const toast = useToast();
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState<SupportedCreator | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,7 +40,7 @@ export function SupportCreator() {
         case "supported":
           setCurrent(result);
           setCode("");
-          setOpen(false);
+          onClose();
           toast({ tone: "success", title: t("store.support.saved", { name: result.name }) });
           break;
         case "invalid":
@@ -78,22 +77,9 @@ export function SupportCreator() {
 
   return (
     <>
-      <Button
-        ref={anchor}
-        variant="secondary"
-        icon="heart"
-        className={`store-support-btn ${current ? "is-supporting" : ""}`}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {current ? t("store.support.supporting", { name: current.name }) : t("store.support.button")}
-      </Button>
-      <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" label={t("store.support.title")} className="store-support-pop">
+      <Popover anchor={anchor} open={open} onClose={onClose} placement="bottom-end" label={t("store.support.title")} className="store-support-pop">
         <div className="store-support">
           <div className="store-support-head">
-            <span className="store-support-mark">
-              <Icon name="heart" size={18} />
-            </span>
             <div>
               <h3>{t("store.support.title")}</h3>
               <p className="muted">{t("store.support.body")}</p>
@@ -102,7 +88,6 @@ export function SupportCreator() {
           {current && (
             <div className="store-support-current" role="status">
               <span className="store-support-name">
-                <Icon name="heart" size={14} />
                 {t("store.support.supporting", { name: current.name })}
               </span>
               <span className="faint store-support-code">{current.code}</span>

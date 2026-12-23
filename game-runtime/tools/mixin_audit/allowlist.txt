@@ -2,28 +2,29 @@
 #   LINES (minecraft_version values, comma-separated)  MIXIN#HANDLER  REASON
 1.19.2,1.19 feature/OwnSkinMixin#flint$ownSkin 1.19 has no PlayerInfo.getSkin; there PlayerInfoMixin applies compat/OwnSkin to every skin getter itself.
 # 26.4 has its own versions of these shared hooks (src/mc264 mixin/v264, compat/VersionMixins); the shared ones are left out there.
-26.4 feature/AbstractContainerScreenMixin#flint$slotClicked replaced on 26.4 by mixin/v264/AbstractContainerScreenMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/AvatarRendererMixin#flint$hand replaced on 26.4 by mixin/v264/AvatarRendererMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatComponentMixin#flint$drawEnd replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatComponentMixin#flint$drawStart replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatComponentMixin#flint$peek replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatComponentMixin#flint$peekMouseX replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatComponentMixin#flint$peekMouseY replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatHeadsConnectionMixin#flint$newServer replaced on 26.4 by mixin/v264/ChatHeadsConnectionMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ChatScreenMixin#flint$tabs replaced on 26.4 by mixin/v264/ChatScreenMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/CustomF3Mixin#flint$column replaced on 26.4 by mixin/v264/CustomF3Mixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/EquipmentOverlayMixin#flint$hurtArmor replaced on 26.4 by mixin/v264/EquipmentOverlayMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/EquipmentOverlayMixin#flint$overlay replaced on 26.4 by mixin/v264/EquipmentOverlayMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GlintScreenTooltipMixin#flint$glintLines replaced on 26.4 by mixin/v264/GlintScreenTooltipMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GlintScreenTooltipMixin#flint$glintStyle replaced on 26.4 by mixin/v264/GlintScreenTooltipMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GlintTooltipMixin#flint$glintLines replaced on 26.4 by mixin/v264/GlintTooltipMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GlintTooltipMixin#flint$glintStyle replaced on 26.4 by mixin/v264/GlintTooltipMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GuiGraphicsDarkMixin#flint$sprite replaced on 26.4 by mixin/v264/GuiGraphicsDarkMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GuiGraphicsDarkMixin#flint$texture replaced on 26.4 by mixin/v264/GuiGraphicsDarkMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GuiRendererScaleMixin#flint$fractionalScissor replaced on 26.4 by mixin/v264/GuiRendererScaleMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/GuiRendererScaleMixin#flint$scissorRect replaced on 26.4 by mixin/v264/GuiRendererScaleMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/InventoryDollMixin#flint$picture replaced on 26.4 by mixin/v264/InventoryDollMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/InventoryScreenAnimationMixin#flint$playerWhenInPlace replaced on 26.4 by mixin/v264/InventoryScreenAnimationMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ScreenContainerAnimationMixin#flint$containerPointer replaced on 26.4 by mixin/v264/ScreenContainerAnimationMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/ToastManagerMixin#flint$sound replaced on 26.4 by mixin/v264/ToastManagerMixin (compat/VersionMixins leaves the shared one out).
-26.4 feature/HudFeatureMixin#flint$tabKey 26.4 uses mixin/v264/HudFeatureMixin (no DeltaTracker); the tab key check is in PlayerTabOverlay: mixin/v264/HudTabKeyMixin.
+26.4,26.4.1 feature/AbstractContainerScreenMixin#flint$slotClicked replaced on 26.4 by mixin/v264/AbstractContainerScreenMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/AvatarRendererMixin#flint$hand replaced on 26.4 by mixin/v264/AvatarRendererMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatComponentMixin#flint$drawEnd replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatComponentMixin#flint$drawStart replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatComponentMixin#flint$peek replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatComponentMixin#flint$peekMouseX replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatComponentMixin#flint$peekMouseY replaced on 26.4 by mixin/v264/ChatComponentMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatHeadsConnectionMixin#flint$newServer replaced on 26.4 by mixin/v264/ChatHeadsConnectionMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ChatScreenMixin#flint$tabs replaced on 26.4 by mixin/v264/ChatScreenMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/CustomF3Mixin#flint$column replaced on 26.4 by mixin/v264/CustomF3Mixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/EquipmentOverlayMixin#flint$hurtArmor replaced on 26.4 by mixin/v264/EquipmentOverlayMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/EquipmentOverlayMixin#flint$overlay replaced on 26.4 by mixin/v264/EquipmentOverlayMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GlintScreenTooltipMixin#flint$glintLines replaced on 26.4 by mixin/v264/GlintScreenTooltipMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GlintScreenTooltipMixin#flint$glintStyle replaced on 26.4 by mixin/v264/GlintScreenTooltipMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GlintTooltipMixin#flint$glintLines replaced on 26.4 by mixin/v264/GlintTooltipMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GlintTooltipMixin#flint$glintStyle replaced on 26.4 by mixin/v264/GlintTooltipMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GuiGraphicsDarkMixin#flint$sprite replaced on 26.4 by mixin/v264/GuiGraphicsDarkMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GuiGraphicsDarkMixin#flint$texture replaced on 26.4 by mixin/v264/GuiGraphicsDarkMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GuiRendererScaleMixin#flint$fractionalScissor replaced on 26.4 by mixin/v264/GuiRendererScaleMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/GuiRendererScaleMixin#flint$scissorRect replaced on 26.4 by mixin/v264/GuiRendererScaleMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/InventoryDollMixin#flint$picture replaced on 26.4 by mixin/v264/InventoryDollMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/InventoryScreenAnimationMixin#flint$playerWhenInPlace replaced on 26.4 by mixin/v264/InventoryScreenAnimationMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ScreenContainerAnimationMixin#flint$containerPointer replaced on 26.4 by mixin/v264/ScreenContainerAnimationMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/ToastManagerMixin#flint$sound replaced on 26.4 by mixin/v264/ToastManagerMixin (compat/VersionMixins leaves the shared one out).
+26.4,26.4.1 feature/HudFeatureMixin#flint$tabKey 26.4 uses mixin/v264/HudFeatureMixin (no DeltaTracker); the tab key check is in PlayerTabOverlay: mixin/v264/HudTabKeyMixin.
+26.4,26.4.1 TitleScreenFlintButtonMixin#flint$underWords replaced on 26.4 by mixin/v264/TitleScreenFlintButtonMixin (compat/VersionMixins leaves the shared one out).

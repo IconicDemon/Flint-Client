@@ -74,25 +74,42 @@ public final class Backdrop {
 	public static void paint(Canvas c, int widthGui, int heightGui, float veil) {
 		if (veil <= MENU) {
 			// The main menu: the picture as it is in every theme (a light theme lightens its buttons and cards, not the picture);
-			// the wallpaper gets no veil at all, only its vignette, and its text reads in light ink (inkOnArt).
-			paintArtwork(c, widthGui, heightGui, veil, 0.0F, MenuWallpaper.shade());
+			// its text reads in light ink (inkOnArt).
+			paintArtwork(c, widthGui, heightGui, veil, shade());
 		} else if (Palette.light()) {
 			// A page whose text is drawn straight on the picture: a light theme washes it in its cream for its dark text.
 			float wash = Math.min(0.85F, veil + 0.55F);
-			paintArtwork(c, widthGui, heightGui, wash, wash, Palette.BACKGROUND_TOP);
+			paintArtwork(c, widthGui, heightGui, wash, Palette.BACKGROUND_TOP);
 		} else {
-			paintArtwork(c, widthGui, heightGui, veil, veil, Palette.BACKGROUND_TOP);
+			paintArtwork(c, widthGui, heightGui, veil, Palette.BACKGROUND_TOP);
 		}
 	}
 
-	/** The artwork under a veil of {@code colour} at {@code veil} (the wallpaper, when there is one, at {@code wallpaperVeil}). */
-	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
-		// While a season is on, its turning Village is the only background (the artwork and the wallpaper wait, untouched).
-		if (com.flintclient.client.season.SeasonScene.paintBackdrop(c, c.px(widthGui + 1), c.px(heightGui + 1), veil, colour)) {
+	/** The menu background under a veil of {@code colour} at {@code veil}. */
+	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, int colour) {
+		paintArtworkLayer(c, widthGui, heightGui, veil, colour);
+		com.flintclient.client.backdrop.LiveBackdrop.paintFading(c, c.px(widthGui + 1), c.px(heightGui + 1));
+		// The whole background (the season's snow and fireworks too) stays under the screen: a screen that draws its backdrop in
+		// its own pass would otherwise share a layer with its rows and buttons, where 26.x orders fills after pictures.
+		c.frame().nextLayer();
+	}
+
+	private static void paintArtworkLayer(Canvas c, int widthGui, int heightGui, float veil, int colour) {
+		// Appearance > Menu background: Flint Live (its still from disk until the scene is built), the season, or the classic
+		// artwork. There is no other picture: the old per-launch wallpapers are gone.
+		com.flintclient.client.control.model.MenuBackground pick = com.flintclient.client.backdrop.LiveBackdrop.pick();
+		if (pick == com.flintclient.client.control.model.MenuBackground.LIVE) {
+			if (!com.flintclient.client.backdrop.LiveBackdrop.paint(c, c.px(widthGui + 1), c.px(heightGui + 1), veil, colour)) {
+				// Too small to draw Live: the theme's flat colour, never the artwork, so nothing else shows while Live is the pick.
+				c.fill(0, 0, c.px(widthGui + 1), c.px(heightGui + 1), Palette.withAlpha(Palette.BACKGROUND_TOP, 1.0F));
+			}
 			return;
+		} else {
+			com.flintclient.client.backdrop.LiveBackdrop.rest();
 		}
-		// This launch's wallpaper (MenuWallpaper) when there is one; the artwork otherwise.
-		if (MenuWallpaper.paint(c, c.px(widthGui + 1), c.px(heightGui + 1), wallpaperVeil, colour)) {
+		// Winter picked (until January 1): the season's turning Village is the only background (the artwork waits).
+		if (pick == com.flintclient.client.control.model.MenuBackground.WINTER
+			&& com.flintclient.client.season.SeasonScene.paintBackdrop(c, c.px(widthGui + 1), c.px(heightGui + 1), veil, colour)) {
 			return;
 		}
 		if (released) {
@@ -116,7 +133,7 @@ public final class Backdrop {
 	/** The artwork behind a window ({@link #windowVeil}): the picture in view, the window's panels carrying its text. */
 	public static void paintBehindWindow(Canvas c, int widthGui, int heightGui) {
 		float veil = windowVeil(Palette.light());
-		paintArtwork(c, widthGui, heightGui, veil, veil, MenuWallpaper.shade());
+		paintArtwork(c, widthGui, heightGui, veil, shade());
 	}
 
 	/**
@@ -126,6 +143,11 @@ public final class Backdrop {
 	 */
 	static float windowVeil(boolean light) {
 		return PAGE;
+	}
+
+	/** The colour the main menu's background is shaded towards: a dark theme's background, or near black under a light theme. */
+	static int shade() {
+		return Palette.light() ? 0xFF08080A : Palette.BACKGROUND_TOP;
 	}
 
 	/** The ink for text drawn straight on the main menu's picture: the theme's own, or a light one under a light theme. */
@@ -138,7 +160,6 @@ public final class Backdrop {
 
 	/** Frees the artwork's texture (a world was joined); drawing brings it back. Render thread. */
 	public static void release() {
-		MenuWallpaper.release();
 		dropPreload();
 		Minecraft.getInstance().getTextureManager().release(ARTWORK);
 		released = true;
@@ -150,8 +171,8 @@ public final class Backdrop {
 
 	/** Starts decoding the released artwork on a worker thread (a world was left), for the next menu frame. */
 	public static void preload() {
-		MenuWallpaper.preload();
-		if (!released || preloaded != null || MenuWallpaper.active()) {
+		// Flint Live (the default) never draws the artwork, so it isn't decoded then.
+		if (!released || preloaded != null || com.flintclient.client.backdrop.LiveBackdrop.on()) {
 			return;
 		}
 		ResourceManager resources = Minecraft.getInstance().getResourceManager();

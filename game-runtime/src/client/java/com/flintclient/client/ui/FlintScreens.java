@@ -22,6 +22,11 @@ public final class FlintScreens {
 		MenuHost.show(new FlintCosmeticsScreen(parent));
 	}
 
+	/** Friends on its Requests over the game: the menu key pressed while a friend request's toast says "Press Right Shift to answer". */
+	public static void openFriendRequests() {
+		MenuHost.show(com.flintclient.client.control.rshift.FlintFriendsScreen.requests(null));
+	}
+
 	/** The Flint Store over the game (back to the game when it closes). */
 	public static void openStore() {
 		openStore(null);

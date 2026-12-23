@@ -94,7 +94,15 @@ public final class SocialLink implements FriendsClient.Source {
 	public static final List<String> LAST_SEEN = List.of("friends", "nobody");
 	public static final List<String> GIFTS = List.of("everyone", "friends", "nobody");
 
-	public record Friend(String uuid, String name, String status, boolean inGame, long lastSeen, boolean pinned, int unread) {
+	/**
+	 * {@code last}: the newest message Flint has with them (for the list's preview), or null (none known, or an app before
+	 * 1.0.9).
+	 */
+	public record Friend(String uuid, String name, String status, boolean inGame, long lastSeen, boolean pinned, int unread, @Nullable Last last) {
+		public Friend(String uuid, String name, String status, boolean inGame, long lastSeen, boolean pinned, int unread) {
+			this(uuid, name, status, inGame, lastSeen, pinned, unread, null);
+		}
+
 		public boolean online() {
 			return !"offline".equals(status);
 		}
@@ -107,7 +115,62 @@ public final class SocialLink implements FriendsClient.Source {
 		}
 	}
 
-	public record Message(long id, String from, String to, String body, boolean sensitive, long at, boolean read) {
+	/** {@code attachment}: its file (1.0.9; the body may then be empty), or null. */
+	public record Message(long id, String from, String to, String body, boolean sensitive, long at, boolean read, @Nullable Attachment attachment) {
+		public Message(long id, String from, String to, String body, boolean sensitive, long at, boolean read) {
+			this(id, from, to, body, sensitive, at, read, null);
+		}
+	}
+
+	/**
+	 * A message's file as the server describes it (chat-attachments-api.md, ATT). {@code kind}: image, video, text, schematic or
+	 * resource_pack; {@code type} its MIME type; {@code width}/{@code height} 0 when unknown; {@code deleted}: the file is gone
+	 * ("File no longer available").
+	 */
+	public record Attachment(String id, String name, String kind, String type, long size, int width, int height, boolean deleted) {
+		public static final List<String> KINDS = List.of("image", "video", "text", "schematic", "resource_pack");
+
+		public boolean image() {
+			return "image".equals(kind);
+		}
+
+		public boolean pack() {
+			return "resource_pack".equals(kind);
+		}
+
+		/** A .zip by its name (every resource pack is one): the warning line shows under it. */
+		public boolean zip() {
+			return pack() || name.toLowerCase(Locale.ROOT).endsWith(".zip");
+		}
+	}
+
+	/** A conversation's newest message for the list: its first characters (empty when private) and its file's kind, or null. */
+	public record Last(long id, boolean mine, String body, boolean sensitive, @Nullable String attachment, long at) {
+	}
+
+	/**
+	 * A file on its way (the app's and the games'), or one that ended in the last 10 s. {@code state}: uploading, sending, failed
+	 * or done; {@code error} a code when failed (too_large, blocked_type, rate_limited, not_friends, storage_error, unavailable,
+	 * cancelled, offline…); {@code messageId} the sent message's id when done (else -1).
+	 */
+	public record Upload(String clientId, String to, String name, long size, long sent, String state, @Nullable String error, long messageId) {
+		public static final List<String> STATES = List.of("uploading", "sending", "failed", "done");
+
+		public float progress() {
+			return size <= 0 ? 0 : Math.max(0, Math.min(1, sent / (float) size));
+		}
+
+		public boolean running() {
+			return "uploading".equals(state) || "sending".equals(state);
+		}
+	}
+
+	/** A message's file on this computer, as Flint fetched it (a WebP comes as a PNG). */
+	public record LocalFile(String path, String type, String name, long size) {
+	}
+
+	/** What Flint answered to {@code attach}: the file was checked and is on its way. */
+	public record Started(String name, long size, String kind) {
 	}
 
 	/** The chat the game has open: the latest messages (oldest first); {@code more}: Flint has older ones. */
@@ -117,15 +180,36 @@ public final class SocialLink implements FriendsClient.Source {
 	/**
 	 * The Friends page's state. {@code phase}: signed_out, connecting, unavailable, ready or error; {@code error} a short
 	 * code then (or when a ready state couldn't be refreshed); {@code offline}: the last sync found no network. {@code typing}:
-	 * the friends typing to the player now (their uuids; the app keeps each for 5 s after their last keystroke).
+	 * the friends typing to the player now (their uuids; the app keeps each for 5 s after their last keystroke). {@code groups}:
+	 * the group chats ({@link GroupsLink}); null while the server has groups off or the app is older (no group shows then).
+	 * {@code invitesRev}: the live invite signal, bumped by the app when the invite rewards change (-1: an app without it);
+	 * {@code invites}: its summary (the count and tiers) when the app sends one.
 	 */
 	public record Friends(boolean configured, String phase, boolean testIdentity, @Nullable Me me, List<Friend> friends, List<Request> incoming,
-		List<Request> outgoing, boolean offline, boolean stale, @Nullable String error, @Nullable Chat chat, List<String> typing) {
+		List<Request> outgoing, boolean offline, boolean stale, @Nullable String error, @Nullable Chat chat, List<String> typing, List<Upload> uploads,
+		GroupsLink.@Nullable Groups groups, long invitesRev, GroupsLink.@Nullable InviteSummary invites) {
+		/** Without the live invite signal ({@code invitesRev} -1, no summary: an app that doesn't send it). */
+		public Friends(boolean configured, String phase, boolean testIdentity, @Nullable Me me, List<Friend> friends, List<Request> incoming,
+			List<Request> outgoing, boolean offline, boolean stale, @Nullable String error, @Nullable Chat chat, List<String> typing, List<Upload> uploads,
+			GroupsLink.@Nullable Groups groups) {
+			this(configured, phase, testIdentity, me, friends, incoming, outgoing, offline, stale, error, chat, typing, uploads, groups, -1, null);
+		}
+
+		public Friends(boolean configured, String phase, boolean testIdentity, @Nullable Me me, List<Friend> friends, List<Request> incoming,
+			List<Request> outgoing, boolean offline, boolean stale, @Nullable String error, @Nullable Chat chat, List<String> typing, List<Upload> uploads) {
+			this(configured, phase, testIdentity, me, friends, incoming, outgoing, offline, stale, error, chat, typing, uploads, null, -1, null);
+		}
+
+		public Friends(boolean configured, String phase, boolean testIdentity, @Nullable Me me, List<Friend> friends, List<Request> incoming,
+			List<Request> outgoing, boolean offline, boolean stale, @Nullable String error, @Nullable Chat chat, List<String> typing) {
+			this(configured, phase, testIdentity, me, friends, incoming, outgoing, offline, stale, error, chat, typing, List.of(), null, -1, null);
+		}
+
 		public boolean ready() {
 			return "ready".equals(phase);
 		}
 
-		/** What the Friends button counts: requests waiting and unread messages. */
+		/** What the Friends button counts: requests waiting and unread messages (a muted group's not). */
 		public int badge() {
 			if (!ready() && !stale) {
 				return 0;
@@ -134,7 +218,7 @@ public final class SocialLink implements FriendsClient.Source {
 			for (Friend friend : friends) {
 				count += friend.unread();
 			}
-			return count;
+			return count + (groups == null ? 0 : groups.badge());
 		}
 
 		public @Nullable Friend friend(String uuid) {
@@ -159,6 +243,56 @@ public final class SocialLink implements FriendsClient.Source {
 	public record Held(Friends friends, long revision) {
 	}
 
+	/** The small capitals Unicode has (ᴀ ʙ ᴄ …), each with its plain letter at the same index of {@link #SMALL_CAPS_TO}. */
+	private static final String SMALL_CAPS = "\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\u01EB\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22";
+	private static final String SMALL_CAPS_TO = "abcdefghijklmnopqrstuvwyz";
+
+	/**
+	 * A Store name in plain letters (audit F14: "ᴍᴏᴏɴ ᴅʀᴀɢᴏɴ ʀɪɴɢᴛᴀɪʟ" drew as a row of tiny broken glyphs): compatibility forms
+	 * (maths bold, full width, circled) as their letters, small capitals as letters in title case. Plain names, accents and
+	 * other scripts stay as they are. Pure.
+	 */
+	public static String plainName(String name) {
+		if (name == null) {
+			return null;
+		}
+		boolean plain = true;
+		for (int i = 0; i < name.length() && plain; i++) {
+			plain = name.charAt(i) < 0x7F;
+		}
+		if (plain) {
+			return name;
+		}
+		String n = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKC);
+		StringBuilder out = new StringBuilder(n.length());
+		boolean caps = false;
+		for (int i = 0; i < n.length(); i++) {
+			char ch = n.charAt(i);
+			int at = SMALL_CAPS.indexOf(ch);
+			if (at >= 0) {
+				caps = true;
+				out.append(SMALL_CAPS_TO.charAt(at));
+			} else {
+				out.append(ch);
+			}
+		}
+		if (!caps) {
+			return out.toString();
+		}
+		// Small capitals were the name's capitals: each word starts with one.
+		boolean start = true;
+		for (int i = 0; i < out.length(); i++) {
+			char ch = out.charAt(i);
+			if (Character.isLetter(ch)) {
+				out.setCharAt(i, start ? Character.toUpperCase(ch) : Character.toLowerCase(ch));
+				start = false;
+			} else {
+				start = Character.isWhitespace(ch) || ch == '-' || ch == '(';
+			}
+		}
+		return out.toString();
+	}
+
 	/**
 	 * One Store item the account owns; {@code art}: its picture's version, or -1 when it has none; {@code animation}: an
 	 * animated cape's manifest as the Store wrote it (read with {@code CapeAnimation.parse}), or null for a still one (and from
@@ -177,6 +311,11 @@ public final class SocialLink implements FriendsClient.Source {
 	public record Item(String id, String name, String kind, boolean gift, @Nullable String giftFrom, boolean test, long art,
 		@Nullable JsonObject animation, boolean owned, long price, long addedAt, @Nullable JsonObject model, @Nullable String unlock,
 		@Nullable String slug, long priceMinor, @Nullable String currency) {
+		public Item {
+			// Fancy letters (small capitals, maths bold, full width) read as plain words in the Font setting (audit F14).
+			name = plainName(name);
+		}
+
 		public Item(String id, String name, String kind, boolean gift, @Nullable String giftFrom, boolean test, long art,
 			@Nullable JsonObject animation, boolean owned, long price, long addedAt, @Nullable JsonObject model, @Nullable String unlock,
 			@Nullable String slug) {
@@ -361,6 +500,59 @@ public final class SocialLink implements FriendsClient.Source {
 		return new Page(List.copyOf(messages), bool(reply, "complete"));
 	}
 
+	// ---------- files (1.0.9: the app's social/attachments.rs through game.rs; the game never calls the server itself) ----------
+
+	/**
+	 * Sends the file at {@code path} (absolute) to {@code to}: Flint checks it at once (a refusal throws with its code:
+	 * too_large, blocked_type, unreadable…), then uploads and sends it in the background ({@link Friends#uploads()}).
+	 * {@code clientId}: the game's id for it (a UUID), the same on a retry.
+	 */
+	public Started attach(String playing, String to, String path, String body, boolean sensitive, String clientId) throws LinkException {
+		JsonObject action = action("attach");
+		action.addProperty("to", to);
+		action.addProperty("path", path);
+		action.addProperty("body", body);
+		action.addProperty("sensitive", sensitive);
+		action.addProperty("clientId", clientId);
+		JsonObject reply = act(playing, action);
+		String name = fileName(string(reply, "name"));
+		String kind = string(reply, "kind");
+		return new Started(name == null ? "file" : name, Math.max(0, number(reply, "size")), kind != null && Attachment.KINDS.contains(kind) ? kind : "");
+	}
+
+	/** Stops a file on its way (nothing when there is none: the capability probe uses that). */
+	public void cancelUpload(String playing, String clientId) throws LinkException {
+		JsonObject action = action("cancelUpload");
+		action.addProperty("clientId", clientId);
+		act(playing, action);
+	}
+
+	/** A message's file on this computer (Flint downloads it first if needed). */
+	public LocalFile attachmentFile(String playing, String id) throws LinkException {
+		JsonObject action = action("attachment");
+		action.addProperty("id", id);
+		JsonObject reply = act(playing, action);
+		String path = string(reply, "path");
+		if (path == null || path.isEmpty() || path.length() > 4096) {
+			throw new LinkException("invalid", false);
+		}
+		String type = string(reply, "type");
+		String name = fileName(string(reply, "name"));
+		return new LocalFile(path, type == null ? "application/octet-stream" : type.toLowerCase(Locale.ROOT), name == null ? "file" : name,
+			Math.max(0, number(reply, "size")));
+	}
+
+	/** Saves a message's file into the player's Downloads folder (Flint shows it in the file manager); where it went. */
+	public String saveAttachment(String playing, String id) throws LinkException {
+		JsonObject action = action("saveAttachment");
+		action.addProperty("id", id);
+		String path = string(act(playing, action), "path");
+		if (path == null || path.isEmpty() || path.length() > 4096) {
+			throw new LinkException("invalid", false);
+		}
+		return path;
+	}
+
 	public void read(String playing, String friend, long upTo) throws LinkException {
 		JsonObject action = action("read");
 		action.addProperty("with", friend);
@@ -450,7 +642,10 @@ public final class SocialLink implements FriendsClient.Source {
 	}
 
 	/** The Store's catalog: every listed item, which of them the account owns, its collections. */
-	public record Catalog(List<Item> items, java.util.Set<String> owned, List<Collection> collections) {
+	public record Catalog(List<Item> items, java.util.Set<String> owned, List<Collection> collections, Map<String, JsonObject> featuredArt) {
+		public Catalog(List<Item> items, java.util.Set<String> owned, List<Collection> collections) {
+			this(items, owned, collections, Map.of());
+		}
 	}
 
 	/** A Merit purchase's answer: the balance after it. */
@@ -491,7 +686,16 @@ public final class SocialLink implements FriendsClient.Source {
 				}
 			}
 		}
-		return new Catalog(items, java.util.Set.copyOf(owned), readCollections(reply, members));
+		// Each item's Featured card picture (the Flint app checked it; the game checks its addresses and files again).
+		Map<String, JsonObject> art = new LinkedHashMap<>();
+		for (JsonObject entry : objects(reply, "items", MAX_ITEMS)) {
+			String id = cosmeticId(string(entry, "id"));
+			JsonElement featuredArt = entry.get("featuredArt");
+			if (id != null && featuredArt != null && featuredArt.isJsonObject() && art.size() < 60) {
+				art.put(id, featuredArt.getAsJsonObject());
+			}
+		}
+		return new Catalog(items, java.util.Set.copyOf(owned), readCollections(reply, members), Map.copyOf(art));
 	}
 
 	private static List<Collection> readCollections(JsonObject reply, Map<String, List<String>> members) {
@@ -575,7 +779,8 @@ public final class SocialLink implements FriendsClient.Source {
 	public StoreArt storeArt(String id) throws LinkException {
 		JsonObject fields = new JsonObject();
 		fields.addProperty("id", id);
-		JsonObject reply = link.request("storeArt", fields, STORE_MILLIS, MAX_ART_BYTES * 4 / 3 + 1024);
+		// A PNG comes twice in the reply ({png} and {type, data}, as the Flint app sends it): room for both copies.
+		JsonObject reply = link.request("storeArt", fields, STORE_MILLIS, 2 * (MAX_ART_BYTES * 4 / 3) + 1024);
 		String type = string(reply, "type");
 		String data = string(reply, "data");
 		if (data == null) {
@@ -869,8 +1074,10 @@ public final class SocialLink implements FriendsClient.Source {
 			String uuid = uuid(entry, "uuid");
 			String name = name(entry, "name");
 			if (uuid != null && name != null) {
+				JsonElement last = entry.get("last");
 				friends.add(new Friend(uuid, name, oneOf(entry, "status", FRIEND_STATUSES, "offline"), bool(entry, "inGame"),
-					Math.max(0, number(entry, "lastSeen")), bool(entry, "pinned"), (int) Math.min(99_999, Math.max(0, number(entry, "unread")))));
+					Math.max(0, number(entry, "lastSeen")), bool(entry, "pinned"), (int) Math.min(99_999, Math.max(0, number(entry, "unread"))),
+					last != null && last.isJsonObject() ? readLast(last.getAsJsonObject()) : null));
 			}
 		}
 		Chat chat = null;
@@ -892,7 +1099,96 @@ public final class SocialLink implements FriendsClient.Source {
 		String error = string(reply, "error");
 		return new Friends(!reply.has("configured") || bool(reply, "configured"), phase, bool(reply, "testIdentity"), me, List.copyOf(friends),
 			readRequests(reply, "incoming"), readRequests(reply, "outgoing"), bool(reply, "offline"), bool(reply, "stale"),
-			error == null ? null : code(error), chat, readTyping(reply));
+			error == null ? null : code(error), chat, readTyping(reply), readUploads(reply), GroupsLink.read(reply, chatWith), GroupsLink.invitesRev(reply),
+			GroupsLink.inviteSummary(reply));
+	}
+
+	/** The most uploads an answer lists (the app keeps few). */
+	static final int MAX_UPLOADS = 20;
+	/** 5 MB, the server's {@code social_attachment_max_bytes}. */
+	public static final long MAX_FILE = 5_242_880L;
+
+	/** An answer's {@code uploads} (an app before 1.0.9 sends none). */
+	static List<Upload> readUploads(JsonObject reply) {
+		List<Upload> out = new ArrayList<>();
+		for (JsonObject entry : objects(reply, "uploads", MAX_UPLOADS)) {
+			String clientId = string(entry, "clientId");
+			String to = uuid(entry, "to");
+			String name = fileName(string(entry, "name"));
+			String state = string(entry, "state");
+			if (clientId == null || !clientId.matches("[0-9a-fA-F-]{1,64}") || to == null || name == null || state == null || !Upload.STATES.contains(state)) {
+				continue;
+			}
+			long size = Math.max(0, number(entry, "size"));
+			long sent = Math.max(0, Math.min(size, number(entry, "sent")));
+			String error = string(entry, "error");
+			JsonElement messageId = entry.get("messageId");
+			out.add(new Upload(clientId.toLowerCase(Locale.ROOT), to, name, size, sent, state, error == null ? null : code(error),
+				messageId != null && messageId.isJsonPrimitive() && messageId.getAsJsonPrimitive().isNumber() ? Math.max(-1, number(entry, "messageId")) : -1));
+		}
+		return List.copyOf(out);
+	}
+
+	static @Nullable Last readLast(JsonObject entry) {
+		JsonElement idJson = entry.get("id");
+		if (idJson == null || !idJson.isJsonPrimitive() || !idJson.getAsJsonPrimitive().isNumber()) {
+			return null;
+		}
+		String body = string(entry, "body");
+		String kind = string(entry, "attachment");
+		return new Last(Math.max(0, number(entry, "id")), bool(entry, "mine"), body == null ? "" : clean(body, 120, false), bool(entry, "sensitive"),
+			kind != null && Attachment.KINDS.contains(kind) ? kind : null, Math.max(0, number(entry, "at")));
+	}
+
+	/** A message's {@code attachment}, checked: a UUID id, a known kind, a clean name and type; null when missing or malformed. */
+	static @Nullable Attachment readAttachment(@Nullable JsonElement value) {
+		if (value == null || !value.isJsonObject()) {
+			return null;
+		}
+		JsonObject a = value.getAsJsonObject();
+		String id = attachmentId(string(a, "id"));
+		String name = fileName(string(a, "name"));
+		String kind = string(a, "kind");
+		if (id == null || kind == null || !Attachment.KINDS.contains(kind)) {
+			return null;
+		}
+		String type = string(a, "type");
+		type = type == null ? "" : type.toLowerCase(Locale.ROOT);
+		if (!type.matches("[a-z0-9.+-]{1,40}/[a-z0-9.+-]{1,60}")) {
+			type = "application/octet-stream";
+		}
+		int width = (int) Math.max(0, Math.min(65_535, number(a, "width")));
+		int height = (int) Math.max(0, Math.min(65_535, number(a, "height")));
+		return new Attachment(id, name == null ? "file" : name, kind, type, Math.max(0, number(a, "size")), width, height, bool(a, "deleted"));
+	}
+
+	/** An attachment id as the server writes them (a UUID, with or without dashes), lowercase. */
+	public static @Nullable String attachmentId(@Nullable String id) {
+		if (id == null) {
+			return null;
+		}
+		String lower = id.toLowerCase(Locale.ROOT);
+		return lower.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") || lower.matches("[0-9a-f]{32}") ? lower : null;
+	}
+
+	/** A file name as the server keeps it: no control or path characters, at most 100 characters; null when nothing is left. */
+	public static @Nullable String fileName(@Nullable String name) {
+		if (name == null) {
+			return null;
+		}
+		StringBuilder out = new StringBuilder();
+		String kept = clean(name, 200, false);
+		for (int i = 0; i < kept.length() && out.length() < 100; i++) {
+			char c = kept.charAt(i);
+			if ("/\\:*?\"<>|".indexOf(c) < 0) {
+				out.append(c);
+			}
+		}
+		String trimmed = out.toString().strip();
+		while (trimmed.endsWith(".") || trimmed.endsWith(" ")) {
+			trimmed = trimmed.substring(0, trimmed.length() - 1);
+		}
+		return trimmed.isEmpty() ? null : trimmed;
 	}
 
 	/** The uuids in an answer's {@code typing} (an app before typing sends none): at most one per friend the game can list. */
@@ -970,7 +1266,8 @@ public final class SocialLink implements FriendsClient.Source {
 		if (id < 0 || from == null || to == null || body == null) {
 			return null;
 		}
-		return new Message(id, from, to, clean(body, MAX_BODY, true), bool(entry, "sensitive"), Math.max(0, number(entry, "at")), bool(entry, "read"));
+		return new Message(id, from, to, clean(body, MAX_BODY, true), bool(entry, "sensitive"), Math.max(0, number(entry, "at")), bool(entry, "read"),
+			readAttachment(entry.get("attachment")));
 	}
 
 	static Cosmetics readCosmetics(JsonObject reply) {

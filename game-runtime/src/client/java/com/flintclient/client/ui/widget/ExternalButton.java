@@ -2,8 +2,6 @@ package com.flintclient.client.ui.widget;
 
 import com.flintclient.client.platform.Texture;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FlintFonts;
-import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
 import java.util.Locale;
 import net.minecraft.network.chat.Component;
@@ -15,14 +13,14 @@ import org.jspecify.annotations.Nullable;
  * Flint's dark rounded tile, its thin border lighting on hover, and the mod's icon as a white mark ({@code render.WhiteMark})
  * in the row's grey, white under the pointer (its initial in Minecraft's font when it has no icon). "Flashback · External" is its tooltip. Pressing it presses that mod's button, which opens what the mod opens.
  */
-public final class ExternalButton extends FlintButton {
+public final class ExternalButton extends FlintButton implements TopBarItem {
 	/** The mark's box in the square, in menu units (a little larger than the row's line icons: a mod's icon keeps a margin). */
-	private static final float MARK = 7.2F;
+	private static final float MARK = 9.0F;
 
 	private final @Nullable Texture icon;
 	private final int iconW;
 	private final int iconH;
-	private final TextLine initial = new TextLine(FlintFonts.LABEL, "");
+	private final TextLine initial = new TextLine(com.flintclient.client.ui.kit.ds.DsType.STRONG, "");
 
 	public ExternalButton(String name, @Nullable Texture icon, int iconW, int iconH, Runnable action) {
 		super(Component.literal(name + " · External"), action);
@@ -39,20 +37,23 @@ public final class ExternalButton extends FlintButton {
 		int y = c.px(getY());
 		int w = c.px(getWidth());
 		int h = c.px(getHeight());
-		// As IconButton (the row's Friends, Messages, Settings and Apps).
-		int borderPx = Math.max(1, Math.round(c.scale() / 4.0F));
-		int fill = Palette.lerp(Palette.lerp(Palette.SURFACE, Palette.SURFACE_HOVER, hover), Palette.SURFACE_PRESS, press);
-		int border = Palette.lerp(Palette.lerp(Palette.BORDER, Palette.BORDER_HOVER, hover), Palette.ACCENT, focus * 0.85F);
-		int ink = active ? Palette.lerp(Palette.TEXT_DIM, Palette.TEXT, Math.max(hover, focus)) : Palette.withAlpha(Palette.MUTED, 0.55F);
-		c.panel(x, y, w, h, c.px(MenuButton.RADIUS), borderPx + (focus > 0.5F ? borderPx : 0), border, fill);
+		// One of the title screen's small squares (owner 12-20): the title buttons' face, the mod's own mark on it (its own colours).
+		int ink = TitleSkin.titleButton(c, getX(), getY(), getWidth(), getHeight(), hover, press, focus, active);
+		h = c.px(TitleSkin.titleTextY(getY(), getHeight(), press)) * 2 - 2 * y;
 		if (icon != null && iconW > 0 && iconH > 0) {
 			int box = Math.min(c.px(MARK), Math.min(w, h));
 			float s = Math.min(box / (float) iconW, box / (float) iconH);
 			int dw = Math.max(1, Math.round(iconW * s));
 			int dh = Math.max(1, Math.round(iconH * s));
-			c.texture(icon, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, iconW, iconH, ink);
+			c.texture(icon, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, iconW, iconH, 0xFFFFFFFF);
 		} else {
 			c.text(initial, x + (w - c.width(initial)) / 2, c.baselineFor(initial, y + h / 2), ink);
 		}
+	}
+
+	/** In the title's top bar (lead 12-20): a square the bar's height. */
+	@Override
+	public int preferredWidth(Canvas c, int square) {
+		return square;
 	}
 }

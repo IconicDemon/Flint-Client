@@ -24,6 +24,7 @@ pub mod community;
 pub mod community_game;
 pub mod creator_link;
 pub mod referral;
+pub mod servers;
 pub mod game;
 pub mod handoff;
 pub mod kinds;
@@ -1170,6 +1171,10 @@ pub struct LedgerEntry {
     pub reason: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
+    /// A daily reward's reward day (YYYY-MM-DD, a UTC day) when the Store sends it; the launcher otherwise reads it from
+    /// `created_at`'s UTC date (app/src/lib/rewardDay.ts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_date: Option<String>,
 }
 
 /// `GET /api/v1/me/wallet/`: the Store Merit balance and its latest movements.
@@ -1221,6 +1226,7 @@ pub async fn wallet(state: &AppState, uuid: &str) -> CmdResult<Wallet> {
     for entry in &mut wallet.ledger {
         entry.reason = clip_opt(&entry.reason, 80);
         entry.created_at = clip_opt(&entry.created_at, 40);
+        entry.reward_date = clip_opt(&entry.reward_date, 10);
     }
     Ok(wallet)
 }

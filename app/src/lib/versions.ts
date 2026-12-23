@@ -41,7 +41,8 @@ export type VersionMeta = {
 };
 
 export const VERSIONS: VersionMeta[] = [
-  // 26.4 (Deep Freeze): also what an unlisted newer version shows.
+  // 26.4 (Deep Freeze) and its 26.4.1 fix: also what an unlisted newer version shows.
+  { id: "26.4.1", java: 25, wallpaper: w26_4, thumb: t26_4, card: c26_4, fabric: true },
   { id: "26.4", java: 25, wallpaper: w26_4, thumb: t26_4, card: c26_4, fabric: true },
   { id: "26.3", java: 25, wallpaper: w26_3, thumb: t26_3, card: c26_3, fabric: true },
   { id: "26.2", java: 25, wallpaper: w26_2, thumb: t26_2, card: c26_2, fabric: true },

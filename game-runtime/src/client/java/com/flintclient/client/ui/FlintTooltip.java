@@ -39,6 +39,22 @@ public final class FlintTooltip {
 		anchor = near;
 	}
 
+	/** The pending tooltip's lines (null: none), for a screen that draws its own (the title, at its label size). */
+	public static @Nullable List<TextLine> pendingLines() {
+		return pending;
+	}
+
+	/** The control the pending tooltip belongs to. */
+	public static @Nullable ScreenRectangle pendingAnchor() {
+		return anchor;
+	}
+
+	/** Drops the pending tooltip (a screen drew it itself). */
+	public static void clearPending() {
+		pending = null;
+		anchor = null;
+	}
+
 	/** Draws the pending tooltip, if any, and clears it. Call at the end of a screen's drawing. */
 	public static void draw(GuiGraphicsExtractor graphics, int screenW, int screenH) {
 		List<TextLine> lines = pending;

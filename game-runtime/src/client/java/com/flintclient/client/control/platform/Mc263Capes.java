@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  * Flint's cloth instead of its single box, textured exactly as Minecraft's cape box (so Mojang's and Flint Store capes, still or
  * animated, look as they do on the box), smooth or in blocky steps.
  * <ul>
- * <li>Realistic (the default): {@link CapeCloth}, the owner's Feather client's realistic cloaks, stepped 60 times a second on the
+ * <li>Realistic (the default): {@link CapeCloth}, the owner's realistic cloaks, stepped 60 times a second on the
  * frame clock and drawn between its last two steps, so it moves on every frame. It reads the wearer's motion as it is drawn:
  * forward, up and down, sideways and the body's turn; crouching, swimming, underwater.</li>
  * <li>Simulation, Simulation 3D and Dungeons: Wavey Capes' cloth ({@link CapeSim}), moved every game tick by the wearer's motion as
@@ -47,7 +47,7 @@ public final class Mc263Capes {
 	private static final int POINTS = ROWS + 1;
 	/**
 	 * The body's crouch lean (Minecraft's half a radian), which the cape shares here: it hangs from the body, so Realistic's
-	 * crouching angle (Feather's, from straight down) is less this. 1.21.1 hangs the cape upright from the model instead.
+	 * crouching angle (from straight down) is less this. 1.21.1 hangs the cape upright from the model instead.
 	 */
 	private static final float CROUCH_LEAN = 28.647888F;
 	/** A new Realistic cloth settles into the wearer's motion for this many steps (three quarters of a second) before it is drawn. */
@@ -64,7 +64,7 @@ public final class Mc263Capes {
 	private static final int EDGES = 0;
 	private static final int MIDDLE = 1;
 	private static final float[] LINE = new float[2 * POINTS * 3];
-	/** Smooth: four columns across (edge, middle, middle, edge, as Feather draws its cloaks), their centres, outsides and insides. */
+	/** Smooth: four columns across (edge, middle, middle, edge, as Realistic draws them), their centres, outsides and insides. */
 	private static final int COLUMNS = 4;
 	private static final float[] COLUMN_X = {-5, -5F / 3, 5F / 3, 5};
 	private static final int[] COLUMN_CHAIN = {EDGES, MIDDLE, MIDDLE, EDGES};
@@ -245,7 +245,7 @@ public final class Mc263Capes {
 
 	/**
 	 * What moves Realistic's cloth this frame: {@code living}'s motion over its last tick (in its body's frame), how it hangs and
-	 * the settings (Wavey Capes' at their defaults are Feather's: gravity 25, height 6, strafe 2).
+	 * the settings (Wavey Capes' at their defaults are Realistic's: gravity 25, height 6, strafe 2).
 	 */
 	private static CapeCloth.Motion motion(@Nullable LivingEntity living, ModuleState settings) {
 		CapeCloth.Motion m = MOTION.still();

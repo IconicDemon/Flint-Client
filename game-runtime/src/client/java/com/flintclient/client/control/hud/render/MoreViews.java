@@ -277,7 +277,7 @@ final class MoreViews {
 			ItemPainter.player(p.frame(), x, y, width, height, state.bool(MoreHudMods.PlayerModel.HEAD));
 		}
 
-		/** Just you, as Feather's Player Model: no panel behind the model. */
+		/** Just you, as the Player Model: no panel behind the model. */
 		@Override
 		boolean panelled() {
 			return false;

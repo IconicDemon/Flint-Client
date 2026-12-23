@@ -1,5 +1,127 @@
 [
   {
+    "version": "1.0.9",
+    "date": "2026-12-22",
+    "page_url": "https://flintclient.com/releases/1.0.9/",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.0.9.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.0.9 update."
+    },
+    "title": "Servers, smoother Freelook and a fresh new look",
+    "summary": "1.0.9 adds a Servers page that ranks popular servers by who is playing right now, with one‑click Play. It also adds smooth Freelook on every version, Minecraft 26.4.1, faster Friends chat with emoji and files, and inviting friends into your world from inside the game. The launcher, the Right Shift menu and the Store are cleaner and easier to read, with a new font and a refreshed Flint logo.",
+    "points": [
+      "Servers: popular servers ranked by players online, with live ping and one click to Play on the right version.",
+      "Flint Live, the new title background, turns a full circle like Minecraft's own panorama, and switching between Flint and Vanilla is one smooth fade.",
+      "Your own mod menu on Right Shift? Flint steps aside, and any profile can run as Launcher only.",
+      "Smooth Freelook on every version: the camera glides, eases back and can pull out, with Smoothness and Return settings.",
+      "Minecraft 26.4.1 is supported.",
+      "Friends chat: messages show the moment you press Enter, plus emoji, and pictures and files.",
+      "Host with friends: invite friends to your world from the pause screen, and join an invite from a toast.",
+      "A new look: Space Grotesk replaces Sora, a refreshed Flint logo, the Raspberry theme, and no glows or decorative icons.",
+      "Winter ends with January 1, and owned winter cosmetics stay yours."
+    ],
+    "sections": [
+      {
+        "heading": "Title screen",
+        "points": [
+          "Flint Live is the default title background: a lake at dusk that turns a full circle, like Minecraft's panorama.",
+          "Switch between Flint and Vanilla in one smooth fade on every version, with Minecraft's own panorama in Vanilla.",
+          "The title fits every screen, from small laptops to ultrawide and 4K, and never opens on a black screen."
+        ]
+      },
+      {
+        "heading": "Servers",
+        "points": [
+          "A Servers page in the launcher lists popular public servers, ranked by who is playing right now.",
+          "Each row shows the server's own icon, its message, live players and ping.",
+          "Play starts the right profile and joins in one click. Your own servers and favourites have their own tabs."
+        ]
+      },
+      {
+        "heading": "Freelook and camera",
+        "points": [
+          "Freelook is smooth on every version: the camera glides, eases back when you let go, and can pull out.",
+          "New Smoothness and Return settings.",
+          "View Model covers fire, the shield, holding a map in a boat, screen overlays and Night Vision.",
+          "Totem: the pop size setting works where the pop is drawn in perspective (1.21.10 and later).",
+          "Menu Blur blurs behind inventories, chests and shops on 26.x and 1.21.x."
+        ]
+      },
+      {
+        "heading": "Minecraft 26.4.1",
+        "points": [
+          "Flint supports Minecraft 26.4.1. One build serves both 26.4 and 26.4.1."
+        ]
+      },
+      {
+        "heading": "Friends and chat",
+        "points": [
+          "A message shows the moment you press Enter, sends in order and retries quietly if the connection drops.",
+          "Emoji with search, skin tones and recents, in the launcher and in game.",
+          "Send pictures and files. Programs are refused, and a file is saved under a name and type that match what it is.",
+          "Friends shows real skin heads, and the typing dots stay while a friend is still typing."
+        ]
+      },
+      {
+        "heading": "Host with friends",
+        "points": [
+          "Invite friends to your world from the pause screen. They get a toast and join from the app.",
+          "When a direct connection isn't possible, hosting goes through a free relay, set up once.",
+          "Hosting over the internet isn't available yet on 1.8.9, 26.4 and 26.4.1 (one build serves both 26.4 versions). Flint says so plainly."
+        ]
+      },
+      {
+        "heading": "Your own mods",
+        "points": [
+          "If another mod opens its own menu on Right Shift, Flint steps aside and tells you once. Open Flint from the pause menu, or pick which menu Right Shift opens in Settings.",
+          "Edit profile has a Flint in game choice: On, or Launcher only to play with just your own mods while Flint still manages them."
+        ]
+      },
+      {
+        "heading": "Launcher",
+        "points": [
+          "Home: Jump back in lists your last worlds and servers, one click from playing. Friends sit at the bottom, level with Play.",
+          "News: Minecraft's own news with its real pictures, kept current while Flint runs and readable offline, plus Java Edition patch notes and Flint's own notes, in one place.",
+          "Store: every item is shown on your own player. Partners show each creator's own banner and logo. Daily rewards sit with your Merit.",
+          "Settings in six pages, Playtime by week, and game logs that are easier to read.",
+          "App icon styles (Classic, Flat, Pixel, Glass) in the theme's colours."
+        ]
+      },
+      {
+        "heading": "Look and sound",
+        "points": [
+          "Space Grotesk replaces Sora, in the launcher and in game.",
+          "A refreshed Flint logo, drawn in each theme's colours.",
+          "The top bar keeps only notifications, your account and Update.",
+          "A new Raspberry theme, and the theme picker shows all seven themes in one place.",
+          "The Right Shift menu is less crowded, and has a Glass option for frosted panels.",
+          "New interface sounds, played only when the menu opens and when you click a mod. Sliders are silent.",
+          "Flint Live: a calm lakeside scene as a menu background (Appearance > Menu background)."
+        ]
+      },
+      {
+        "heading": "Windows, fullscreen and small screens",
+        "points": [
+          "In game, Flint screens size themselves by the window's height, so they stay readable in small windows.",
+          "The launcher snaps to half a screen and fits small laptops (down to 940 × 560); every page rearranges itself to fit.",
+          "Low fullscreen resolutions keep the launcher out of the way and hold exclusive fullscreen.",
+          "Capes are crisp again: long HD animations play at full resolution.",
+          "The game window uses Minecraft's own icon again.",
+          "Discord shows Flint while a Flint game runs."
+        ]
+      },
+      {
+        "heading": "Season",
+        "points": [
+          "Winter and the holiday look end after January 1. The season's Store collections and banners end with it, and winter cosmetics you own stay yours.",
+          "Snow stays in the background scene, never on or over the menus."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.8",
     "date": "2026-12-17",
     "page_url": "https://flintclient.com/releases/1.0.8/",
@@ -476,7 +598,7 @@
       "Cape design on elytra now uses Minecraft's own elytra: the same shape, size and wing movement as vanilla wings, with your Flint cape's artwork on them, still or animated, on every version with elytras. The Flint Store previews show the same wings.",
       "Changing capes is instant: the cape you pick shows at once in the launcher and in game, the last one you click wins, and the Minecraft cape no longer flashes in between. If the Store turns a change down, your last cape comes back with a message.",
       "Capes you buy, get as a gift, get free or unlock as a creator appear in your inventory and in game without restarting Flint.",
-      "Motion Blur is rebuilt. The new Smooth mode, now the default, gives the soft trail you know from Lunar Client and feels the same at 60 or 240 FPS. Choose Smooth or Natural and a strength. It works on top of shader packs, and your old strength carries over.",
+      "Motion Blur is rebuilt. The new Smooth mode, now the default, gives a soft, even trail and feels the same at 60 or 240 FPS. Choose Smooth or Natural and a strength. It works on top of shader packs, and your old strength carries over.",
       "Fixed: right after closing the Right Shift menu, a quick Esc or E was sometimes ignored. The pause menu and inventory now open on the first press, and a closing menu can no longer get stuck holding your keys and mouse.",
       "A new Daily Rewards screen: your week as seven Merits in a row, today's reward marked, and one Claim button, with your streak and best streak beside it.",
       "The Cosmetics window in game plays animated capes, shows full names, lets you search by name, and keeps big collections tidy with your worn cape first.",
@@ -521,7 +643,7 @@
           "Pick any color for any color setting: a color square, a hue bar, your recent colors and a hex box.",
           "UHC Overlay for any item, a TNT Timer above the TNT and Subtitles with arrows to nearby sounds on every version including 1.8.9, plus a Music Player, Custom Fog and Brightness.",
           "Add resource packs and shader packs while you play: they show up in Minecraft right away, with no restart.",
-          "Motion Blur, rebuilt: Smooth (the default) gives a soft Lunar-style trail that feels the same at any frame rate, and Natural blurs what moves. It runs on top of shader packs and leaves no smears after menus, pausing, F1, F5 or changing worlds.",
+          "Motion Blur, rebuilt: Smooth (the default) gives a soft trail that feels the same at any frame rate, and Natural blurs what moves. It runs on top of shader packs and leaves no smears after menus, pausing, F1, F5 or changing worlds.",
           "Esc and E always work on the first press right after you close a Flint menu, and a closing menu can no longer get stuck holding your keys and mouse.",
           "Flint players see a Flint mark before each other's names and in the player list, including the new Trial Creator, VIP and Special badges, and every player has one nametag, as the server intends.",
           "When joining a server says the authentication servers are not reachable or fails to verify your name, Flint waits a moment and tries again.",
@@ -545,7 +667,7 @@
           "Library from Modrinth: mods, modpacks, resource packs, data packs and shaders, with dependencies handled for you and a performance preset for new profiles. Ask Flint AI to find mods, resource packs and shaders.",
           "Uninstall right from the Library: mods, resource packs and shader packs installed in your profile have an Uninstall button next to Installed.",
           "Update all finds mod updates by itself and now looks up and downloads several mods at once, every file still checked. Update projects lets you choose versions, read changelogs and pin a mod.",
-          "Import profiles from the Modrinth App, CurseForge, Prism, MultiMC, Lunar, Feather, Dawn, the Minecraft Launcher, GDLauncher and ATLauncher, with their mods and settings.",
+          "Import profiles from the Modrinth App, CurseForge, Prism, MultiMC, the Minecraft Launcher, GDLauncher, ATLauncher and other clients, with their mods and settings.",
           "Skins: change your skin with a 3D preview, with classic or slim arms.",
           "News shows Flint's releases with their own artwork. Flint comes in 17 languages.",
           "Settings for Syncing, Java and memory, Storage and Troubleshooting. Every Minecraft version runs on the same Java and settings as the official Minecraft Launcher.",
@@ -703,7 +825,7 @@
       "Send a gift: the Flint Store opens with your friend already chosen as the one who receives it",
       "Subtitles' Nearby Sound Activity shows sounds around you in the bottom-right corner, with arrows pointing where they come from, on every version including 1.8.9",
       "Music Player: calmer motion, colours taken from the album art, a softer card while paused, and sliders for art size and bar thickness",
-      "Import profiles from the Modrinth App, CurseForge, Prism, MultiMC, Lunar, Feather, Dawn, the Minecraft Launcher, GDLauncher and ATLauncher, with their mods and settings",
+      "Import profiles from the Modrinth App, CurseForge, Prism, MultiMC, the Minecraft Launcher, GDLauncher, ATLauncher and other clients, with their mods and settings",
       "Update all: Flint finds mod updates by itself, and Update projects lets you choose versions, read changelogs and pin a mod",
       "Flint in 17 languages: English, Español, Português (Brasil), Deutsch, Français, Italiano, Nederlands, Polski, Русский, Українська, Türkçe, हिन्दी, Bahasa Indonesia, Tiếng Việt, 日本語, 한국어 and 中文 (简体)",
       "Syncing, Java and memory, Storage and Troubleshooting pages in Settings",

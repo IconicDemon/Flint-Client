@@ -132,9 +132,28 @@ export function withEquipped(inventory: StoreInventory, slot: StoreSlot, cosmeti
  * picture instead and shows "Ember Cape", so two test items never look alike once a narrow tile cuts the name short.
  * Every other name is the Store's, as is.
  */
+/** Unicode small capitals (`ᴍᴏᴏɴ`), which most fonts lack and draw from a fallback, as their plain letters. */
+const SMALL_CAPS: Record<string, string> = {
+  ᴀ: "A", ʙ: "B", ᴄ: "C", ᴅ: "D", ᴇ: "E", ꜰ: "F", ɢ: "G", ʜ: "H", ɪ: "I", ᴊ: "J", ᴋ: "K", ʟ: "L", ᴍ: "M",
+  ɴ: "N", ᴏ: "O", ᴘ: "P", ꞯ: "Q", ʀ: "R", ꜱ: "S", ᴛ: "T", ᴜ: "U", ᴠ: "V", ᴡ: "W", ʏ: "Y", ᴢ: "Z",
+};
+const SMALL_CAPS_RE = new RegExp(`[${Object.keys(SMALL_CAPS).join("")}]`, "gu");
+
+/**
+ * A name in plain letters: small capitals become ASCII and the name is title-cased (`ᴍᴏᴏɴ ᴅʀᴀɢᴏɴ` → `Moon Dragon`).
+ * Any other name is left exactly as written.
+ */
+export function plainName(name: string): string {
+  if (!SMALL_CAPS_RE.test(name)) return name;
+  SMALL_CAPS_RE.lastIndex = 0;
+  const plain = name.replace(SMALL_CAPS_RE, (c) => SMALL_CAPS[c]);
+  return plain.toLowerCase().replace(/(^|[\s\-(\/])(\p{L})/gu, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
 export function shownName(item: Pick<StoreItem, "name" | "test">): string {
-  if (!item.test) return item.name;
-  return item.name.replace(/^test\s*[·:|\-–—]\s*/i, "").trim() || item.name;
+  const name = plainName(item.name);
+  if (!item.test) return name;
+  return name.replace(/^test\s*[·:|\-–—]\s*/i, "").trim() || name;
 }
 
 /** What a slot has on: the owned item, or null (nothing, or an item the inventory no longer lists). */

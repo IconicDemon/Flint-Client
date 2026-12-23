@@ -31,6 +31,16 @@ public final class WorldHost {
 	}
 
 	/** Whether the game is in a world of this computer (single player, not a server or Realms). Render thread. */
+	/** The open world's name (empty when none). */
+	public static String worldName() {
+		try {
+			IntegratedServer s = server();
+			return s == null ? "" : s.getWorldData().getLevelName();
+		} catch (RuntimeException | LinkageError e) {
+			return "";
+		}
+	}
+
 	public static boolean canHost() {
 		Minecraft mc = Minecraft.getInstance();
 		IntegratedServer server = server();

@@ -19,8 +19,9 @@ import net.minecraft.util.Util;
 
 /**
  * Base for Flint's controls. It is a real Minecraft button, so Tab and arrow-key focus, Enter/Space,
- * narration, tooltips and click sounds all behave like vanilla; only the drawing is Flint's. Hover,
- * focus and press states are eased with real frame time so they never snap or restart.
+ * narration and tooltips all behave like vanilla; only the drawing is Flint's, and a press makes no sound of
+ * its own ({@link #vanillaClick}). Hover, focus and press states are eased with real frame time so they never
+ * snap or restart.
  */
 public abstract class FlintButton extends ButtonBase {
 	private static final long TOOLTIP_DELAY_MILLIS = 350;
@@ -45,6 +46,46 @@ public abstract class FlintButton extends ButtonBase {
 	protected int pointerY = Integer.MIN_VALUE;
 	/** See {@link #drawScale(float)}. */
 	private float drawScale = 1.0F;
+	/** QA only ({@link #holdForQa}): the label of the control drawn hovered; null (always, outside a QA tour) for none. */
+	private static @org.jspecify.annotations.Nullable String heldForQa;
+	/** QA only: whether that control is drawn pressed as well. */
+	private static boolean heldPressedForQa;
+
+	/**
+	 * QA only (a tour's {@code call com.flintclient.client.ui.widget.FlintButton.holdForQa LABEL}; {@code none} lets go): the
+	 * control with that label is drawn hovered and pressed, its action not run, so a still shot can show the pressed state a
+	 * real click only flashes for {@link #PRESS_MILLIS} before the action takes the screen away. A tour's call passes one word, so
+	 * {@code _} stands for a space ({@code Quit_Game}).
+	 */
+	public static void holdForQa(String label) {
+		heldForQa = label == null || label.equals("none") ? null : label.replace('_', ' ');
+		heldPressedForQa = true;
+	}
+
+	/** QA only: as {@link #holdForQa}, hovered but not pressed (for a line whose harness can't place the pointer). */
+	public static void hoverForQa(String label) {
+		heldForQa = label == null || label.equals("none") ? null : label.replace('_', ' ');
+		heldPressedForQa = false;
+	}
+
+	/**
+	 * A press is not a moment: Flint's controls never play Minecraft's click (by mouse, Enter or Space). The screen plays one of
+	 * Flint's own sounds where one belongs (a menu opening, a page, an outcome; control.sound.MenuSounds). The one exception is
+	 * a part on Minecraft's own screen ({@link #vanillaClick}), which clicks like the buttons around it.
+	 */
+	@Override
+	public void playDownSound(net.minecraft.client.sounds.SoundManager sounds) {
+		if (vanillaClick()) {
+			super.playDownSound(sounds);
+		} else if (com.flintclient.client.control.sound.MenuSounds.LOG) {
+			com.flintclient.client.FlintClient.LOGGER.info("Flint menu sound: Minecraft's click held back on {}", getClass().getSimpleName());
+		}
+	}
+
+	/** Whether a press plays Minecraft's click: only for Flint's parts placed on Minecraft's own screens. */
+	protected boolean vanillaClick() {
+		return false;
+	}
 
 	protected FlintButton(Component message, Runnable action) {
 		super(0, 0, 0, 0, message);
@@ -106,7 +147,28 @@ public abstract class FlintButton extends ButtonBase {
 
 	/** True while focus came from the keyboard (Tab or arrows), so mouse users never see a focus ring. */
 	protected boolean keyboardFocused() {
-		return isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
+		return isFocused() && (keyboardForQa || Minecraft.getInstance().getLastInputType().isKeyboard());
+	}
+
+	private static boolean keyboardForQa;
+	private static @org.jspecify.annotations.Nullable String focusedForQa;
+
+	/**
+	 * QA only: a tour's keys reach the screen without passing Minecraft's keyboard handler, so the game still thinks the mouse was
+	 * last used and no focus shows; with "on", focus shows as if Tab had been pressed ("off" restores the game's own reading).
+	 */
+	public static void keyboardForQa(String on) {
+		keyboardForQa = "on".equals(on);
+	}
+
+	/** QA only: the control labelled {@code label} ({@code _} for spaces) drawn keyboard-focused ("none": none), for focus shots. */
+	public static void focusForQa(String label) {
+		focusedForQa = label == null || label.equals("none") ? null : label.replace('_', ' ');
+	}
+
+	/** How long hover and keyboard focus take to fade in or out, in ms ({@link #HOVER_MILLIS}; the title's buttons are quicker). */
+	protected float hoverMillis() {
+		return HOVER_MILLIS;
 	}
 
 	@Override
@@ -115,12 +177,19 @@ public abstract class FlintButton extends ButtonBase {
 		pointerY = mouseY;
 		// Real frame time, the same at any frame rate: hover and focus fade over 140 ms, eased in and out; a press shows at once
 		// and settles over 220 ms.
-		hoverLinear = Motion.toward(hoverLinear, active && isHovered() ? 1.0F : 0.0F, HOVER_MILLIS);
-		focusLinear = Motion.toward(focusLinear, active && keyboardFocused() ? 1.0F : 0.0F, HOVER_MILLIS);
+		hoverLinear = Motion.toward(hoverLinear, active && isHovered() ? 1.0F : 0.0F, hoverMillis());
+		focusLinear = Motion.toward(focusLinear, active && keyboardFocused() ? 1.0F : 0.0F, hoverMillis());
 		pressLinear = Motion.toward(pressLinear, 0.0F, PRESS_MILLIS);
 		hover = Motion.smooth(hoverLinear);
 		focus = Motion.smooth(focusLinear);
 		press = Motion.smooth(pressLinear);
+		if (heldForQa != null && heldForQa.equals(getMessage().getString())) {
+			hover = 1.0F;
+			press = heldPressedForQa ? 1.0F : press;
+		}
+		if (focusedForQa != null && focusedForQa.equals(getMessage().getString())) {
+			focus = 1.0F;
+		}
 		Canvas canvas = Canvas.begin(Frame.of(graphics));
 		try {
 			if (Math.abs(drawScale - 1.0F) < 0.001F) {

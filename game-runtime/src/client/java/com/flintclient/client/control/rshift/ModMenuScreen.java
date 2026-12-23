@@ -72,18 +72,21 @@ public final class ModMenuScreen extends KitScreen {
 	public static void showModule(String moduleId) {
 		nextPlace = ModMenuWindow.Place.MODS;
 		nextModule = moduleId;
+		FlintMenu.nextModule(moduleId);
 	}
 
 	/** Makes the next window open on the waypoint list. */
 	public static void showWaypoints() {
 		nextPlace = ModMenuWindow.Place.WAYPOINTS;
 		nextModule = null;
+		FlintMenu.nextSettings("waypoints");
 	}
 
 	/** Makes the next window open on the Mod Menu tab's grid. */
 	public static void showMods() {
 		nextPlace = ModMenuWindow.Place.MODS;
 		nextModule = null;
+		FlintMenu.nextMods();
 	}
 
 	// ---------- the open key's name ----------
@@ -147,6 +150,12 @@ public final class ModMenuScreen extends KitScreen {
 	 */
 	public static void warmUp() {
 		MenuRehearsal.pauseClassesQueued();
+		// The 1.0.9 kit's icon atlas: decoded ahead and uploaded here at the title screen, never in a kit screen's first frame.
+		try {
+			com.flintclient.client.ui.kit.ds.DsIcons.warmUp();
+		} catch (RuntimeException | LinkageError e) {
+			FlintLog.LOGGER.debug("Flint: couldn't ready the kit's icons ahead", e);
+		}
 		com.flintclient.client.platform.Services.warmUp(() -> {
 			try {
 				java.util.List<String> keys = new java.util.ArrayList<>();
@@ -463,7 +472,9 @@ public final class ModMenuScreen extends KitScreen {
 			}
 			// Glass: over a live game (blurred or not), or over the title screen's artwork when that was blurred.
 			glassy = glassOn && (live || blurred);
-			int transparency = settings().game(com.flintclient.client.control.model.GameOptions.MENU_TRANSPARENCY);
+			// The 0-100 % track is the share of the most Flint allows (D70): what shows through is half of it at most.
+			int transparency = settings().game(com.flintclient.client.control.model.GameOptions.MENU_TRANSPARENCY)
+				* com.flintclient.client.control.model.GameOptions.MENU_SEE_THROUGH_MAX / 100;
 			if (glassy) {
 				MenuStyle.useSeeThrough(MenuStyle.glassAlpha(transparency, blurred, settings().menuTheme().look()), true);
 			} else {

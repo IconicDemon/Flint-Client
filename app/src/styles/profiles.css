@@ -106,6 +106,8 @@
  * instead of popping on top before it has moved.
  */
 .pc-card {
+  /* The card's own width sizes its text (a short window's smaller cards). */
+  container-type: inline-size;
   position: absolute;
   top: 14px;
   left: 50%;
@@ -266,37 +268,45 @@
   gap: 6px;
 }
 
+/* The card's flag: the kit's grey chip, made solid enough to read on the artwork; the selected one in the accent's
+   text colour. No ring, no dot. */
 .pc-flag {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   height: 24px;
-  padding: 0 10px 0 9px;
+  padding: 0 10px;
   border-radius: var(--r-pill);
-  background: rgba(var(--bg-rgb), 0.72);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.14);
+  background: var(--chip-on-art);
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
 
-.pc-flag::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px currentColor;
-}
-
 .pc-flag.is-play {
-  box-shadow: inset 0 0 0 1px var(--accent-line);
+  background: var(--chip-on-art-accent);
   color: var(--accent-text);
 }
 
-.pc-flag.is-play::before {
-  background: var(--accent);
-  box-shadow: none;
+/* Chips over a picture (a profile card, the profile's hero) keep the kit's two faces, laid on the surface colour so the
+   picture can't wash them out: the same grey fill and accent tint as everywhere else, never a third, see-through look. */
+:root {
+  --chip-on-art: linear-gradient(rgba(var(--ink-rgb), 0.07), rgba(var(--ink-rgb), 0.07)) var(--surface-1);
+  --chip-on-art-accent: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface-1);
+}
+
+.ws-hero-badges .badge,
+.ws-hero-badges .state-pill {
+  background: var(--chip-on-art);
+}
+
+.ws-hero-badges .ws-memory-chip:is(:hover, [aria-expanded="true"]) {
+  background: linear-gradient(rgba(var(--ink-rgb), 0.11), rgba(var(--ink-rgb), 0.11)) var(--surface-1);
+}
+
+.ws-hero-badges .badge-accent,
+.ws-hero-badges .state-pill:is(.state-running, .state-downloading, .state-installing, .state-checking, .state-launching) {
+  background: var(--chip-on-art-accent);
 }
 
 .pc-info {
@@ -319,8 +329,49 @@
   text-overflow: ellipsis;
 }
 
+/* A small card (a window 560 to 660 px tall, cropped shorter): its words a step smaller; the name on one line, the
+   version and the loader on two lines with no dot between them (review v4, P1-4). */
+@container (max-width: 229px) {
+  .pc-info {
+    padding: 12px 14px 14px;
+  }
+
+  .pc-info .pc-name {
+    display: block;
+    font-size: 18px;
+    white-space: nowrap;
+  }
+
+  .pc-info .pc-meta {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+  }
+
+  .pc-info .pc-meta-v::after {
+    content: none;
+  }
+
+  .pc-face .pc-cta {
+    right: 10px;
+    bottom: 14px;
+  }
+
+  /* Its words cover more of a small card, so the shade reaches higher under them (light themes too). */
+  .pc-shade {
+    background:
+      linear-gradient(to top, rgba(var(--bg-rgb), 0.96) 0%, rgba(var(--bg-rgb), 0.82) 34%, rgba(var(--bg-rgb), 0.3) 56%, transparent 70%),
+      linear-gradient(to bottom, rgba(var(--bg-rgb), 0.38), transparent 22%);
+  }
+}
+
+/* The version and loader on up to two even lines, so a narrow card (a short window) shows them whole. */
 .pc-meta {
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-wrap: balance;
 }
 
 /* Long names wrap to a second line, then end in an ellipsis; even one long word breaks rather than overflowing. */
@@ -341,6 +392,16 @@
 .pc-meta {
   font-size: var(--fs-sm);
   color: var(--text-2);
+}
+
+/* The dot ends the first part, so a wrap never starts a line with it. */
+.pc-meta-v::after {
+  content: " ·";
+}
+
+.pc-meta-v,
+.pc-meta-l {
+  white-space: nowrap;
 }
 
 .pc-info .state-pill {
@@ -500,29 +561,16 @@
   height: 24px;
   padding: 0 8px 0 10px;
   border-radius: var(--r-pill);
-  background: rgba(var(--bg-rgb), 0.6);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.14);
+  background: var(--chip-on-art);
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-weight: 600;
-  opacity: 0.8;
-  transition:
-    opacity var(--t-micro) var(--ease),
-    color var(--t-micro) var(--ease),
-    background-color var(--t-micro) var(--ease);
+  transition: color var(--t-micro) var(--ease);
 }
 
 .pc-card.is-focus:hover .pc-cta,
 .pc-stage:focus-visible .pc-cta {
-  opacity: 1;
   color: var(--fg);
-  background: rgba(var(--bg-rgb), 0.85);
-}
-
-.pc-card.is-focus:hover .pc-cta.is-open,
-.pc-stage:focus-visible .pc-cta.is-open {
-  color: var(--accent-text);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
 /* ---------- Profile grid ---------- */
@@ -1004,12 +1052,19 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* Kept to the right: when the picture is capped at its own pixels (HeroArt), its left edge fades into the page. */
 .ws-hero-art {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.ws-hero-art.is-capped {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 160px);
+  mask-image: linear-gradient(to right, transparent, #000 160px);
 }
 
 .ws-hero-shade {
@@ -1018,6 +1073,14 @@
   background:
     linear-gradient(to top, rgba(var(--bg-rgb), 0.92), rgba(var(--bg-rgb), 0.35) 70%, rgba(var(--bg-rgb), 0.15)),
     linear-gradient(to right, rgba(var(--bg-rgb), 0.55), transparent 60%);
+}
+
+/* Ice Cream: a cream wash over the whole picture turns it milky. The words need it only where they sit (bottom left),
+   so the top and right of the picture stay clear. */
+:root[data-theme="icecream"] .ws-hero-shade {
+  background:
+    linear-gradient(to top, rgba(var(--bg-rgb), 0.9), rgba(var(--bg-rgb), 0.5) 42%, rgba(var(--bg-rgb), 0) 78%),
+    linear-gradient(to right, rgba(var(--bg-rgb), 0.72), rgba(var(--bg-rgb), 0) 52%);
 }
 
 .ws-hero-content {
@@ -1116,19 +1179,8 @@
   gap: 8px;
 }
 
-/* Memory: a chip beside the status, opening a small panel with the same slider as Settings. */
+/* Memory: a chip (the kit's grey face) beside the status, opening a small panel with the same slider as Settings. */
 .ws-memory-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 9px 0 8px;
-  border-radius: var(--r-pill);
-  background: rgba(var(--bg-rgb), 0.55);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
   transition:
     color var(--t-micro) var(--ease),
@@ -1137,16 +1189,8 @@
 
 .ws-memory-chip:hover,
 .ws-memory-chip[aria-expanded="true"] {
-  background: rgba(var(--bg-rgb), 0.8);
+  background: rgba(var(--ink-rgb), 0.11);
   color: var(--fg);
-}
-
-.ws-memory-chip .faint {
-  font-weight: 500;
-}
-
-.ws-memory-chip.is-custom {
-  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
 .ws-memory {
@@ -1209,6 +1253,65 @@
   flex: none;
 }
 
+/* The Logs tab: the hero shrinks to one line (back, icon, name, status, Play), so the log gets the height. */
+.workspace.is-compact .ws-hero,
+.workspace.is-compact .ws-hero-content {
+  min-height: 0;
+}
+
+.workspace.is-compact .ws-hero {
+  margin-bottom: 12px;
+}
+
+.workspace.is-compact .ws-hero-content {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+}
+
+.workspace.is-compact .ws-back {
+  flex: none;
+  align-self: center;
+}
+
+.workspace.is-compact .ws-hero-row {
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.workspace.is-compact .ws-hero-id {
+  align-items: center;
+  gap: 12px;
+}
+
+.workspace.is-compact .ws-hero-text {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.workspace.is-compact .ws-hero-text h1 {
+  font-size: 20px;
+}
+
+.workspace.is-compact .ws-hero-text p {
+  display: none;
+}
+
+.workspace.is-compact .ws-hero-badges {
+  flex-wrap: nowrap;
+}
+
+/* A small window: the one-line hero keeps the name and the status; "Selected for Play" and the memory chip are on the
+   profile's other tabs. */
+@media (max-width: 1000px) {
+  .workspace.is-compact .ws-hero-badges > :not(.state-pill) {
+    display: none;
+  }
+}
+
 .ws-error {
   display: flex;
   align-items: flex-start;
@@ -1233,36 +1336,57 @@
   padding: 50px;
 }
 
+/* The Logs tab while its files load: its own bars at their real sizes. */
+.logs-tab.is-skeleton .sk-pick {
+  flex: none;
+  width: 220px;
+  height: 38px;
+  border-radius: var(--r-sm);
+}
+
+.logs-tab.is-skeleton .sk-text {
+  display: inline-block;
+  height: 0.8em;
+  vertical-align: middle;
+}
+
+.logs-tab.is-skeleton .log-scroll {
+  padding: 12px 14px;
+}
+
+.logs-tab.is-skeleton .log-sk-row {
+  height: 9px;
+  margin: 0 0 13px;
+  opacity: 0.7;
+}
+
+/* A profile's state, in the kit's two chip faces: the grey fill, and the accent tint while it runs or works. An error
+   keeps the grey fill and says so in the danger colour. */
 .state-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   flex: none;
-  padding: 2px 8px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: var(--r-pill);
-  background: var(--surface-4);
+  background: rgba(var(--ink-rgb), 0.07);
   color: var(--text-2);
   font-size: var(--fs-xs);
-  font-weight: 500;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.state-pill.state-ready,
-.state-pill.state-running {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
-.state-pill.state-error {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
+.state-pill.state-running,
 .state-pill.state-downloading,
 .state-pill.state-installing,
 .state-pill.state-checking,
 .state-pill.state-launching {
   color: var(--accent-text);
   background: var(--accent-soft);
+}
+
+.state-pill.state-error {
+  color: var(--danger);
 }
 
 /* ---------- Content tab ---------- */
@@ -1662,7 +1786,7 @@
   min-height: 40px;
   border-radius: var(--r-md) var(--r-md) 0 0;
   background: var(--surface-1);
-  box-shadow: 0 1px 0 var(--line);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2224,113 +2348,31 @@
   color: var(--text-3);
 }
 
-/* The Logs tab: the profile's log files in a card on the left, the open one in a card on the right whose lines sit on
-   their own darker panel, so neither melts into the page behind. It fills the page below the profile's header. */
+/* The Logs tab: one card, the file picker in its header, so the lines get the whole width. It fills the page below the
+   profile's header and stops 24px above the window's bottom edge. */
 .logs-tab {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 16px;
-  height: max(520px, calc(100vh - 360px));
+  grid-template-columns: minmax(0, 1fr);
+  height: max(300px, calc(100vh - var(--logs-top, 206px) - 24px));
 }
 
-.log-list {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.09);
+/* The page under the Logs tab keeps only that 24px below it, so the page itself never scrolls. */
+.page-body:has(.workspace .logs-tab) {
+  padding-bottom: 24px;
 }
 
-.log-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
-}
-
-.log-list-items {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-  padding: 8px;
-  overflow: auto;
-}
-
-.log-item {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  text-align: left;
-  color: var(--text-2);
-  transition: background-color var(--t-micro) var(--ease);
-}
-
-.log-item:hover {
-  background: var(--hover);
-}
-
-.log-item.is-active {
-  background: var(--surface-3);
-  color: var(--fg);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-
-/* The open file's marker. */
-.log-item.is-active::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-}
-
-.log-item svg {
-  flex: none;
-  margin-top: 2px;
-}
-
-.log-item > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.log-item strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-md);
-  font-weight: 600;
-}
-
-.log-item .faint {
-  font-size: var(--fs-xs);
-}
-
-.log-item.is-crash svg {
-  color: var(--danger);
-}
-
+/* A border, not an inset ring: the lines' own panel fills the card to its edges and would paint over a ring, leaving the
+   card without a bottom edge. */
 .log-view {
+  container: log-view / inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: var(--r-lg);
   background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.09);
 }
 
 .log-head {
@@ -2338,92 +2380,60 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 18px 12px;
+  padding: 10px 14px;
 }
 
 .log-title {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
 }
 
-.log-title strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15px;
-  color: var(--fg);
+/* The file picker: the open file's name as the trigger, its date and size in the menu. */
+.log-pick.dropdown-trigger {
+  flex: none;
+  min-width: 220px;
+  max-width: 320px;
 }
 
 .log-title .faint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--fs-sm);
 }
 
-.log-counts {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-
-.log-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-
-.log-count.is-error {
-  background: var(--danger-soft);
-  color: var(--danger);
-  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.28);
-  transition: background-color var(--t-micro) var(--ease);
-}
-
-.log-count.is-error:hover {
-  background: rgba(var(--danger-rgb), 0.2);
-}
-
-.log-count.is-warn {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
+/* What a crash report says crashed, beside the file picker in the same row: danger words, no banner. */
 .log-crash {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0 18px 14px;
-  padding: 12px 14px;
-  border-radius: var(--r-md);
-  background: var(--danger-soft);
-  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.24);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text);
-  font-size: var(--fs-md);
-  line-height: 1.45;
+  font-size: var(--fs-sm);
   user-select: text;
 }
 
-.log-crash svg {
-  flex: none;
-  margin-top: 2px;
+.log-crash strong {
   color: var(--danger);
+  font-weight: 600;
 }
 
 .log-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 10px 14px;
   border-top: 1px solid rgba(var(--ink-rgb), 0.07);
   background: var(--surface-2);
 }
 
 .log-tools .lib-search {
-  flex: 0 1 280px;
+  flex: 1 1 200px;
+  min-width: 140px;
+  max-width: 280px;
   height: 34px;
 }
 
@@ -2431,14 +2441,76 @@
   flex: 1;
 }
 
-/* The lines: a darker panel of their own inside the card, with a clear edge. Rows have a fixed height (LOG_ROW in
+.log-tools .log-save-narrow {
+  display: none;
+}
+
+/* A narrow viewer (a small window): the secondary tools turn to icons with tooltips and names ("Wrap lines" keeps its
+   switch, "Save a copy" becomes its icon), the search gives a little, and the row stays one row. */
+@container log-view (max-width: 860px) {
+  .log-tools {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .log-tools .lib-search {
+    flex: 1 1 140px;
+    min-width: 120px;
+  }
+
+  .log-tools-gap {
+    min-width: 0;
+  }
+
+  .log-tools .log-save-wide {
+    display: none;
+  }
+
+  .log-tools .log-save-narrow {
+    display: inline-grid;
+  }
+}
+
+/* The viewer's frame: the lines, and the fade on their right edge while longer lines run on past it (it stops short of
+   the scrollbars, whose sizes --log-bar-right and --log-bar-bottom carry). */
+.log-scroll-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.log-edge {
+  position: absolute;
+  top: 1px;
+  right: var(--log-bar-right, 0px);
+  bottom: var(--log-bar-bottom, 0px);
+  /* To the panel's own colour. */
+  background: linear-gradient(to right, rgba(var(--bg-rgb), 0), var(--bg));
+  width: 64px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.log-scroll-wrap.has-more .log-edge {
+  opacity: 1;
+}
+
+.log-scroll::-webkit-scrollbar-thumb:horizontal {
+  background-color: rgba(var(--ink-rgb), 0.22);
+}
+
+/* The lines: a sunken panel of their own inside the card, in the page colour (darker than the card on dark themes, a
+   warm off-white under the white card on Ice Cream), with a clear edge. Rows have a fixed height (LOG_ROW in
    Workspace.tsx) so only the visible ones need to be rendered. */
 .log-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
   border-top: 1px solid rgba(var(--ink-rgb), 0.1);
-  background: rgba(0, 0, 0, 0.32);
+  background: var(--bg);
   font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   font-size: var(--fs-sm);
   tab-size: 2;
@@ -2453,20 +2525,27 @@
 }
 
 .log-line {
+  --log-row-tint: transparent;
   display: flex;
   height: 22px;
   padding: 0 18px 0 0;
   line-height: 22px;
   white-space: pre;
   color: var(--text-2);
+  background: var(--log-row-tint);
 }
 
 .log-line:hover {
-  background: rgba(var(--ink-rgb), 0.045);
+  --log-row-tint: rgba(var(--ink-rgb), 0.045);
 }
 
-/* The gutter: the line's time, or its number where the log has no times; a hairline keeps it apart from the text. */
+/* The gutter: the line's time, or its number where the log has no times; a hairline keeps it apart from the text.
+   It stays put while long lines scroll sideways, so it is solid: the panel colour with the row's own tint on top. */
 .log-time {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: linear-gradient(var(--log-row-tint), var(--log-row-tint)), var(--bg);
   flex: none;
   margin-right: 14px;
   padding: 0 12px 0 16px;
@@ -2486,6 +2565,37 @@
   width: 64px;
 }
 
+/* "Wrap lines" (on by default): rows grow with their text and a long line continues under its own start; the gutter
+   keeps the line's time on its first row. */
+.log-scroll.is-wrapped .log-rows {
+  min-width: 0;
+}
+
+.log-scroll.is-wrapped .log-line {
+  height: auto;
+  min-height: 22px;
+  white-space: pre-wrap;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22px;
+}
+
+.log-scroll.is-wrapped .log-time {
+  position: static;
+  align-self: stretch;
+}
+
+.log-scroll.is-wrapped .log-msg {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2ch;
+  text-indent: -2ch;
+  overflow-wrap: break-word;
+}
+
+.log-scroll.is-wrapped .log-line.is-stack .log-msg {
+  padding-left: calc(16px + 2ch);
+}
+
 .log-line.lv-debug {
   color: var(--text-3);
 }
@@ -2495,7 +2605,10 @@
 }
 
 .log-line.lv-error {
-  background: rgba(var(--danger-rgb), 0.07);
+  --log-row-tint: rgba(var(--danger-rgb), 0.07);
+}
+
+.log-line.lv-error .log-time {
   box-shadow: inset 3px 0 0 rgba(var(--danger-rgb), 0.6);
 }
 
@@ -2525,9 +2638,6 @@
   }
   .ct-head > :nth-child(4) {
     display: none;
-  }
-  .logs-tab {
-    grid-template-columns: 230px minmax(0, 1fr);
   }
 }
 
@@ -2867,7 +2977,6 @@
 .ep-tile-color {
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: 2px 4px 2px 2px;
 }
 
@@ -2922,7 +3031,6 @@
   min-height: 0;
   overflow-y: auto;
   padding: 2px 6px 4px 2px;
-  scrollbar-width: thin;
 }
 
 .ep-group + .ep-group {
@@ -3448,4 +3556,627 @@
 
 .ct-added footer .is-warn {
   color: var(--warning);
+}
+
+/* The Screenshots tab: the group chips (Flint, Other folders) with Choose folders and Open folder on the right, then day
+   groups ("Today", "Yesterday", "Dec 18") of picture-first cards that say when each shot was taken. Flat surfaces, 1px
+   edges; colour only from the screenshots themselves. */
+.shots-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.shots-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.shots-empty-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.shots-bar-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* "Found screenshots in another launcher": the other launchers' folders by path, each ticked when its screenshots show. */
+.shots-found {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.shots-found-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.shots-found-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.shots-found-text h3 {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.shots-found-text .muted {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.shots-folders {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shots-folders li + li {
+  border-top: 1px solid var(--line);
+}
+
+.shots-folder.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 4px;
+}
+
+.shots-folder-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  /* A long path wraps (never cut off), breaking at any character when it has no spaces. */
+  overflow-wrap: anywhere;
+}
+
+.shots-folder-count {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.shots-folders-pop {
+  width: min(520px, calc(100vw - 48px));
+  padding: 12px 12px 4px;
+}
+
+.shots-folders-pop-title {
+  display: block;
+  padding: 0 4px 4px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.shots-sources {
+  min-width: 0;
+}
+
+.shots-chip {
+  text-transform: none;
+}
+
+.shots-chip-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.shots-chip.is-on .shots-chip-count {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.shots-note {
+  margin: -8px 0 0;
+}
+
+.shots-day {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.shots-day-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.shots-day-title .faint {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.shots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.shot-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color var(--t-micro) var(--ease), box-shadow var(--t-micro) var(--ease);
+}
+
+/* Hover (and its menu open): a lighter surface and a stronger edge, the same on every card. */
+.shot-card:hover,
+.shot-card.is-menu,
+.shot-card:focus-within {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-focus);
+}
+
+.shot-pic {
+  display: block;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-3);
+  cursor: zoom-in;
+}
+
+.shot-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--t-micro) var(--ease);
+}
+
+.shot-card:hover .shot-pic img {
+  transform: scale(1.02);
+}
+
+.shot-pic-wait {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-3);
+}
+
+.shot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 8px 10px 12px;
+}
+
+.shot-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.shot-text strong,
+.shot-text .faint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-text strong {
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-text .faint {
+  font-size: var(--fs-xs);
+}
+
+.shot-meta .icon-btn {
+  flex: none;
+}
+
+/* ---------- Logs 1.0.9: Live while the game writes the log ---------- */
+
+/* Live: a chip that is a button, in the kit's two faces: the grey fill while paused, the accent tint while following. */
+.log-live {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  transition:
+    background-color var(--t-micro) var(--ease),
+    color var(--t-micro) var(--ease);
+}
+
+.log-live:not(.badge-accent):hover {
+  background: rgba(var(--ink-rgb), 0.11);
+}
+
+/* "Wrap lines" with its switch, in the tools row. */
+.log-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Settings → Troubleshooting → Game logs: the profile picker above the same viewer as a profile's Logs tab. */
+.game-logs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.game-logs-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.game-logs-head .dropdown-trigger {
+  min-width: 260px;
+}
+
+/* The game logs dialog grows to the window's height less its margins, never a fixed size with room left under it. */
+.game-logs .logs-tab {
+  height: max(280px, calc(100vh - var(--game-logs-chrome, 232px)));
+}
+
+/* ---------- Playtime: tiles, the hours of the last 12 weeks and the time by version or profile ---------- */
+
+.playtime {
+  display: flex;
+  flex-direction: column;
+}
+
+.playtime-scope {
+  display: flex;
+  margin-bottom: 14px;
+}
+
+.playtime-scope .dropdown-trigger {
+  min-width: 240px;
+}
+
+.playtime-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.playtime-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--fs-sm);
+}
+
+.playtime-tile strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.playtime-tile-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+}
+
+.playtime-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 10px;
+}
+
+.playtime-section-head .eyebrow {
+  margin: 0;
+}
+
+.playtime-section-head > .faint {
+  font-size: var(--fs-sm);
+}
+
+/* Hours per week: twelve columns, each its value, its bar and (every other week) its date. */
+.weekly {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 24px;
+}
+
+.weekly-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  height: 176px;
+  border-radius: var(--r-sm);
+  outline: none;
+}
+
+.weekly-bars:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.weekly-col {
+  display: grid;
+  /* One column the width of the slot: a longer label ("This week", "37 min") runs past it instead of widening the bar. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 16px minmax(0, 1fr) 16px;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 3px;
+  border-radius: var(--r-sm);
+  transition: background-color 140ms ease;
+}
+
+.weekly-col.is-active {
+  background: rgba(var(--ink-rgb), 0.05);
+}
+
+.weekly-value,
+.weekly-date {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-value {
+  color: var(--text-2);
+}
+
+.weekly-date {
+  color: var(--text-3);
+}
+
+/* "This week" sits under the last bar, flush with its right edge, so a longer word runs left into the empty slot. */
+.weekly-col.is-now .weekly-date {
+  justify-content: flex-end;
+}
+
+.weekly-track {
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* One hue: this week carries the accent; past weeks are the accent eased toward the dialog's surface (darker on dark
+   themes, lighter on light ones), so this week stands out on every theme. */
+.weekly-bar {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in oklab, var(--accent) 55%, var(--surface-2));
+  transition: background-color 140ms ease;
+}
+
+.weekly-bar.is-empty {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--surface-3);
+}
+
+.weekly-col.is-active .weekly-bar:not(.is-empty) {
+  background: color-mix(in oklab, var(--accent) 78%, var(--surface-2));
+}
+
+.weekly-col.is-now .weekly-bar:not(.is-empty) {
+  background: var(--accent);
+}
+
+/* Ice Cream is light: the eased accent fades into cream (under 3:1), so past weeks take the deeper accent mark and
+   this week the accent's text shade, one hue, clearly apart. */
+:root[data-theme="icecream"] .weekly-bar:not(.is-empty) {
+  background: var(--accent-mark);
+}
+
+:root[data-theme="icecream"] .weekly-col.is-active .weekly-bar:not(.is-empty) {
+  background: color-mix(in oklab, var(--accent-mark) 50%, var(--accent-text));
+}
+
+:root[data-theme="icecream"] .weekly-col.is-now .weekly-bar:not(.is-empty) {
+  background: var(--accent-text);
+}
+
+:root[data-theme="icecream"] .playtime-list-bar > span {
+  background: var(--accent-mark);
+}
+
+.weekly-col.is-active .weekly-value,
+.weekly-col.is-active .weekly-date,
+.weekly-col.is-now .weekly-value,
+.weekly-col.is-now .weekly-date {
+  color: var(--fg);
+}
+
+.playtime-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.playtime-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+
+.playtime-list strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--fg);
+}
+
+.playtime-list-value {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.playtime-list-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+
+.playtime-list-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.playtime-list-meta {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+}
+
+.playtime-note {
+  margin: 18px 0 0;
+  font-size: var(--fs-xs);
+}
+
+/* No sessions yet: one plain line where the chart goes. */
+.playtime-empty {
+  margin: 0 0 24px;
+  padding: 26px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* The list couldn't be read: the empty state's box, with Try again under the line. */
+.playtime-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 8px;
+  padding: 32px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: center;
+}
+
+.playtime-error p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+/* Play from before 1.0.9: one row under the ranking, set apart by a rule. */
+.playtime-earlier.has-list {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* Loading: the dialog's own markup in the kit's quiet skeleton grey. A number is a bar inside its line of text, so each
+   line keeps its real height; the scope trigger and the grouping switch are their controls' sizes. */
+.playtime.is-skeleton .sk-trigger {
+  width: 240px;
+  height: 38px;
+  border-radius: var(--r-sm);
+}
+
+.playtime.is-skeleton .sk-seg {
+  width: 196px;
+  height: 38px;
+  border-radius: var(--r-sm);
+}
+
+.playtime.is-skeleton .sk-text {
+  display: inline-block;
+  max-width: 100%;
+  height: 0.8em;
+  vertical-align: middle;
+}
+
+.playtime.is-skeleton .weekly-date .sk-text,
+.playtime.is-skeleton .weekly-value .sk-text {
+  height: 8px;
+}
+
+.playtime.is-skeleton .weekly-bar.sk {
+  background: var(--skeleton, var(--surface-3));
+}
+
+.playtime.is-skeleton .playtime-list-bar > .sk {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--skeleton-strong, var(--surface-4));
+}
+
+@media (max-width: 640px) {
+  .playtime-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

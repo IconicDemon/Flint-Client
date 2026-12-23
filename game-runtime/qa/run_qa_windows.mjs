@@ -1,4 +1,4 @@
-// Dev-only (Windows): runs one scripted QA tour of Flint inside a real Minecraft (26.4, or --mc VERSION), in an isolated game folder. The
+// Dev-only (Windows): runs one scripted QA tour of Flint inside a real Minecraft (26.4.1, or --mc VERSION), in an isolated game folder. The
 // Windows counterpart of run_qa.py, launching the way the Flint app does (app/src-tauri/src/game.rs): the launcher's own
 // libraries, assets and Java, read only; Fabric's libraries win over vanilla's of the same key; the client jar last.
 //
@@ -8,10 +8,10 @@
 // - Game folders and results live in %USERPROFILE%\FlintQA (games\<game>, runs\<run>), never in the owner's profiles.
 // - Mods: exactly Flint's runtime jar (game-runtime/build/libs, the app's version) and the QA tour jar (qa/build/libs); with
 //   --mods, every jar in DIR too (the performance set the app installs, say); with --no-runtime, no Flint runtime (a baseline).
-// - --mc VERSION (default 26.4): the Minecraft the launcher has installed (versions\VERSION and fabric-loader-0.19.5-VERSION),
+// - --mc VERSION (default 26.4.1): the Minecraft the launcher has installed (versions\VERSION and fabric-loader-0.19.5-VERSION),
 //   with that line's jars: game-runtime/build/mc-<line>/libs/flint-game-runtime-<app>+<line>.jar and
 //   qa/build/mc-<line>/libs/flint-qa-1.0.0+<line>.jar (./gradlew build -Pminecraft_version=VERSION, and -p qa likewise).
-//   Every 26.1 release uses the 26.1 line; 1.21.x and 1.19.x releases each have their own (1.19.2, 1.19: ./gradlew -p legacy
+//   Every 26.1 release uses the 26.1 line and every 26.4 release the 26.4 line (the main build's plain-named jars); 1.21.x and 1.19.x releases each have their own (1.19.2, 1.19: ./gradlew -p legacy
 //   build). The Java is the version's own (26.x: Java 25, 1.21.x: 21, 1.19.x: 17). A version whose client jar the launcher
 //   hasn't downloaded runs from %USERPROFILE%\FlintQA\mc-cache instead, filled on first use with files checked against
 //   Mojang's and Fabric's sha1s (qa/mc_cache.mjs); the launcher's own folder is only ever read.
@@ -50,14 +50,14 @@ const LOCK_STALE_MS = 45 * 60 * 1000;
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, "app", "package.json"), "utf8")).version;
 const MC = (() => {
 	const i = process.argv.indexOf("--mc");
-	return i > 0 ? process.argv[i + 1] : "26.4";
+	return i > 0 ? process.argv[i + 1] : "26.4.1";
 })();
-// The runtime's build line for MC (one build serves every 26.1 release); 26.4's jars keep their plain names. --line LINE
+// The runtime's build line for MC (one build serves every 26.1 release, one every 26.4 release); 26.4's jars keep their plain names. --line LINE
 // runs another line's jars on MC instead (the newest line on a newer Minecraft, as the launcher does before Flint has a build
 // for it: --mc 26.4-snapshot-6 --line 26.3).
 const LINE = (() => {
 	const i = process.argv.indexOf("--line");
-	return i > 0 ? process.argv[i + 1] : MC.startsWith("26.1") ? "26.1" : MC;
+	return i > 0 ? process.argv[i + 1] : MC.startsWith("26.1") ? "26.1" : MC.startsWith("26.4") ? "26.4" : MC;
 })();
 const RUNTIME_JAR = LINE === "26.4"
 	? path.join(REPO, "game-runtime", "build", "libs", `flint-game-runtime-${VERSION}.jar`)

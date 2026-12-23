@@ -86,13 +86,7 @@ final class Eggs {
 		int x = (int) Math.round(-span + p * (w + span * 2));
 		int y = Math.round(h * 0.13F) + (int) Math.round(Math.sin(p * Math.PI * 3) * s * 3 - p * h * 0.05);
 		boolean stride = ((int) (phase * 6)) % 2 == 0;
-		// A trail of fading gold sparkles behind it.
-		for (int k = 1; k <= 10; k++) {
-			int tx = x - k * s * 3;
-			int ty = y + s * 6 + (int) Math.round(Math.sin((p * 30) + k) * s);
-			int a = Math.max(0, 0xB0 - k * 0x10);
-			c.fill(tx, ty, tx + s, ty + s, a << 24 | 0xFFD27A);
-		}
+		// No sparkle trail (no-glow rule): a dark silhouette on the night sky.
 		// Moonlight along its top edges first, then the shape itself.
 		sleigh(c, x, y - 1, s, 0x70D6E6FF, stride);
 		sleigh(c, x, y, s, 0xF00B0E14, stride);

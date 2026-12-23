@@ -1,25 +1,27 @@
 package com.flintclient.client.control.rshift;
 
 import static com.flintclient.client.control.rshift.MenuStyle.d;
-import static com.flintclient.client.control.rshift.MenuStyle.r;
 
 import com.flintclient.client.control.feature.fight.FightHistory;
 import com.flintclient.client.control.feature.fight.FightReport;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
-import com.flintclient.client.control.rshift.PageControls.TextButton;
 import com.flintclient.client.platform.Clock;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Icon;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.Locale;
 
 /**
  * Fight Progress's page, kept in view at its top: whether you're getting better. Your last 10 fights against the 10 before in
  * five numbers (sprint resets, best combo, hit rhythm, hits landed for each taken, click spread), each with how far it moved
- * and green when that's better; your last 20 fights' sprint resets as a chart (ember: won); and the habit your recent fights most
- * often said to work on. Before any fight, what it will show and how. The words are remade only when a fight is kept.
+ * and in the success colour when that's better; your last 20 fights' sprint resets as a chart (accent: won); and the habit
+ * your recent fights most often said to work on. Before any fight, what it will show and how. The words are remade only when
+ * a fight is kept.
  */
 final class FightProgressPanel extends Node {
 	private static final float EMPTY_HEIGHT = 112;
@@ -27,21 +29,20 @@ final class FightProgressPanel extends Node {
 	private static final int COLUMNS = 5;
 	private static final String[] NAMES = {"Sprint resets", "Best combo", "Hit rhythm", "Hit trade", "Click spread"};
 
-	private final Label title = new Label(Type.SENTENCE, "");
-	private final Label subtitle = new Label(Type.ROW_NOTE, "");
-	private final Label[] names = new Label[COLUMNS];
-	private final Label[] values = new Label[COLUMNS];
-	private final Label[] deltas = new Label[COLUMNS];
+	private final TextLine title = DsType.line(DsType.STRONG, "");
+	private final TextLine subtitle = DsType.line(DsType.BODY, "");
+	private final TextLine[] names = new TextLine[COLUMNS];
+	private final TextLine[] values = new TextLine[COLUMNS];
+	private final TextLine[] deltas = new TextLine[COLUMNS];
 	private final int[] deltaColors = new int[COLUMNS];
-	private final Label chartTitle = new Label(Type.ROW_NOTE, "Sprint resets, fight by fight");
-	private final Label chartKey = new Label(Type.ROW_NOTE, "");
-	private final Label half = new Label(Type.ROW_NOTE, "50%");
-	private final Label focus = new Label(Type.ROW_LABEL, "");
-	private final Label focusNote = new Label(Type.ROW_NOTE, "");
-	private final Label emptyTitle = new Label(Type.SENTENCE, "No fights kept yet");
-	private final Label emptyNote = new Label(Type.ROW_NOTE,
-		"Fights of 3 or more hits are kept here while this is on");
-	private final TextButton startOver;
+	private final TextLine chartTitle = DsType.line(DsType.BODY, "Sprint resets, fight by fight");
+	private final TextLine chartKey = DsType.line(DsType.CAPTION, "");
+	private final TextLine half = DsType.line(DsType.CAPTION, "50%");
+	private final TextLine focus = DsType.line(DsType.LABEL, "");
+	private final TextLine focusNote = DsType.line(DsType.BODY, "");
+	private final TextLine emptyTitle = DsType.line(DsType.STRONG, "No fights kept yet");
+	private final TextLine emptyNote = DsType.line(DsType.BODY, "Fights of 3 or more hits are kept here while this is on");
+	private final DsButton startOver;
 	private FightHistory.Summary shown;
 	private int revision = -1;
 	private boolean empty = true;
@@ -49,11 +50,12 @@ final class FightProgressPanel extends Node {
 
 	FightProgressPanel() {
 		for (int i = 0; i < COLUMNS; i++) {
-			names[i] = new Label(Type.ROW_NOTE, NAMES[i]);
-			values[i] = new Label(Type.NAME, "");
-			deltas[i] = new Label(Type.ROW_NOTE, "");
+			names[i] = DsType.line(DsType.CAPTION, NAMES[i]);
+			values[i] = DsType.line(DsType.TITLE, "");
+			deltas[i] = DsType.line(DsType.CAPTION, "");
 		}
-		startOver = add(new TextButton("Start over", Glyph.RESET, PageControls.Look.PLAIN, this::startOver));
+		// The kit's text-only ghost button; it turns into the danger button while it asks.
+		startOver = add(new DsButton("Start over", DsButton.Kind.GHOST, this::startOver).size(DsButton.Size.SM));
 		startOver.tooltip("Start over\nForgets every kept fight, on this PC too");
 		startOver.setVisible(false);
 		FightHistory.SHARED.load();
@@ -65,24 +67,24 @@ final class FightProgressPanel extends Node {
 		if (askedAt != 0 && now - askedAt < CONFIRM_MS) {
 			askedAt = 0;
 			FightHistory.SHARED.clear();
-			startOver.setText("Start over");
-			startOver.setLook(PageControls.Look.PLAIN);
+			startOver.setLabel("Start over");
+			startOver.setKind(DsButton.Kind.GHOST);
 			return;
 		}
 		askedAt = now;
 		int n = FightHistory.SHARED.size();
-		startOver.setText("Forget " + n + (n == 1 ? " fight?" : " fights?"));
-		startOver.setLook(PageControls.Look.DANGER);
+		startOver.setLabel("Forget " + n + (n == 1 ? " fight?" : " fights?"));
+		startOver.setKind(DsButton.Kind.DANGER);
 		invalidate();
 	}
 
-	/** One line of the menu's font with room around it (Minecraft's font keeps its pixel size on a small window). */
+	/** One line of the kit's type with room around it (the tallest, the numbers' title size). */
 	private float line() {
-		return Math.max(d(20), 9F * MenuStyle.pixelScale() / measure().scale() * 1.3F);
+		return Math.max(d(20), DsType.lineHeight(DsType.TITLE) + Ds.S4);
 	}
 
 	private float buttonH() {
-		return r(TextButton.H) * 0.62F;
+		return Ds.H_SM;
 	}
 
 	private float chartH() {
@@ -172,14 +174,14 @@ final class FightProgressPanel extends Node {
 		}
 		if (Math.abs(change) < same) {
 			deltas[i].set("same");
-			deltaColors[i] = MenuStyle.LABEL;
+			deltaColors[i] = DsTheme.TEXT_3;
 			return;
 		}
 		boolean whole = same >= 1;
 		String number = whole ? Integer.toString(Math.round(Math.abs(change))) : oneDecimal(Math.abs(change));
 		deltas[i].set((change > 0 ? "+" : "-") + number + unit);
 		boolean better = change > 0 == higherBetter;
-		deltaColors[i] = better ? MenuStyle.SUCCESS_TEXT : MenuStyle.NEUTRAL;
+		deltaColors[i] = better ? DsTheme.SUCCESS : DsTheme.TEXT_2;
 	}
 
 	@Override
@@ -187,12 +189,13 @@ final class FightProgressPanel extends Node {
 		refresh();
 		if (askedAt != 0 && Clock.millis() - askedAt >= CONFIRM_MS) {
 			askedAt = 0;
-			startOver.setText("Start over");
-			startOver.setLook(PageControls.Look.PLAIN);
+			startOver.setLabel("Start over");
+			startOver.setKind(DsButton.Kind.GHOST);
 			invalidate();
 		}
 		float bh = empty ? d(EMPTY_HEIGHT) : fullHeight();
-		MenuStyle.block(c, x, y, w, bh, MenuStyle.radius(), 0, 0);
+		// The same card surface as the other mods' previews.
+		DsPaint.surface(c, x, y, w, bh, Ds.rCard(), DsTheme.SURFACE_1, DsTheme.LINE);
 		float pad = d(24);
 		if (empty) {
 			paintEmpty(c, bh, pad);
@@ -206,38 +209,38 @@ final class FightProgressPanel extends Node {
 		float top = y + d(18);
 		float tile = Math.min(headH, d(44));
 		float cy = top + headH / 2;
-		MenuStyle.box(c, x + pad, cy - tile / 2, tile, tile, MenuStyle.radius(), Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-		MenuStyle.icon(c, Icon.TREND, x + pad + tile / 2, cy, tile * 0.55F, MenuStyle.ACCENT);
+		DsPaint.surface(c, x + pad, cy - tile / 2, tile, tile, Ds.rControl(), DsTheme.SURFACE_2, DsTheme.LINE);
+		MenuStyle.icon(c, Icon.TREND, x + pad + tile / 2, cy, tile * 0.55F, DsTheme.TEXT_2);
 		float tx = x + pad + tile + d(16);
 		float room = startOver.x() - d(16) - tx;
-		MenuStyle.fitted(c, title, tx, cy - l / 2, MenuStyle.TEXT, room);
-		MenuStyle.fitted(c, subtitle, tx, cy + l / 2, MenuStyle.LABEL, room);
+		DsPaint.text(c, title, tx, cy - l / 2, room, DsTheme.TEXT);
+		DsPaint.text(c, subtitle, tx, cy + l / 2, room, DsTheme.TEXT_2);
 		top += headH + d(16);
 		// The five numbers: name, value, change.
 		float colW = (w - 2 * pad) / COLUMNS;
 		for (int i = 0; i < COLUMNS; i++) {
 			float cx = x + pad + i * colW;
 			float maxW = colW - d(12);
-			MenuStyle.fitted(c, names[i], cx, top + l / 2, MenuStyle.LABEL, maxW);
-			MenuStyle.fitted(c, values[i], cx, top + l + l / 2, MenuStyle.TEXT, maxW);
+			DsPaint.text(c, names[i], cx, top + l / 2, maxW, DsTheme.TEXT_3);
+			DsPaint.text(c, values[i], cx, top + l + l / 2, maxW, DsTheme.TEXT);
 			if (!deltas[i].text().isEmpty()) {
-				MenuStyle.fitted(c, deltas[i], cx, top + 2 * l + l / 2, deltaColors[i], maxW);
+				DsPaint.text(c, deltas[i], cx, top + 2 * l + l / 2, maxW, deltaColors[i]);
 			}
 		}
 		top += 3 * l + d(18);
 		// The chart: each fight's sprint resets, oldest on the left; won fights in ember.
-		MenuStyle.fitted(c, chartTitle, x + pad, top + l / 2, MenuStyle.NEUTRAL, (w - 2 * pad) / 2);
-		MenuStyle.text(c, chartKey, right - chartKey.width(c), top + l / 2, MenuStyle.LABEL);
+		DsPaint.text(c, chartTitle, x + pad, top + l / 2, (w - 2 * pad) / 2, DsTheme.TEXT_2);
+		DsPaint.textRight(c, chartKey, right, top + l / 2, (w - 2 * pad) / 2, DsTheme.TEXT_3);
 		top += l + d(8);
 		float chartH = chartH();
 		float gap = d(6);
 		float barW = Math.min(d(22), (w - 2 * pad - d(48) - (FightHistory.BARS - 1) * gap) / FightHistory.BARS);
 		float base = top + chartH;
 		float chartW = FightHistory.BARS * barW + (FightHistory.BARS - 1) * gap;
-		int rule = Palette.withAlpha(MenuStyle.TEXT, 0.10F);
-		MenuStyle.box(c, x + pad, base, chartW, Math.max(d(1), 1F / c.scale()), 0, rule);
-		MenuStyle.box(c, x + pad, top + chartH / 2, chartW, Math.max(d(1), 1F / c.scale()), 0, Palette.withAlpha(MenuStyle.TEXT, 0.05F));
-		MenuStyle.text(c, half, x + pad + chartW + d(8), top + chartH / 2, MenuStyle.LABEL);
+		float hair = Math.max(d(1), 1F / c.scale());
+		DsPaint.surface(c, x + pad, base, chartW, hair, 0, DsTheme.LINE_STRONG, 0);
+		DsPaint.surface(c, x + pad, top + chartH / 2, chartW, hair, 0, DsTheme.LINE, 0);
+		DsPaint.text(c, half, x + pad + chartW + d(8), top + chartH / 2, d(48), DsTheme.TEXT_3);
 		// Right-aligned, so the newest fight is always at the same place.
 		int n = s.bars.length;
 		for (int i = 0; i < n; i++) {
@@ -245,29 +248,30 @@ final class FightProgressPanel extends Node {
 			float share = s.bars[i];
 			if (share < 0) {
 				float dot = Math.min(barW, d(4));
-				MenuStyle.box(c, bx + (barW - dot) / 2, base - dot - d(2), dot, dot, dot / 2, Palette.withAlpha(MenuStyle.TEXT, 0.16F));
+				DsPaint.surface(c, bx + (barW - dot) / 2, base - dot - d(2), dot, dot, dot / 2, DsTheme.LINE_STRONG, 0);
 				continue;
 			}
 			float barH = Math.max(d(3), share * chartH);
-			int color = s.barsWon[i] ? MenuStyle.ACCENT : Palette.withAlpha(MenuStyle.NEUTRAL, 0.45F);
-			MenuStyle.box(c, bx, base - barH, barW, barH, Math.min(d(3), barW / 2), color);
+			// Won fights in the accent, the rest a quiet neutral.
+			int color = s.barsWon[i] ? DsTheme.ACCENT | 0xFF000000 : DsTheme.TEXT_4;
+			DsPaint.surface(c, bx, base - barH, barW, barH, Math.min(d(3), barW / 2), color, 0);
 		}
 		top += chartH + d(16);
 		// What to work on.
-		MenuStyle.fitted(c, focus, x + pad, top + l / 2, s.focus != FightReport.FOCUS_NONE ? MenuStyle.TEXT : MenuStyle.NEUTRAL, w - 2 * pad);
-		MenuStyle.fitted(c, focusNote, x + pad, top + l + l / 2, MenuStyle.LABEL, w - 2 * pad);
+		DsPaint.text(c, focus, x + pad, top + l / 2, w - 2 * pad, s.focus != FightReport.FOCUS_NONE ? DsTheme.TEXT : DsTheme.TEXT_2);
+		DsPaint.text(c, focusNote, x + pad, top + l + l / 2, w - 2 * pad, DsTheme.TEXT_3);
 	}
 
 	private void paintEmpty(Canvas c, float bh, float pad) {
 		float cy = y + bh / 2;
 		float tile = d(56);
-		MenuStyle.box(c, x + pad, cy - tile / 2, tile, tile, MenuStyle.radius(), Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-		MenuStyle.icon(c, Icon.TREND, x + pad + tile / 2, cy, d(30), MenuStyle.ACCENT);
+		DsPaint.surface(c, x + pad, cy - tile / 2, tile, tile, Ds.rControl(), DsTheme.SURFACE_2, DsTheme.LINE);
+		MenuStyle.icon(c, Icon.TREND, x + pad + tile / 2, cy, d(30), DsTheme.TEXT_2);
 		float tx = x + pad + tile + d(18);
 		float room = x + w - pad - tx;
 		float l = line();
-		MenuStyle.fitted(c, emptyTitle, tx, cy - l / 2, MenuStyle.TEXT, room);
-		MenuStyle.fitted(c, emptyNote, tx, cy + l / 2 + d(2), MenuStyle.NEUTRAL, room);
+		DsPaint.text(c, emptyTitle, tx, cy - l / 2, room, DsTheme.TEXT);
+		DsPaint.text(c, emptyNote, tx, cy + l / 2 + d(2), room, DsTheme.TEXT_2);
 	}
 
 	@Override

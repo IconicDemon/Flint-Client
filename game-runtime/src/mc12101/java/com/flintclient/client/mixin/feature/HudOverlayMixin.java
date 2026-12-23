@@ -28,4 +28,12 @@ abstract class HudOverlayMixin {
 			callback.cancel();
 		}
 	}
+
+	/** The spyglass's black border, left out (the zoom stays). */
+	@Inject(method = "renderSpyglassOverlay", at = @At("HEAD"), cancellable = true)
+	private void flint$spyglass(GuiGraphics graphics, float scale, CallbackInfo callback) {
+		if (Mc263Visuals.hideSpyglass()) {
+			callback.cancel();
+		}
+	}
 }

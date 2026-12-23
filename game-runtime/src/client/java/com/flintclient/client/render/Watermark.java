@@ -1,14 +1,14 @@
 package com.flintclient.client.render;
 
 /**
- * The Flint watermark on Minecraft's own screens (owner round 11, after Feather Client's: its logo and FEATHER CLIENT sit at the
- * bottom right of the inventory, the pause menu and the connecting and joining screens, over the dimmed game): the Flint mark
+ * The Flint watermark on Minecraft's own screens (owner round 11: at the bottom right of the inventory, the pause menu
+ * and the connecting and joining screens, over the dimmed game): the Flint mark
  * and FLINT CLIENT, bold FLINT and regular CLIENT, in white at a high alpha, at the bottom right with a comfortable margin.
  * The same on every line (26.x, 1.21.x, 1.19.x and 1.8.9); each line's hook says which screens get it, what is on them
  * ({@link #avoid}) and where the pointer is ({@link #pointer}), and this class keeps it off all of that: full size, then smaller,
  * then the mark alone, else not at all.
  *
- * <p>Sized to the window as Feather's is (measured on the owner's Feather screenshots at about 1780 × 1000): the words' capitals
+ * <p>Sized to the window (measured on the owner's reference screenshots at about 1780 × 1000): the words' capitals
  * 1.8 % of the window's height, the mark 5 %, the gap between them 0.6 of the capitals, 2.2 % from the right and bottom edges.
  *
  * <p>It fades out while the pointer is in a generous box around it (the watermark's own box, {@link #POINTER_LEFT} units further
@@ -21,13 +21,29 @@ package com.flintclient.client.render;
  * 3.5 included. Render thread; nothing is allocated per frame (the words are remade only when the window's height changes).
  */
 public final class Watermark {
-	/** Shares of the window's height: the words' capitals, the mark, the margin from the right and bottom edges. */
-	static final float CAP = 0.018F;
-	static final float MARK = 0.05F;
+	/**
+	 * Shares of the window's height: the words' capitals (13 px at 1080p), the mark (the launcher's wordmark: 1.25 of the words'
+	 * size, 23 px), the margin from the right and bottom edges. The launcher's own wordmark, straight on the screen: no pill or
+	 * panel under it (owner 12-21: "remove the background … make the Flint client transparent").
+	 */
+	static final float CAP = 0.012F;
+	static final float MARK = 0.0215F;
 	static final float MARGIN = 0.022F;
-	/** The gap between the mark and the words, and between FLINT and CLIENT, in capital heights. */
-	static final float GAP = 0.6F;
-	static final float SPACE = 0.32F;
+	/**
+	 * The tallest screen it sizes from, in GUI units: a window taller than this many units (a low GUI scale, 1 on a 4K screen) sizes
+	 * it as one this tall, so it keeps its size beside Minecraft's buttons (fit review 12-22: at 3840 x 2160 GUI 1 it was many
+	 * times the pause menu's buttons). Every Auto GUI scale and 1080p at GUI 2 are under it: unchanged there.
+	 */
+	static final int MOST_UNITS = 540;
+
+	/** The height it sizes from, pixels: the window's, never more than {@link #MOST_UNITS} GUI units of it. Pure. */
+	static int basisPx(int windowH, float guiScale) {
+		return Math.max(1, Math.min(windowH, Math.round(Math.max(1.0F, guiScale) * MOST_UNITS)));
+	}
+
+	/** The gap between the mark and the words (0.5 em) and between Flint and Client (a space), in capital heights. */
+	static final float GAP = 0.72F;
+	static final float SPACE = 0.37F;
 	/** How far something on the screen must stay from it, GUI units. */
 	static final float CLEARANCE = 3;
 	/** The pointer box: this many GUI units left of the watermark and above it. */
@@ -40,11 +56,13 @@ public final class Watermark {
 	static final boolean[] WORDS = {true, true, false};
 	/** White at a high alpha: the brand reads, the game behind it still shows a little. */
 	static final int INK = 0xEBFFFFFF;
-	static final int INK_SOFT = 0xC8FFFFFF;
+	static final int INK_SOFT = 0xA8FFFFFF;
 	/** Flint's typefaces' capital height, a share of their size. */
-	private static final float FACE_CAP = 0.705F;
+	private static final float FACE_CAP = 0.697F;
+	/** The launcher's wordmark tracking, -0.01 em. */
+	private static final float TRACKING = -0.01F;
 
-	private static final String BOLD = "FLINT";
+	private static final String BOLD = "Flint";
 	/** Per size (full, smaller): FLINT whole, its letters (Minecraft's font bolds letter by letter), CLIENT, and the size they were made at. */
 	private static final TextLine[] FLINT = new TextLine[2];
 	private static final TextLine[][] LETTERS = new TextLine[2][BOLD.length()];
@@ -192,14 +210,16 @@ public final class Watermark {
 		boolean pixelFont = UiFont.minecraft();
 		int screenW = c.px(guiW);
 		int screenH = c.px(guiH);
+		// What it sizes from: the window's height, as many GUI units as Minecraft's own screens at most.
+		int basis = basisPx(screenH, c.guiScaleExact());
 		for (int i = 0; i < SIZES.length; i++) {
 			float k = SIZES[i];
 			int level = k < 1 ? 1 : 0;
-			int markH = markPx(screenH, k);
+			int markH = markPx(basis, k);
 			int w = MaskAtlas.markWidth(markH);
 			int h = markH;
 			if (WORDS[i]) {
-				int cap = capPx(screenH, k);
+				int cap = capPx(basis, k);
 				int was = UiFont.begin(pixelFont ? pixelScale(cap) : PixelFace.BY_SIZE);
 				try {
 					prepare(c, level, cap);
@@ -211,7 +231,7 @@ public final class Watermark {
 			}
 			WIDTHS[i] = w;
 			HEIGHTS[i] = h;
-			MARGINS[i] = marginPx(screenH, 1);
+			MARGINS[i] = marginPx(basis, 1);
 		}
 		if (scaled.length < boxes.length) {
 			scaled = new int[boxes.length];
@@ -240,7 +260,7 @@ public final class Watermark {
 		float previous = c.opacity();
 		c.setOpacity(previous * shown);
 		try {
-			draw(c, pick, x, bottom - HEIGHTS[pick] / 2, screenH, pixelFont);
+			draw(c, pick, x, bottom - HEIGHTS[pick] / 2, basis, pixelFont);
 		} finally {
 			c.setOpacity(previous);
 		}
@@ -250,6 +270,10 @@ public final class Watermark {
 		float k = SIZES[pick];
 		int level = k < 1 ? 1 : 0;
 		int markH = markPx(screenH, k);
+		// Transparent (owner 12-21): no pill or panel, the mark and the words straight on Minecraft's dimmed screen, white on
+		// every theme (the screen behind is the game's dark dim, never the theme's cream), no shadow.
+		int ink = INK;
+		int soft = INK_SOFT;
 		c.mark(x, cy - markH / 2, markH, (INK >>> 24) / 255.0F);
 		if (!WORDS[pick]) {
 			return;
@@ -264,16 +288,16 @@ public final class Watermark {
 			if (ps > 0) {
 				// Minecraft's bold: each letter drawn twice, one font pixel apart, and one font pixel wider.
 				for (TextLine letter : LETTERS[level]) {
-					c.text(letter, x, baseline, INK);
-					c.text(letter, x + ps, baseline, INK);
+					c.text(letter, x, baseline, ink);
+					c.text(letter, x + ps, baseline, ink);
 					x += c.width(letter) + ps;
 				}
 			} else {
-				c.text(flint, x, baseline, INK);
+				c.text(flint, x, baseline, ink);
 				x += c.width(flint);
 			}
 			x += Math.round(cap * SPACE);
-			c.text(CLIENT[level], x, baseline, INK_SOFT);
+			c.text(CLIENT[level], x, baseline, soft);
 		} finally {
 			UiFont.end(was);
 		}
@@ -304,12 +328,12 @@ public final class Watermark {
 			return;
 		}
 		MADE_AT[level] = size;
-		FontFace heavy = ScaledFont.exact(FlintFonts.UI_BLACK, size);
-		FLINT[level] = new TextLine(heavy, BOLD);
+		FontFace heavy = ScaledFont.exact(FlintFonts.UI_HEAVY, size);
+		FLINT[level] = new TextLine(heavy, BOLD, TRACKING);
 		for (int i = 0; i < BOLD.length(); i++) {
 			LETTERS[level][i] = new TextLine(heavy, String.valueOf(BOLD.charAt(i)));
 		}
-		CLIENT[level] = new TextLine(ScaledFont.exact(FlintFonts.UI, size), "CLIENT");
+		CLIENT[level] = new TextLine(ScaledFont.exact(FlintFonts.UI, size), "Client", TRACKING);
 	}
 
 	private static TextLine flint(int level) {

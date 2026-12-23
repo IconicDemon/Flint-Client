@@ -8,6 +8,8 @@
 // usage: node qa/tools/swap-link.mjs --game DIR --standby-script FILE --standby-run NAME [--port 18795] [--log FILE]
 //        [--size WxH] [--curseforge http://127.0.0.1:4810] [--mc VERSION]
 // Prints FLINT_LAUNCHER_LINK and FLINT_LAUNCHER_LINK_SECRET for the first game (and writes them to LOG.env).
+// --partners DIR: Discover's partner feed from DIR/partners.json (the game view's shape, partners/game.rs) and its pictures
+//        from DIR/art/<sha>.png; without it the feed is empty, as the production Store's is today.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -29,6 +31,11 @@ const standbyRun = option("--standby-run", "swap-standby");
 const size = option("--size", null);
 const logFile = option("--log", null);
 const curseforge = option("--curseforge", "http://127.0.0.1:4810");
+const partnersDir = option("--partners", null);
+// --partner-join-to HOST:PORT: Play on a partner answers this address (a local stand-in), so a QA tour never connects to a
+// real server; without it, partnerJoin answers the listing's own address as the launcher does after its checks.
+const partnerJoinTo = option("--partner-join-to", null);
+const PARTNERS = partnersDir ? JSON.parse(fs.readFileSync(path.join(partnersDir, "partners.json"), "utf8")) : [];
 // As the launcher (swap.rs): a standby game starts early only when free memory holds its heap (the QA runner's -Xmx3G) and
 // 1.5 GB more; otherwise the first game hands over at once and the new one starts after it ends. --prewarm: always early.
 const forcePrewarm = args.includes("--prewarm");
@@ -106,26 +113,32 @@ async function search(r) {
 	const kind = r.kind;
 	let hits = [];
 	let total = 0;
+	// 1.0.9: results per page (CurseForge 50 at most) and a Modrinth category, echoed as the app does.
+	const limit = Math.max(1, Math.min(r.source === "curseforge" ? 50 : 100, r.limit ?? 24));
+	const category = r.source !== "curseforge" && /^[a-z0-9-]{1,40}$/.test(r.category ?? "") ? r.category : null;
 	if (r.source === "curseforge") {
 		const cls = { mod: 6, resourcepack: 12, shader: 6552 }[kind];
-		let u = `${curseforge}/v1/mods/search/?gameId=432&classId=${cls}&sortField=2&sortOrder=desc&index=${r.offset ?? 0}&pageSize=24&gameVersion=${MC}`;
+		let u = `${curseforge}/v1/mods/search/?gameId=432&classId=${cls}&sortField=2&sortOrder=desc&index=${r.offset ?? 0}&pageSize=${limit}&gameVersion=${MC}`;
 		if (kind === "mod") u += "&modLoaderType=4";
 		if (r.query) u += `&searchFilter=${encodeURIComponent(r.query)}`;
 		try {
 			const a = await get(u);
 			total = a.pagination?.totalCount ?? 0;
 			hits = (a.data ?? []).map((m) => ({ id: `cf:${m.id}`, slug: m.slug, title: m.name, author: m.authors?.[0]?.name ?? "", description: m.summary ?? "",
-				downloads: Math.round(m.downloadCount ?? 0), icon: m.logo?.thumbnailUrl ?? null }));
+				downloads: Math.round(m.downloadCount ?? 0), icon: m.logo?.thumbnailUrl ?? null,
+				preview: kind === "mod" ? null : m.screenshots?.[0]?.thumbnailUrl ?? m.screenshots?.[0]?.url ?? null }));
 		} catch (e) {
 			return { hits: [], total: 0, offset: r.offset ?? 0, unavailable: "unavailable" };
 		}
 	} else {
 		const facets = kind === "mod" ? [["project_type:mod"], [`categories:${MOD_LOADER}`], [`versions:${MC}`], ["client_side:required", "client_side:optional"]]
 			: kind === "shader" ? [["project_type:shader"], ["categories:iris"], [`versions:${MC}`]] : [["project_type:resourcepack"], [`versions:${MC}`]];
+		if (category) facets.push([`categories:${category}`]);
 		const index = r.sort ?? "relevance";
-		const a = await get(`${MODRINTH}/search?query=${encodeURIComponent(r.query ?? "")}&limit=24&offset=${r.offset ?? 0}&index=${index}&facets=${encodeURIComponent(JSON.stringify(facets))}`);
+		const a = await get(`${MODRINTH}/search?query=${encodeURIComponent(r.query ?? "")}&limit=${limit}&offset=${r.offset ?? 0}&index=${index}&facets=${encodeURIComponent(JSON.stringify(facets))}`);
 		total = a.total_hits;
-		hits = a.hits.map((h) => ({ id: h.project_id, slug: h.slug, title: h.title, author: h.author, description: h.description, downloads: h.downloads, icon: h.icon_url || null }));
+		hits = a.hits.map((h) => ({ id: h.project_id, slug: h.slug, title: h.title, author: h.author, description: h.description, downloads: h.downloads, icon: h.icon_url || null,
+			preview: kind === "mod" ? null : h.featured_gallery || h.gallery?.[0] || null }));
 	}
 	const wanted = key(r.query);
 	if (wanted && !r.offset) {
@@ -137,7 +150,7 @@ async function search(r) {
 		h.installed = have ? { fileName: have.fileName, pending: false, enabled: true } : null;
 		if (h.icon && !/^https:\/\/(cdn\.modrinth\.com|media\.forgecdn\.net)\//.test(h.icon)) h.icon = null;
 	}
-	return { hits, total, offset: r.offset ?? 0, unavailable: null };
+	return { hits, total, offset: r.offset ?? 0, limit, category, unavailable: null };
 }
 
 async function bestVersion(id, kind) {
@@ -285,8 +298,10 @@ async function answer(request, who) {
 			const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
 			const webp = bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP";
 			if (webp && FFMPEG) {
-				// As the launcher's partners::game::webp_to_png: a WebP as a PNG at most 96 px (QA: through ffmpeg).
-				const r = spawnSync(FFMPEG, ["-v", "error", "-i", "pipe:0", "-vf", "scale='min(96,iw)':-1", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { input: bytes, maxBuffer: 8 << 20, windowsHide: true });
+				// As the launcher's partners::game::webp_to_png: a WebP as a PNG at most 96 px, a preview (/images/) at most
+				// 384 x 216 (QA: through ffmpeg).
+				const box = request.url.includes("/images/") ? "scale='min(384,iw)':'min(216,ih)':force_original_aspect_ratio=decrease" : "scale='min(96,iw)':-1";
+				const r = spawnSync(FFMPEG, ["-v", "error", "-i", "pipe:0", "-vf", box, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], { input: bytes, maxBuffer: 8 << 20, windowsHide: true });
 				if (r.status === 0 && r.stdout.length > 8) return { type: "png", data: r.stdout.toString("base64") };
 			}
 			if (!pngSig && !jpg) return { error: "unsupported picture" };
@@ -358,7 +373,16 @@ async function answer(request, who) {
 			}
 			return { go: null };
 		}
-		case "partners": return { partners: [], problem: null };
+		case "partnerJoin": {
+			const p = PARTNERS.find((x) => x.id === request.id && x.kind === "minecraft_server");
+			if (!p) return { error: "This server isn't listed any more." };
+			return { name: p.name, address: partnerJoinTo ?? p.address };
+		}
+		case "partners": return { source: "network", problem: null, servers: PARTNERS.filter((p) => p.kind === "minecraft_server").length, partners: PARTNERS };
+		case "partnerArt": {
+			const file = partnersDir && /^[0-9a-f]{64}$/.test(request.sha ?? "") ? path.join(partnersDir, "art", request.sha + ".png") : null;
+			return file && fs.existsSync(file) ? { type: "png", data: fs.readFileSync(file).toString("base64") } : { error: "not found" };
+		}
 		case "showcase": return { slides: [] };
 		default: return { error: "bad request" };
 	}

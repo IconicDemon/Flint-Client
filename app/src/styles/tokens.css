@@ -109,211 +109,296 @@
   font-display: swap;
   size-adjust: 90%;
 }
-/* Sora (the Sora font setting, 1.0.8): Jonathan Barnbrook and Julián Moncada's geometric sans. Wide, open letters with a
-   tall x-height, so it stays clear at small sizes. One variable file per subset (weights 300-800), about 49 KB in all.
-   size-adjust 94% puts its wide letters in the space the layout was drawn for, as Poppins' 95% does. */
+/* Space Grotesk (the Space Grotesk font setting, 1.0.9; it replaced Sora, which read too close to Flint Default's Poppins):
+   Florian Karsten's grotesk, from Space Mono. Flat-ended strokes, a flagged 1 and a straight-tailed y give it its own
+   technical voice. One variable file per subset (weights 300-700), about 41 KB in all (OFL-SpaceGrotesk.txt). */
 @font-face {
-  font-family: "Sora";
-  src: url("../assets/fonts/Sora-Latin.woff2") format("woff2");
-  font-weight: 300 800;
+  font-family: "Space Grotesk";
+  src: url("../assets/fonts/SpaceGrotesk-Latin.woff2") format("woff2");
+  font-weight: 300 700;
   font-style: normal;
   font-display: swap;
-  size-adjust: 94%;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Sora";
-  src: url("../assets/fonts/Sora-LatinExt.woff2") format("woff2");
-  font-weight: 300 800;
+  font-family: "Space Grotesk";
+  src: url("../assets/fonts/SpaceGrotesk-LatinExt.woff2") format("woff2");
+  font-weight: 300 700;
   font-style: normal;
   font-display: swap;
-  size-adjust: 94%;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-/* ---------- Orange (id ember, the default): charcoal, warm off-white, muted amber ---------- */
+/* ---------- Themes ----------
+   Made from their OKLCH definitions in lib/themePalette.ts (scripts/theme-tokens.mjs css prints these blocks; themePalette.test.ts
+   keeps them equal). Surfaces climb an even lightness ladder with one gentle tint; every fill is one solid colour. */
+
+/* ---------- Orange (id ember, the default): slate black, white and orange ----------
+   OKLCH: page L 0.155, tint h 62 c 0.0055; ink oklch(0.948 0.012 75); accent oklch(0.705 0.128 62). */
 :root,
 [data-theme="ember"] {
-  --bg-rgb: 12, 11, 10;
-  --ink-rgb: 243, 236, 226;
-  --accent-rgb: 205, 139, 62;
-  --danger-rgb: 222, 108, 98;
-  --warning-rgb: 219, 168, 92;
-  --success-rgb: 116, 186, 140;
+  --bg-rgb: 14, 12, 10;
+  --ink-rgb: 243, 237, 229;
+  --accent-rgb: 216, 140, 67;
+  --danger-rgb: 227, 127, 120;
+  --warning-rgb: 218, 191, 105;
+  --success-rgb: 125, 196, 145;
 
   --bg: rgb(var(--bg-rgb));
   --fg: rgb(var(--ink-rgb));
-  --rail: #070606;
-  --surface-1: #131211;
-  --surface-2: #191816;
-  --surface-3: #201e1c;
+  --rail: #080605;
+  --surface-1: #151210;
+  --surface-2: #1c1916;
+  --surface-3: #23201d;
   --surface-4: #2a2724;
 
   --accent: rgb(var(--accent-rgb));
-  --accent-hover: #d99a50;
-  --accent-press: #b3752f;
-  --accent-ink: #1c1206;
-  --accent-text: #e2a961;
-  /* Its own fill, so a theme preview inside another theme shows this one's (Ice Cream fills with a gradient). */
+  --accent-hover: #e69b55;
+  --accent-press: #bf7831;
+  --accent-ink: #221203;
+  --accent-text: #f1b47e;
+  --accent-mark: #d88c43;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
   --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
 
   /* The Flint mark (ui/Logo.tsx): its brand amber on Orange; another theme draws it in its own accent. */
   --logo-dark: #b45309;
   --logo-light: #d97706;
   --logo-core: #fef3e2;
-
   color-scheme: dark;
 }
 
-/* ---------- Ice Cream: the light theme. Vanilla cream, dark cocoa text, strawberry accent ---------- */
+/* ---------- Ice Cream (id icecream): strawberry & vanilla ----------
+   OKLCH: page L 0.895, tint h 78 c 0.019; ink oklch(0.257 0.017 51); accent oklch(0.565 0.158 9). */
 [data-theme="icecream"],
 :root[data-theme="icecream"] {
-  --bg-rgb: 251, 246, 238;
+  --bg-rgb: 227, 219, 207;
   --ink-rgb: 42, 33, 28;
-  --accent-rgb: 224, 122, 147;
-  /* Meanings deep enough to read on cream (WCAG AA). */
-  --danger-rgb: 186, 58, 48;
-  --warning-rgb: 135, 86, 10;
-  --success-rgb: 32, 110, 66;
-  --rail: #f4ecdf;
-  --surface-1: #fffdf9;
-  --surface-2: #f8f1e6;
-  --surface-3: #f4ecdf;
-  --surface-4: #e6dacb;
-  --accent-hover: #d2667f;
-  --accent-press: #c25570;
-  /* Cocoa on the strawberry-to-peach fill: white there is 2.1-2.9:1, under AA. */
-  --accent-ink: #2a211c;
-  /* The accent as text on cream, deepened for AA (4.5:1 on the raised panel). */
-  --accent-text: #ae4159;
-  --accent-fill: linear-gradient(135deg, #e07a93, #f2a97f);
-  --play-fill: var(--accent-fill);
-  --accent-fill-hover: linear-gradient(135deg, #d2667f, #eb9a6c);
-  --accent-fill-press: linear-gradient(135deg, #c25570, #df8c60);
-  --logo-dark: #c25570;
-  --logo-light: #e07a93;
-  --logo-core: #2a211c;
-  --text-3: rgba(var(--ink-rgb), 0.62);
-  --text-4: rgba(var(--ink-rgb), 0.42);
+  --accent-rgb: 191, 69, 98;
+  --danger-rgb: 168, 41, 35;
+  --warning-rgb: 128, 78, 0;
+  --success-rgb: 29, 104, 57;
+
+  --rail: #ddd3c5;
+  --surface-1: #fbf6f0;
+  --surface-2: #efe8dd;
+  --surface-3: #e9e1d5;
+  --surface-4: #ccc2b2;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #b23353;
+  --accent-press: #a41f44;
+  --accent-ink: #fff4f5;
+  --accent-text: #a22f46;
+  --accent-mark: #a92548;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
+  --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+
+  --logo-dark: var(--accent-press);
+  --logo-light: rgb(var(--accent-rgb));
+  --logo-core: rgb(var(--ink-rgb));
+
+  /* The light theme: hints and icons a little stronger, warm shadows, a lighter scrim. Small grey text on cream and on
+     the see-through cards measured 4.3:1 at 0.62 / 0.68 (review v4, P1-3): secondary and faint text are darker here, so
+     they read at 4.5:1 or more as rendered (antialiased glyphs land lighter than their colour). */
+  --text-2: rgba(var(--ink-rgb), 0.82);
+  --text-3: rgba(var(--ink-rgb), 0.76);
+  --text-4: rgba(var(--ink-rgb), 0.45);
+  /* Balance (12-21): the cream page sits a clear step under its cards, and every hairline is a visible cocoa line, so
+     panels, fields and cards read apart without going pale-on-white. */
+  --line: rgba(var(--ink-rgb), 0.18);
+  --line-strong: rgba(var(--ink-rgb), 0.26);
+  --line-focus: rgba(var(--ink-rgb), 0.4);
   --hover: rgba(var(--ink-rgb), 0.045);
   --press: rgba(var(--ink-rgb), 0.07);
-  --selected: rgba(var(--ink-rgb), 0.07);
+  --selected: rgba(var(--accent-rgb), 0.12);
   --shadow-1: 0 1px 2px rgba(80, 50, 30, 0.08);
   --shadow-2: 0 10px 28px rgba(80, 50, 30, 0.1);
   --shadow-3: 0 28px 70px rgba(80, 50, 30, 0.14);
   --scrim: rgba(60, 40, 28, 0.32);
-  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px rgba(var(--accent-rgb), 0.4);
+  /* Light surfaces sit a hair apart, so loading placeholders take a step of ink instead (any light theme sets these;
+     dark themes fall back to their surfaces). */
+  --skeleton: rgba(var(--ink-rgb), 0.1);
+  --skeleton-strong: rgba(var(--ink-rgb), 0.16);
   color-scheme: light;
 }
 
-/* ---------- Blueberry (id aurora): deep indigo with a soft blueberry accent ---------- */
-[data-theme="aurora"],
-:root[data-theme="aurora"] {
-  --bg-rgb: 11, 13, 28;
-  --ink-rgb: 230, 233, 247;
-  --accent-rgb: 107, 127, 227;
-  --danger-rgb: 232, 112, 104;
-  --warning-rgb: 222, 176, 98;
-  --success-rgb: 120, 200, 140;
-  --rail: #070814;
-  --surface-1: #111427;
-  --surface-2: #161a31;
-  --surface-3: #1e233f;
-  --surface-4: #283052;
-  --accent-hover: #8396ea;
-  --accent-press: #5568cc;
-  --accent-ink: #0a0e26;
-  --accent-text: #a7b4f2;
-  /* Its own fill, so a theme preview inside another theme shows this one's (Ice Cream fills with a gradient). */
+/* ---------- Mint (id moss): cool mint on charcoal ----------
+   OKLCH: page L 0.155, tint h 172 c 0.0095; ink oklch(0.948 0.013 168); accent oklch(0.715 0.122 166). */
+[data-theme="moss"],
+:root[data-theme="moss"] {
+  --bg-rgb: 8, 14, 12;
+  --ink-rgb: 230, 241, 236;
+  --accent-rgb: 70, 187, 145;
+  --danger-rgb: 225, 129, 122;
+  --warning-rgb: 230, 185, 112;
+  --success-rgb: 146, 192, 131;
+
+  --rail: #040706;
+  --surface-1: #0e1412;
+  --surface-2: #141b19;
+  --surface-3: #1b2220;
+  --surface-4: #222a27;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #5cc9a0;
+  --accent-press: #34a47d;
+  --accent-ink: #031b12;
+  --accent-text: #84d6b4;
+  --accent-mark: #46bb91;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
   --accent-fill: rgb(var(--accent-rgb));
-  --play-fill: var(--accent-fill);
   --accent-fill-hover: var(--accent-hover);
   --accent-fill-press: var(--accent-press);
+
   --logo-dark: var(--accent-press);
   --logo-light: var(--accent-hover);
   --logo-core: rgb(var(--ink-rgb));
+  color-scheme: dark;
 }
 
-/* ---------- Cherry (id bloodstone): near-black with deep, muted crimson ---------- */
-[data-theme="bloodstone"] {
-  --bg-rgb: 13, 10, 10;
-  --ink-rgb: 240, 229, 227;
-  --accent-rgb: 172, 56, 62;
-  /* Errors lean coral so they never read as the accent. */
-  --danger-rgb: 236, 128, 96;
-  --warning-rgb: 214, 168, 96;
-  --success-rgb: 120, 182, 140;
-  --rail: #070505;
-  --surface-1: #141010;
-  --surface-2: #1a1515;
-  --surface-3: #211b1b;
-  --surface-4: #2b2323;
-  --accent-hover: #bf4a50;
-  --accent-press: #93303a;
-  /* Light text on crimson: dark text on a deep red fails contrast. */
-  --accent-ink: #fff4f2;
-  --accent-text: #dc7f82;
-  /* Its own fill, so a theme preview inside another theme shows this one's (Ice Cream fills with a gradient). */
+/* ---------- Cherry (id bloodstone): deep crimson ----------
+   OKLCH: page L 0.15, tint h 18 c 0.0075; ink oklch(0.94 0.012 28); accent oklch(0.55 0.158 21). */
+[data-theme="bloodstone"],
+:root[data-theme="bloodstone"] {
+  --bg-rgb: 14, 10, 10;
+  --ink-rgb: 243, 232, 231;
+  --accent-rgb: 188, 65, 72;
+  --danger-rgb: 232, 127, 89;
+  --warning-rgb: 237, 182, 92;
+  --success-rgb: 116, 199, 140;
+
+  --rail: #080505;
+  --surface-1: #151010;
+  --surface-2: #1c1717;
+  --surface-3: #241e1d;
+  --surface-4: #2b2525;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #ae383f;
+  --accent-press: #a22d36;
+  --accent-ink: #fff4f3;
+  --accent-text: #ec8688;
+  --accent-mark: #bc4148;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
   --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+
   --logo-dark: var(--accent-press);
-  --logo-light: var(--accent-hover);
+  --logo-light: rgb(var(--accent-rgb));
   --logo-core: rgb(var(--ink-rgb));
+  color-scheme: dark;
 }
 
-/* ---------- Passion Fruit (id dusk): deep charcoal with restrained plum-violet ---------- */
-[data-theme="dusk"] {
-  --bg-rgb: 11, 10, 14;
-  --ink-rgb: 232, 228, 240;
-  --accent-rgb: 146, 118, 186;
-  --danger-rgb: 220, 112, 108;
-  --warning-rgb: 212, 170, 102;
-  --success-rgb: 116, 182, 146;
-  --rail: #060509;
-  --surface-1: #131119;
-  --surface-2: #19161f;
-  --surface-3: #1f1b27;
-  --surface-4: #292432;
-  --accent-hover: #a287c7;
-  --accent-press: #7a619f;
-  --accent-ink: #120d1c;
-  --accent-text: #b9a3dc;
-  /* Its own fill, so a theme preview inside another theme shows this one's (Ice Cream fills with a gradient). */
+/* ---------- Raspberry (id raspberry): raspberry pink on charcoal ----------
+   OKLCH: page L 0.155, tint h 352 c 0.011; ink oklch(0.948 0.012 352); accent oklch(0.69 0.14 352). */
+[data-theme="raspberry"],
+:root[data-theme="raspberry"] {
+  --bg-rgb: 16, 10, 13;
+  --ink-rgb: 245, 235, 239;
+  --accent-rgb: 220, 116, 164;
+  --danger-rgb: 231, 126, 98;
+  --warning-rgb: 236, 183, 96;
+  --success-rgb: 118, 198, 141;
+
+  --rail: #090507;
+  --surface-1: #171113;
+  --surface-2: #1e171a;
+  --surface-3: #261e21;
+  --surface-4: #2e2528;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #e983b2;
+  --accent-press: #c1618f;
+  --accent-ink: #240d18;
+  --accent-text: #f8a6ca;
+  --accent-mark: #dc74a4;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
   --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+
   --logo-dark: var(--accent-press);
   --logo-light: var(--accent-hover);
   --logo-core: rgb(var(--ink-rgb));
+  color-scheme: dark;
 }
 
-/* ---------- Mint (id moss): charcoal with a cool, fresh mint ---------- */
-[data-theme="moss"] {
-  --bg-rgb: 10, 14, 13;
-  --ink-rgb: 228, 242, 236;
-  --accent-rgb: 62, 180, 137;
-  --danger-rgb: 216, 110, 98;
-  --warning-rgb: 210, 172, 98;
-  --success-rgb: 124, 180, 128;
-  --rail: #060908;
-  --surface-1: #0f1513;
-  --surface-2: #141b19;
-  --surface-3: #1a2421;
-  --surface-4: #24322d;
-  --accent-hover: #5cc6a0;
-  --accent-press: #31986f;
-  --accent-ink: #04150e;
-  --accent-text: #98e2c6;
-  /* Its own fill, so a theme preview inside another theme shows this one's (Ice Cream fills with a gradient). */
+/* ---------- Passion Fruit (id dusk): plum violet ----------
+   OKLCH: page L 0.155, tint h 302 c 0.0155; ink oklch(0.94 0.016 302); accent oklch(0.645 0.11 303). */
+[data-theme="dusk"],
+:root[data-theme="dusk"] {
+  --bg-rgb: 13, 11, 18;
+  --ink-rgb: 237, 233, 244;
+  --accent-rgb: 155, 124, 197;
+  --danger-rgb: 223, 130, 123;
+  --warning-rgb: 229, 185, 117;
+  --success-rgb: 131, 194, 148;
+
+  --rail: #07050b;
+  --surface-1: #141119;
+  --surface-2: #1b1821;
+  --surface-3: #221e28;
+  --surface-4: #292530;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #a98bd2;
+  --accent-press: #8569ab;
+  --accent-ink: #191222;
+  --accent-text: #cdb5f1;
+  --accent-mark: #9b7cc5;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
   --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+
   --logo-dark: var(--accent-press);
   --logo-light: var(--accent-hover);
   --logo-core: rgb(var(--ink-rgb));
+  color-scheme: dark;
+}
+
+/* ---------- Blueberry (id aurora): blueberry on deep indigo ----------
+   OKLCH: page L 0.16, tint h 276 c 0.024; ink oklch(0.94 0.018 276); accent oklch(0.66 0.138 274). */
+[data-theme="aurora"],
+:root[data-theme="aurora"] {
+  --bg-rgb: 10, 12, 24;
+  --ink-rgb: 232, 234, 248;
+  --accent-rgb: 121, 138, 230;
+  --danger-rgb: 232, 124, 117;
+  --warning-rgb: 235, 183, 98;
+  --success-rgb: 119, 198, 142;
+
+  --rail: #050710;
+  --surface-1: #11131f;
+  --surface-2: #171928;
+  --surface-3: #1e2030;
+  --surface-4: #242839;
+
+  --accent: rgb(var(--accent-rgb));
+  --accent-hover: #8698f3;
+  --accent-press: #6675cb;
+  --accent-ink: #101429;
+  --accent-text: #b0bfff;
+  --accent-mark: #798ae6;
+  /* One solid fill (no gradients). Declared in each theme, so a theme preview inside another theme shows its own. */
+  --accent-fill: rgb(var(--accent-rgb));
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-press: var(--accent-press);
+
+  --logo-dark: var(--accent-press);
+  --logo-light: var(--accent-hover);
+  --logo-core: rgb(var(--ink-rgb));
+  color-scheme: dark;
 }
 
 :root {
   --scrim: rgba(var(--bg-rgb), 0.72);
-  /* The accent as a fill for large primary surfaces (Play, primary buttons, swatches): a gradient on Ice Cream. */
-  --accent-fill: var(--accent);
-  --accent-fill-hover: var(--accent-hover);
-  --accent-fill-press: var(--accent-press);
 
   --line: rgba(var(--ink-rgb), 0.07);
   --line-strong: rgba(var(--ink-rgb), 0.13);
@@ -365,8 +450,8 @@
   --fs-xl: 18px;
   /* Page titles (Library, Profiles, Settings, Friends): one size everywhere. */
   --fs-page: clamp(26px, 2vw, 32px);
-  /* The one selected ring: cards, tiles and swatches that are chosen. */
-  --ring-selected: inset 0 0 0 1.5px var(--accent);
+  /* The one selected ring: cards, tiles and swatches that are chosen (the accent as a mark, 3:1 on every surface). */
+  --ring-selected: inset 0 0 0 1.5px var(--accent-mark);
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.38);
@@ -396,10 +481,10 @@
   --t-slow: 260ms;
   --t-wallpaper: 420ms;
   /* Press feedback: labelled controls shrink a touch, icon-only ones a little more. */
-  --press-scale: 0.97;
+  --press-scale: 0.98;
   --press-scale-icon: 0.92;
 
-  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
   --font-ui: var(--font-body);
   --font-display: var(--font-body);
   --display-tracking: -0.015em;
@@ -418,7 +503,7 @@
 
 /* ---------- Typography presets ---------- */
 [data-font-preview="default"] {
-  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-body: "Poppins", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
   --font-display: var(--font-body);
   --display-tracking: -0.015em;
   --display-weight: 600;
@@ -431,8 +516,8 @@
    come from Inter, then the system's fonts. */
 [data-font="minecraft"],
 [data-font-preview="minecraft"] {
-  --font-body: "Monocraft Text", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-  --font-display: "Monocraft", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-body: "Monocraft Text", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
+  --font-display: "Monocraft", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
   --display-tracking: 0;
   --display-weight: 400;
   --body-tracking: 0;
@@ -440,13 +525,13 @@
   font-synthesis: none;
 }
 
-/* Sora across the whole app (the game keeps Minecraft's font). Headings at 600 with a little negative tracking, as Sora is
-   wide; body untracked. Glyphs it lacks (other scripts) come from Inter, then the system's fonts. */
-[data-font="sora"],
-[data-font-preview="sora"] {
-  --font-body: "Sora", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-  --font-display: "Sora", "Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
-  --display-tracking: -0.02em;
+/* Space Grotesk across the whole app, and Flint's menus in the game (ThemeSync maps "grotesk"). Headings at 600 with a
+   little negative tracking; body untracked. Glyphs it lacks (other scripts) come from Inter, then the system's fonts. */
+[data-font="grotesk"],
+[data-font-preview="grotesk"] {
+  --font-body: "Space Grotesk", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
+  --font-display: "Space Grotesk", "Inter", -apple-system, "Segoe UI", system-ui, "Yu Gothic UI", "Yu Gothic", Meiryo, "Hiragino Sans", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK JP", sans-serif;
+  --display-tracking: -0.015em;
   --display-weight: 600;
   --body-tracking: 0;
   --numeric: normal;
@@ -486,76 +571,7 @@
   }
 }
 
-/* ---------- Accent colour (Settings → Appearance): a curated accent over any theme ----------
-   On the root only, so theme previews keep their own accent. Ice Cream (the light theme) takes deeper text tints. */
-:root[data-accent]:not([data-accent="theme"]) {
-  --accent-fill: rgb(var(--accent-rgb));
-  --accent-fill-hover: var(--accent-hover);
-  --accent-fill-press: var(--accent-press);
-  --play-fill: var(--accent-fill);
-}
-
-:root[data-accent="amber"] {
-  --accent-rgb: 205, 139, 62;
-  --accent-hover: #d99a50;
-  --accent-press: #b3752f;
-  --accent-ink: #1c1206;
-  --accent-text: #e2a961;
-}
-
-:root[data-accent="rose"] {
-  --accent-rgb: 224, 122, 147;
-  --accent-hover: #e78da3;
-  --accent-press: #c9627c;
-  --accent-ink: #2a0d16;
-  --accent-text: #eea3b5;
-}
-
-:root[data-accent="mint"] {
-  --accent-rgb: 62, 180, 137;
-  --accent-hover: #5cc6a0;
-  --accent-press: #31986f;
-  --accent-ink: #04150e;
-  --accent-text: #98e2c6;
-}
-
-:root[data-accent="sky"] {
-  --accent-rgb: 86, 156, 230;
-  --accent-hover: #74b0ee;
-  --accent-press: #3f82cc;
-  --accent-ink: #06121f;
-  --accent-text: #9cc8f5;
-}
-
-:root[data-accent="violet"] {
-  --accent-rgb: 146, 118, 186;
-  --accent-hover: #a287c7;
-  --accent-press: #7a619f;
-  --accent-ink: #120d1c;
-  --accent-text: #b9a3dc;
-}
-
-:root[data-theme="icecream"][data-accent="amber"] {
-  --accent-text: #8a5410;
-}
-
-:root[data-theme="icecream"][data-accent="rose"] {
-  --accent-text: #ae4159;
-}
-
-:root[data-theme="icecream"][data-accent="mint"] {
-  --accent-text: #1d7a55;
-}
-
-:root[data-theme="icecream"][data-accent="sky"] {
-  --accent-text: #24609f;
-}
-
-:root[data-theme="icecream"][data-accent="violet"] {
-  --accent-text: #6a4b98;
-}
-
-/* A theme or accent change cross-fades over the whole window (lib/settings.tsx starts it). */
+/* A theme change cross-fades over the whole window (lib/settings.tsx starts it). */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 280ms;

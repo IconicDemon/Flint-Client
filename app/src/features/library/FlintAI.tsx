@@ -3,9 +3,11 @@ import { formatDuration, quotaCount, quotaNow, quotaReset, type Quota } from "..
 import { api, errorText, type LibraryHit, type PlanItem, type Profile } from "../../lib/api";
 import { QuotaExhausted, suggestMods, takeAiDraft, type AssistItem, type AssistResult, type AssistStage } from "../../lib/assist";
 import { goalLabel, markMissing, sameJobPairs, selectPlan } from "../../lib/assistPlan";
+import { flintInGame } from "../../lib/flintInGame";
 import { bytes, list } from "../../lib/format";
 import { formatLocale, useT, type MessageKey, type Translate } from "../../lib/i18n";
 import { liveInstall } from "../../lib/livePacks";
+import { cleanDescription } from "../../lib/modDescription";
 import { useSettings } from "../../lib/settings";
 import { sound } from "../../lib/sound";
 import { useStoreSelect } from "../../lib/store";
@@ -68,8 +70,9 @@ export default function FlintAI({
 }) {
   const t = useT();
   const { configured, running } = useStoreSelect((s) => ({ configured: s.info.gatewayConfigured, running: s.states[profile.id]?.state === "running" }));
-  // Flint's own mods (Zoom, Minimap…) are in the game when its runtime is: Fabric with the in-game menu on.
-  const builtins = useSettings().settings.inGameMenu !== false && profile.loader === "fabric";
+  // Flint's own mods (Zoom, Minimap…) are in the game when its runtime is: Fabric with the in-game menu on, in Settings and
+  // in this profile (Edit profile → "Flint in game"; launcher only leaves them out).
+  const builtins = flintInGame(profile, useSettings().settings.inGameMenu !== false) === "on";
   const toast = useToast();
   const [availability, setAvailability] = useState<Availability>(configured ? "checking" : "off");
   const [quota, setQuota] = useState<Quota | null>(null);
@@ -374,7 +377,7 @@ export default function FlintAI({
             </span>
           </p>
           {onBrowse && (
-            <Button size="sm" variant="ghost" icon="search" onClick={() => onBrowse(prompt.trim())}>
+            <Button size="sm" variant="ghost" onClick={() => onBrowse(prompt.trim())}>
               {t("ai.exhausted.browse")}
             </Button>
           )}
@@ -399,11 +402,11 @@ export default function FlintAI({
             }}
           />
           {busy ? (
-            <Button variant="secondary" icon="x" onClick={stop}>
+            <Button variant="secondary" onClick={stop}>
               {t("ai.ask.stop")}
             </Button>
           ) : (
-            <Button variant="primary" icon="search" disabled={prompt.trim().length < 2} onClick={() => void run()}>
+            <Button variant="primary" disabled={prompt.trim().length < 2} onClick={() => void run()}>
               {t(useAi ? "ai.ask.submit" : "common.search")}
             </Button>
           )}
@@ -501,7 +504,7 @@ export default function FlintAI({
                           <ProjectIcon src={hit.iconUrl} title={hit.title} kind={hit.projectType} size={28} />
                           <span>
                             <strong>{hit.title}</strong>
-                            <span className="faint">{hit.description}</span>
+                            <span className="faint">{cleanDescription(hit.description)}</span>
                           </span>
                         </button>
                       </li>
@@ -510,7 +513,7 @@ export default function FlintAI({
                 </>
               )}
               {onBrowse && (
-                <Button variant="secondary" icon="search" onClick={() => onBrowse(prompt.trim())}>
+                <Button variant="secondary" onClick={() => onBrowse(prompt.trim())}>
                   {t("ai.empty.search")}
                 </Button>
               )}
@@ -565,7 +568,7 @@ export default function FlintAI({
               {live.state === "live" && chosen.length > 0 && (
                 <span className="fa-live">{live.nextStart ? t(live.nextStart === "iris" ? "library.install.nextStartIris" : "library.install.nextStartMods") : t("ai.foot.live")}</span>
               )}
-              <Button variant="primary" icon="download" loading={installing} disabled={!chosen.length} onClick={() => void install()}>
+              <Button variant="primary" loading={installing} disabled={!chosen.length} onClick={() => void install()}>
                 {t("ai.foot.install", { profile: profile.name })}
               </Button>
             </footer>
@@ -648,7 +651,7 @@ function ResultCard({
         {compact && item.requiredBy && (
           <span className="fa-needed faint">{t("ai.card.neededBy", { titles: item.requiredByAll?.length ? item.requiredByAll.join(", ") : item.requiredBy })}</span>
         )}
-        {!compact && item.description && <span className="fa-desc">{item.description}</span>}
+        {!compact && cleanDescription(item.description) && <span className="fa-desc">{cleanDescription(item.description)}</span>}
         {!compact && item.match && <span className="fa-match">{item.match}</span>}
         {item.builtIn && <span className="fa-same">{t("ai.card.builtIn", { feature: item.builtIn })}</span>}
         <span className={`fa-compat ${blocked ? "is-bad" : ""}`}>

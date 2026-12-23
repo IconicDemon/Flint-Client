@@ -92,6 +92,10 @@ pub struct GameShopItem {
     /// the game says that instead of "In the Store". None for an item for sale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unlock: Option<String>,
+    /// The Store's picture for its Featured card ([`shop::featured_art`]: frames, their files' addresses, hashes and sizes),
+    /// present only while the item is featured; older games ignore it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub featured_art: Option<Value>,
 }
 
 /// A game's Cosmetics screen.
@@ -208,6 +212,7 @@ pub fn game_shop_item(s: shop::ShopItem, budget: &mut usize) -> GameShopItem {
         animated: s.animated,
         source: s.source,
         unlock: s.unlock,
+        featured_art: s.featured_art,
     }
 }
 

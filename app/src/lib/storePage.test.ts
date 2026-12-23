@@ -12,6 +12,7 @@ import {
   paginate,
   pickSlot,
   shownName,
+  plainName,
   slotCounts,
   storePhase,
   tilePage,
@@ -175,4 +176,11 @@ test("statuses and Merit reasons are words; unknown ones show as the Store wrote
   assert.equal(ledgerReason("daily_reward"), "store.merit.reason.dailyReward");
   assert.equal(ledgerReason("something_new"), null);
   assert.equal(ledgerReason(null), null);
+});
+
+test("a name in Unicode small capitals is shown in plain letters, title-cased; other names stay as written", () => {
+  assert.equal(shownName({ name: "ᴍᴏᴏɴ ᴅʀᴀɢᴏɴ ʀɪɴɢᴛᴀɪʟ", test: false }), "Moon Dragon Ringtail");
+  assert.equal(shownName({ name: "Monarch's Cape", test: false }), "Monarch's Cape");
+  assert.equal(shownName({ name: "NEON", test: false }), "NEON");
+  assert.equal(plainName("ꜰᴏx-ᴛᴀɪʟ"), "Fox-Tail");
 });

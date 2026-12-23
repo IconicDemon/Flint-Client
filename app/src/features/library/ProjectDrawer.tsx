@@ -4,8 +4,10 @@ import { filePage, projectPage, sourceOf, SOURCE_NAME } from "../../lib/contentS
 import { ago, bytes, compact, shortDate } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { Markdown } from "../../lib/markdown";
+import { cleanDescription } from "../../lib/modDescription";
 import { Badge, Button, EmptyState, IconButton, Spinner, Tabs } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
+import { ToastNotice, useToastHold } from "../../ui/overlays";
 import { KIND_LABEL, placementNote, ProjectIcon, type InstallTarget } from "./InstallDialog";
 
 type Section = "overview" | "gallery" | "versions" | "details";
@@ -21,7 +23,6 @@ export function UninstallButton({ action }: { action: UninstallAction }) {
     <Button
       size="sm"
       variant="ghost"
-      icon="trash"
       className="result-uninstall"
       onClick={action.ask}
       loading={action.busy}
@@ -119,6 +120,8 @@ export function ProjectDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [hit]);
 
+  // While it's open the title bar shows no toast; its own feedback shows in it (ToastNotice).
+  const host = useToastHold(!!hit && !!kind);
   if (!hit || !kind) return null;
   // A CurseForge pack file may name no loader at all: its manifest decides (Flint refuses one that isn't Fabric).
   const fabricPack = (v: LibraryVersion) => v.loaders.includes("fabric") || (source === "curseforge" && !v.loaders.some((l) => ["forge", "neoforge", "quilt"].includes(l)));
@@ -149,7 +152,8 @@ export function ProjectDrawer({
             <span className="eyebrow">{KIND_LABEL[kind]}</span>
             <h2>{hit.title}</h2>
             <span className="faint">
-              {t("library.card.by", { author: project?.author ?? hit.author })} · {t("library.drawer.downloads", { downloads: compact(project?.downloads ?? hit.downloads) })}
+              {(project?.author ?? hit.author) && `${t("library.card.by", { author: project?.author ?? hit.author })} · `}
+              {t("library.drawer.downloads", { downloads: compact(project?.downloads ?? hit.downloads), count: project?.downloads ?? hit.downloads })}
               {/* CurseForge has no followers. */}
               {source === "modrinth" && ` · ${t("library.drawer.followers", { followers: compact(project?.followers ?? hit.follows ?? 0) })}`}
             </span>
@@ -185,7 +189,7 @@ export function ProjectDrawer({
               <span className="drawer-kept faint">{t("library.curseforge.keptOnSite")}</span>
             </>
           ) : (
-            <Button variant="primary" icon="download" disabled={versions === null || (kind !== "modpack" && !profile)} onClick={() => onInstall(target(best))}>
+            <Button variant="primary" disabled={versions === null || (kind !== "modpack" && !profile)} onClick={() => onInstall(target(best))}>
               {kind === "modpack" ? t("library.drawer.installPack") : profile ? t("library.drawer.installTo", { profile: profile.name }) : t("library.drawer.chooseProfile")}
             </Button>
           )}
@@ -207,6 +211,7 @@ export function ProjectDrawer({
           ]}
         />
 
+        <ToastNotice host={host} />
         <div className="drawer-body scroll">
           {error ? (
             <EmptyState icon="wifiOff" title={t("library.drawer.loadFailed")} body={error} compact />
@@ -216,7 +221,7 @@ export function ProjectDrawer({
             </div>
           ) : section === "overview" ? (
             <>
-              <p className="drawer-summary">{project.description}</p>
+              <p className="drawer-summary">{cleanDescription(project.description)}</p>
               {project.body ? <Markdown source={project.body} /> : <p className="faint">{t("library.drawer.noDescription")}</p>}
             </>
           ) : section === "gallery" ? (
@@ -264,7 +269,7 @@ export function ProjectDrawer({
                             fits &&
                             !installed &&
                             (kind === "modpack" || profile) && (
-                              <Button size="sm" variant="ghost" icon="download" onClick={() => onInstall(target(v))}>
+                              <Button size="sm" variant="ghost" onClick={() => onInstall(target(v))}>
                                 {t("library.card.install")}
                               </Button>
                             )

@@ -25,7 +25,8 @@
 //   standard: 10 frames at 16 px per unit (352x272); hd: 8 frames at 32 (704x544, poster halved); long: 120 frames of 100 ms at
 //   16 (more than one cape's frame budget: the game keeps them at 8). --bad-strip serves a strip that isn't its hash (the game
 //   must keep the poster). hd-detail: 40 frames of 80 ms at 32 px per unit with detail one pixel wide (rings and a grid on
-//   the front, which a cape kept at 16 px per unit blurs). --full-poster: the poster at the animation's own scale (2048x1024
+//   the front, which a cape kept at 16 px per unit blurs); hd-detail-long: the same at 96 frames (1.0.8 wore it at 16 px per
+//   unit: more than its 96 MiB a cape). --full-poster: the poster at the animation's own scale (2048x1024
 //   for 32), not halved to 16.
 // - --animated region / region-fast, --region-cape SCALE: the websites' region-coloured cape (Store scripts/e2e-cape-elytra.mjs,
 //   regionPixel): front quadrants red, yellow, green, blue with a transparent 2x2 hole at front columns 2-3, rows 5-6; the
@@ -36,7 +37,8 @@
 // - --switch SECONDS (with --handoff): from the first lookup, every SECONDS the cape worn swaps between the cape and a second
 //   test cape (green and white stripes), and the handoff is rewritten with a new equipRevision each time, as the launcher does
 //   after an equip: cape switching A → B → A … in a running game (--switch-after: the first switch that many seconds after
-//   the first lookup instead). --slow-ms: the second cape's texture answers that much later
+//   the first lookup instead; --cape-b FILE.png: the second cape is that file; --switch-on-log FILE TEXT: one switch, once the
+//   game's log FILE has TEXT, as a tour step logs it). --slow-ms: the second cape's texture answers that much later
 //   (a slow download), so a game that shows nothing while it loads would show it.
 // - --preview SCALE (with --animated): the Store's card preview (animation.preview, Store src/lib/cape-animation.ts CapePreview):
 //   the same frames at SCALE (4, 8 or 16, below the animation's), its own strips; other players' capes play it in game.
@@ -194,6 +196,8 @@ function detailFrame(i, n, scale) {
 }
 const ANIMATIONS = {
 	"hd-detail": { scale: 32, durations: Array(40).fill(80), frame: detailFrame },
+	// bug 8 (1.0.9): a long HD animation (96 frames at 32: past 1.0.8's 96 MiB a cape, which wore it at 16 px per unit).
+	"hd-detail-long": { scale: 32, durations: Array(96).fill(80), frame: detailFrame },
 	region: { scale: 16, durations: [120, 60, 180, 90, 150, 240, 75, 105], frame: regionFrame },
 	'region-fast': { scale: 16, durations: Array.from({ length: 120 }, (_, i) => (i % 3 === 0 ? 34 : 33)), frame: regionFrame },
 	standard: { scale: 16, durations: [40, 80, 120, 60, 260, 50, 90, 150, 70, 110] },
@@ -218,7 +222,7 @@ let animation = null;
 let animatedPoster = null;
 if (animatedName) {
 	const spec = ANIMATIONS[animatedName];
-	if (!spec) throw new Error("--animated standard|hd|hd-detail|long|region|region-fast");
+	if (!spec) throw new Error("--animated standard|hd|hd-detail|hd-detail-long|long|region|region-fast");
 	const { scale, durations } = spec, n = durations.length, w = 22 * scale, h = 17 * scale, per = framesPerStrip(h);
 	const strips = [];
 	for (let first = 0; first < n; first += per) {
@@ -275,7 +279,12 @@ let requests = 0;
 const switchEvery = Number(option("--switch", "0"));
 const slowMs = Number(option("--slow-ms", "0"));
 const switchAfter = Number(option("--switch-after", "0"));
-const pngB = testCape([40, 200, 60, 255], [240, 240, 240, 255]);
+// --switch-on-log FILE TEXT (with --handoff): one switch to the second cape once the game's log FILE has TEXT.
+const switchOnLog = args.includes("--switch-on-log") ? [args[args.indexOf("--switch-on-log") + 1], args[args.indexOf("--switch-on-log") + 2]] : null;
+// --cape-b FILE.png: the second cape --switch swaps to (default: green and white stripes).
+const capeBFile = option("--cape-b", null);
+const pngB = capeBFile ? fs.readFileSync(capeBFile) : testCape([40, 200, 60, 255], [240, 240, 240, 255]);
+const widthB = pngB.readUInt32BE(16), heightB = pngB.readUInt32BE(20);
 const sha256B = crypto.createHash("sha256").update(pngB).digest("hex");
 let wornB = false;
 
@@ -330,7 +339,21 @@ http.createServer((req, res) => {
 				console.log(`${new Date().toISOString()} switch: now wearing ${wornB ? "B (green)" : "A"}`);
 				writeHandoff(Date.now());
 			};
-			if (switchEvery > 0) setTimeout(() => {
+			if (switchOnLog) {
+				// --switch-on-log FILE TEXT: once, when the game's log has TEXT (a tour step done), whatever the machine's speed.
+				const [logFile, text] = switchOnLog;
+				const poll = setInterval(() => {
+					let log = "";
+					try {
+						log = fs.readFileSync(logFile, "utf8");
+					} catch {
+						return;
+					}
+					if (!log.includes(text)) return;
+					clearInterval(poll);
+					swap();
+				}, 500);
+			} else if (switchEvery > 0) setTimeout(() => {
 				swap();
 				setInterval(swap, switchEvery * 1000);
 			}, (switchAfter || switchEvery) * 1000);
@@ -348,7 +371,7 @@ http.createServer((req, res) => {
 			if (revoked || !equipped || (only && !only.includes(id))) continue;
 			if (realAsset) { players[id] = { ...(modelsDir && (!modelsFor || modelsFor.includes(id)) ? models : {}), cape: { cosmetic_id: "11111111-2222-4333-8444-555555555556", kind: "cape", asset: realAsset } }; continue; }
 			if (wornB) { players[id] = { cape: { cosmetic_id: "11111111-2222-4333-8444-555555555557", kind: "cape", asset: {
-				id: "6f9619ff-8b86-4d01-b42d-00cf4fc96500", version: 1, path: "/test-capes/qa-cape-b.png", sha256: sha256B, width: 64, height: 32,
+				id: "6f9619ff-8b86-4d01-b42d-00cf4fc96500", version: 1, path: "/test-capes/qa-cape-b.png", sha256: sha256B, width: widthB, height: heightB,
 				url: `http://127.0.0.1:${port}/test-capes/qa-cape-b.png` } } }; continue; }
 			if (modelsDir && (!modelsFor || modelsFor.includes(id))) {
 				players[id] = { ...models };

@@ -7,10 +7,7 @@ import com.flintclient.client.mc.Minecraft;
 import com.flintclient.client.mc.TitleScreen;
 import com.flintclient.client.module.news.WhatsNew;
 import com.flintclient.client.platform.Frame;
-import com.flintclient.client.render.Canvas;
 import com.flintclient.client.ui.FlintFrame;
-import com.flintclient.client.ui.FlintTooltip;
-import com.flintclient.client.ui.MenuScale;
 import com.flintclient.client.ui.widget.MenuScaled;
 import com.flintclient.client.ui.widget.MenuToggle;
 import com.flintclient.client.ui.widget.NewsCard;
@@ -39,9 +36,10 @@ public final class VanillaTitleExtras {
 		Minecraft minecraft = Minecraft.getInstance();
 		BooleanSupplier drawn = () -> true;
 		List<MenuScaled> parts = new ArrayList<>();
-		float px = MenuScale.pixels();
-		int width = Math.max(1, (int) (minecraft.getWindow().getWidth() / px));
-		int height = Math.max(1, (int) (minecraft.getWindow().getHeight() / px));
+		float px = MenuLayout.pixels();
+		// The title's own unit, as Flint's menu (fit audit 12-22: on the pages' unit the switch changed size between the modes).
+		int width = MenuGeometry.units(Frame.drawWidth(), px);
+		int height = MenuGeometry.units(Frame.drawHeight(), px);
 
 		MenuToggle toggle = new MenuToggle(Component.translatable("flintclient.menu.choice.open", Component.translatable("flintclient.menu.choice.vanilla")),
 			Component.translatable("flintclient.menu.choice.flint"), Component.translatable("flintclient.menu.choice.vanilla"), true, vanilla -> {
@@ -50,37 +48,28 @@ public final class VanillaTitleExtras {
 				}
 			});
 		toggle.tooltip(Component.translatable("flintclient.menu.choice.tooltip"));
-		MenuScaled switcher = new MenuScaled(toggle, drawn);
+		MenuScaled switcher = new MenuScaled(toggle, drawn, true, MenuLayout::pixels);
 		MenuGeometry.Box spot = MenuLayout.switchSpot(toggle, width, height);
 		switcher.place(spot.x(), spot.y(), spot.w(), spot.h());
 		toggle.drawScale(spot.scale());
 		parts.add(switcher);
 
-		// Their pages come back to Minecraft's title screen (newer Minecraft's, which is 1.8.9's here).
-		WhatsNew.Note note = WhatsNew.current();
-		MenuScaled news = note == null ? null
-			: new MenuScaled(new NewsCard(note, () -> minecraft.gui.setScreen(new WhatsNewScreen(new TitleScreen(), note))), drawn);
-		MenuScaled rewards = new MenuScaled(new RewardsCard(() -> minecraft.gui.setScreen(new DailyRewardsScreen(screen))), drawn);
-		int columnRight = (int) Math.ceil((guiWidth / 2 + COLUMN_HALF) * Frame.windowGuiRatio() / px) + CLEAR;
-		int topBarBottom = spot.bottom();
-		MenuLayout.placeCards(news == null ? null : spot(news), spot(rewards), width, height, columnRight, topBarBottom);
-		if (news != null) {
-			parts.add(news);
-		}
-		parts.add(rewards);
+		// Minecraft's own title screen stays Minecraft's (owner 12-20): only the switch back to Flint's menu, no cards (What's new
+		// is in Flint's Utilities › About, the daily reward in Flint's top bar).
 		return parts;
 	}
 
-	/** At the end of the screen's drawing: the tooltip one of the parts asked for, in menu units as Flint's menu draws it. */
+	/**
+	 * At the end of the screen's drawing: the tooltip one of the parts asked for, drawn as Flint's menu draws its own: Flint's
+	 * size whatever the game's GUI scale is, below the part (review 12-22, N4: it was drawn at the GUI scale, a third of its size,
+	 * beside the switch).
+	 */
 	public static void paintTooltip(GuiGraphicsExtractor graphics) {
-		float px = MenuScale.pixels();
-		Minecraft minecraft = Minecraft.getInstance();
+		float px = MenuLayout.pixels();
 		FlintFrame.begin(graphics);
-		Canvas frame = Canvas.beginAtGuiScale(Frame.of(graphics), px);
 		try {
-			FlintTooltip.draw(graphics, (int) (minecraft.getWindow().getWidth() / px), (int) (minecraft.getWindow().getHeight() / px));
+			TitleTooltip.draw(graphics, MenuGeometry.units(Frame.drawWidth(), px), MenuGeometry.units(Frame.drawHeight(), px), 0, 0, 0, 0, px);
 		} finally {
-			frame.end();
 			FlintFrame.end();
 		}
 	}

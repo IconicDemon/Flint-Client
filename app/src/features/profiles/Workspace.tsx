@@ -7,7 +7,6 @@ import {
   type FolderKind,
   type InstalledItem,
   type Job,
-  type LogFile,
   type Profile,
   type ProfileContent,
   type ProfileFiles,
@@ -15,19 +14,19 @@ import {
   type UpdateResult,
 } from "../../lib/api";
 import { cachedCheck, currentUpdates, eligible, forgetCheck, runCheck, updateHint, withoutApplied } from "../../lib/contentUpdates";
-import { bytes, relativeTime, shortDate } from "../../lib/format";
+import { bytes, relativeInSentence, relativeTime } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
 import { removableWhileRunning } from "../../lib/livePacks";
 import { sound } from "../../lib/sound";
-import { countEntries, crashDescription, filterLines, parseLog, type LevelFilter } from "../../lib/logLines";
 import { UNKNOWN_LIMITS, effectiveMemory, gbLabel, limitsFrom, type MemoryLimits } from "../../lib/memory";
 import { useSettings } from "../../lib/settings";
+import { flintInGame } from "../../lib/flintInGame";
 import { DOUBLE_CLICK_MS, mayPause, type LaunchAction } from "../../lib/launchClick";
 import { isBusy, jobActive, stateOf, useStoreSelect } from "../../lib/store";
 import { loaderLabel, versionMeta } from "../../lib/versions";
 import { ProfileIcon } from "./ProfileIcon";
 import { AddedPanel, DropArea, useAddModFiles } from "./AddModFiles";
-import { Badge, Button, Checkbox, EmptyState, IconButton, Segmented, Spinner, Switch, Tabs } from "../../ui/controls";
+import { Badge, Button, Checkbox, EmptyState, IconButton, Spinner, Switch, Tabs } from "../../ui/controls";
 import { FlintMark } from "../../ui/FlintMark";
 import { Icon } from "../../ui/Icon";
 import { MemorySlider } from "../../ui/MemorySlider";
@@ -37,7 +36,7 @@ import { SourceTag } from "../library/SourceTag";
 import type { Navigate } from "../shell/Shell";
 import { STATE_LABEL, type ProfileActions } from "./ProfilesPage";
 import { ScreenshotsTab } from "./ScreenshotsTab";
-import { ShareLog } from "./ShareLog";
+import { LogsView } from "./LogsView";
 import { UpdateDialog } from "./UpdateDialog";
 import { usePinToggle } from "./usePinToggle";
 
@@ -80,6 +79,34 @@ const key = (i: { kind: string; fileName: string; world?: string | null }) => `$
 /** A relative time inside a sentence ("checked just now"): only the first letter is lowered, so a German noun stays capitalised. */
 const lowerFirst = (text: string, locale: string) => text.charAt(0).toLocaleLowerCase(locale) + text.slice(1);
 
+/**
+ * The version's picture behind the profile's header, never drawn larger than its own pixels: on a 2x screen (4K, or
+ * zoomed) where the header is wider than the picture's width at the screen's pixel ratio, it keeps to the right at that
+ * width and fades in from the left, so it stays sharp instead of being stretched soft.
+ */
+function HeroArt({ src }: { src: string }) {
+  const img = useRef<HTMLImageElement>(null);
+  const [max, setMax] = useState<number | null>(null);
+  useEffect(() => {
+    const el = img.current;
+    if (!el) return;
+    const size = () => {
+      if (!el.naturalWidth) return;
+      const most = Math.floor(el.naturalWidth / (window.devicePixelRatio || 1));
+      setMax(most < (el.parentElement?.clientWidth ?? 0) ? most : null);
+    };
+    if (el.complete) size();
+    el.addEventListener("load", size);
+    // A move to another monitor or a zoom change changes the pixel ratio; both resize the window.
+    window.addEventListener("resize", size);
+    return () => {
+      el.removeEventListener("load", size);
+      window.removeEventListener("resize", size);
+    };
+  }, [src]);
+  return <img ref={img} className={`ws-hero-art ${max ? "is-capped" : ""}`} src={src} alt="" decoding="async" style={max ? { maxWidth: max } : undefined} />;
+}
+
 export function Workspace({
   profile,
   tab,
@@ -104,6 +131,8 @@ export function Workspace({
   const t = useT();
   const toast = useToast();
   const pin = usePinToggle();
+  // Edit profile → "Flint in game": a profile set to launcher only says so in its hero, and the chip opens the choice.
+  const flint = flintInGame(profile, useSettings().settings.inGameMenu !== false);
   const [menu, setMenu] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const s = store.live ?? stateOf({}, profile);
@@ -136,9 +165,10 @@ export function Workspace({
   };
 
   return (
-    <div className="workspace">
+    // The Logs tab takes a one-line hero, so the log itself gets the height (at least 15 lines at 1280 x 720).
+    <div className={`workspace ${tab === "logs" ? "is-compact" : ""}`}>
       <header className="ws-hero">
-        <img className="ws-hero-art" src={meta.wallpaper} alt="" />
+        <HeroArt src={meta.wallpaper} />
         <div className="ws-hero-shade" />
         <div className="ws-hero-content">
           <button type="button" className="ws-back" onClick={onBack}>
@@ -147,7 +177,7 @@ export function Workspace({
           <div className="ws-hero-row">
             <div className="ws-hero-id">
             <button type="button" className="ws-hero-icon" aria-label={t("workspace.menu.edit")} title={t("workspace.menu.edit")} onClick={() => actions.rename(profile)}>
-              <ProfileIcon profile={profile} size={72} />
+              <ProfileIcon profile={profile} size={tab === "logs" ? 40 : 72} />
             </button>
             <div className="ws-hero-text">
               <h1 title={profile.name}>{profile.name}</h1>
@@ -159,11 +189,15 @@ export function Workspace({
               <span className="ws-hero-badges">
                 {selected ? <Badge tone="accent">{t("workspace.hero.selected")}</Badge> : null}
                 <span className={`state-pill state-${s.state}`}>
-                  {isBusy(s) && <Spinner size={10} />}
                   {paused ? t("workspace.hero.paused") : STATE_LABEL[s.state]}
                   {s.state === "downloading" && s.progress != null ? ` ${t("workspace.hero.progress", { percent: Math.round(s.progress * 100) })}` : ""}
                 </span>
                 <ProfileMemory key={profile.id} profile={profile} navigate={navigate} />
+                {flint === "off" && (
+                  <button type="button" className="badge ws-memory-chip" title={t("workspace.hero.launcherOnlyHint")} onClick={() => actions.rename(profile)}>
+                    {t("workspace.hero.launcherOnly")}
+                  </button>
+                )}
               </span>
             </div>
             </div>
@@ -188,13 +222,14 @@ export function Workspace({
                 <Menu
                   onClose={() => setMenu(false)}
                   items={[
-                    { label: t("workspace.menu.edit"), hint: t("workspace.menu.editHint"), icon: <Icon name="edit" size={15} />, onSelect: () => actions.rename(profile) },
+                    { label: t("workspace.menu.edit"), hint: t(profile.loader === "fabric" ? "workspace.menu.editHintFabric" : "workspace.menu.editHint"), icon: <Icon name="edit" size={15} />, onSelect: () => actions.rename(profile) },
                     {
                       label: t(profile.pinnedAt ? "workspace.menu.unpin" : "workspace.menu.pin"),
                       icon: <Icon name="star" size={15} />,
                       onSelect: () => pin(profile),
                     },
                     { label: t("workspace.menu.duplicate"), icon: <Icon name="copy" size={15} />, onSelect: () => actions.duplicate(profile) },
+                    { label: t("profiles.playtime.button"), icon: <Icon name="clock" size={15} />, onSelect: () => actions.playtime(profile) },
                     { label: t("workspace.menu.export"), hint: ".flintpack", icon: <Icon name="upload" size={15} />, onSelect: () => actions.export(profile) },
                     { label: t("workspace.menu.openFolder"), icon: <Icon name="folder" size={15} />, onSelect: () => void api.revealFolder("profile", profile.id) },
                     ...(profile.installed
@@ -268,7 +303,7 @@ const gb = gbLabel;
 const ContentTabView = memo(ContentTab);
 const FilesTabView = memo(FilesTab);
 const WorldsTabView = memo(WorldsTab);
-const LogsTabView = memo(LogsTab);
+const LogsTabView = memo(LogsView);
 
 /**
  * Minecraft 1.8.9's opt-in Argentum renderer (content.rs ENHANCED_RENDERING_189), beside Flint's performance mods: a button
@@ -459,10 +494,8 @@ function ProfileMemory({ profile, navigate }: { profile: Profile; navigate: Navi
 
   return (
     <>
-      <button ref={anchor} type="button" className={`ws-memory-chip ${isCustom ? "is-custom" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t("workspace.memory.label")}>
-        <Icon name="gauge" size={13} />
-        {t("workspace.memory.chip", { size: gb(value) })}
-        <span className="faint">{t(isCustom ? "workspace.memory.custom" : "workspace.memory.default")}</span>
+      <button ref={anchor} type="button" className="badge ws-memory-chip" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={t("workspace.memory.label")}>
+        {t("workspace.memory.chip", { size: gb(value) })} · {t(isCustom ? "workspace.memory.custom" : "workspace.memory.default")}
       </button>
       <Popover
         anchor={anchor}
@@ -1308,7 +1341,7 @@ function WorldsTab({ profile }: { profile: Profile }) {
             {w.icon ? <img src={w.icon} alt="" /> : <span className="world-icon"><Icon name="globe" size={22} /></span>}
             <span>
               <strong title={w.name}>{w.name}</strong>
-              <span className="faint">{w.lastPlayed ? t("workspace.worlds.played", { when: relativeTime(w.lastPlayed) }) : ""}</span>
+              <span className="faint">{w.lastPlayed ? t("workspace.worlds.played", { when: relativeInSentence(w.lastPlayed) }) : ""}</span>
               <span className="faint">{w.datapacks ? t("workspace.worlds.datapacks", { count: w.datapacks }) : t("workspace.worlds.noDatapacks")}</span>
             </span>
           </article>
@@ -1317,191 +1350,6 @@ function WorldsTab({ profile }: { profile: Profile }) {
       <Button icon="folder" onClick={() => void api.revealFolder("saves", profile.id)}>
         {t("workspace.worlds.openFolder")}
       </Button>
-    </section>
-  );
-}
-
-const LOG_ROW = 22;
-
-function LogsTab({ profile }: { profile: Profile }) {
-  const [logs, setLogs] = useState<LogFile[] | null>(null);
-  const [open, setOpen] = useState<LogFile | null>(null);
-  const [text, setText] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [level, setLevel] = useState<LevelFilter>("all");
-  const [revision, setRevision] = useState(0);
-  const [view, setView] = useState({ top: 0, height: 480 });
-  const scroller = useRef<HTMLDivElement>(null);
-  const t = useT();
-  const toast = useToast();
-
-  useEffect(() => {
-    void api
-      .profileLogs(profile.id)
-      .then((l) => {
-        setLogs(l);
-        setOpen((current) => {
-          if (current && l.some((x) => x.name === current.name && x.folder === current.folder)) return current;
-          const launchLog = l.find((x) => x.name === "flint-launch.log");
-          const crash = l.find((x) => x.kind === "crash" && (!launchLog || (x.modified ?? 0) >= (launchLog.modified ?? 0)));
-          return crash ?? launchLog ?? l[0] ?? null;
-        });
-      })
-      .catch(() => setLogs([]));
-  }, [profile.id, revision]);
-
-  useEffect(() => {
-    setText(null);
-    if (!open) return;
-    void api
-      .readLog(profile.id, open.folder, open.name)
-      .then(setText)
-      .catch((e) => setText(errorText(e)));
-  }, [open, profile.id, revision]);
-
-  const parsed = useMemo(() => (text === null ? null : parseLog(text)), [text]);
-  const shown = useMemo(() => (parsed ? filterLines(parsed, level, filter) : null), [parsed, level, filter]);
-  const counts = useMemo(() => (parsed ? countEntries(parsed) : { warn: 0, error: 0 }), [parsed]);
-  const description = open?.kind === "crash" && text ? crashDescription(text) : null;
-  // Logs with timestamps show the time beside each line; others (crash reports) show line numbers instead.
-  const timed = useMemo(() => !!parsed?.some((l) => l.time), [parsed]);
-
-  // Newest lines are what matter after a failure: start at the bottom whenever the view changes.
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && shown) el.scrollTop = el.scrollHeight;
-  }, [shown]);
-
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const measure = () => setView((v) => (v.height === el.clientHeight ? v : { ...v, height: el.clientHeight }));
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [logs]);
-
-  const onScroll = () => {
-    const el = scroller.current;
-    if (el) setView({ top: el.scrollTop, height: el.clientHeight });
-  };
-
-  const jumpToFirstError = () => {
-    const index = shown?.findIndex((l) => l.level === "error") ?? -1;
-    if (index >= 0 && scroller.current) scroller.current.scrollTop = Math.max(0, index * LOG_ROW - LOG_ROW * 2);
-  };
-
-  if (!logs) return <div className="ws-loading"><Spinner /></div>;
-  if (logs.length === 0) return <EmptyState icon="terminal" title={t("workspace.logs.none")} body={t("workspace.logs.noneBody")} />;
-
-  // Only the rows in view (plus a margin) are rendered, so large logs stay smooth.
-  const total = shown?.length ?? 0;
-  const first = Math.max(0, Math.floor(view.top / LOG_ROW) - 30);
-  const last = Math.min(total, Math.ceil((view.top + view.height) / LOG_ROW) + 30);
-  const visible = shown ? shown.slice(first, last) : [];
-
-  return (
-    <section className="logs-tab">
-      <aside className="log-list" aria-label={t("workspace.logs.files")}>
-        <header className="log-list-head">
-          <span className="eyebrow">{t("workspace.logs.files")}</span>
-          <span className="faint">{logs.length}</span>
-        </header>
-        <div className="log-list-items scroll">
-        {logs.map((l) => (
-          <button key={`${l.folder}/${l.name}`} type="button" className={`log-item ${l.kind === "crash" ? "is-crash" : ""} ${open?.name === l.name && open.folder === l.folder ? "is-active" : ""}`} onClick={() => setOpen(l)}>
-            <Icon name={l.kind === "crash" ? "alert" : "file"} size={15} />
-            <span>
-              <strong>{l.name}</strong>
-              <span className="faint">
-                {l.kind === "crash" ? `${t("workspace.logs.crashReport")} · ` : ""}
-                {l.modified ? shortDate(l.modified) : ""} · {bytes(l.size)}
-              </span>
-            </span>
-          </button>
-        ))}
-        </div>
-      </aside>
-      <div className="log-view">
-        <header className="log-head">
-          <span className="log-title">
-            <strong>{open?.name}</strong>
-            <span className="faint">
-              {t(open?.kind === "crash" ? "workspace.logs.crashReport" : open?.name === "flint-launch.log" ? "workspace.logs.launchLog" : "workspace.logs.minecraftLog")} · {t("workspace.logs.tokensHidden")}
-            </span>
-          </span>
-          <span className="log-counts">
-            {open?.kind === "crash" ? (
-              <span className="log-count is-error">
-                <Icon name="alert" size={13} /> {t("workspace.logs.crashReport")}
-              </span>
-            ) : counts.error > 0 && (
-              <button type="button" className="log-count is-error" onClick={jumpToFirstError}>
-                <Icon name="alert" size={13} /> {t("workspace.logs.errors", { count: counts.error })}
-              </button>
-            )}
-            {counts.warn > 0 && <span className="log-count is-warn">{t("workspace.logs.warnings", { count: counts.warn })}</span>}
-          </span>
-        </header>
-        {description && (
-          <p className="log-crash" role="note">
-            <Icon name="alert" size={15} />
-            <span>
-              <strong>{t("workspace.logs.crashed")}</strong> {description}
-            </span>
-          </p>
-        )}
-        <div className="log-tools">
-          <label className="lib-search">
-            <Icon name="search" size={15} />
-            <input type="search" placeholder={t("workspace.logs.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("workspace.logs.filterLabel")} />
-          </label>
-          <Segmented
-            label={t("workspace.logs.show")}
-            value={level}
-            onChange={setLevel}
-            options={[
-              { value: "all", label: t("workspace.logs.level.all") },
-              { value: "warn", label: t("workspace.logs.level.warn") },
-              { value: "error", label: t("workspace.logs.level.error") },
-            ]}
-          />
-          <span className="log-tools-gap" />
-          <IconButton icon="refresh" label={t("workspace.logs.reload")} size="sm" onClick={() => setRevision((r) => r + 1)} />
-          <IconButton
-            icon="copy"
-            label={t(filter || level !== "all" ? "workspace.logs.copyShown" : "workspace.logs.copyAll")}
-            size="sm"
-            disabled={!shown?.length}
-            onClick={() => {
-              const lines = (shown ?? []).map((l) => (l.time ? `[${l.time}] ${l.text}` : l.text)).join("\n");
-              void navigator.clipboard
-                .writeText(lines)
-                .then(() => toast({ tone: "success", title: t("workspace.logs.copied"), body: t("workspace.logs.copiedLines", { count: shown?.length ?? 0 }) }));
-            }}
-          />
-          <ShareLog profileId={profile.id} log={open} />
-          <IconButton icon="folder" label={t("workspace.logs.openFolder")} size="sm" onClick={() => void api.revealFolder(open?.folder === "crash-reports" ? "profile" : "logs", profile.id)} />
-        </div>
-        <div ref={scroller} className="log-scroll scroll" onScroll={onScroll} role="log" aria-label={open?.name}>
-          {shown === null ? (
-            <p className="log-empty">{t("common.loading")}</p>
-          ) : total === 0 ? (
-            <p className="log-empty">{t(filter || level !== "all" ? "workspace.logs.noMatches" : "workspace.logs.emptyFile")}</p>
-          ) : (
-            <div className={`log-rows ${timed ? "is-timed" : "is-numbered"}`} style={{ height: total * LOG_ROW }}>
-              <div style={{ transform: `translateY(${first * LOG_ROW}px)` }}>
-                {visible.map((l) => (
-                  <div key={l.n} className={`log-line lv-${l.level} ${l.stack ? "is-stack" : ""}`}>
-                    <span className="log-time">{timed ? l.time ?? "" : l.n}</span>
-                    <span className="log-msg">{l.text || " "}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
     </section>
   );
 }

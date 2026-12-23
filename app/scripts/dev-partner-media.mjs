@@ -1,6 +1,6 @@
 // Development only (`vite` in a browser, src/lib/devMockPartners.ts): stand-in pictures for the partner fixtures
 // (src/lib/partnerFixtures.json `media`), served at /__dev-partner-media/<sha256> the way the launcher serves real ones
-// at flint-partner://localhost/<sha256>. Each is drawn here as an SVG scene (blocky ridges, a sky, a glow) from the
+// at flint-partner://localhost/<sha256>. Each is drawn here as an SVG scene (blocky ridges, a sky, a flat sun; no glow: owner rule) from the
 // listing's hue and motif, so the directory and Home look like they will with real artwork. Never part of a build.
 import { readFileSync } from "node:fs";
 
@@ -40,14 +40,12 @@ function scene({ shape, hue, motif, slug }) {
   const parts = [];
   parts.push(`<defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hsl(hue + 210, 35, night ? 7 : 12)}"/><stop offset="0.55" stop-color="${hsl(hue, 45, night ? 18 : 30)}"/><stop offset="1" stop-color="${hsl(hue + 15, 60, night ? 28 : 46)}"/></linearGradient>
-    <radialGradient id="glow" cx="${glowX}" cy="${glowY}" r="0.5"><stop offset="0" stop-color="${hsl(hue + 25, 95, 72, 0.95)}"/><stop offset="0.18" stop-color="${hsl(hue + 15, 90, 60, 0.45)}"/><stop offset="1" stop-color="${hsl(hue, 80, 40, 0)}"/></radialGradient>
     <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.45"/></linearGradient>
   </defs>`);
   parts.push(`<rect width="${w}" height="${h}" fill="url(#sky)"/>`);
   if (night) {
     for (let i = 0; i < 70; i++) parts.push(`<rect x="${Math.round(rand() * w)}" y="${Math.round(rand() * h * 0.5)}" width="4" height="4" fill="#fff" opacity="${(0.25 + rand() * 0.6).toFixed(2)}"/>`);
   }
-  parts.push(`<rect width="${w}" height="${h}" fill="url(#glow)"/>`);
   const cell = shape === "library" ? 28 : 40;
   const sun = Math.round(cell * (night ? 2.2 : 3));
   parts.push(`<rect x="${Math.round(glowX * w - sun / 2)}" y="${Math.round(glowY * h - sun / 2)}" width="${sun}" height="${sun}" fill="${hsl(hue + 35, 100, night ? 92 : 82)}" opacity="0.9"/>`);

@@ -16,8 +16,8 @@ import net.minecraft.client.gui.screen.menu.multiplayer.DownloadingTerrainScreen
 import net.minecraft.client.gui.widget.ButtonWidget;
 
 /**
- * The Flint watermark ({@code render.Watermark}) on 1.8.9's own screens, as on every line: the pause menu (Minecraft's, when the
- * player picked it over Flint's pause screen), the inventory and every container, connecting to a server and downloading terrain.
+ * The Flint watermark ({@code render.Watermark}) on 1.8.9's own screens, as on every line: the pause menu (Minecraft's, clear of
+ * Flint's strip on it too), the inventory and every container, connecting to a server and downloading terrain.
  * Clear of the buttons, the container (with room for the creative tabs above and below it) and the effects beside it. General ›
  * Flint watermark turns it off; a failure turns it off for the session.
  */
@@ -47,6 +47,13 @@ public final class Watermark189 {
 				if (button.visible) {
 					WatermarkButtonAccessor size = (WatermarkButtonAccessor) button;
 					Watermark.avoid(button.x, button.y, size.flint$width(), size.flint$height());
+				}
+			}
+			if (screen instanceof com.flintclient.legacy.ui.PauseStripHolder holder) {
+				// Flint's strip of actions on the pause menu (not one of 1.8.9's buttons).
+				int[] strip = holder.flint$stripBox();
+				if (strip != null) {
+					Watermark.avoid(strip[0], strip[1], strip[2], strip[3]);
 				}
 			}
 			if (screen instanceof InventoryMenuScreen) {

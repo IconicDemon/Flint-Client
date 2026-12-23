@@ -73,6 +73,10 @@ abstract class MouseHandlerFeatureMixin {
 	@WrapOperation(method = "onScroll", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;swapPaint(D)V"))
 	private void flint$hotbarLooping(Inventory inventory, double scroll, Operation<Void> original) {
 		int current = inventory.selected;
+		if (ControlState.settings().gameBool(GameOptions.NO_HOTBAR_SCROLLING)) {
+			// Disable hotbar scrolling (1.0.9): the wheel never changes the slot.
+			return;
+		}
 		original.call(inventory, scroll);
 		int next = inventory.selected;
 		next = Math.abs(next - current) > 1 && ControlState.settings().gameBool(GameOptions.NO_HOTBAR_LOOPING) ? current : next;

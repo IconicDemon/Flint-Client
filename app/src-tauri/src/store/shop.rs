@@ -44,6 +44,45 @@ pub struct ShopItem {
     /// What the 1.0.5 Store pages show besides (`storefront.rs`): creator, list price, sale, tags. Empty for a reward.
     #[serde(skip)]
     pub listing: Listing,
+    /// The Store's picture for its Featured card ([`featured_art`]), checked; none when it has none.
+    #[serde(skip)]
+    pub featured_art: Option<Value>,
+}
+
+/// Frames of a featured picture at most, and a frame's side at most (px).
+pub const MAX_FEATURED_FRAMES: u64 = 120;
+pub const MAX_FEATURED_SIDE: u64 = 2048;
+/// One featured picture file at most (bytes).
+pub const MAX_FEATURED_FILE: u64 = 8 * 1024 * 1024;
+
+/// A catalog item's `featured_art` (present while it is featured and its picture matches its texture): `url_strips`,
+/// `sha256`, `bytes` and `durations_ms` (exactly `frame_count` each), `frame_width`, `frame_height`, `frame_count`,
+/// `frames_per_strip` (1: one file per frame). Checked whole, else none (the game then crops the cape's front): https
+/// addresses only (the game checks the host too), 64-hex hashes, sizes in range, a frame at most 2048 px each way, at most
+/// 120 frames. For the game: `{frame_width, frame_height, frame_count, durations_ms, strips: [{url, sha256, bytes, frames}]}`
+/// plus `version` when the Store sends a number. Any other field is ignored.
+pub(crate) fn featured_art(v: &Value) -> Option<Value> {
+    let side = |k: &str| v[k].as_u64().filter(|n| (1..=MAX_FEATURED_SIDE).contains(n));
+    let (w, h) = (side("frame_width")?, side("frame_height")?);
+    let count = v["frame_count"].as_u64().filter(|n| (1..=MAX_FEATURED_FRAMES).contains(n))? as usize;
+    if v["frames_per_strip"].as_u64() != Some(1) {
+        return None;
+    }
+    let list = |k: &str| v[k].as_array().filter(|a| a.len() == count);
+    let (urls, hashes, sizes, durations) = (list("url_strips")?, list("sha256")?, list("bytes")?, list("durations_ms")?);
+    let mut strips = Vec::with_capacity(count);
+    for i in 0..count {
+        let url = urls[i].as_str().filter(|u| u.len() <= 2048 && u.starts_with("https://"))?;
+        let sha = hashes[i].as_str().filter(|x| x.len() == 64 && x.bytes().all(|b| b.is_ascii_hexdigit()))?.to_ascii_lowercase();
+        let bytes = sizes[i].as_u64().filter(|n| (1..=MAX_FEATURED_FILE).contains(n))?;
+        strips.push(json!({ "url": url, "sha256": sha, "bytes": bytes, "frames": 1 }));
+    }
+    let durations: Vec<u64> = durations.iter().map(|d| d.as_u64().filter(|d| *d <= 60_000)).collect::<Option<_>>()?;
+    let mut out = json!({ "frame_width": w, "frame_height": h, "frame_count": count, "durations_ms": durations, "strips": strips });
+    if let Some(version) = v["version"].as_i64() {
+        out["version"] = json!(version);
+    }
+    Some(out)
 }
 
 /// The catalog's Store-page fields (store-api-105.md, Item): all optional, so an older Store simply sends none.
@@ -66,7 +105,18 @@ pub struct Listing {
     pub limited: bool,
     pub seasonal: bool,
     pub season_label: Option<String>,
+    /// The Store's `season_until` as written: the player's LOCAL wall-clock end ("2027-01-02T00:00:00", exclusive), which only
+    /// the app can judge (lib/season.ts reads a zone-less time as local); an RFC 3339 time with a zone is judged here too.
+    pub season_until: Option<String>,
     pub tags: Vec<String>,
+}
+
+/// `season_until` when it looks like a date-time (digits and `-:.T+Z` only, at most 40 bytes), else none.
+fn season_until(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|t| (16..=40).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit() || b"-:.T+Zz ".contains(&b)))
+        .map(str::to_owned)
 }
 
 /// One-line plain text from the Store, at most `max` characters (longer is cut first); none when empty or not text.
@@ -78,6 +128,14 @@ pub(crate) fn plain_text(raw: &Value, max: usize) -> Option<String> {
 
 /// The Store-page fields of one catalog item, checked: text plain and short, numbers in range, at most 12 short tags.
 pub(crate) fn listing(v: &Value) -> Listing {
+    listing_at(v, crate::core::now_secs() as i64)
+}
+
+/// [`listing`] at `now` (seconds since the epoch). A seasonal label ends with the Store's `season_until` (RFC 3339): once it
+/// has passed the item is just an item, never "Winter 2026" in March (owner, 12-20: the winter look is gone after January 1). The
+/// item itself stays, owned or for sale. With no `season_until` the label is kept here; the app hides a winter one once the
+/// player's own winter dates are over (lib/season.ts, local time).
+pub(crate) fn listing_at(v: &Value, now: i64) -> Listing {
     let creator = v["creator"].as_object().and_then(|c| {
         let handle = c.get("handle").and_then(Value::as_str).filter(|h| storefront::is_handle(h))?.to_owned();
         let name = c.get("display_name").and_then(|n| plain_text(n, 64)).unwrap_or_else(|| handle.clone());
@@ -90,6 +148,7 @@ pub(crate) fn listing(v: &Value) -> Listing {
         }
     }
     let released_at = v["released_at"].as_str().filter(|t| t.len() <= 40).map(str::to_owned);
+    let season_over = v["season_until"].as_str().filter(|t| t.len() <= 40).and_then(rfc3339_secs).is_some_and(|until| now >= until);
     let price = |raw: &Value| raw.as_i64().filter(|p| *p >= 0);
     let mut tags: Vec<String> = Vec::new();
     for tag in v["tags"].as_array().into_iter().flatten().filter_map(|t| plain_text(t, 32)) {
@@ -108,8 +167,9 @@ pub(crate) fn listing(v: &Value) -> Listing {
         markdown_percent: v["markdown_percent"].as_u64().filter(|m| *m <= 99).unwrap_or(0) as u8,
         hd: v["hd"].as_bool().unwrap_or(false),
         limited: v["limited_edition"].as_bool().unwrap_or(false),
-        seasonal: v["seasonal"].as_bool().unwrap_or(false),
-        season_label: plain_text(&v["season_label"], 40),
+        seasonal: !season_over && v["seasonal"].as_bool().unwrap_or(false),
+        season_label: if season_over { None } else { plain_text(&v["season_label"], 40) },
+        season_until: if season_over { None } else { season_until(&v["season_until"]) },
         tags,
     }
 }
@@ -215,6 +275,7 @@ pub(crate) fn parse(body: &Value) -> Option<Vec<ShopItem>> {
                 source: "store",
                 unlock: None,
                 listing: listing(v),
+                featured_art: v.get("featured_art").and_then(featured_art),
                 cosmetic_id,
                 kind,
                 name,
@@ -289,6 +350,7 @@ pub async fn for_game(state: &AppState, owned: &HashSet<String>) -> Vec<ShopItem
             unlock: Some(r.requirement.kind),
             asset: Some(r.asset),
             listing: Listing::default(),
+            featured_art: None,
         });
     }
     for item in listed(state).await {

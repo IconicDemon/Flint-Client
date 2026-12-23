@@ -92,6 +92,7 @@ final class ListPicker extends Node {
 	 * to hold its two lines (set by {@link #layout}).
 	 */
 	private float rowH = ROW_H;
+	private final com.flintclient.client.ui.kit.WheelStep.Rows wheelRows = new com.flintclient.client.ui.kit.WheelStep.Rows();
 	/** One line of the row font (its cap height with room below), and how many rows fit (set by {@link #layout}). */
 	private float lineH;
 	private int rows = ROWS;
@@ -200,9 +201,6 @@ final class ListPicker extends Node {
 					break;
 				}
 			}
-		}
-		if (!visible()) {
-			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
 		}
 		setVisible(true);
 		invalidate();
@@ -378,7 +376,7 @@ final class ListPicker extends Node {
 
 	@Override
 	public boolean scroll(float mx, float my, double amount) {
-		first = clampFirst(first - (int) Math.signum(amount) * Math.max(1, (int) Math.round(Math.abs(amount) * 2)));
+		first = clampFirst(first + wheelRows.rows(amount, rowH, wheelNotch()));
 		return true;
 	}
 
@@ -534,12 +532,12 @@ final class ListPicker extends Node {
 			float trackH = rows * rowH;
 			float thumbH = Math.max(r(30), trackH * rows / shown.size());
 			float thumbY = listY + (trackH - thumbH) * first / Math.max(1, shown.size() - rows);
-			MenuStyle.box(c, right + r(8), thumbY, r(6), thumbH, r(3), MenuStyle.SCROLL_THUMB);
+			com.flintclient.client.ui.kit.ScrollView.paintThumb(c, right + r(8), thumbY, thumbH, false);
 		}
 	}
 
 	private static void chip(Canvas c, float bx, float cy, float size, Glyph icon, boolean on) {
-		MenuStyle.box(c, bx, cy - size / 2, size, size, r(10), MenuStyle.CHIP);
+		MenuStyle.chip(c, bx, cy - size / 2, size, size, 0, 0);
 		icon.draw(c, bx + size / 2, cy, r(22), on ? MenuStyle.CHIP_TEXT : Palette.withAlpha(MenuStyle.CHIP_TEXT, 0.35F));
 	}
 }

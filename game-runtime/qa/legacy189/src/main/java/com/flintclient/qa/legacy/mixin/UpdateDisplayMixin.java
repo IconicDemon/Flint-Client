@@ -12,7 +12,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class UpdateDisplayMixin {
 	@Inject(method = "updateDisplay", at = @At("HEAD"))
 	private void flintqa$beforePresent(CallbackInfo ci) {
+		com.flintclient.qa.legacy.QaPresentGl189.beforePresent();
 		LegacyStamp.beforePresent();
+		com.flintclient.qa.legacy.QaFreelook189.beforePresent();
 	}
 
 	@Inject(method = "updateDisplay", at = @At("TAIL"))

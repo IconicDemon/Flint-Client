@@ -4,15 +4,19 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { t } from "./i18n";
 import { PERF, recordCall } from "./perf";
 import { keptPicture } from "./artKept";
+import { withLiveSeason } from "./season";
 import type { MemoryLimits } from "./memory";
 import { storeFeed, type StoreChanges, type StoreInfo, type StoreOrder, type StoreShopItem, type StoreSlot, type StoreView, type StoreWallet } from "./storeSync";
+import type { Group, GroupMessage, InviteView } from "./groups";
 import type { ChatMessage, Me, MyStatus, SearchPlayer, SocialSnapshot } from "./social";
+import type { CheckedFile } from "./attachments";
 import type { AttemptView, CommunityCatalog, ConnectionsView, LinkStart, Recheck, RewardsView } from "./community";
 import type { CapeConflict } from "./capeConflict";
 import type { Badges } from "./badges";
 import type { SignInHealth } from "./connectionStatus";
 import type { PlaySession } from "./playStats";
 import { confirmExternal } from "./externalLinks";
+import type { McArticle, McFeed, McPatchNote, McPatchNoteBody } from "./mcNews";
 
 export type Account = {
   uuid: string;
@@ -53,6 +57,8 @@ export type Profile = {
   playSeconds?: number;
   /** The launcher profile it was imported from (src-tauri/src/import), so a later scan knows it's already here. */
   origin?: { launcher: ImportLauncherId; key: string; importedAt: number } | null;
+  /** Edit profile → "Flint in game": false when the player turned Flint off in this profile (launcher only, runtime.rs); absent: on. */
+  flintInGame?: boolean | null;
 };
 
 // ---------- importing profiles from other launchers (src-tauri/src/import, docs/PROFILE_IMPORT.md) ----------
@@ -100,7 +106,7 @@ export type ImportSourceProfile = {
   supportNote: string | null;
   /** Already in Flint from an earlier import of this same source profile. */
   imported: { profileId: string; name: string } | null;
-  /** It shares its game folder with other profiles of the same launcher (the official launcher, Lunar). */
+  /** It shares its game folder with other profiles of the same launcher (for example, the official launcher). */
   sharedFolder: boolean;
 };
 
@@ -187,7 +193,20 @@ export type RunState =
 
 /** A Fabric loader version a profile may use (loader.rs `Choice`): newest first, `reason` says why one can't be used. */
 export type LoaderChoice = { version: string; stable: boolean; allowed: boolean; reason?: string; recommended: boolean; current: boolean };
-export type LoaderVersions = { loader: string; current: string | null; versions: LoaderChoice[]; running: boolean };
+/**
+ * `versions` follows the profile as saved; `versionsFlintOn`/`versionsFlintOff` are the same list with and without Flint's
+ * runtime asking (loader.rs), so Edit profile follows its "Flint in game" choice before Save.
+ */
+export type LoaderVersions = {
+  loader: string;
+  current: string | null;
+  versions: LoaderChoice[];
+  versionsFlintOn?: LoaderChoice[];
+  versionsFlintOff?: LoaderChoice[];
+  running: boolean;
+};
+/** What turning "Flint in game" on or off did (data.rs): `nextLaunch` while the game runs or starts (it applies at the next Play). */
+export type FlintInGameSwitch = { profile: Profile; nextLaunch: boolean };
 export type LoaderSwitch = { previous: string | null; version: string; nextLaunch: boolean };
 
 /** One thing Repair changed (repair.rs `Fix`), with what puts it back. */
@@ -233,6 +252,11 @@ export type ProfileState = {
   exitCode?: number | null;
   logFile?: { folder: "logs" | "crash-reports"; name: string };
   demo?: boolean;
+  /**
+   * While "running": whether the game's window has opened (game.rs `game_window_shown`; on Windows once it shows, elsewhere as
+   * the game starts). False while Minecraft is still loading behind the launcher; absent in states from before it existed.
+   */
+  windowOpen?: boolean;
 };
 
 export type AppInfo = {
@@ -555,8 +579,18 @@ export type Job = {
   createdAt: number;
 };
 
-/** A screenshot in a profile's screenshots folder (screenshots.rs); `modified` in Unix seconds. */
-export type Screenshot = { name: string; size: number; modified: number };
+/**
+ * A screenshot in a profile's screenshots folder (screenshots.rs); `modified` in Unix seconds; `taken` the local date and time
+ * Minecraft's file name says ("2026-12-20T16:40:05"), null when it doesn't (then `modified` tells).
+ */
+export type Screenshot = { name: string; size: number; modified: number; taken?: string | null };
+/**
+ * A folder of another launcher's screenshots, found on this computer (screenshots.rs `discover`): only its path and how many
+ * pictures it holds. Which app it belongs to is never known here (Flint names no other client).
+ */
+export type ScreenshotFolder = { path: string; count: number };
+/** Another launcher's screenshot, read-only: `folder` is its folder's path; `path` goes back to Flint as it came (Flint checks it). */
+export type OtherScreenshot = Screenshot & { folder: string; path: string };
 export type LogFile = { name: string; folder: "logs" | "crash-reports"; kind: "log" | "crash"; size: number; modified?: number | null };
 export type ProfileFiles = { path: string; total: number; folders: { id: string; count: number; size: number; exists: boolean }[] };
 export type SkinProfile = { name: string; variant: "classic" | "slim"; capes: { id: string; alias: string; active: boolean; dataUrl: string | null }[]; saved?: boolean };
@@ -616,6 +650,9 @@ export type SavedDiagnostics = { path: string; size: number; files: number };
 
 /** `news_feed`: a release from Flint's public release feed, already checked field by field (src-tauri/src/data.rs
  *  `feed_releases`; lib/newsLinks.ts `newsReleases` checks it again). `page_url` only when it is exactly the version's page. */
+/** A world or server Home's Quick Play offers: `target` is the world's folder or the server's address; `icon` a PNG data URL. */
+export type QuickPlayEntry = { key: string; kind: "world" | "server"; profileId: string; profileName: string; version: string; loader: string; name: string; target: string; detail: string; icon: string | null; lastPlayed: number };
+
 export type FeedRelease = {
   version: string;
   date: string;
@@ -770,6 +807,8 @@ export type StorefrontItem = {
   limited: boolean;
   seasonal: boolean;
   seasonLabel: string | null;
+  /** The season's end, the player's local wall clock as the Store wrote it ("2027-01-02T00:00:00", exclusive); none: no end. */
+  seasonUntil?: string | null;
   tags: string[];
   hd: boolean;
   description: string | null;
@@ -1018,6 +1057,8 @@ export const api = {
   removeAccount: (uuid: string) => call<void>("accounts_remove", { uuid }),
   addOfflineAccount: (username: string) => call<Account>("accounts_add_offline", { username }),
   skin: (uuid: string) => call<{ dataUrl: string | null; capeUrl?: string | null; model: "classic" | "slim" }>("skin_texture", { uuid }),
+  /** The default skin Minecraft gives an offline player of this name (Steve for a name that isn't usable); none before Minecraft is installed. */
+  offlineSkin: (name: string) => call<{ dataUrl: string | null; model: "classic" | "slim" }>("offline_skin", { name }),
   /** `interactive: false` never causes a keychain prompt (see skins.rs). */
   skinProfile: (uuid: string, interactive: boolean) => call<SkinProfileResult>("skin_profile", { uuid, interactive }),
   skinUpload: (uuid: string, pngBase64: string, variant: "classic" | "slim") => call<SkinProfile>("skin_upload", { uuid, pngBase64, variant }),
@@ -1041,6 +1082,7 @@ export const api = {
   renameProfile: (id: string, name: string) => call<Profile>("profiles_rename", { id, name }),
   /** `null` goes back to the launcher-wide memory setting. */
   setProfileMemory: (id: string, memoryMb: number | null) => call<Profile>("profiles_set_memory", { id, memoryMb }),
+  setProfileFlintInGame: (id: string, on: boolean) => call<FlintInGameSwitch>("profiles_set_flint_in_game", { id, on }),
   /** Minecraft 1.8.9's opt-in Argentum renderer (Argentum + Pylon from Modrinth, on Mojang's Java 25): content.rs ENHANCED_RENDERING_189. */
   enhancedRendering: (profileId: string) => call<{ available: boolean; on: boolean }>("enhanced_rendering", { profileId }),
   /** On: the install job's id (null when nothing was missing). Off: the mods are taken out at once. */
@@ -1068,6 +1110,13 @@ export const api = {
     ),
   catalog: () => call<Catalog>("version_catalog"),
   news: () => call<{ entries: FeedRelease[]; offline: boolean }>("news_feed"),
+  /** The News page (1.0.9): Mojang's Java news and patch notes, checked and kept for offline by src-tauri/src/mcnews.rs. */
+  mcNews: () => call<McFeed<McArticle>>("mc_news"),
+  mcPatchNotes: () => call<McFeed<McPatchNote>>("mc_patch_notes"),
+  mcPatchNote: (id: string) => call<McPatchNoteBody>("mc_patch_note", { id }),
+  /** Home's Quick Play (1.0.9, src-tauri/src/quickplay.rs): the last worlds and servers, newest first. */
+  quickPlayRecent: () => call<QuickPlayEntry[]>("quick_play_recent"),
+  quickPlayLaunch: (profileId: string, kind: QuickPlayEntry["kind"], target: string) => call<void>("quick_play_launch", { profileId, kind, target }),
 
   /** Partners (src-tauri/src/partners). `cache`: the cached copy only; `auto`: asks the Store unless it did within its max-age. */
   partnersFeed: (mode: "cache" | "auto" | "force" = "auto") => call<PartnersAnswer>("partners_feed", { mode }),
@@ -1156,11 +1205,27 @@ export const api = {
   screenshotPicture: (profileId: string, name: string) => call<string>("profile_screenshot_picture", { profileId, name }),
   /** Opens a screenshot in the system viewer, or (`reveal`) shows it in its folder. */
   openScreenshot: (profileId: string, name: string, reveal: boolean) => call<void>("profile_screenshot_open", { profileId, name, reveal }),
+  /** Other launchers' screenshot folders and their screenshots (read-only; folders by path only). */
+  otherScreenshots: () => call<{ folders: ScreenshotFolder[]; shots: OtherScreenshot[] }>("other_screenshots"),
+  otherScreenshotPicture: (path: string) => call<string>("other_screenshot_picture", { path }),
+  openOtherScreenshot: (path: string, reveal: boolean) => call<void>("other_screenshot_open", { path, reveal }),
+  /** Copies another app's screenshot into the profile's own screenshots folder; the copy's file name. */
+  copyOtherScreenshot: (profileId: string, path: string) => call<string>("other_screenshot_copy", { profileId, path }),
   profileFiles: (profileId: string) => call<ProfileFiles>("profile_files", { profileId }),
   profileLogs: (profileId: string) => call<LogFile[]>("profile_logs", { profileId }),
   readLog: (profileId: string, folder: string, name: string) => call<string>("profile_log_read", { profileId, folder, name }),
-  /** Uploads a log, redacted (names included), to mclo.gs after the player confirmed: its public link (logshare.rs). */
-  shareLog: (profileId: string, folder: string, name: string) => call<{ url: string; shortened: boolean }>("profile_log_share", { profileId, folder, name }),
+  /** A redacted copy of a log saved where the player picks, for support; null when they cancel. Nothing is uploaded. */
+  saveLog: (profileId: string, folder: string, name: string) => call<{ path: string; shortened: boolean } | null>("profile_log_save", { profileId, folder, name }),
+  /** Settings → Appearance → App icon: the window and taskbar icon now, and (Windows) Flint's shortcuts; `theme` is the
+   *  launcher's, for Match theme. Says the taskbar look it drew and whether the shortcuts kept their old icon. */
+  appIconSet: (id: string, theme: string) => call<{ light: boolean; shortcutsFailed: boolean }>("app_icon_set", { id, theme }),
+  /** Whether the taskbar is light (Windows' mode; elsewhere the window's), so the picker previews its look; a change sends
+   *  `app-icon-taskbar` ({ light }). */
+  appIconTaskbar: () => call<boolean>("app_icon_taskbar"),
+  /** The icon `id` (Match theme as `theme`'s colour) exactly as the taskbar gets it now: whether the taskbar is light, its
+   *  colour (`bar`, measured on screen), the size it draws the icon at (24 px times the scaling), and the .ico frame it uses as a
+   *  PNG data URL. */
+  appIconLook: (id: string, theme: string) => call<{ light: boolean; bar: string; size: number; png: string }>("app_icon_look", { id, theme }),
 
   /** Profile import (src-tauri/src/import). Scanning only reads; the import runs as a job ("import"), cancelled with cancelJob. */
   importLaunchers: () => call<ImportLauncher[]>("import_launchers"),
@@ -1254,7 +1319,8 @@ export const api = {
   storeShopStrip: (cosmeticId: string, index: number, preview = false, warm = false) => call<ArrayBuffer>("store_shop_strip", { cosmeticId, index, preview, warm }),
   storeWallet: (uuid: string) => call<StoreWallet>("store_wallet", { uuid }),
   /** Every listed item and reward with the Store-page fields, marked owned for `uuid` (none: nothing owned), and the collections. */
-  storeCatalog: (uuid?: string | null) => call<StorefrontCatalog>("store_catalog", { uuid: uuid ?? null }),
+  storeCatalog: (uuid?: string | null) =>
+    call<StorefrontCatalog>("store_catalog", { uuid: uuid ?? null }).then((c) => ({ ...c, items: c.items.map((i) => withLiveSeason(i)) })),
   /** Store Home: the website's banners, featured ids and collections (until it has them: no banners, the newest 8 items). */
   storeHome: () => call<StorefrontHome>("store_home"),
   /** The Store's creators; `available: false` (never an error) when the Store has no creators route or can't be reached. */
@@ -1315,7 +1381,8 @@ export const api = {
   socialTyping: (to: string) => call<void>("social_typing", { to }),
   /** Signs in now if needed and syncs; `force` (Retry) also cuts a wait short. */
   socialRefresh: (force = false) => call<void>("social_refresh", { force }),
-  socialSettings: (settings: { status?: MyStatus; allowRequests?: boolean }) => call<Me>("social_settings", settings),
+  /** `lastSeen` and `gifts` only to a server that sent them back with `me` (one without them refuses the whole change). */
+  socialSettings: (settings: { status?: MyStatus; allowRequests?: boolean; lastSeen?: Me["lastSeen"]; gifts?: Me["gifts"] }) => call<Me>("social_settings", settings),
   socialSearch: (query: string) => call<SearchPlayer[]>("social_search", { query }),
   /** "sent", or "accepted" when they had already asked. */
   socialRequest: (name: string) => call<"sent" | "accepted">("social_request", { name }),
@@ -1327,4 +1394,41 @@ export const api = {
   /** Older messages (before `before`), oldest first; without `before`, the latest page. */
   socialHistory: (withUuid: string, before?: number | null, limit?: number) => call<ChatMessage[]>("social_history", { with: withUuid, before: before ?? null, limit: limit ?? null }),
   socialRead: (withUuid: string, upTo: number) => call<void>("social_read", { with: withUuid, upTo }),
+  /**
+   * Chat files (src-tauri/src/social/attachments.rs; lib/attachments.ts). Files picked or dropped, checked by their
+   * content: each with its kind and type, or an error code.
+   */
+  socialAttachCheck: (paths: string[]) => call<CheckedFile[]>("social_attach_check", { paths }),
+  /** The system's open dialog for one file, checked; null when cancelled. */
+  socialAttachPick: () => call<CheckedFile | null>("social_attach_pick"),
+  /** Uploads the file (progress as "social:upload") and sends it with `body` (may be empty); the message as kept. */
+  socialAttachSend: (to: string, path: string, body: string, clientId: string, sensitive = false) => call<ChatMessage>("social_attach_send", { to, path, body, clientId, sensitive }),
+  /** False while the Store has no attachment routes yet (a send found out in the last 10 minutes): no attach button. */
+  socialAttachAvailable: () => call<boolean>("social_attach_available"),
+  /** Stops an upload; its send fails with "cancelled". False when there was none. */
+  socialAttachCancel: (clientId: string) => call<boolean>("social_attach_cancel", { clientId }),
+  /** A message's file as raw bytes (a picture in the chat, a text preview), downloaded first if needed. */
+  socialAttachmentBytes: (id: string) => call<ArrayBuffer>("social_attachment_bytes", { id }),
+  /** Saves a message's file where the player chooses (the save dialog); the path, or null when cancelled. */
+  socialAttachmentSave: (id: string) => call<string | null>("social_attachment_save", { id }),
+  /**
+   * Group chats and invite rewards (src-tauri/src/social/groups.rs; lib/groups.ts). Each answers what changed; the
+   * snapshot follows as "social:update". Nothing here is offered while the server has them off.
+   */
+  socialGroupsRefresh: () => call<boolean>("social_groups_refresh"),
+  socialGroupCreate: (name: string, members: string[], icon: string | null) => call<Group>("social_group_create", { name, members, icon }),
+  socialGroupUpdate: (group: string, change: { name?: string; icon?: string }) => call<Group>("social_group_update", { group, name: change.name ?? null, icon: change.icon ?? null }),
+  socialGroupAdd: (group: string, members: string[]) => call<Group>("social_group_add", { group, members }),
+  socialGroupRemove: (group: string, member: string) => call<Group>("social_group_remove", { group, member }),
+  socialGroupRole: (group: string, member: string, role: "owner" | "admin" | "member") => call<Group>("social_group_role", { group, member, role }),
+  socialGroupLeave: (group: string) => call<void>("social_group_leave", { group }),
+  socialGroupMute: (group: string, muted: boolean) => call<Group>("social_group_mute", { group, muted }),
+  socialGroupHistory: (group: string, before?: number | null, limit?: number) => call<GroupMessage[]>("social_group_history", { group, before: before ?? null, limit: limit ?? null }),
+  socialGroupSend: (group: string, body: string, sensitive: boolean, clientId?: string) => call<GroupMessage>("social_group_send", { group, body, sensitive, clientId }),
+  socialGroupAttachSend: (group: string, path: string, body: string, clientId: string, sensitive = false) => call<GroupMessage>("social_group_attach_send", { group, path, body, clientId, sensitive }),
+  socialGroupRead: (group: string, upTo: number) => call<void>("social_group_read", { group, upTo }),
+  socialGroupMessageDelete: (id: number) => call<void>("social_group_message_delete", { id }),
+  socialInvites: () => call<InviteView>("social_invites"),
+  socialInviteClaim: (code: string) => call<{ counts: boolean; reason: string | null; inviter: string | null }>("social_invite_claim", { code }),
+  socialInviteRedeem: (tier: number) => call<{ tier: number; merit: number; cosmetic: string | null }>("social_invite_redeem", { tier }),
 };

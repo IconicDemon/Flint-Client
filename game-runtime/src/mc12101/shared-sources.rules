@@ -322,6 +322,10 @@ skip mixin/ncr/NcrServerGameListenerAccessor.java
 skip mixin/fx/ColorGradeMixin.java
 # 1.21.6's GUI renderer: 1.21.1 has none; its window holds a half-step GUI scale itself (MinecraftMixin's rule above).
 skip mixin/feature/GuiRendererScaleMixin.java
+# Fading pictures (render/GuiFade) need 1.21.6's GUI render states: here a picture waits for its layer (Frame.revealed).
+skip mixin/feature/GuiFadeStateMixin.java
+skip mixin/feature/GuiFadeRendererMixin.java
+skip mixin/feature/GuiFadePictureMixin.java
 # Minecraft's own falling leaves (1.21.5): 1.21.1 has none, so Falling Leaves always drops its own.
 skip mixin/feature/FallingLeavesVanillaMixin.java
 # Render states and nametag submits: 1.21.1 has none; compat.state's stand-ins carry Flint's room, and EntityRendererMixin
@@ -497,10 +501,8 @@ s private static PlayerModel lastModel; => private static PlayerModel<?> lastMod
 s public static void apply\(PlayerModel model, => public static void apply(PlayerModel<?> model,
 
 file cosmetics/platform/EmoteWheelScreen.java
-# 1.21.1's screens take raw mouse and key values.
-s public boolean mouseClicked\(MouseButtonEvent event, boolean doubleClick\) \{\n(\t+)choose\(slotAt\(event\.x\(\), event\.y\(\)\)\); => public boolean mouseClicked(double flint\$x, double flint\$y, int flint\$button) {\n$1choose(slotAt(flint\$x, flint\$y));
-s public boolean keyReleased\(KeyEvent event\) \{\n(\t+)if \(key\.matches\(event\)\) \{ => public boolean keyReleased(int flint\$key, int flint\$scancode, int flint\$modifiers) {\n$1if (key.matches(flint\$key, flint\$scancode)) {
-s return super\.keyReleased\(event\); => return super.keyReleased(flint\$key, flint\$scancode, flint\$modifiers);
+# 1.21.1's key mappings match a key code and scan code (the shared wheel hands over the key event).
+s key\.matches\(event\.event\(\)\) => key.matches(event.event().key(), event.event().scancode())
 
 
 skip mixin/fx/PanelBlurMixin.java
@@ -546,3 +548,12 @@ skip mixin/feature/GuiDrawSharpAccessor.java
 skip mixin/feature/ScissorStackSharpMixin.java
 skip mixin/feature/GlEncoderSharpMixin.java
 skip control/fx/SharpGuiGl.java
+
+# Switch world / Switch server (platform/WorldSwitch): 1.21.1 leaves as its own pause menu does (the disconnectWith... helpers
+# and the quit message came in 1.21.2), without the title screen after.
+file platform/WorldSwitch.java
+s mc\.level\.disconnect\(ClientLevel\.DEFAULT_QUIT_MESSAGE\) => mc.level.disconnect()
+s mc\.disconnectWithSavingScreen\(\) => mc.disconnect(new net.minecraft.client.gui.screens.GenericMessageScreen(net.minecraft.network.chat.Component.translatable("menu.savingLevel")))
+s mc\.disconnectWithProgressScreen\(\) => mc.disconnect()
+# A tinted face (a scroll view's edge fade, a fading card): 1.21.1's PlayerFaceRenderer has no colour, so the shader colour tints it.
+s-in platform/Faces.java PlayerFaceRenderer\.draw\(frame\.graphics\(\), skin, x, y, size, argb\) => com.flintclient.client.compat.McCompat.drawFace(frame.graphics(), skin.texture(), x, y, size, true, false, argb)

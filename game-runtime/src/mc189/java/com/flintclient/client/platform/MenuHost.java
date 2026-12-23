@@ -89,6 +89,19 @@ public final class MenuHost {
 		return name.isEmpty() ? "None" : Keys.displayName(name);
 	}
 
+	/** Whether a key opens the menu (none while Flint leaves Right Shift to another mod: control/feature/MenuKeyYield). */
+	public static boolean openKeyBound() {
+		return !KeyNames189.name(openCode()).isEmpty();
+	}
+
+	/**
+	 * How a hint names Flint's menu: "the Flint menu (Right Shift)" with the key that opens it, or "the Flint menu" while none
+	 * does (another mod has Right Shift: the menu opens from the pause menu), never a key that no longer opens it.
+	 */
+	public static String menuRef() {
+		return com.flintclient.client.control.feature.MenuKeyYield.menuRef(openKeyBound() ? openKeyName() : null);
+	}
+
 	/** Whether the game plays the menu's interface sounds (their settings show only then): 1.8.9 does, as every line. */
 	public static boolean menuSounds() {
 		return true;
@@ -242,7 +255,7 @@ public final class MenuHost {
 
 	/** Opens the Right Shift window over {@code parent} (the HUD page), which it returns to. */
 	public static void openWindow(Object parent) {
-		show(new com.flintclient.client.control.rshift.ModMenuScreen(parent));
+		show(new com.flintclient.client.control.rshift.FlintMenu(parent));
 	}
 
 	/** Minecraft's Options screen, returning to {@code parent}. */
@@ -251,9 +264,95 @@ public final class MenuHost {
 			Minecraft.getInstance().options);
 	}
 
-	/** 1.8.9 has no screenshots screen of Flint's: the HUD page's tile opens the folder. */
+	/** Flint's screenshots gallery (the same kit screen as on every line), returning to {@code parent}. */
 	public static @Nullable Object screenshotsScreen(Object parent) {
-		return null;
+		return new com.flintclient.client.ui.screen.ScreenshotsScreen(parent);
+	}
+
+	/** The profile's screenshots folder (it may not exist yet). */
+	public static java.nio.file.Path screenshotsFolder() {
+		return new File(Minecraft.getInstance().gameDir, "screenshots").toPath();
+	}
+
+	/** The profile's game folder (mods, resourcepacks: the Library reads installed packs' pictures there). */
+	public static java.nio.file.Path gameFolder() {
+		return Minecraft.getInstance().gameDir.toPath();
+	}
+
+	/** Minecraft's credits and attribution (1.8.9: Mojang's attribution page, after Minecraft's link confirmation). */
+	public static @Nullable Object minecraftCreditsScreen(Object parent) {
+		return new com.flintclient.client.mc.CreditsAndAttributionScreen((net.minecraft.client.gui.screen.Screen) parent);
+	}
+
+	/** Opens a file or folder with the system (a screenshot in the system's picture viewer). */
+	public static void openPath(java.nio.file.Path path) {
+		Sys.openURL(path.toUri().toString());
+	}
+
+	/**
+	 * Puts the picture in {@code file} (PNG or JPEG) on the system clipboard. Blocks: call it off the render thread. False when
+	 * it couldn't be read (or is over the size caps, checked before decoding) or there is no clipboard.
+	 */
+	public static boolean copyImage(java.nio.file.Path file) {
+		try {
+			java.awt.image.BufferedImage image = com.flintclient.client.control.platform.ImageClipboardTools.readCapped(file);
+			if (image == null) {
+				return false;
+			}
+			// Windows' own clipboard (Java's as a fallback); macOS's AppleScript and Linux's wl-copy / xclip through a PNG Flint
+			// writes and names itself (ImageClipboardTools: the screenshot's own name never reaches a script).
+			if (com.flintclient.client.control.platform.WinImageClipboard.WINDOWS && com.flintclient.client.control.platform.WinImageClipboard.copy(image)) {
+				return true;
+			}
+			if (com.flintclient.client.control.platform.ImageClipboardTools.MAC) {
+				return com.flintclient.client.control.platform.ImageClipboardTools.copyMac(image);
+			}
+			if (!com.flintclient.client.control.platform.WinImageClipboard.WINDOWS) {
+				// Linux: Java's clipboard can't be switched on once its toolkit is loaded, and a worker thread's copy can be lost
+				// on X11, so only the system's own tools; without them Flint says it couldn't copy.
+				return com.flintclient.client.control.platform.ImageClipboardTools.copyLinux(image);
+			}
+			System.setProperty("java.awt.headless", "false");
+			if (java.awt.GraphicsEnvironment.isHeadless()) {
+				return false;
+			}
+			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.Transferable() {
+				@Override
+				public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+					return new java.awt.datatransfer.DataFlavor[] {java.awt.datatransfer.DataFlavor.imageFlavor};
+				}
+
+				@Override
+				public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+					return java.awt.datatransfer.DataFlavor.imageFlavor.equals(flavor);
+				}
+
+				@Override
+				public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) throws java.awt.datatransfer.UnsupportedFlavorException {
+					if (!isDataFlavorSupported(flavor)) {
+						throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+					}
+					return image;
+				}
+			}, null);
+			return true;
+		} catch (Exception | LinkageError e) {
+			return false;
+		}
+	}
+
+	/** The name of the screenshot key as the player bound it ("F2"). */
+	public static String screenshotKeyName() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.options != null) {
+			for (KeyBinding binding : mc.options.keyBindings) {
+				if ("key.screenshot".equals(binding.getName())) {
+					String name = KeyNames189.name(binding.getKeyCode());
+					return name == null || name.isEmpty() ? "None" : Keys.displayName(name);
+				}
+			}
+		}
+		return "F2";
 	}
 
 	/** 1.8.9 has no pack organizer: the HUD page's Resource Packs tile opens Minecraft's own screen. */
@@ -292,10 +391,14 @@ public final class MenuHost {
 
 	/** Opens one of the game's folders ({@code screenshots} or {@code resourcepacks}) in the file browser, made first if missing. */
 	public static void openFolder(String which) {
-		if (!which.equals("screenshots") && !which.equals("resourcepacks")) {
+		// 1.0.9, General › Folders: Flint's own settings and profiles, and Minecraft's logs, besides the two of before; the
+		// Library's "Show in folder": mods and shader packs.
+		String name = which.equals("flint") ? "config/flintclient" : which;
+		if (!name.equals("screenshots") && !name.equals("resourcepacks") && !name.equals("logs") && !name.equals("config/flintclient")
+			&& !name.equals("mods") && !name.equals("shaderpacks")) {
 			return;
 		}
-		File folder = new File(Minecraft.getInstance().gameDir, which);
+		File folder = new File(Minecraft.getInstance().gameDir, name);
 		if (!folder.isDirectory() && !folder.mkdirs()) {
 			return;
 		}
@@ -320,6 +423,11 @@ public final class MenuHost {
 	/** This game's Minecraft version (the partner servers it can join). */
 	public static String minecraftVersion() {
 		return "1.8.9";
+	}
+
+	/** The installed Flint version (Settings' foot). */
+	public static String flintVersion() {
+		return com.flintclient.client.util.FlintInfo.flintVersion();
 	}
 
 	/** Minecraft's language (1.8.9 writes it "en_US"): the wardrobe writes prices the player's way. */
@@ -377,7 +485,30 @@ public final class MenuHost {
 	 */
 	public static boolean previewPlayer(Frame frame, @Nullable Texture skin, boolean slim, @Nullable Texture cape, int x, int y, int w, int h,
 		float yaw, float capeLean) {
-		return com.flintclient.legacy.cosmetics.Wardrobe189.previewPlayer(frame, skin, slim, cape, x, y, w, h, yaw, capeLean);
+		if (Frame.silent() || !PictureFade.shows()) {
+			// No framebuffers here: the model waits until its layer is all there (drawn, as far as callers go). Never in a silent
+			// frame (a screen readied out of sight, control.rshift.MenuRehearsal): the model is the game's own drawing, which the
+			// silent frame doesn't hold back, so it showed on the title or over the world for a frame.
+			return true;
+		}
+		// While its layer fades the model is drawn on its own and laid over at the layer's alpha, so it fades as one with its card.
+		boolean faded = PictureFade.begin(frame);
+		try {
+			return com.flintclient.legacy.cosmetics.Wardrobe189.previewPlayer(frame, skin, slim, cape, x, y, w, h, yaw, capeLean);
+		} finally {
+			if (faded) {
+				PictureFade.end();
+			}
+		}
+	}
+
+	/**
+	 * The Store's and Badges' {@code yaw} for {@link #previewPlayer}: Wardrobe189 turns the model 180 + yaw (fp-109 c12eeb1d2,
+	 * for the title's account card), which on 1.8.9 shows the side the newer lines don't, so the Store's 150 (a cape from behind)
+	 * showed the face and Badges' 20 the back. Half a turn back puts every Store and Badges view where 26.4 has it.
+	 */
+	public static float storeYaw(float yaw) {
+		return yaw + 180.0F;
 	}
 
 	/** 1.8.9 has the wardrobe (8 kinds, outfits, emotes, Skin Changer), as 26.3 does. */

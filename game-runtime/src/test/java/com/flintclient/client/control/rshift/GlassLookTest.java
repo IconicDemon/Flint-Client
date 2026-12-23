@@ -80,9 +80,15 @@ class GlassLookTest {
 		assertEquals(MenuStyle.GLASS_DARK, MenuStyle.glassAlphaFor(30, true, false), 1e-6);
 		assertEquals(MenuStyle.GLASS_LIGHT, MenuStyle.glassAlphaFor(30, true, true), 1e-6);
 		// Never thinner than the base; denser below the default transparency and over a sharp game.
-		assertEquals(MenuStyle.GLASS_DARK, MenuStyle.glassAlphaFor(50, true, false), 1e-6);
+		assertTrue(MenuStyle.glassAlphaFor(50, true, false) < MenuStyle.GLASS_DARK - 0.1F, "100 % is plainly thinner than the default");
+		// Owner 12-21: 0 is solid with Glass on too, and every step of the track changes the menu.
+		assertEquals(1F, MenuStyle.glassAlphaFor(0, true, false), 1e-6);
+		assertEquals(1F, MenuStyle.glassAlphaFor(0, false, true), 1e-6);
+		for (int p = 5; p <= 50; p += 5) {
+			assertTrue(MenuStyle.glassAlphaFor(p, true, false) < MenuStyle.glassAlphaFor(p - 5, true, false), p + "% thinner than " + (p - 5));
+		}
+		assertEquals(1F, MenuStyle.readableGlassAlpha(1F, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0xFFFFFFFF), 1e-6, "solid stays solid");
 		assertTrue(MenuStyle.glassAlphaFor(30, false, false) > MenuStyle.glassAlphaFor(30, true, false));
-		assertEquals(0.88F, MenuStyle.glassAlphaFor(0, false, true), 1e-6);
 		assertEquals(0.92F, MenuStyle.readableGlassAlpha(0.5F, 0xFFFFFFFF, 0xFFFFFFFF, 0, 0xFFFFFFFF), 1e-6);
 		assertEquals(MenuStyle.GLASS_MIN_BLUR, MenuStyle.glassBlurFor(5));
 		assertEquals(10, MenuStyle.glassBlurFor(10));

@@ -2,7 +2,8 @@
 // checks the rendered samples by analysis only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CUE_SOUND, QUIET_CUES, UiSound, type Cue } from "./sound.ts";
+import { FRIEND_CUE_PEAK_DB, FRIEND_CUE_RATE, friendCue } from "./friendCue.ts";
+import { CUE_SOUND, FRIEND_CUES, QUIET_CUES, UiSound, cueSamples, type Cue } from "./sound.ts";
 import { MATERIALS, recipes, render, renderCue, SHIPPED_SET, type CueName } from "./uiSynth.ts";
 
 const RATE = 44100;
@@ -130,9 +131,33 @@ test("no ringing sine: every tap of every set decays within tens of milliseconds
 });
 
 test("interaction cues are lighter than outcome cues, and friends' cues are no louder than success", () => {
-  const level = (c: Cue) => peak(renderCue(CUE_SOUND[c], RATE));
+  const level = (c: Cue) => peak(cueSamples(c, RATE).samples);
   for (const cue of ["toggle", "sent"] as Cue[]) assert.ok(level(cue) < level("success"), cue);
   for (const cue of ["message", "request", "online", "sent"] as Cue[]) assert.ok(level(cue) <= level("success"), cue);
+});
+
+test("a friend's news plays the game's notify sound: soft ends, short, at the friends' level", () => {
+  assert.deepEqual([...FRIEND_CUES].sort(), ["message", "online", "request"]);
+  const y = friendCue();
+  assert.equal(FRIEND_CUE_RATE, 44100);
+  const p = peak(y);
+  assert.ok(Math.abs(db(p) - FRIEND_CUE_PEAK_DB) < 0.05, `peaks at ${db(p).toFixed(2)} dBFS`);
+  assert.ok(Math.abs(y[0]) < p * 0.001 && Math.abs(y[y.length - 1]) < p * 0.001, "starts and ends at silence");
+  // No click: from its first trace (-60 dB) to half its peak takes at least 0.9 ms, as the game checks its sounds.
+  const onset = y.findIndex((v) => Math.abs(v) >= p * 0.001);
+  const half = y.findIndex((v) => Math.abs(v) >= p * 0.5);
+  assert.ok(((half - onset) / FRIEND_CUE_RATE) * 1000 >= 0.9, `rises over ${(((half - onset) / FRIEND_CUE_RATE) * 1000).toFixed(2)} ms`);
+  const mean = y.reduce((s, v) => s + v, 0) / y.length;
+  assert.ok(Math.abs(mean) < 1e-3, "no DC offset");
+  assert.ok(audibleMs(y) < 250, `${audibleMs(y)} ms`);
+  for (const cue of FRIEND_CUES) assert.equal(cueSamples(cue, 48000).samples, y, `${cue} is the notify sound`);
+  assert.equal(cueSamples("success", 48000).rate, 48000, "the other cues render at the context's rate");
+});
+
+test("a friend's news is played from the notify sound's samples", () => {
+  const { ui, audio } = engine();
+  assert.ok(ui.play("message"));
+  assert.equal(audio.scheduled.at(-1)!.length, friendCue().length);
 });
 
 test("the cue is rendered once and reused", () => {

@@ -100,8 +100,8 @@ public final class ModuleRegistry {
 				SettingSection.of("Warning", ModuleSettings.Armor.BREAK_SOUND, ModuleSettings.Armor.WARNING, ModuleSettings.Armor.BOB,
 					ModuleSettings.Armor.MIN_VALUE, ModuleSettings.Armor.MIN_PERCENT)),
 			HudPlacement.of(Anchor.BOTTOM_RIGHT, 4, 4), ModuleDescriptor.Requirement.WORLD,
-			"Drawn with Minecraft's hotbar, as uku's Armor HUD draws it: next to the hotbar, along the top, middle or bottom of the screen, "
-				+ "or anywhere you drag it in the HUD editor (Right Shift).",
+			"Drawn with Minecraft's hotbar: next to the hotbar, along the top, middle or bottom of the screen, "
+				+ "or anywhere you drag it in the HUD editor.",
 			ModuleDescriptor.Kind.HUD, ModuleDescriptor.Status.WORKING, null).withMinecraftLook(),
 		new ModuleDescriptor(ModuleId.EFFECTS, "Effects", "Your active effects and the time they have left",
 			List.of("potions", "status", "buffs", "timer", "duration"), IconId.FLASK, Category.COMBAT,

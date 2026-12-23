@@ -3,9 +3,7 @@ package com.flintclient.client.season;
 import com.flintclient.client.FlintLog;
 import com.flintclient.client.platform.Texture;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.Palette;
-import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.Motion;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -20,14 +18,16 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the season draws: the Village as a slowly turning Minecraft-style cube panorama behind Flint's menus (the only title
  * background while a season is on: the menu artwork and the launch's wallpaper wait, untouched, for the season to end), a calm
- * pixel snowfall over it, a string of warm lights on Christmas Day, a countdown to midnight on New Year's Eve and a short pixel
- * firework at 00:00, and the snow cap on Flint's mark.
+ * pixel snowfall over it, and a short pixel firework behind the menus at 00:00 on Jan 1. Never on the UI (audit G10): Flint's
+ * mark is always the plain three-facet mark (no snow cap, owner), no button, window or icon gets frost or snow, no line or
+ * badge over the logo (no "Winter Event", greeting or countdown: G8 ruled the season chip out of the launcher's bar too),
+ * and nothing glows (no-glow rule: no light bulbs, no sparkle trails).
  *
  * <p>The panorama is the cube's four side faces side by side in one texture (and a sliver of the first face again after the
  * last, so the turn wraps with no seam), decoded on a worker from Flint's start and uploaded by the first frame that draws it.
  * It is drawn as thin vertical columns, each the exact perspective slice of the cube wall it looks at (the walls are vertical
  * and the view level, so each column is one straight textured quad): a true cube panorama, through the one textured blit every
- * line has. Its turn, the snow and the lights are functions of the clock, never of a frame count: they never reset when the
+ * line has. Its turn and the snow are functions of the clock, never of a frame count: they never reset when the
  * screen changes, run the same at any frame rate and allocate nothing per frame. With the season off nothing here runs.
  * Platform-free (every line, 1.8.9 included).
  */
@@ -66,11 +66,17 @@ public final class SeasonScene {
 	private SeasonScene() {
 	}
 
-	/** Starts decoding this season's panorama on a worker (Flint's start, while Minecraft loads), when a season is on. */
+	/**
+	 * Starts decoding this season's panorama on a worker (Flint's start, while Minecraft loads, and each time a world is left),
+	 * when a season is on and Winter is the menu background picked: with Flint Live (the default) its 65 MB are never decoded.
+	 * Picking Winter later decodes it then ({@link #texture}), with the menu's own artwork until it is up (no first-frame wait).
+	 */
 	public static void start() {
 		try {
-			if (Season.on()) {
+			if (Season.on() && com.flintclient.client.backdrop.LiveBackdrop.pick() == com.flintclient.client.control.model.MenuBackground.WINTER) {
 				want(setFor(Season.current()));
+			} else {
+				waitedFirst = true;
 			}
 		} catch (RuntimeException | LinkageError e) {
 			FlintLog.LOGGER.warn("Flint: the season couldn't start", e);
@@ -183,6 +189,14 @@ public final class SeasonScene {
 
 	// ---------- the background ----------
 
+	/** While Flint's title screen draws its background (owner 12-20: no snowfall dots there): the season's picture only. */
+	private static boolean calm;
+
+	/** Draws the season's background without its snow, lights, sleigh and fireworks while {@code on}. Render thread. */
+	public static void calm(boolean on) {
+		calm = on;
+	}
+
 	/**
 	 * The season's background over the whole {@code wPx × hPx} window under a veil of {@code colour} at {@code veil}: false
 	 * (nothing drawn) when no season is on, so the menu's own artwork is drawn exactly as before.
@@ -190,6 +204,9 @@ public final class SeasonScene {
 	public static boolean paintBackdrop(Canvas c, int wPx, int hPx, float veil, int colour) {
 		Season.Id id = Season.current();
 		if (id == Season.Id.OFF) {
+			if (SnowShield.recording) {
+				SnowShield.stop();
+			}
 			return false;
 		}
 		Texture t = texture(id);
@@ -204,12 +221,12 @@ public final class SeasonScene {
 		// A soft fall at the top and bottom, for the bar and the footer on it.
 		c.gradient(0, 0, wPx, hPx / 5, 0x59000000, 0x00000000);
 		c.gradient(0, hPx * 3 / 4, wPx, hPx, 0x00000000, 0x66000000);
-		if (Season.state().effects()) {
+		if (Season.state().effects() && !calm) {
+			// The snow keeps out of the boxes the screen drew last frame (SnowShield), then records this frame's.
+			long nowNs = System.nanoTime();
+			SnowShield.take(wPx, hPx, nowNs);
 			// The clock is read only on the days that need it (plain winter allocates nothing here).
-			@Nullable LocalDateTime now = id == Season.Id.WINTER ? null : Season.state().now();
-			if (id == Season.Id.CHRISTMAS && now != null && now.getMonthValue() == 12 && now.getDayOfMonth() == 25) {
-				paintLights(c, wPx, hPx);
-			}
+			@Nullable LocalDateTime now = id == Season.Id.NEWYEAR ? Season.state().now() : null;
 			Eggs.paintSleigh(c, wPx, hPx);
 			Snow.paint(c, wPx, hPx, id == Season.Id.CHRISTMAS ? 1.0F : 0.85F, 1.0F);
 			Eggs.paintSquall(c, wPx, hPx);
@@ -219,6 +236,10 @@ public final class SeasonScene {
 					Fireworks.paint(c, wPx, hPx, sinceMidnight);
 				}
 			}
+			SnowShield.open(nowNs);
+		} else if (SnowShield.recording) {
+			// No snow on this screen (calm, or the snow is off): nothing to keep clear, so nothing is recorded.
+			SnowShield.stop();
 		}
 		return true;
 	}
@@ -288,168 +309,20 @@ public final class SeasonScene {
 		return columnArray;
 	}
 
-	// ---------- Christmas Day: a string of warm lights along the top ----------
-
-	private static final int[] BULBS = {0xFFF08A24, 0xFFFFF4E0, 0xFFFFC857, 0xFFE8572A, 0xFFFFF4E0};
-
-	static void paintLights(Canvas c, int w, int h) {
-		int u = Math.max(1, Math.round(h / 540.0F));
-		int swags = w > h * 1.5F ? 5 : 4;
-		float span = w / (float) swags;
-		float sag = h * 0.055F;
-		int top = -u;
-		double t = seconds();
-		// The wire: a dark pixel line along each swag, a run of the same height drawn as one quad.
-		int runFrom = 0;
-		int runY = Integer.MIN_VALUE;
-		for (int x = 0; x <= w; x += u * 2) {
-			float p = (x % span) / span * 2.0F - 1.0F;
-			int y = x >= w ? Integer.MAX_VALUE : top + Math.round(sag * (1.0F - p * p));
-			if (y != runY) {
-				if (runY != Integer.MIN_VALUE) {
-					c.fill(runFrom, runY, x, runY + u, 0xE01A1410);
-				}
-				runFrom = x;
-				runY = y;
-			}
-		}
-		// The bulbs, hanging off it, each breathing slowly on its own beat.
-		int perSwag = 7;
-		for (int s = 0; s < swags; s++) {
-			for (int b = 1; b < perSwag; b++) {
-				float p = b / (float) perSwag * 2.0F - 1.0F;
-				int x = Math.round(s * span + (p + 1.0F) * 0.5F * span);
-				int y = top + Math.round(sag * (1.0F - p * p)) + u;
-				int i = s * perSwag + b;
-				float glow = 0.70F + 0.30F * (float) Math.sin(t * 1.3 + i * 1.9);
-				int colour = BULBS[i % BULBS.length];
-				c.fill(x - u, y, x + u * 2, y + u, 0xFF2A2420);
-				c.fill(x - u * 3, y, x + u * 4, y + u * 8, Palette.withAlpha(colour, 0.10F * glow));
-				c.fill(x - u * 2, y + u, x + u * 3, y + u * 7, Palette.withAlpha(colour, 0.16F * glow));
-				c.fill(x - u, y + u, x + u * 2, y + u * 6, Palette.withAlpha(colour, glow));
-			}
-		}
-	}
-
-	// ---------- the line over the logo ----------
-
-	private static final TextLine LINE = new TextLine(FlintFonts.STRONG, "");
-	private static long lineSecond = Long.MIN_VALUE;
+	// ---------- over the world (the pause menu) ----------
+	// No snow cap on Flint's mark and no frost on a window (audit G10): a season dresses the background, never the UI.
 
 	/**
-	 * The season's line, centred over the title screen's logo: Christmas Eve and Merry Christmas, the countdown on New Year's Eve,
-	 * Happy New Year on Jan 1. Nothing (false) otherwise, or with the season off.
+	 * The pause menu's season: its seasonal details only ({@code screen} is the pause screen). No snowfall and no frost over
+	 * the world behind the pause menu or the Right Shift menu any more (owner 12-21): the world shows as it is.
 	 */
-	public static boolean paintGreeting(Canvas c, int centerPx, int baselinePx) {
-		Season.Id id = Season.current();
-		if (id == Season.Id.OFF) {
-			return false;
-		}
-		if (id == Season.Id.WINTER) {
-			// The same line all season: no clock read per frame.
-			LINE.set(Season.WINTER_LINE);
-			lineSecond = Long.MIN_VALUE;
-		} else {
-			LocalDateTime now = Season.state().now();
-			long second = now.toLocalDate().toEpochDay() * 86400L + now.toLocalTime().toSecondOfDay();
-			if (second != lineSecond) {
-				lineSecond = second;
-				LINE.set(Season.greeting(id, now));
-			}
-		}
-		if (LINE.text().isEmpty()) {
-			return false;
-		}
-		int tw = c.width(LINE);
-		int u = Math.max(1, c.px(1.0F));
-		c.textCentered(LINE, centerPx, baselinePx, Palette.TEXT);
-		// An orange spark each side: the brand's accent, small.
-		int cy = baselinePx - Math.round(c.px(3.0F));
-		for (int side = -1; side <= 1; side += 2) {
-			int x = centerPx + side * (tw / 2 + u * 6);
-			c.fill(x - u, cy - u * 2, x + u, cy + u * 2, Palette.ACCENT);
-			c.fill(x - u * 2, cy - u, x + u * 2, cy + u, Palette.ACCENT);
-		}
-		return true;
-	}
-
-	// ---------- the snow cap on Flint's mark ----------
-
-	/** Whether Flint's mark wears its snow cap (a season is on). */
-	public static boolean capped() {
-		return Season.on();
-	}
-
-	/**
-	 * Snow on the top of Flint's mark ({@code w × h} pixels at {@code x, y}; the mark is a diamond, its peak at the top centre and
-	 * its widest at 48 % down): a cap over the top 19 to 24 %, its lower edge in soft drips, a pale frost line under it.
-	 */
-	public static void snowCap(Canvas c, int x, int y, int w, int h, float alpha) {
-		if (h < 12) {
-			return;
-		}
-		int snow = Palette.withAlpha(0xFFF7FAFF, alpha);
-		int frost = Palette.withAlpha(0xFFB9D7EE, alpha * 0.85F);
-		float half = w * 0.5F;
-		float widest = h * 0.48F;
-		for (int col = 0; col < w; col++) {
-			float cx = col + 0.5F;
-			float edge = widest * Math.abs(cx - half) / half;
-			float xf = cx / w;
-			float bottom = h * (0.185F + 0.050F * (0.5F + 0.5F * (float) Math.cos(xf * Math.PI * 2.0 * 2.5)));
-			int top = (int) Math.ceil(edge + 0.35F);
-			int low = Math.round(bottom);
-			if (low <= top) {
-				continue;
-			}
-			c.fill(x + col, y + top, x + col + 1, y + low, snow);
-			c.fill(x + col, y + low, x + col + 1, y + low + Math.max(1, h / 40), frost);
-		}
-	}
-
-	/**
-	 * Frost along a window's top edge from {@code x0} to {@code x1} at {@code y} (pixels; {@code u} pixels a unit), when a season
-	 * is on: a pale rime line and small icicles of a few lengths hanging from it.
-	 */
-	public static void frostEdge(Canvas c, int x0, int y, int x1, int u) {
-		if (!Season.on() || x1 - x0 < u * 12) {
-			return;
-		}
-		// Rime along the edge: a bright line with a soft fall under it.
-		c.fill(x0, y, x1, y + u, 0x8CF2F8FF);
-		c.gradient(x0, y + u, x1, y + u * 4, 0x30DCEBFA, 0x00DCEBFA);
-		// Icicles in uneven groups: a wide root tapering to a point, some long, most short, gaps between.
-		int x = x0 + u * 6;
-		for (int i = 0; x < x1 - u * 6; i++) {
-			int n = i * 0x9E3779B1;
-			n ^= n >>> 15;
-			n *= 0x85EBCA6B;
-			n ^= n >>> 13;
-			int len = 2 + (n >>> 4 & 7) % 6;
-			c.fill(x - u, y + u, x + u * 2, y + u * 2, 0x80EEF6FF);
-			c.fill(x, y + u * 2, x + u, y + u * (1 + len), 0x70EEF6FF);
-			c.fill(x, y + u * (1 + len), x + u, y + u * (2 + len), 0x38EEF6FF);
-			x += u * (5 + (n >>> 9 & 15));
-		}
-	}
-
-	/** A light snowfall over a menu shown over the world (the pause menu), when a season is on with its effects. */
-	public static void paintMenuSnow(Canvas c, int wPx, int hPx) {
-		if (Season.current() == Season.Id.OFF || !Season.state().effects()) {
-			return;
-		}
-		// Frost along the top edge, then a thinner snowfall than the title's.
-		c.gradient(0, 0, wPx, Math.max(1, hPx / 9), 0x26DCEBFA, 0x00DCEBFA);
-		Snow.paint(c, wPx, hPx, 0.45F, 0.75F);
-	}
-
-	/** The pause menu's season: {@link #paintMenuSnow} and the menu's own seasonal details; {@code screen} is the pause screen. */
 	public static void paintPauseSeason(Canvas c, int wPx, int hPx, Object screen) {
 		if (Season.current() == Season.Id.OFF || !Season.state().effects()) {
 			return;
 		}
-		paintMenuSnow(c, wPx, hPx);
 		Eggs.paintSnowman(c, wPx, hPx, screen);
+		// The menu draws over all of it: on 26.x a later fill in the same layer would otherwise land over the menu's pictures.
+		c.frame().nextLayer();
 	}
 
 	/** A click on the title screen, ({@code dx}, {@code dy}) units from the top centre of its logo ({@code markH} tall). */
@@ -466,6 +339,8 @@ public final class SeasonScene {
 	 * menu artwork is, so a slow PC's GPU has all of its memory for the game.
 	 */
 	public static void worldJoined() {
+		// No snowfall in a world: the canvas stops recording the UI's boxes for it.
+		SnowShield.stop();
 		inWorld = true;
 		if (texture != null) {
 			texture.release();

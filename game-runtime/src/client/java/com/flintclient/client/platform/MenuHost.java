@@ -69,6 +69,20 @@ public final class MenuHost {
 		return keys == null ? "Right Shift" : Mc263ControlPlatform.keyName(keys.controlCenter()).getString();
 	}
 
+	/** Whether a key opens the menu (none while Flint leaves Right Shift to another mod: control/feature/MenuKeyYield). */
+	public static boolean openKeyBound() {
+		ControlKeys keys = ControlCenter.keys();
+		return keys != null && !keys.controlCenter().isUnbound();
+	}
+
+	/**
+	 * How a hint names Flint's menu: "the Flint menu (Right Shift)" with the key that opens it, or "the Flint menu" while none
+	 * does (another mod has Right Shift: the menu opens from the pause menu), never a key that no longer opens it.
+	 */
+	public static String menuRef() {
+		return com.flintclient.client.control.feature.MenuKeyYield.menuRef(openKeyBound() ? openKeyName() : null);
+	}
+
 	/** Whether the game plays the menu's interface sounds (their settings show only then): every line does. */
 	public static boolean menuSounds() {
 		return true;
@@ -159,6 +173,12 @@ public final class MenuHost {
 		String name = switch (which) {
 			case "screenshots" -> "screenshots";
 			case "resourcepacks" -> "resourcepacks";
+			// 1.0.9, General › Folders: Flint's own settings and profiles, and Minecraft's logs (for a bug report).
+			case "flint" -> "config/flintclient";
+			case "logs" -> "logs";
+			// The Library's "Show in folder" (1.0.9).
+			case "mods" -> "mods";
+			case "shaderpacks" -> "shaderpacks";
 			default -> null;
 		};
 		if (name == null) {
@@ -171,12 +191,63 @@ public final class MenuHost {
 		com.flintclient.client.compat.McCompat.openPath(folder.toPath());
 	}
 
+	/** The profile's screenshots folder (Minecraft saves its screenshot key's pictures there; it may not exist yet). */
+	public static java.nio.file.Path screenshotsFolder() {
+		return Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots");
+	}
+
+	/** The profile's game folder (mods, resourcepacks: the Library reads installed packs' pictures there). */
+	public static java.nio.file.Path gameFolder() {
+		return Minecraft.getInstance().gameDirectory.toPath();
+	}
+
+	/** Minecraft's own Credits and Attribution screen, returning to {@code parent} (Flint's Credits links to it). */
+	public static @Nullable Object minecraftCreditsScreen(Object parent) {
+		return new net.minecraft.client.gui.screens.CreditsAndAttributionScreen((net.minecraft.client.gui.screens.Screen) parent);
+	}
+
+	/** Opens a file or folder with the system (a screenshot in the system's picture viewer). */
+	public static void openPath(java.nio.file.Path path) {
+		com.flintclient.client.compat.McCompat.openPath(path);
+	}
+
+	/**
+	 * Puts the picture in {@code file} (a PNG) on the system clipboard. Blocks (decodes the file): call it off the render thread.
+	 * False when it couldn't be read or there is no clipboard here.
+	 */
+	public static boolean copyImage(java.nio.file.Path file) {
+		try {
+			// The size caps are checked before decoding (ImageClipboardTools.readCapped).
+			java.awt.image.BufferedImage image = com.flintclient.client.control.platform.ImageClipboardTools.readCapped(file);
+			return image != null && com.flintclient.client.control.platform.Mc263ScreenshotClipboard.copyImage(image);
+		} catch (RuntimeException | LinkageError e) {
+			return false;
+		}
+	}
+
+	/** The name of Minecraft's screenshot key as the player bound it ("F2"). */
+	public static String screenshotKeyName() {
+		try {
+			return Minecraft.getInstance().options.keyScreenshot.getTranslatedKeyMessage().getString();
+		} catch (RuntimeException | LinkageError e) {
+			return "F2";
+		}
+	}
+
 	/**
 	 * Opens a web address after Minecraft's own link confirmation (the one a chat link gets), over {@code parent} (an engine
 	 * screen), which comes back after it.
 	 */
 	public static void openLink(Object parent, String url) {
-		net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow((net.minecraft.client.gui.screens.Screen) parent, java.net.URI.create(url));
+		java.net.URI uri;
+		try {
+			uri = java.net.URI.create(url);
+		} catch (IllegalArgumentException e) {
+			// A link Minecraft can't read (a character a URI may not hold): nothing opens, and nothing breaks.
+			com.flintclient.client.FlintLog.LOGGER.warn("Flint: a link that isn't a valid web address wasn't opened");
+			return;
+		}
+		net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow((net.minecraft.client.gui.screens.Screen) parent, uri);
 	}
 
 	// ---------- the HUD page ----------
@@ -198,7 +269,7 @@ public final class MenuHost {
 
 	/** Flint's screenshots screen returning to {@code parent}, or null where there is none (the folder opens instead). */
 	public static @Nullable Object screenshotsScreen(Object parent) {
-		return new com.flintclient.client.ui.screen.ScreenshotsScreen((net.minecraft.client.gui.screens.Screen) parent);
+		return new com.flintclient.client.ui.screen.ScreenshotsScreen(parent);
 	}
 
 	/** Whether this line has Flint's pack organizer (the HUD page's Resource Packs tile opens it). */
@@ -226,6 +297,11 @@ public final class MenuHost {
 	/** This game's Minecraft version (the partner servers it can join). */
 	public static String minecraftVersion() {
 		return com.flintclient.client.util.FlintInfo.minecraftVersion();
+	}
+
+	/** The installed Flint version (Settings' foot). */
+	public static String flintVersion() {
+		return com.flintclient.client.util.FlintInfo.flintVersion();
 	}
 
 	/** Minecraft's language ("en_us", "fr_fr"): the wardrobe writes prices the player's way. */
@@ -316,7 +392,26 @@ public final class MenuHost {
 	 */
 	public static boolean previewPlayer(Frame frame, @Nullable Texture skin, boolean slim, @Nullable Texture cape, int x, int y, int w, int h,
 		float yaw, float capeLean) {
-		return com.flintclient.client.compat.McCompat.previewAvatar(frame, skin, slim, cape, x, y, w, h, yaw, capeLean);
+		if (Frame.silent() || !Frame.pictureShows()) {
+			// Where the game can't fade the model (render.GuiFade) it waits until its layer is all there (drawn, as far as callers go).
+			// Never in a silent frame (a screen readied out of sight, control.rshift.MenuRehearsal): the model is the game's own
+			// drawing, which the silent frame doesn't hold back, so it showed on the title or over the world for a frame.
+			return true;
+		}
+		Frame.pictureBegin();
+		try {
+			return com.flintclient.client.compat.McCompat.previewAvatar(frame, skin, slim, cape, x, y, w, h, yaw, capeLean);
+		} finally {
+			Frame.pictureEnd();
+		}
+	}
+
+	/**
+	 * The Store's and Badges' {@code yaw} for {@link #previewPlayer}, so a cape is seen from behind and a badge's player from the
+	 * front on every line, as the Store's still pictures show them: the newer lines take it as it is.
+	 */
+	public static float storeYaw(float yaw) {
+		return yaw;
 	}
 
 	/**

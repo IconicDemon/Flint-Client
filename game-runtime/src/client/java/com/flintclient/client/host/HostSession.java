@@ -50,7 +50,9 @@ public final class HostSession {
 
 	/** How friends reach the world. */
 	public enum Route {
-		NONE, IPV4, IPV6, LAN
+		NONE, IPV4, IPV6, LAN,
+		/** Through e4mc's relay: an address anyone can join from anywhere ({@link E4mc}). */
+		E4MC
 	}
 
 	/** Whether friends outside can reach the address, as last tried. */
@@ -113,11 +115,49 @@ public final class HostSession {
 	/** The current session's router ports, for the shutdown hook (each worker closes its own). */
 	private @Nullable RouterPorts ports;
 	private boolean hooked;
+	/** e4mc for this profile: what the one-time setup adds ("e4mc and Fabric API"), null when it can't (or is loaded already). */
+	private volatile @Nullable String setupOffer;
+	private volatile @Nullable String setupProject;
+	/** The setup's progress: "", "installing", "restart" (the screen restarts Minecraft), or the reason it failed. */
+	private volatile String setupState = "";
+	/** This hosting session's invite id (the same for every friend invited to it). */
+	private volatile String inviteId = "";
+	/** Friends invited this session (their ids), told when it closes. */
+	private final Set<String> invitedIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
 	private HostSession() {
 	}
 
+	/** Tests: a session that is live (nothing opened, no world), friends only as given. */
+	static HostSession liveForTest(boolean friendsOnly, Set<String> friendIds) {
+		HostSession s = new HostSession();
+		s.phase = Phase.LIVE;
+		s.friendsOnly(friendsOnly, friendIds);
+		return s;
+	}
+
 	// ---------- what the panel shows ----------
+
+	/** Hosting now (the world open to others, its address being worked out or shown). */
+	public boolean active() {
+		Phase p = phase;
+		return p == Phase.OPENING || p == Phase.LIVE;
+	}
+
+	/** What the one-time e4mc setup adds, or null when there is none to offer. */
+	public @Nullable String setupOffer() {
+		return setupOffer;
+	}
+
+	/** The setup's progress: "", "installing", "restart", or why it failed. */
+	public String setupState() {
+		return setupState;
+	}
+
+	/** The credit line for e4mc (the Host screen's about line). */
+	public static String credit() {
+		return E4mc.CREDIT;
+	}
 
 	public Phase phase() {
 		return phase;
@@ -222,6 +262,8 @@ public final class HostSession {
 		Object now = WorldHost.world();
 		int open = WorldHost.openPort();
 		if (open <= 0) {
+			// A fresh LAN open starts a fresh e4mc session: its address is the one to wait for.
+			E4mc.reset();
 			int qaAt = qaPort();
 			open = WorldHost.open(qaAt > 0 ? qaAt : freePort());
 		}
@@ -270,7 +312,10 @@ public final class HostSession {
 		startedAt = System.currentTimeMillis();
 		InetAddress lan = NetInfo.localIpv4();
 		local = lan == null ? "127.0.0.1:" + open : NetInfo.display(lan, open);
-		status = "Opening your world to the internet…";
+		inviteId = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+		invitedIds.clear();
+		setupState = "";
+		status = E4mc.available() ? "Getting your address from e4mc…" : "Opening your world…";
 		phase = Phase.OPENING;
 		FlintLog.LOGGER.info("Flint host: world open on port {} (online mode {})", open, qa ? "off for QA" : "on");
 		hookShutdown();
@@ -292,6 +337,8 @@ public final class HostSession {
 			return;
 		}
 		stopping = true;
+		closeInvites();
+		E4mc.stop();
 		try {
 			WorldHost.close(STOPPED);
 		} catch (RuntimeException | LinkageError e) {
@@ -333,8 +380,13 @@ public final class HostSession {
 			if (!mine(gen)) {
 				return;
 			}
-			own = open(gen);
-			checkFromInternet(gen);
+			// e4mc when it is loaded; otherwise this world is open on the home network (Open to LAN), and the one-time e4mc
+			// setup is offered where e4mc has a build for this Minecraft. The router path (open) stays for a later choice.
+			if (E4mc.available()) {
+				viaE4mc(gen);
+			} else {
+				lanOnly(gen);
+			}
 			int rechecks = RECHECKS;
 			long nextCheck = System.currentTimeMillis() + RECHECK_MILLIS;
 			while (mine(gen)) {
@@ -370,6 +422,261 @@ public final class HostSession {
 		} finally {
 			release(own);
 		}
+	}
+
+	/** Waits for e4mc's address (its session starts with the LAN open); its failure, or none in time, leaves the world on the LAN. */
+	private void viaE4mc(int gen) throws InterruptedException {
+		long deadline = System.currentTimeMillis() + 30_000;
+		while (mine(gen)) {
+			String d = E4mc.domain();
+			String bad = E4mc.failure();
+			if (d != null || bad != null || System.currentTimeMillis() > deadline) {
+				synchronized (this) {
+					if (!mine(gen)) {
+						return;
+					}
+					if (d != null) {
+						route = Route.E4MC;
+						address = d;
+						method = "e4mc";
+						problem = null;
+						status = "Friends anywhere can join at this address.";
+					} else {
+						route = Route.LAN;
+						address = local;
+						method = null;
+						problem = (bad != null ? bad : "e4mc didn't give an address in time.") + " Friends on your home network can still join.";
+						status = "Only players on your home network can join for now.";
+					}
+					phase = Phase.LIVE;
+				}
+				FlintLog.LOGGER.info("Flint host: live by {} ({})", route == Route.E4MC ? "e4mc" : "the home network only", route == Route.E4MC ? address : bad);
+				qaWrite("host-address.txt", (address == null ? "" : address) + "\n" + (local == null ? "" : local) + "\n" + route + "\n");
+				return;
+			}
+			TimeUnit.MILLISECONDS.sleep(100);
+		}
+	}
+
+	/** Without e4mc: the world is open on the home network; the launcher says whether e4mc can be added for this Minecraft. */
+	private void lanOnly(int gen) {
+		synchronized (this) {
+			if (!mine(gen)) {
+				return;
+			}
+			route = Route.LAN;
+			address = local;
+			method = null;
+			problem = null;
+			status = "Players on your home network can join.";
+			phase = Phase.LIVE;
+		}
+		qaWrite("host-address.txt", (address == null ? "" : address) + "\n" + (local == null ? "" : local) + "\n" + route + "\n");
+		askSetup();
+		synchronized (this) {
+			if (mine(gen) && route == Route.LAN && setupOffer == null) {
+				problem = setupWhy;
+			}
+		}
+	}
+
+	private volatile @Nullable String setupWhy;
+
+	/** Asks the launcher whether e4mc (and what it needs) can go into this profile. */
+	private void askSetup() {
+		com.flintclient.client.module.account.LauncherLink link = com.flintclient.client.module.account.LauncherLink.get();
+		setupOffer = null;
+		setupWhy = null;
+		if (com.flintclient.client.platform.MenuHost.minecraftVersion().startsWith("1.8")) {
+			// e4mc Retro (the only e4mc for 1.8.9) is built for Ornithe's first-generation names; Flint's 1.8.9 runs the second.
+			setupWhy = "Internet hosting isn't available for 1.8.9 yet. Friends on your home network can join.";
+			return;
+		}
+		if (link == null) {
+			setupWhy = "For friends anywhere, start Minecraft from the Flint app.";
+			return;
+		}
+		try {
+			com.google.gson.JsonObject r = link.request("hostSetup", new com.google.gson.JsonObject(), 15_000, 16 * 1024);
+			boolean available = r.has("available") && r.get("available").getAsBoolean();
+			boolean installed = r.has("installed") && r.get("installed").getAsBoolean();
+			String project = r.has("project") && r.get("project").isJsonPrimitive() ? r.get("project").getAsString() : null;
+			if (available && project != null && project.matches("[A-Za-z0-9]{6,12}")) {
+				List<String> parts = new ArrayList<>();
+				parts.add("e4mc");
+				if (r.has("needs") && r.get("needs").isJsonArray()) {
+					for (com.google.gson.JsonElement e : r.getAsJsonArray("needs")) {
+						if (e.isJsonPrimitive() && parts.size() < 4) {
+							parts.add(e.getAsString().replaceAll("[^A-Za-z0-9 .()-]", "").strip());
+						}
+					}
+				}
+				setupProject = project;
+				setupOffer = installed ? "" : String.join(" and ", parts);
+				FlintLog.LOGGER.info("Flint host: e4mc can be added to this profile ({})", installed ? "installed, needs a restart" : setupOffer);
+			} else {
+				String why = r.has("reason") && r.get("reason").isJsonPrimitive() ? r.get("reason").getAsString() : null;
+				setupWhy = "Internet hosting isn't available for Minecraft " + com.flintclient.client.platform.MenuHost.minecraftVersion() + " yet (e4mc has no build for it). Friends on your home network can join.";
+				FlintLog.LOGGER.info("Flint host: e4mc can't be added to this profile ({})", why);
+			}
+		} catch (com.flintclient.client.module.account.LauncherLink.LinkException | RuntimeException e) {
+			setupWhy = "Flint couldn't check internet hosting just now.";
+			FlintLog.LOGGER.info("Flint host: e4mc setup check failed ({})", e.getMessage());
+		}
+	}
+
+	/**
+	 * The one-time setup (the player pressed it): e4mc and what it needs go into this profile through the in-game Library (the
+	 * launcher's own install, hash-checked), then {@link #setupState} reads "restart" and the screen restarts Minecraft (Restart
+	 * now), back in this world. Off the render thread.
+	 */
+	public void setup() {
+		String project = setupProject;
+		if (project == null || "installing".equals(setupState) || "restart".equals(setupState)) {
+			return;
+		}
+		setupState = "installing";
+		Thread t = new Thread(() -> {
+			try {
+				if (setupOffer != null && !setupOffer.isEmpty()) {
+					com.flintclient.client.module.social.LibraryLink library = com.flintclient.client.module.social.LibraryLink.get();
+					if (library == null) {
+						setupState = "Start Minecraft from the Flint app to set up internet hosting.";
+						return;
+					}
+					com.flintclient.client.module.social.LibraryLink.Installed done = library.install("mod", project);
+					FlintLog.LOGGER.info("Flint host: e4mc setup added {}", done.added());
+				}
+				setupState = "restart";
+			} catch (com.flintclient.client.module.account.LauncherLink.LinkException | RuntimeException e) {
+				setupState = e.getMessage() == null || e.getMessage().isBlank() ? "Flint couldn't add e4mc." : e.getMessage().lines().findFirst().orElse("");
+				FlintLog.LOGGER.warn("Flint host: e4mc setup failed ({})", e.getMessage());
+			}
+		}, "Flint host setup");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	/** The screen took the restart (or it failed with {@code why}). */
+	public void setupRestarting(@Nullable String why) {
+		setupState = why == null ? "restarting" : why;
+	}
+
+	// ---------- invites (Flint friend chat, the launcher's hostInvite) ----------
+
+	/** Invites Flint friends ({@code ids}, or all of them) to this world: a card with Join in their chat and game. Off the render thread. */
+	public void invite(List<String> ids, boolean all, String worldName, java.util.function.Consumer<Boolean> done) {
+		String a = address;
+		Route r = route;
+		if (!active() || a == null || phase != Phase.LIVE || r != Route.E4MC) {
+			done.accept(false);
+			return;
+		}
+		com.google.gson.JsonObject fields = inviteFields("invite", worldName, a);
+		if (all) {
+			fields.addProperty("all", true);
+		} else {
+			com.google.gson.JsonArray to = new com.google.gson.JsonArray();
+			ids.forEach(to::add);
+			fields.add("to", to);
+		}
+		Thread t = new Thread(() -> {
+			boolean ok = false;
+			try {
+				com.flintclient.client.module.account.LauncherLink link = com.flintclient.client.module.account.LauncherLink.get();
+				if (link != null) {
+					com.google.gson.JsonObject reply = link.request("hostInvite", fields, 125_000, 64 * 1024);
+					if (reply.has("results") && reply.get("results").isJsonArray()) {
+						for (com.google.gson.JsonElement e : reply.getAsJsonArray("results")) {
+							if (e.isJsonObject() && "sent".equals(text(e.getAsJsonObject(), "status"))) {
+								String to = text(e.getAsJsonObject(), "to");
+								if (to != null) {
+									invitedIds.add(to);
+								}
+								ok = true;
+							}
+						}
+					}
+					FlintLog.LOGGER.info("Flint host: invites sent {}, failed {}", reply.has("sent") ? reply.get("sent") : "?", reply.has("failed") ? reply.get("failed") : "?");
+				}
+			} catch (com.flintclient.client.module.account.LauncherLink.LinkException | RuntimeException e) {
+				FlintLog.LOGGER.info("Flint host: invites not sent ({})", e.getMessage());
+			}
+			done.accept(ok);
+		}, "Flint host invites");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	private String lastWorld = "My world";
+
+	private com.google.gson.JsonObject inviteFields(String kind, String worldName, String a) {
+		lastWorld = worldName == null || worldName.isBlank() ? lastWorld : worldName;
+		com.google.gson.JsonObject fields = new com.google.gson.JsonObject();
+		fields.addProperty("kind", kind);
+		fields.addProperty("id", inviteId);
+		fields.addProperty("world", lastWorld);
+		fields.addProperty("address", a);
+		fields.addProperty("mc", com.flintclient.client.platform.MenuHost.minecraftVersion());
+		fields.addProperty("expires", System.currentTimeMillis() / 1000 + 6 * 3600);
+		fields.addProperty("friendsOnly", friendsOnly);
+		return fields;
+	}
+
+	private static @Nullable String text(com.google.gson.JsonObject o, String key) {
+		return o.has(key) && o.get(key).isJsonPrimitive() ? o.get(key).getAsString() : null;
+	}
+
+	/** Whether friend {@code uuid} (with or without dashes) was invited to this session's world. */
+	public boolean invited(String uuid) {
+		String key = uuid.replace("-", "").toLowerCase(Locale.ROOT);
+		for (String id : invitedIds) {
+			if (id.replace("-", "").toLowerCase(Locale.ROOT).equals(key)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The friends invited this session hear that the world closed (their cards say so). */
+	private void closeInvites() {
+		String a = address;
+		if (invitedIds.isEmpty() || a == null) {
+			return;
+		}
+		com.google.gson.JsonObject fields = inviteFields("closed", lastWorld, a);
+		com.google.gson.JsonArray to = new com.google.gson.JsonArray();
+		invitedIds.forEach(to::add);
+		fields.add("to", to);
+		invitedIds.clear();
+		Thread t = new Thread(() -> {
+			try {
+				com.flintclient.client.module.account.LauncherLink link = com.flintclient.client.module.account.LauncherLink.get();
+				if (link != null) {
+					link.request("hostInvite", fields, 125_000, 64 * 1024);
+				}
+			} catch (com.flintclient.client.module.account.LauncherLink.LinkException | RuntimeException e) {
+				FlintLog.LOGGER.info("Flint host: closed notice not sent ({})", e.getMessage());
+			}
+		}, "Flint host invites");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	/**
+	 * At login (Minecraft's own sign-in check done): why the world doesn't take this player, or null. Friends only turns away
+	 * anyone who isn't the host's Flint friend; a player the host removed stays out for the session.
+	 */
+	public @Nullable String loginRefusal(String name, String id) {
+		if (!active()) {
+			return null;
+		}
+		String key = id == null ? "" : id.replace("-", "").toLowerCase(Locale.ROOT);
+		Set<String> qa = qaGuests;
+		if (qa != null && name != null && qa.contains(name)) {
+			return null;
+		}
+		return sendAway(key, removed, friendsOnly, friends);
 	}
 
 	/** Opens the router's port and works out the address; returns the router ports this session keeps (closed by the caller). */
@@ -742,7 +1049,7 @@ public final class HostSession {
 	 * QA ONLY: a QA tour game, which takes both the QA runner's {@code -Dflintqa.script} and its tour mod in the game. A player's
 	 * game never has that mod, so typing the property into the launcher's JVM arguments turns nothing on.
 	 */
-	static boolean qaRun() {
+	public static boolean qaRun() {
 		return System.getProperty("flintqa.script") != null && present(QA_HARNESS);
 	}
 

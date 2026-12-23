@@ -256,6 +256,19 @@ public final class InstantSwap {
 		return engine() != null && LibraryLink.get() != null;
 	}
 
+	/**
+	 * Leaves the world as the pause menu's Save and Quit (or Disconnect) does, through this line's engine (a friend's world
+	 * invite joining from inside a world). False when this line has no engine. Render thread.
+	 */
+	public static boolean leaveWorld() {
+		Engine e = engine();
+		if (e == null) {
+			return false;
+		}
+		e.leave();
+		return true;
+	}
+
 	private static @Nullable Engine engine() {
 		if (!engineLooked) {
 			engineLooked = true;

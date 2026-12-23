@@ -212,6 +212,9 @@ public final class Mc263Chat {
 
 	/** How many lines the chat shows: the peek's own count while peeking, else Minecraft's ({@code vanilla}). */
 	public static int peekLines(int vanilla) {
+		if (underFlintMenu()) {
+			return 0;
+		}
 		if (!peeking()) {
 			return vanilla;
 		}
@@ -220,6 +223,18 @@ public final class Mc263Chat {
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 			return vanilla;
+		}
+	}
+
+	/**
+	 * Whether a Flint menu with its top bar is the screen (Right Shift, Cosmetics, Store, Social; not the HUD editor, which is the
+	 * HUD): the chat behind it shows no lines, so none reads through the see-through page over its rows (fit review 12-22).
+	 */
+	static boolean underFlintMenu() {
+		try {
+			return com.flintclient.client.ui.kit.KitScreen.flintMenuOpen();
+		} catch (RuntimeException | LinkageError e) {
+			return false;
 		}
 	}
 

@@ -385,3 +385,18 @@ fn favourites_are_kept_for_this_launcher() {
     assert!(set_favorite(&state, "../../x", true).is_err());
     assert_eq!(favorites(&AppState::for_tests(dir.0.clone())), [a], "kept on disk");
 }
+
+#[tokio::test]
+async fn the_store_with_no_partners_is_a_plain_empty_list_for_the_game() {
+    // Production on 12-21: a good answer that lists nobody. Not a problem, not a wait: the game shows its quiet empty page.
+    let body = json!({ "schema": 1, "generated_at": "2026-12-21T17:00:00Z", "featured_id": null, "partners": [] });
+    let fake = FakeStore::start(etag_store(body.clone(), "\"p1-empty\"")).await;
+    let dir = TestDir::new();
+    let state = state_for(&dir, &fake.url);
+    let answer = feed(&state, Mode::Force).await;
+    assert_eq!((answer.source, answer.problem, answer.body.clone()), (Source::Network, None, Some(body)));
+    let game = game::reply(&answer, crate::store::now_millis() as i64, Some("26.4.1"));
+    assert_eq!(game["partners"], json!([]));
+    assert_eq!(game["servers"], 0);
+    assert!(game["problem"].is_null());
+}

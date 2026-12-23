@@ -91,7 +91,7 @@ public final class LightPreset {
 			List<String> applied = apply(weakest);
 			decision = "light settings (" + why + "): " + String.join(", ", applied);
 			Services.notice("Light settings for this PC · Render distance " + (weakest ? 6 : 8)
-				+ ", Fast graphics, others' cosmetics hidden. Right Shift changes them");
+				+ ", Fast graphics, others' cosmetics hidden. Change them in " + com.flintclient.client.platform.MenuHost.menuRef());
 		}
 		FlintLog.LOGGER.info("Flint: a new profile on this computer starts with {}", decision);
 		try {
@@ -187,12 +187,17 @@ public final class LightPreset {
 
 	/**
 	 * An integrated graphics chip (Intel HD, UHD and Iris; AMD's Radeon Graphics and Vega APUs; phone-class chips), an old or
-	 * entry card (NVIDIA GT and MX, GTX 400 to 600, Radeon HD and R5/R7), or software rendering. Intel Arc, NVIDIA RTX and
-	 * GTX 700 on, AMD RX and Apple's own chips aren't.
+	 * entry card (NVIDIA GT and MX, the 3-digit laptop GeForce 7xxM to 9xxM, GTX 400 to 600, Radeon HD and R5/R7), Ryzen APUs
+	 * named "RX Vega 3" to "11", Linux's nouveau driver (it can't raise an NVIDIA card's clocks), or software rendering. Intel
+	 * Arc, NVIDIA RTX and GTX 700 on, AMD RX (RX Vega 56/64 and Vega M too) and Apple's own chips aren't.
 	 */
 	static boolean weakGpu(String gpu) {
 		String g = gpu.toLowerCase(Locale.ROOT);
 		if (software(g)) {
+			return true;
+		}
+		// Ryzen 2000/3000 APUs on older AMD drivers ("AMD Radeon(TM) RX Vega 11 Graphics"), not the RX Vega 56/64 cards.
+		if (g.matches(".*\\brx vega (3|6|7|8|10|11)\\b.*")) {
 			return true;
 		}
 		if (g.contains("intel")) {
@@ -201,7 +206,12 @@ public final class LightPreset {
 		if (g.contains("radeon") || g.contains("amd")) {
 			return !g.matches(".*\\brx\\b.*|.*\\brx ?\\d.*|.*\\br9\\b.*|.*radeon pro.*|.*radeon vii.*");
 		}
-		if (g.matches(".*\\bgt \\d.*|.*\\bmx ?\\d{2,3}.*|.*gtx [456]\\d\\d\\b.*|.*geforce [89]\\d{3}.*|.*quadro (nvs|k\\d).*")) {
+		if (g.matches(".*\\bgt \\d.*|.*\\bmx ?\\d{2,3}.*|.*gtx [456]\\d\\d\\b.*|.*geforce [89]\\d{3}.*|.*quadro (nvs|k\\d).*"
+			+ "|.*geforce \\d{3}mx?\\b.*|.*\\b\\d{3}mx\\b.*")) {
+			return true;
+		}
+		// Linux's nouveau driver names only the chip ("NV117", "NVE7"), or says nouveau.
+		if (g.matches("nv[0-9a-f]{2,3}\\b.*") || g.contains("nouveau")) {
 			return true;
 		}
 		return g.contains("mali") || g.contains("adreno") || g.contains("powervr") || g.contains("videocore");

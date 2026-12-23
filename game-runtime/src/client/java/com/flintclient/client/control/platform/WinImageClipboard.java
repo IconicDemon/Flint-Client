@@ -11,17 +11,18 @@ import java.io.ByteArrayOutputStream;
  * clipboard can't be used in the game (Minecraft starts Java without a window toolkit, and on some lines that can't be
  * undone). The picture goes up twice: as a device-independent bitmap, which every program pastes, and as a PNG, which
  * browsers and chat programs prefer. Windows only; false when any step fails (nothing is left half-written: the clipboard
- * is closed either way). Any thread.
+ * is closed either way). Any thread. Public for 1.8.9's screenshots gallery (platform/MenuHost there), which has no
+ * Screenshot mod of this kind.
  */
-final class WinImageClipboard {
-	static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
+public final class WinImageClipboard {
+	public static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
 	private static final int CF_DIB = 8;
 	private static final int GMEM_MOVEABLE = 0x0002;
 
 	private WinImageClipboard() {
 	}
 
-	static synchronized boolean copy(BufferedImage image) {
+	public static synchronized boolean copy(BufferedImage image) {
 		if (!WINDOWS) {
 			return false;
 		}

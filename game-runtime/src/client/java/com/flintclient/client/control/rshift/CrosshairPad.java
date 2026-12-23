@@ -1,22 +1,24 @@
 package com.flintclient.client.control.rshift;
 
 import static com.flintclient.client.control.rshift.MenuStyle.d;
-import static com.flintclient.client.control.rshift.MenuStyle.r;
 
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.feature.CrosshairDrawing;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.PlayerMods.Crosshair;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
-import com.flintclient.client.control.rshift.PageControls.Segmented;
-import com.flintclient.client.control.rshift.PageControls.TextButton;
 import com.flintclient.client.platform.KeyInput;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.Kit;
 import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsSegmented;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsType;
 
 /**
  * Crosshair's drawing pad, over its page: the drawn crosshair's grid (57 by 57, the middle marked), drawn with the left mouse
@@ -32,20 +34,20 @@ final class CrosshairPad extends Node {
 	private static final float PAD = 28;
 	/** The Drawn style's index in Crosshair's style list. */
 	private static final int DRAWN = 7;
-	private final Label title = new Label(Type.PAGE_TITLE, "Draw your crosshair");
-	private final Label hint = new Label(Type.ROW_NOTE, "Left button draws");
-	private final Label brushLabel = new Label(Type.ROW_NOTE, "Size");
-	private final Label hint2 = new Label(Type.ROW_NOTE, "Right button erases");
-	private final Label hint3 = new Label(Type.ROW_NOTE, "Drag to paint a line");
-	private final Label previewLabel = new Label(Type.ROW_NOTE, "In the game");
-	private final Label count = new Label(Type.ROW_NOTE, "");
+	private final TextLine title = DsType.line(DsType.TITLE, "Draw your crosshair");
+	private final TextLine hint = DsType.line(DsType.BODY, "Left button draws");
+	private final TextLine brushLabel = DsType.line(DsType.BODY, "Brush size");
+	private final TextLine hint2 = DsType.line(DsType.BODY, "Right button erases");
+	private final TextLine hint3 = DsType.line(DsType.BODY, "Drag to paint a line");
+	private final TextLine previewLabel = DsType.line(DsType.LABEL, "In the game");
+	private final TextLine count = DsType.line(DsType.CAPTION, "");
 	private final Grid grid;
-	private final Segmented mode;
+	private final DsSegmented mode;
 	/** The brush: 1, 2 or 3 squares across (1, the thinnest, a single square), for drawing and erasing alike. */
-	private final Segmented brush;
+	private final DsSegmented brush;
 	private int brushSize = 1;
-	private final TextButton clear;
-	private final TextButton done;
+	private final DsButton clear;
+	private final DsButton done;
 	private final CrosshairPreview.Box preview = new CrosshairPreview.Box("crosshair_preview_pad");
 	private boolean erasing;
 	/** The stroke under way: whether it draws, the square it was last at; -1 with none. */
@@ -67,13 +69,14 @@ final class CrosshairPad extends Node {
 
 	CrosshairPad() {
 		grid = add(new Grid());
-		mode = add(new Segmented(new String[] {"Draw", "Erase"}, () -> erasing ? 1 : 0, i -> erasing = i == 1));
+		// The kit's segmented controls and text-only buttons, as on every page.
+		mode = add(new DsSegmented(new String[] {"Draw", "Erase"}, 0, i -> erasing = i == 1));
 		mode.name("Pen");
-		brush = add(new Segmented(new String[] {"1", "2", "3"}, () -> brushSize - 1, i -> brushSize = i + 1));
+		brush = add(new DsSegmented(new String[] {"1", "2", "3"}, 0, i -> brushSize = i + 1));
 		brush.name("Brush size");
 		brush.tooltip("Brush size\n1 is a single square, the thinnest");
-		clear = add(new TextButton("Clear", Glyph.TRASH, PageControls.Look.PLAIN, this::clearAll));
-		done = add(new TextButton("Done", Glyph.CHECK, PageControls.Look.ACCENT, this::close));
+		clear = add(new DsButton("Clear", DsButton.Kind.SECONDARY, this::clearAll).size(DsButton.Size.SM));
+		done = add(new DsButton("Done", DsButton.Kind.PRIMARY, this::close).size(DsButton.Size.SM));
 		setVisible(false);
 	}
 
@@ -215,9 +218,9 @@ final class CrosshairPad extends Node {
 		grid.setBounds(gridX / pixelsPerUnit, gridY / pixelsPerUnit, side, side);
 		float right = px + pw - d(PAD);
 		float column = px + d(PAD) + gridUnits + d(32);
-		float bh = r(PageControls.TextButton.H) * 0.62F;
-		mode.setBounds(column, py + d(PAD) + d(48), mode.prefWidth(), r(Segmented.H) * 0.8F);
-		brush.setBounds(column, mode.y() + mode.height() + d(10), brush.prefWidth(), mode.height());
+		float bh = Ds.H_SM;
+		mode.setBounds(column, py + d(PAD) + d(48), mode.prefWidth(), Ds.H_SM);
+		brush.setBounds(column, mode.y() + mode.height() + d(10), brush.prefWidth(), Ds.H_SM);
 		float dw = done.prefWidth();
 		done.setBounds(right - dw, py + ph - d(PAD) - bh, dw, bh);
 		float cw = clear.prefWidth();
@@ -228,8 +231,9 @@ final class CrosshairPad extends Node {
 	protected void paint(Canvas c) {
 		// The page dimmed under the pad.
 		c.fill(c.px(x), c.px(y), c.px(x + w), c.px(y + h), Palette.withAlpha(0xFF000000, 0.55F));
-		MenuStyle.block(c, px, py, pw, ph, MenuStyle.radius(), 0, 0);
-		MenuStyle.fitted(c, title, px + d(PAD), py + d(PAD) + d(12), MenuStyle.TEXT, pw - 2 * d(PAD));
+		// A dialog: the kit's card, solid over the page (as dialogs are on glass too).
+		DsPaint.surface(c, px, py, pw, ph, Ds.rCard(), DsTheme.solid(DsTheme.SURFACE_1), DsTheme.LINE);
+		DsPaint.text(c, title, px + d(PAD), py + d(PAD) + d(12), pw - 2 * d(PAD), DsTheme.TEXT);
 		CrosshairDrawing drawing = CrosshairDrawing.shared();
 		int size = drawing.width();
 		int side = cell * size;
@@ -268,30 +272,29 @@ final class CrosshairPad extends Node {
 				int by = Math.max(0, at[1] + from);
 				int ex = Math.min(size, at[0] + from + brushSize);
 				int ey = Math.min(size, at[1] + from + brushSize);
-				c.ring(gridX + bx * cell, gridY + by * cell, (ex - bx) * cell + 1, (ey - by) * cell + 1, 0, 1, MenuStyle.ACCENT);
+				c.ring(gridX + bx * cell, gridY + by * cell, (ex - bx) * cell + 1, (ey - by) * cell + 1, 0, 1, DsTheme.ACCENT_MARK | 0xFF000000);
 			}
 		}
-		MenuStyle.ring(c, (gridX - 1) / (float) c.scale(), (gridY - 1) / (float) c.scale(), (side + 2) / (float) c.scale(),
-			(side + 2) / (float) c.scale(), 0, 1, MenuStyle.SECTION_EDGE);
+		c.ring(gridX - 1, gridY - 1, side + 2, side + 2, 0, 1, DsTheme.LINE_STRONG);
 		// The column beside it: the pen, the hints, the preview.
 		float column = px + d(PAD) + gridUnits + d(32);
 		float colW = px + pw - d(PAD) - column;
-		// Lines a line of Minecraft's font apart, whatever its size against the layout's.
-		float line = Math.max(d(20), 9F * MenuStyle.pixelScale() / c.scale() * 1.3F);
-		MenuStyle.fitted(c, brushLabel, brush.x() + brush.width() + d(12), brush.y() + brush.height() / 2, MenuStyle.NEUTRAL,
-			Math.max(d(20), colW - brush.width() - d(12)));
+		// The kit's body lines, a line apart.
+		float line = Math.max(d(20), DsType.lineHeight(DsType.BODY) + Ds.S4);
+		DsPaint.text(c, brushLabel, brush.x() + brush.width() + d(12), brush.y() + brush.height() / 2,
+			Math.max(d(20), colW - brush.width() - d(12)), DsTheme.TEXT_2);
 		float at = brush.y() + brush.height() + d(14) + line / 2;
-		MenuStyle.fitted(c, hint, column, at, MenuStyle.NEUTRAL, colW);
-		MenuStyle.fitted(c, hint2, column, at + line, MenuStyle.NEUTRAL, colW);
-		MenuStyle.fitted(c, hint3, column, at + 2 * line, MenuStyle.NEUTRAL, colW);
+		DsPaint.text(c, hint, column, at, colW, DsTheme.TEXT_2);
+		DsPaint.text(c, hint2, column, at + line, colW, DsTheme.TEXT_2);
+		DsPaint.text(c, hint3, column, at + 2 * line, colW, DsTheme.TEXT_2);
 		float labelY = at + 3 * line + d(10);
-		MenuStyle.fitted(c, previewLabel, column, labelY, MenuStyle.TEXT, colW);
+		DsPaint.text(c, previewLabel, column, labelY, colW, DsTheme.TEXT);
 		float boxTop = labelY + line / 2 + d(6);
 		float boxH = Math.max(d(60), Math.min(colW / 1.6F, done.y() - d(20) - boxTop));
 		preview.paint(c, column, boxTop, colW, boxH);
 		int n = drawing.count();
 		count.set(n == 1 ? "1 square drawn" : n + " squares drawn");
-		MenuStyle.fitted(c, count, px + d(PAD), py + ph - d(PAD) - d(10), MenuStyle.NEUTRAL, gridUnits);
+		DsPaint.text(c, count, px + d(PAD), py + ph - d(PAD) - d(10), gridUnits, DsTheme.TEXT_3);
 	}
 
 	/** The grid's own place, so the pointer on it reaches the pad (and a tour can find it by name). */

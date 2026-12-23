@@ -31,6 +31,8 @@ final class HudField {
 	private int color;
 	/** The text after the value follows it without a gap ("172°"). */
 	private boolean tight;
+	/** The text after the value is a word, a whole space after it ("118 FPS"). */
+	private boolean spaced;
 
 	HudField(int minCells, int tone) {
 		this.minCells = minCells;
@@ -47,6 +49,12 @@ final class HudField {
 	/** The text after the value follows it directly, as a degree sign does. Returns this. */
 	HudField tight() {
 		this.tight = true;
+		return this;
+	}
+
+	/** The text after the value is a word ("118 FPS"): a whole space before it, not a thin one. Returns this. */
+	HudField spaced() {
+		this.spaced = true;
 		return this;
 	}
 
@@ -132,7 +140,7 @@ final class HudField {
 		}
 		at += valueWidth;
 		if (unit) {
-			at += tight ? 0 : s.thin;
+			at += tight ? 0 : spaced ? s.space : s.thin;
 			at = draw ? p.text(suffix, HudFaces.LABEL, at, baseline, s.label) : at + p.width(suffix, HudFaces.LABEL);
 		}
 		return at;

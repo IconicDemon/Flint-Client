@@ -9,4 +9,12 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface KeyBindingAccessor {
 	@Accessor("pressed")
 	boolean flint$pressed();
+
+	/** Presses or releases it as its own input would (Modern key handling, GameplayKeys189). */
+	@Accessor("pressed")
+	void flint$setPressed(boolean pressed);
+
+	/** Presses not yet taken by {@code consumeClick} (MenuKeyYield: a press still queued is a fresh one). */
+	@Accessor("clickCount")
+	int flint$clickCount();
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, subscribe } from "../../lib/api";
 import { copyText } from "../../lib/clipboard";
 import { useT } from "../../lib/i18n";
-import { Button } from "../../ui/controls";
+import { Button, Spinner } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Modal, useToast } from "../../ui/overlays";
 import { waitView, type SignInStatus } from "./signInWait";
@@ -16,9 +16,10 @@ export function useSignInStatus() {
   return { status, waiting: waitView(status) !== null, reset: () => setStatus(null) };
 }
 
-/** The ways forward while a sign-in waits: the code for another device, and the page's link to copy or open again. A
- * player whose browser never opens is never stuck. */
-export function SignInHelp({ status }: { status: SignInStatus }) {
+/** The ways forward while a sign-in waits: the code for another device (microsoft.com/link), and the page's link to copy
+ * or open again when there is no code or no browser came up. A player whose browser never opens is never stuck. `alert`
+ * off when the caller already says the browser didn't open (the waiting dialog's own card). */
+export function SignInHelp({ status, alert = true }: { status: SignInStatus; alert?: boolean }) {
   const t = useT();
   const toast = useToast();
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
@@ -51,40 +52,46 @@ export function SignInHelp({ status }: { status: SignInStatus }) {
     }
   };
   const { code, link } = view;
+  const showLink = !!link && (!code || view.notOpened);
+  // Once the player knows the browser didn't open, the cards just say what they offer.
+  // In the waiting dialog the code leads its own section ("Browser didn't open?"); on the welcome screen, a card.
+  const codeTitle = view.notOpened ? t("signIn.wait.codeShort") : alert ? t("signIn.wait.codeHead") : t("signIn.wait.linkTitle");
+  const linkTitle = code ? t("signIn.wait.linkAlt") : t("signIn.wait.linkTitle");
+  if (!code && !showLink && !(alert && view.notOpened)) return null;
 
   return (
-    <div className="signin-help" ref={box}>
-      {view.notOpened && (
-        <p className="signin-help-alert" role="alert">
+    <div className="sh-help" ref={box}>
+      {alert && view.notOpened && (
+        <p className="sh-alert" role="alert">
           <Icon name="alert" size={15} />
           {t("signIn.wait.notOpened")}
         </p>
       )}
       {code && (
-        <section className="signin-help-code" aria-label={t("signIn.wait.codeTitle")}>
-          <strong>{t("signIn.wait.codeTitle")}</strong>
-          <span className="muted">{t("signIn.wait.codeBody", { link: code.shown })}</span>
-          <code className="signin-help-code-value">{code.value}</code>
-          <div className="signin-help-row">
-            <Button size="sm" icon={copied === "code" ? "check" : "copy"} onClick={() => void copy("code", code.value)}>
+        <section className="sh-code-section" aria-label={codeTitle}>
+          <strong className="sh-card-title">{codeTitle}</strong>
+          <span className="sh-card-body">{t.rich("signIn.wait.codeBody", { link: <strong>{code.shown}</strong> })}</span>
+          <CodeBoxes value={code.value} />
+          <div className="sh-row">
+            <Button onClick={() => void copy("code", code.value)}>
               {copied === "code" ? t("signIn.wait.copied") : t("signIn.wait.copyCode")}
             </Button>
-            <Button size="sm" variant="ghost" icon="external" onClick={() => void open(code.page)}>
-              {t("signIn.wait.openCodePage")}
+            <Button variant="ghost" iconRight="external" onClick={() => void open(code.page)}>
+              {t("signIn.wait.openCodePage", { link: code.shown })}
             </Button>
           </div>
         </section>
       )}
-      {link && (
-        <section className="signin-help-link" aria-label={t("signIn.wait.linkTitle")}>
-          <strong>{t("signIn.wait.linkTitle")}</strong>
-          <span className="muted">{t("signIn.wait.linkBody")}</span>
-          <input className="signin-help-url mono" readOnly value={link} aria-label={t("signIn.wait.linkTitle")} onFocus={(e) => e.currentTarget.select()} />
-          <div className="signin-help-row">
-            <Button size="sm" icon={copied === "link" ? "check" : "copy"} onClick={() => void copy("link", link)}>
+      {showLink && link && (
+        <section className="sh-card" aria-label={linkTitle}>
+          <strong className="sh-card-title">{linkTitle}</strong>
+          <span className="sh-card-body">{t("signIn.wait.linkBody")}</span>
+          <input className="sh-url mono" readOnly value={link} aria-label={t("signIn.wait.linkTitle")} onFocus={(e) => e.currentTarget.select()} />
+          <div className="sh-row">
+            <Button onClick={() => void copy("link", link)}>
               {copied === "link" ? t("signIn.wait.copied") : t("signIn.wait.copyLink")}
             </Button>
-            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void open(link)}>
+            <Button variant="ghost" onClick={() => void open(link)}>
               {t("signIn.wait.openAgain")}
             </Button>
           </div>
@@ -94,8 +101,32 @@ export function SignInHelp({ status }: { status: SignInStatus }) {
   );
 }
 
-/** The waiting dialog for sign-ins started inside the app (account menu, Settings, Friends, Store): it shows while the
- * browser sign-in waits, with Cancel. */
+/**
+ * Microsoft's code, one box per character (as microsoft.com/link asks for it), split in two halves when it has no dash of
+ * its own. Selecting or reading it gives the code as one word.
+ */
+function CodeBoxes({ value }: { value: string }) {
+  const chars = [...value.replace(/\s+/g, "")];
+  const split = !chars.includes("-") && chars.length >= 8 ? Math.ceil(chars.length / 2) : -1;
+  return (
+    <div className="sh-code" role="text" aria-label={value}>
+      {chars.map((c, i) =>
+        c === "-" ? (
+          <span key={i} className="sh-code-dash" aria-hidden />
+        ) : (
+          <span key={i} className="sh-code-wrap" aria-hidden>
+            {i === split && <span className="sh-code-dash" />}
+            <span className="sh-code-box">{c}</span>
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** The waiting dialog for sign-ins started inside the app (account menu, Settings, Friends, Store): one card says Flint is
+ * waiting for the browser (and that Microsoft, not Flint, handles the password), or that no browser came up; the code and
+ * link follow; Cancel sign-in stops it. */
 export function SignInWaitDialog() {
   const t = useT();
   const { status, waiting, reset } = useSignInStatus();
@@ -103,10 +134,41 @@ export function SignInWaitDialog() {
     void api.cancelSignIn();
     reset();
   };
+  const notOpened = status?.opened === false;
+  // While the dialog is up, Home's 3D player steps out of view behind it (its head and name tag never show over the dim).
+  useEffect(() => {
+    document.documentElement.classList.toggle("is-signing-in", waiting);
+    return () => document.documentElement.classList.remove("is-signing-in");
+  }, [waiting]);
   return (
-    <Modal open={waiting} onClose={cancel} title={t("signIn.wait.title")} width={460} footer={<Button onClick={cancel}>{t("common.cancel")}</Button>}>
-      {status?.opened !== false && <p className="muted">{t("onboarding.account.browserOpened")}</p>}
-      {status && <SignInHelp status={status} />}
+    <Modal
+      open={waiting}
+      onClose={cancel}
+      title={t("signIn.wait.title")}
+      titleIcon={<Icon name="microsoft" size={22} />}
+      className="sh-modal"
+      width={600}
+      footer={
+        <div className="sh-foot">
+          <span className="sh-foot-note">
+            {t("onboarding.account.access.tokens")}
+          </span>
+          <Button variant="ghost" onClick={cancel}>
+            {t("settings.accounts.cancelSignIn")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="sh-dialog">
+        <div className={`sh-card sh-wait ${notOpened ? "is-alert" : ""}`} role="status">
+          {notOpened ? <Icon name="alert" size={22} /> : <Spinner size={22} />}
+          <span className="sh-wait-text">
+            <strong className="sh-card-title">{notOpened ? t("signIn.wait.notOpened") : t("signIn.wait.waitingTitle")}</strong>
+            {!notOpened && <span className="sh-card-body">{t("signIn.wait.waitingBody")}</span>}
+          </span>
+        </div>
+        {status && <SignInHelp status={status} alert={false} />}
+      </div>
     </Modal>
   );
 }

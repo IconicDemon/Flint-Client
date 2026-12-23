@@ -14,12 +14,15 @@ class LightPresetTest {
 			"AMD Radeon(TM) Graphics", "AMD Radeon Graphics (renoir, LLVM 15.0.7, DRM 3.49)", "AMD Radeon(TM) Vega 8 Graphics", "AMD Radeon HD 7700 Series",
 			"AMD Radeon R7 Graphics", "NVIDIA GeForce GT 1030/PCIe/SSE2", "NVIDIA GeForce GT 730", "NVIDIA GeForce MX150", "NVIDIA GeForce MX450",
 			"NVIDIA GeForce GTX 650/PCIe/SSE2", "GeForce 9800 GT/PCIe/SSE2", "llvmpipe (LLVM 15.0.7, 256 bits)", "Microsoft Basic Render Driver",
-			"GDI Generic", "Mali-G78"}) {
+			"GDI Generic", "Mali-G78", "NVIDIA GeForce 940MX/PCIe/SSE2", "GeForce 920M/PCIe/SSE2", "NVIDIA GeForce 840M", "NVIDIA GeForce 710M",
+			"AMD Radeon(TM) RX Vega 11 Graphics", "AMD Radeon RX Vega 10 Graphics", "NV117", "nouveau NVE7"}) {
 			assertTrue(LightPreset.weakGpu(weak), weak);
 		}
 		for (String fine : new String[] {"NVIDIA GeForce RTX 3060/PCIe/SSE2", "NVIDIA GeForce GTX 1050 Ti/PCIe/SSE2", "NVIDIA GeForce GTX 750 Ti",
 			"NVIDIA GeForce GTX 1660 SUPER", "AMD Radeon RX 6600", "AMD Radeon RX580", "Radeon RX Vega 56", "AMD Radeon R9 390 Series",
-			"AMD Radeon Pro 5500M", "Intel(R) Arc(TM) A770 Graphics", "Apple M1", "Apple M2 Pro"}) {
+			"AMD Radeon Pro 5500M", "Intel(R) Arc(TM) A770 Graphics", "Apple M1", "Apple M2 Pro", "NVIDIA GeForce GTX 980M/PCIe/SSE2",
+			"NVIDIA GeForce GTX 960M", "Radeon RX Vega 64", "AMD Radeon RX Vega M GH Graphics", "NVIDIA GeForce 1050",
+			"zink Vulkan 1.3(NVIDIA GeForce RTX 3060 (NVIDIA_PROPRIETARY))", "NVK GA106"}) {
 			assertFalse(LightPreset.weakGpu(fine), fine);
 		}
 	}

@@ -6,11 +6,7 @@
   position: relative;
   display: block;
   overflow: hidden;
-  background:
-    radial-gradient(120% 95% at 78% 16%, hsl(var(--p-hue, 24) 72% 56% / 0.5), transparent 62%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 28px),
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 28px),
-    linear-gradient(160deg, hsl(calc(var(--p-hue, 24) + 200) 30% 9%), hsl(var(--p-hue, 24) 42% 20%));
+  background: var(--surface-3);
 }
 
 .p-art img {
@@ -38,10 +34,8 @@
   flex: none;
   overflow: hidden;
   border-radius: 24%;
-  background: linear-gradient(145deg, hsl(calc(var(--p-hue, 24) + 18) 70% 52%), hsl(calc(var(--p-hue, 24) - 18) 62% 26%));
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    0 6px 18px rgba(0, 0, 0, 0.35);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .p-logo img {
@@ -54,8 +48,7 @@
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   line-height: 1;
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: var(--text-1);
 }
 
 /* Partner or Sponsored: a small, always-legible tag, over pictures too. */
@@ -107,10 +100,9 @@
   white-space: nowrap;
 }
 
+/* A server address: the interface font with figures that line up (monospace is for the log viewer and code only). */
 .p-mono {
-  font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
-  font-size: 0.94em;
-  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Numbers the Flint Store checked in the last ten minutes. */
@@ -809,7 +801,6 @@
   gap: 6px;
   max-height: 238px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 
 .p-play-chosen {

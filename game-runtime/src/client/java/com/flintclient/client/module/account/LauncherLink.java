@@ -197,14 +197,14 @@ public final class LauncherLink {
 		call(request, QUICK_MILLIS);
 	}
 
-	/** The Flint app's theme as it names it ({@code ember}, {@code icecream}, {@code moss}, {@code bloodstone}, {@code dusk}, {@code aurora}). */
+	/** The Flint app's theme as it names it ({@code ember}, {@code icecream}, {@code moss}, {@code bloodstone}, {@code raspberry}, {@code dusk}, {@code aurora}). */
 	public @Nullable String theme() throws LinkException {
 		return appearance().theme();
 	}
 
 	/**
-	 * The Flint app's look: its theme (as {@link #theme}) and its font, Settings › Appearance › Font ({@code default} or
-	 * {@code minecraft}; null from an app that doesn't say, an older Flint).
+	 * The Flint app's look: its theme (as {@link #theme}) and its font, Settings › Appearance › Font ({@code default},
+	 * {@code minecraft} or {@code grotesk}; null from an app that doesn't say, an older Flint).
 	 */
 	public record Appearance(@Nullable String theme, @Nullable String font) {
 	}
@@ -222,7 +222,7 @@ public final class LauncherLink {
 		call(request, QUICK_MILLIS, 4096);
 	}
 
-	/** Makes {@code font} (one of the app's font ids: {@code default}, {@code minecraft}, {@code sora}) the Flint app's font: the player chose it in the game. An older app without the op answers an error. */
+	/** Makes {@code font} (one of the app's font ids: {@code default}, {@code minecraft}, {@code grotesk}) the Flint app's font: the player chose it in the game. An older app without the op answers an error. */
 	public void setFont(String font) throws LinkException {
 		JsonObject request = op("setFont");
 		request.addProperty("font", font);
@@ -251,6 +251,16 @@ public final class LauncherLink {
 
 	public void cancelAdd() throws LinkException {
 		call(op("cancelAdd"), QUICK_MILLIS);
+	}
+
+	/**
+	 * Brings Flint forward on Settings → Accounts (the account menu's Manage accounts), with {@code addOffline} its Add offline
+	 * account dialog open. A Flint from before it says "bad request".
+	 */
+	public void showAccounts(boolean addOffline) throws LinkException {
+		JsonObject request = op("showAccounts");
+		request.addProperty("addOffline", addOffline);
+		call(request, QUICK_MILLIS);
 	}
 
 	// ---------- Music Player ----------

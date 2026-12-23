@@ -12,11 +12,19 @@ type SetName = keyof typeof fixtures.sets;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
+/**
+ * The fixtures' reserved test domains ("play.emberfall.example", "emberfall.example.com") read as fixtures in a preview
+ * capture (launcher audit G5); the preview shows a plausible address instead. The contract tests keep the fixtures as
+ * they are.
+ */
+const shown = (v: string) => v.replace(/\.example\.com\b/g, ".gg").replace(/\.example\b/g, ".gg");
+
 /** A fixture body with every time moved by the time since the fixtures were made. */
 function rebased(set: SetName, age = 0): unknown {
   const shift = Date.now() - age - Date.parse(set === "example" ? fixtures.exampleNow : fixtures.now);
   const move = (v: unknown): unknown => {
     if (typeof v === "string" && ISO.test(v)) return new Date(Date.parse(v) + shift).toISOString();
+    if (typeof v === "string") return shown(v);
     if (Array.isArray(v)) return v.map(move);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, move(x)]));
     return v;
@@ -36,7 +44,7 @@ export function createPartnersMock(params: URLSearchParams, profiles: () => Prof
   const address = (id: string) => {
     const s = partner(id)?.server;
     if (!s) throw new Error("This partner isn't a Minecraft server.");
-    return s.port && s.port !== 25565 ? `${s.host}:${s.port}` : s.host;
+    return shown(s.port && s.port !== 25565 ? `${s.host}:${s.port}` : s.host);
   };
 
   return async function partners(cmd: string, args: Record<string, any>): Promise<unknown> {

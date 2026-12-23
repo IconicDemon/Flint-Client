@@ -63,13 +63,18 @@ public final class Faces {
 
 	/** The signed-in player's face, {@code size} pixels square at ({@code x}, {@code y}) in the frame's pixel space. */
 	public static void own(Frame frame, int x, int y, int size) {
+		own(frame, x, y, size, -1);
+	}
+
+	/** {@link #own(Frame, int, int, int)} tinted by {@code argb} (its alpha fades the face: a scroll view's edge, a fading card). */
+	public static void own(Frame frame, int x, int y, int size, int argb) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player != null) {
-			face(frame, mc.player.getSkinTextureLocation(), x, y, size);
+			face(frame, mc.player.getSkinTextureLocation(), x, y, size, argb);
 			return;
 		}
 		UUID id = ownUuid();
-		face(frame, id == null ? DefaultSkinUtils.getDefaultSkin() : skin(mc, id), x, y, size);
+		face(frame, id == null ? DefaultSkinUtils.getDefaultSkin() : skin(mc, id), x, y, size, argb);
 	}
 
 	/** The signed-in player's whole skin texture (their default skin's until theirs has loaded): the main menu's Discord card. */
@@ -84,8 +89,13 @@ public final class Faces {
 
 	/** Another player's face by UUID (either spelling); their default skin's until theirs has loaded. */
 	public static void of(Frame frame, String uuid, int x, int y, int size) {
+		of(frame, uuid, x, y, size, -1);
+	}
+
+	/** {@link #of(Frame, String, int, int, int)} tinted by {@code argb} (its alpha fades the face). */
+	public static void of(Frame frame, String uuid, int x, int y, int size, int argb) {
 		UUID id = parse(uuid);
-		face(frame, id == null ? DefaultSkinUtils.getDefaultSkin() : skin(Minecraft.getInstance(), id), x, y, size);
+		face(frame, id == null ? DefaultSkinUtils.getDefaultSkin() : skin(Minecraft.getInstance(), id), x, y, size, argb);
 	}
 
 	/**
@@ -101,9 +111,14 @@ public final class Faces {
 		return parse(text);
 	}
 
-	private static void face(Frame frame, Identifier skin, int x, int y, int size) {
-		frame.blitGame(skin, x, y, x + size, y + size, 8 * UNIT, 8 * UNIT, 16 * UNIT, 16 * UNIT, 0xFFFFFFFF);
-		frame.blitGame(skin, x, y, x + size, y + size, 40 * UNIT, 8 * UNIT, 48 * UNIT, 16 * UNIT, 0xFFFFFFFF);
+	private static void face(Frame frame, Identifier skin, int x, int y, int size, int argb) {
+		// The caller's tint, faded with the layer being drawn (Frame.reveal): a face comes in with its card.
+		int tint = ItemPainter.faded(argb);
+		if ((tint >>> 24) == 0) {
+			return;
+		}
+		frame.blitGame(skin, x, y, x + size, y + size, 8 * UNIT, 8 * UNIT, 16 * UNIT, 16 * UNIT, tint);
+		frame.blitGame(skin, x, y, x + size, y + size, 40 * UNIT, 8 * UNIT, 48 * UNIT, 16 * UNIT, tint);
 	}
 
 	/** {@code id}'s skin as it can be drawn now. */

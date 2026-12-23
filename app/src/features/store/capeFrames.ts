@@ -13,7 +13,7 @@
  *   latest frame while the rest come in. Decodes go through one queue for the page, three at a time, the cape most recently pointed at first; nothing moves while the window is hidden or behind another, or nobody has used it
  *   for a minute (lib/renderLoop.ts `motionWanted`), and each thumbnail only while it is on screen.
  */
-import { frameAt, framePlace, heldFrame, isPlayable, playOrder, previewScale, stagePreviewOf, type CapeAnimation } from "../../lib/capeAnimation";
+import { frameAt, framePlace, heldFrame, isPlayable, playOrder, playsSharp, previewScale, stagePreviewOf, type CapeAnimation } from "../../lib/capeAnimation";
 import type { PlayableAnimation } from "../../lib/capeSource";
 import { CAPE_FRONT, thumbnailPlan, type ThumbSize } from "../../lib/capeThumbnail";
 import { decodeStrip, eachStrip, loadStrips, releaseStrips, stripsDone } from "../../lib/capeStrips";
@@ -29,6 +29,8 @@ export type AnimationSource = {
   preview?: { manifest: CapeAnimation; strip: (index: number) => Promise<ArrayBuffer> };
   /** Fetches strip `index` (of the lighter copy with `preview`) into Flint's disk cache only: nothing comes back. */
   warm?: (index: number, preview: boolean) => Promise<unknown>;
+  /** HD strips decoded at their own size, not halved: the stage's sharp set ({@link sharpStageSource}). */
+  full?: boolean;
 };
 
 // ---------- prefetch: what a hover will play, fetched while the tile is on screen ----------
@@ -114,6 +116,17 @@ export const stageSource = (source: AnimationSource): AnimationSource =>
     : { key: `${source.key}:f`, manifest: source.manifest, strip: source.strip };
 
 /**
+ * The stage's sharp set of an HD animation (bug 8, 1.0.9): its full strips at their own 32 px per unit, which YOUR PLAYER
+ * swaps to once they are all in (lib/capeAnimation.ts `playsSharp`); null when the stage set is already the art's own size.
+ * Only a stage asks for it (never a tile or a hover), and at most {@link SHARP_KEPT} are kept when no stage holds them.
+ */
+export const sharpStageSource = (source: AnimationSource): AnimationSource | null =>
+  playsSharp(source.manifest) ? { key: `${source.key}:x`, manifest: source.manifest, strip: source.strip, full: true } : null;
+
+/** Whether every strip of a set is in (the stage swaps to a sharp set only then, so it never holds a frame mid-loop). */
+export const framesComplete = (key: string) => previews.get(key)?.complete ?? false;
+
+/**
  * The item's strips for the stage's cape driver; the same object while it is kept. Streams (owner round 13): it resolves as
  * soon as the strip the wall clock is on is decoded, and the rest fill in, in the order they play (lib/capeStrips.ts). Rejects
  * if a strip fails before that; one failing later frees the strips (the stage then shows the poster).
@@ -155,7 +168,7 @@ export function previewFrames(source: AnimationSource, signal?: AbortSignal): Pr
         () => (wanted() ? task() : Promise.reject(UNWANTED_SET)),
       );
     const order = playOrder(source.manifest, Date.now());
-    mine.frames = loadStrips(source.manifest, source.strip, run, { order, wanted }).then((strips) => ({ manifest: source.manifest, strips }));
+    mine.frames = loadStrips(source.manifest, source.strip, run, { order, wanted, full: source.full }).then((strips) => ({ manifest: source.manifest, strips }));
     mine.frames.then(
       (frames) => {
         if (previews.get(key) !== mine) return;
@@ -195,11 +208,19 @@ export function holdFrames(key: string): () => void {
   };
 }
 
-/** Frees the least recently asked sets past the four kept, never one a stage holds. */
+/** Sharp sets (full-size HD strips, up to ~184 MB for 120 frames) kept when no stage holds them: the last one shown. */
+const SHARP_KEPT = 1;
+const isSharp = (key: string) => key.endsWith(":x");
+
+/** Frees the least recently asked sets past the four kept (sharp ones past one), never one a stage holds. */
 function trimPreviews() {
+  let sharp = 0;
+  previews.forEach((_, key) => isSharp(key) && !held.has(key) && sharp++);
   for (const [key, { frames }] of previews) {
-    if (previews.size <= PREVIEWS_KEPT) break;
+    const over = isSharp(key) ? sharp > SHARP_KEPT : false;
+    if (previews.size <= PREVIEWS_KEPT && !over) continue;
     if (held.has(key)) continue;
+    if (isSharp(key)) sharp--;
     previews.delete(key);
     decoded.delete(key);
     frames.then((f) => window.setTimeout(() => !held.has(key) && !previews.has(key) && releaseStrips(f.strips), RELEASE_AFTER_MS), () => {});

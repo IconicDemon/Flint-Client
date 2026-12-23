@@ -256,4 +256,63 @@ class DailyRewardsTest {
 		p.tick(1, account, true, false, List.of());
 		assertEquals(DailyRewards.State.NO_ACCOUNT, r.state());
 	}
+
+	private static long pacific(int year, int month, int day, int hour, int minute) {
+		return java.time.ZonedDateTime.of(year, month, day, hour, minute, 0, 0, java.time.ZoneId.of("America/Los_Angeles")).toInstant().toEpochMilli();
+	}
+
+	@Test
+	void aRefusalForTheDayHoldsUntilTheNext4pmPacificInSummerAndWinter() {
+		// July (PDT): a 3 PM refusal clears at 4:00 PM PDT, not at 00:00 UTC (5 PM).
+		assertEquals(pacific(2027, 7, 6, 16, 0), DailyRewards.refusedUntil("ip_daily_limit", null, pacific(2027, 7, 6, 15, 0)));
+		assertEquals(pacific(2027, 7, 6, 16, 0), DailyRewards.refusedUntil("daily_cap_reached", null, pacific(2027, 7, 6, 15, 0)));
+		// December (PST): the same, 4:00 PM PST.
+		assertEquals(pacific(2026, 12, 21, 16, 0), DailyRewards.refusedUntil("ip_daily_limit", null, pacific(2026, 12, 21, 15, 0)));
+		// After 4 PM it is the next reward day already: its end, tomorrow at 4 PM.
+		assertEquals(pacific(2026, 12, 22, 16, 0), DailyRewards.refusedUntil("ip_daily_limit", null, pacific(2026, 12, 21, 17, 0)));
+		// The server's reward_date wins over a clock a minute slow.
+		assertEquals(pacific(2026, 12, 22, 16, 0),
+			DailyRewards.refusedUntil("ip_daily_limit", java.time.LocalDate.of(2026, 12, 22), pacific(2026, 12, 21, 15, 59)));
+		// Any other refusal: a short hold.
+		assertEquals(pacific(2027, 7, 6, 15, 0) + DailyRewards.REFUSED_MILLIS, DailyRewards.refusedUntil("disabled", null, pacific(2027, 7, 6, 15, 0)));
+	}
+
+	@Test
+	void aStatusAskedBeforeAClaimNeverBringsClaimBack() {
+		second();
+		second();
+		// The rewards are read again on a slow network, and the player claims while that answer is on its way.
+		holdStatus = true;
+		localNow += DailyRewards.REFRESH_MILLIS;
+		second();
+		assertEquals(1, pending.size());
+		holdStatus = false;
+		rewards.claim(localNow);
+		second();
+		assertEquals(1, rewards.claims());
+		assertFalse(rewards.claimable(localNow));
+		pending.remove(0).run();
+		second();
+		second();
+		assertFalse(rewards.claimable(localNow), "the older answer (reward waiting) is dropped");
+		assertEquals(105, rewards.rewards().balance());
+		assertEquals(0, rewards.claimFailures());
+	}
+
+	@Test
+	void aLaggingServerStillOfferingTodaysClaimedRewardIsIgnoredUntilTheNextDay() {
+		second();
+		second();
+		rewards.claim(localNow);
+		second();
+		assertEquals(1, rewards.claims());
+		// The next read comes from a server that hasn't seen the claim yet: it still offers today's reward.
+		long claimed = lastClaim;
+		lastClaim = -1;
+		localNow += DailyRewards.REFRESH_MILLIS;
+		second();
+		second();
+		assertFalse(rewards.claimable(localNow), "the claimed reward day stays claimed");
+		lastClaim = claimed;
+	}
 }

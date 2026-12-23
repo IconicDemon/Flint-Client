@@ -8,7 +8,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
@@ -411,10 +410,12 @@ public final class StoreCosmeticsClient {
 
 	// ---------- the real transport ----------
 
-	/** Java's HTTP client: short timeouts, no redirects, no cookies, answers cut at the cap asked for. */
+	/**
+	 * Java's HTTP client (the game's one, {@link GameHttp}): short timeouts, no redirects, no cookies, answers cut at the cap
+	 * asked for. Made at once; the client itself is asked for per request and never waited for on the caller's thread.
+	 */
 	public static Transport http() {
-		HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER).build();
-		return (uri, accept, maxBytes, fresh) -> {
+		return (uri, accept, maxBytes, fresh) -> GameHttp.clientAsync().thenCompose(client -> {
 			HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT).header("Accept", accept)
 				.header("User-Agent", "FlintClient-Game").GET();
 			if (fresh) {
@@ -423,7 +424,7 @@ public final class StoreCosmeticsClient {
 			HttpRequest request = builder.build();
 			return client.sendAsync(request, info -> new CappedBytes(maxBytes)).thenApply(r -> new Response(r.statusCode(), r.body(),
 				r.headers().firstValue("cache-control").orElse(null), r.headers().firstValue("retry-after").orElse(null)));
-		};
+		});
 	}
 
 	/** A body that fails (and stops the download) once it passes {@code max} bytes. */

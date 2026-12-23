@@ -39,7 +39,36 @@ public record FlintServices(String baseUrl, String anonKey) {
 		return bundled;
 	}
 
+	/**
+	 * The Flint app's own services, as it passes them at launch (app/src-tauri/src/game.rs, from the app's build). Used when
+	 * the jar was built without them, so a jar packed into the app by a build that missed FLINT_SUPABASE_URL still reaches the
+	 * same services as the app (daily rewards, Flint marks, short profile codes) instead of saying they aren't in this
+	 * version (owner 12-21). The jar's own file wins when it has them.
+	 */
+	public static final String URL_PROPERTY = "flint.services.url";
+	public static final String KEY_PROPERTY = "flint.services.key";
+
 	private static @Nullable FlintServices readBundled() {
+		FlintServices inJar = readJar();
+		if (inJar != null) {
+			return inJar;
+		}
+		FlintServices app = launched(System.getProperty(URL_PROPERTY), System.getProperty(KEY_PROPERTY));
+		// Said once, so a log shows why daily rewards and Flint marks are there or not.
+		com.flintclient.client.FlintLog.LOGGER.info(app != null ? "Flint: services from the Flint app ({}); this jar was built without them"
+			: "Flint: no services (this jar was built without them and the Flint app passed none)", app == null ? "" : app.baseUrl());
+		return app;
+	}
+
+	/** The services the app passed at launch, held to the jar file's rules; null when either is missing or unusable. */
+	static @Nullable FlintServices launched(@Nullable String url, @Nullable String key) {
+		if (url == null || key == null || url.isBlank() || key.isBlank()) {
+			return null;
+		}
+		return of(url, key);
+	}
+
+	private static @Nullable FlintServices readJar() {
 		try (InputStream in = FlintServices.class.getResourceAsStream(RESOURCE)) {
 			if (in == null) {
 				return null;
@@ -74,6 +103,11 @@ public record FlintServices(String baseUrl, String anonKey) {
 		if (url == null || key == null) {
 			return null;
 		}
+		return of(url, key);
+	}
+
+	/** {@code url} and {@code key} as services, trimmed, or null when either isn't usable. */
+	private static @Nullable FlintServices of(String url, String key) {
 		url = url.strip();
 		while (url.endsWith("/")) {
 			url = url.substring(0, url.length() - 1);

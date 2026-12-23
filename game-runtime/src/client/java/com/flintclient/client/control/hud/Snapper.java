@@ -43,6 +43,13 @@ public final class Snapper {
 	private float top;
 	private final Guide vertical = new Guide();
 	private final Guide horizontal = new Guide();
+	/** How near a guide pulls (GUI units): {@link #THRESHOLD} unless the HUD editor's snap distance setting says otherwise. */
+	private float threshold = THRESHOLD;
+
+	/** The snap distance in GUI units (the HUD editor's setting); 0 or less goes back to {@link #THRESHOLD}. */
+	public void threshold(float units) {
+		threshold = units > 0 ? units : THRESHOLD;
+	}
 
 	/** Starts a new set of guides for a screen of this size. */
 	public void begin(float screenWidth, float screenHeight) {
@@ -77,14 +84,14 @@ public final class Snapper {
 			return false;
 		}
 		// Vertical guides (x positions) move the module horizontally.
-		vertical.begin(THRESHOLD);
+		vertical.begin(threshold);
 		vertical.consider(left, EDGE_INSET, Source.SCREEN_EDGE, 0, screenHeight);
 		vertical.consider(left + width, screenWidth - EDGE_INSET, Source.SCREEN_EDGE, 0, screenHeight);
 		vertical.consider(left + width / 2.0F, screenWidth / 2.0F, Source.SCREEN_CENTER, 0, screenHeight);
 		considerRects(vertical, modules, moduleCount, Source.MODULE, left, width, 0);
 		considerRects(vertical, areas, areaCount, Source.AREA, left, width, 0);
 
-		horizontal.begin(THRESHOLD);
+		horizontal.begin(threshold);
 		horizontal.consider(top, EDGE_INSET, Source.SCREEN_EDGE, 0, screenWidth);
 		horizontal.consider(top + height, screenHeight - EDGE_INSET, Source.SCREEN_EDGE, 0, screenWidth);
 		horizontal.consider(top + height / 2.0F, screenHeight / 2.0F, Source.SCREEN_CENTER, 0, screenWidth);

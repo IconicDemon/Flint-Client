@@ -107,8 +107,8 @@ public abstract class FlintPageScreen extends ScreenBase {
 		if (broken) {
 			return;
 		}
-		// A new font (the font setting): the page is laid out again in it.
-		if (laidOutFont != com.flintclient.client.render.UiFont.version()) {
+		// A new font (the font setting), or a layout made for another scale than now: the page is laid out again.
+		if (laidOutFont != com.flintclient.client.render.UiFont.version() || MenuScale.stale(this)) {
 			rebuildWidgets();
 		}
 		// Everything draws in menu units, inside one frame at the menu's scale; the widgets' canvases follow it.

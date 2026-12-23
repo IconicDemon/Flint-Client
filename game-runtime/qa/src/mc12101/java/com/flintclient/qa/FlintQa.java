@@ -241,6 +241,33 @@ public final class FlintQa implements ClientModInitializer {
 				}
 				log("click " + c[1] + "," + c[2] + " handled=" + handled);
 			}
+			case "sizes" -> {
+				// sizes [LABEL]: the window, the main render target, the GUI and the open screen agree (QaLayout.sizes): a stale one is a black strip.
+				com.mojang.blaze3d.pipeline.RenderTarget target = QaGame.mainRenderTarget(mc);
+				String r = QaLayout.sizes(screen, screen != null ? screen.width : 0, screen != null ? screen.height : 0, target.width, target.height,
+					mc.getWindow().getWidth(), mc.getWindow().getHeight(),
+					mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight(), mc.getWindow().getGuiScale());
+				String label = (c.length > 1 ? "[" + rest(c, 1) + "] " : "") + name(screen) + " ";
+				if (r.startsWith("SIZES OK")) {
+					pass(label + r);
+				} else {
+					fail(label + r);
+				}
+			}
+			case "layout" -> {
+				// layout [TAG]: the Flint kit screen shown checked at this window size and GUI scale (QaLayout): every element on the
+				// screen, none sideways out of a scroll view, no two controls over each other. A vanilla screen is skipped.
+				java.util.List<String> problems = QaLayout.check(screen);
+				String where = name(screen) + " at " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight() + " gui " + mc.getWindow().getGuiScale()
+					+ (c.length > 1 ? " [" + rest(c, 1) + "]" : "");
+				if (problems == null) {
+					log("layout: " + where + " is not a Flint kit screen");
+				} else if (problems.isEmpty()) {
+					pass("layout " + where);
+				} else {
+					fail("layout " + where + ": " + problems.size() + " problem(s): " + String.join(" ; ", problems.subList(0, Math.min(12, problems.size()))));
+				}
+			}
 			case "nodes" -> {
 				// Every named, shown element of a Flint kit screen (its accessible name), for writing tours.
 				StringBuilder sb = new StringBuilder("nodes on " + name(screen) + ":");
@@ -323,8 +350,14 @@ public final class FlintQa implements ClientModInitializer {
 					? o.getServerData().name : QaNames.simpleName(entry.getClass())));
 			}
 			case "key" -> {
-				int[] e = QaInput.key(c[1], c.length > 2 ? Integer.parseInt(c[2]) : 0);
-				log("key " + c[1] + " handled=" + screen.keyPressed(e[0], e[1], e[2]));
+				if (screen == null) {
+					// In a world with no screen open: the key goes to the game (Right Shift opens Flint's menu there).
+					keyInGame(mc, c[1]);
+					log("key " + c[1] + " sent to the game (no screen)");
+				} else {
+					int[] e = QaInput.key(c[1], c.length > 2 ? Integer.parseInt(c[2]) : 0);
+					log("key " + c[1] + " handled=" + screen.keyPressed(e[0], e[1], e[2]));
+				}
 			}
 			case "type" -> {
 				String text = rest(c, 1);
@@ -837,7 +870,13 @@ public final class FlintQa implements ClientModInitializer {
 			return 1.0;
 		}
 		try {
-			double pixels = ((Number) Class.forName("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
+			// A screen that lays out at its own scale (the main menu) says so; the others draw at MenuScale.
+			double pixels;
+			try {
+				pixels = ((Number) screen.getClass().getMethod("menuPixels").invoke(screen)).doubleValue();
+			} catch (NoSuchMethodException e) {
+				pixels = ((Number) Class.forName("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
+			}
 			return pixels / (double) Math.max(1, mc.getWindow().getGuiScale());
 		} catch (ReflectiveOperationException e) {
 			return 1.0;
@@ -871,7 +910,7 @@ public final class FlintQa implements ClientModInitializer {
 			if (!kit.isInstance(screen)) {
 				return out;
 			}
-			double perUi = (int) kit.getMethod("uiScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+			double perUi = (float) kit.getMethod("unitScale").invoke(screen) / (double) Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
 			walk(kit.getMethod("inputRoot").invoke(screen), perUi, out);
 		} catch (ReflectiveOperationException e) {
 			LOG.error("QA could not read the kit screen", e);
@@ -933,5 +972,36 @@ public final class FlintQa implements ClientModInitializer {
 			}
 		}
 		fail("no static method " + target + "/" + args.length);
+	}
+
+	/**
+	 * A tour's short key name ("rshift", "escape", "e") as Minecraft's own key name ("key.keyboard.right.shift"), for a
+	 * "key" step with no screen open: it then goes to the game as "press" sends it (down, then up).
+	 */
+	static String keyboardName(String k) {
+		if (k.startsWith("key.")) {
+			return k;
+		}
+		return "key.keyboard." + switch (k) {
+			case "rshift" -> "right.shift";
+			case "lshift" -> "left.shift";
+			case "rctrl" -> "right.control";
+			case "lctrl" -> "left.control";
+			case "ralt" -> "right.alt";
+			case "lalt" -> "left.alt";
+			default -> k;
+		};
+	}
+
+	/** A key pressed and let go in the game (no screen open), through the same path as "press". */
+	private static void keyInGame(Minecraft mc, String name) throws ReflectiveOperationException {
+		String full = keyboardName(name);
+		int code = com.mojang.blaze3d.platform.InputConstants.getKey(full).getValue();
+		String tail = full.substring(full.lastIndexOf('.') + 1);
+		char typed = tail.length() == 1 ? tail.charAt(0) : 0;
+		QaInput.hold(code, true);
+		QaInput.keyPress(mc, code, typed, true);
+		QaInput.hold(code, false);
+		QaInput.keyPress(mc, code, typed, false);
 	}
 }

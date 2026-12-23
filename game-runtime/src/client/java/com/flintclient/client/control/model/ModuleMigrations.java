@@ -37,6 +37,8 @@ import org.jspecify.annotations.Nullable;
  * {@code movementBlur}) leave the file: Natural keeps their recommended values. A Motion Blur that was on stays on.</li>
  * <li>Wavy Capes {@code capeMovement} → {@code movement}, whose new default is Realistic: the old default, Simulation 3D, becomes
  * Realistic (a file can't tell it from a choice); Vanilla, Simulation and Dungeons, which were chosen, stay.</li>
+ * <li>Overlay {@code fire} (Normal, Low or Hidden) → {@code fireHeight} and {@code fireOpacity}: Normal is height 0, Low the
+ * default height (-0.3, Low's own offset), Hidden 0% opacity.</li>
  * <li>Block Indicator {@code indicatorRange} (1 to 32 blocks, past your reach) is retired, not read: it shows the block within
  * your reach that Minecraft outlines, and nothing further.</li>
  * <li>The style's "Show label" off → {@code labelPosition} Hidden (Ping, CPS), {@code showLabel} off (FPS) or
@@ -87,6 +89,8 @@ public final class ModuleMigrations {
 		"quality", "movementBlur");
 	/** Block Indicator looked past your reach ({@code indicatorRange}, 1 to 32 blocks); it follows your reach now. */
 	private static final List<String> BLOCK_INDICATOR_RETIRED = List.of("indicatorRange");
+	/** Overlay's fire was a choice ({@code fire}: Normal, Low or Hidden) before its height and opacity (Flint 1.0.9). */
+	private static final List<String> OVERLAY_RETIRED = List.of("fire");
 
 	private ModuleMigrations() {
 	}
@@ -122,6 +126,7 @@ public final class ModuleMigrations {
 			case com.flintclient.client.control.model.mods.VisualMods.WavyCapes.ID -> wavyCapes(module, settings);
 			case com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID -> motionBlur(module, settings);
 			case VisualMods.ViewModel.ID -> viewModel(module, settings);
+			case VisualMods.Overlay.ID -> overlay(module, settings);
 			case ToolMods.Animations.ID -> animations(module, settings);
 			case com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.ID ->
 				com.flintclient.client.control.model.mods.MusicMods.MusicPlayer.migrate(module, settings);
@@ -209,6 +214,7 @@ public final class ModuleMigrations {
 			case com.flintclient.client.control.model.mods.VisualMods.WavyCapes.ID -> WAVY_CAPES_RETIRED;
 			case com.flintclient.client.control.model.mods.VisualMods.MotionBlur.ID -> MOTION_BLUR_RETIRED;
 			case VisualMods.ViewModel.ID -> VIEW_MODEL_RETIRED;
+			case VisualMods.Overlay.ID -> OVERLAY_RETIRED;
 			case ToolMods.Animations.ID -> ANIMATIONS_RETIRED;
 			case VisualMods.ItemPhysics.ID -> ITEM_PHYSICS_RETIRED;
 			case com.flintclient.client.control.model.mods.PlayerMods.Crosshair.ID -> CROSSHAIR_RETIRED;
@@ -346,6 +352,26 @@ public final class ModuleMigrations {
 		}
 		if (own.backgroundOpacity() != null && !has(settings, ModuleSettings.Fps.BACKGROUND_OPACITY)) {
 			fps.set(ModuleSettings.Fps.BACKGROUND_OPACITY, ModuleSettings.Fps.BACKGROUND_OPACITY.clamp(own.backgroundOpacity()));
+		}
+	}
+
+	// ---------- Overlay (Flint 1.0.9) ----------
+
+	/**
+	 * Overlay's fire before its sliders ({@code fire}): Normal is height 0, Low the default height (the same offset), Hidden 0%
+	 * opacity. Only when the file has neither slider yet, so a newer file is never touched.
+	 */
+	private static void overlay(ModuleState module, @Nullable JsonObject settings) {
+		String old = string(settings, "fire");
+		if (old == null || has(settings, VisualMods.Overlay.FIRE_HEIGHT) || has(settings, VisualMods.Overlay.FIRE_OPACITY)) {
+			return;
+		}
+		switch (old.toLowerCase(java.util.Locale.ROOT)) {
+			case "normal" -> module.set(VisualMods.Overlay.FIRE_HEIGHT, 0F);
+			case "hidden" -> module.set(VisualMods.Overlay.FIRE_OPACITY, 0);
+			default -> {
+				// Low (or anything unknown): the default height already is Low's.
+			}
 		}
 	}
 

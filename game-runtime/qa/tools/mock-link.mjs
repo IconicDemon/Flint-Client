@@ -37,18 +37,24 @@
 //   catalog.json and files/<sha256>, read-only public copies), in exactly the shape the launcher hands a game (store/game.rs
 //   GameItem/GameShopItem: animation manifests as anim::manifest writes them, models without addresses; cosmeticArt the item's
 //   texture, modelFile its files). Owned and worn: --real-own "Name,Name" (default: the pet and Crimson Bloom), the first cape
-//   and the pet of them worn. Strips come from the Store's own hosts (the game downloads them itself).
+//   and the pet of them worn. Strips come from the Store's own hosts (the game downloads them itself). The Store's home features
+//   --real-hero "Name,Name" (default: the first three animated capes for sale), and its partners are the items' real creators,
+//   with the Store's names, bios, links, avatars and banners when --real-creators DIR (default DIR/../creators, from FlintQA
+//   scripts/ui-store/fetch-creators.mjs) has them; storeArt answers those pictures as the app does (PNG {png,type,data}, JPEG).
+// - --owned-badges "tag,tag": the badges the player owns with --wardrobe (default "default,staff"; the last one worn).
 // - --typing-file FILE: while FILE exists, Friends says Alex is typing to the player (social/game.rs's `typing`); a tour writes
 //   and deletes it. A chat the game opens has a few messages (social/game.rs's `chat`).
 // - --theme NAME: the app's theme `theme` answers (default ember); --theme-file FILE: read from FILE at each request instead (a
 //   tour changes "the app's" theme mid-game by writing it), and what `setTheme` writes.
-// - --font NAME: the app's font (Settings › Appearance › Font) `theme` answers with it (default, minecraft; none by default:
+// - --font NAME: the app's font (Settings › Appearance › Font) `theme` answers with it (default, minecraft, grotesk; none by default:
 //   an older app); --font-file FILE: read from FILE at each request instead (a tour switches the font mid-game).
 // - --emote-room NAME --emote-accounts FILE [--emote-store URL]: the emote room (launcher social/emote_room.rs) for real, as
 //   account NAME of FILE ([{username, uuid, friends_token, …}], the website's local demo accounts): emoteRoom opens the
 //   Store's room (default ws://[::1]:3200) for the server the game joined, with that account's Friends token; emoteSend and
 //   emoteEvents go through it as the launcher's do. cosmetics lists the account's Demo Wave on the wheel, with its model;
 //   modelFile gives its animation (--emote-file FILE, checked against --emote-sha256 when given).
+// - --accounts-demo: Flint's accounts (the main menu's account card, design 52): the player (FLINTQA_UUID's default, Microsoft),
+//   DemonAlt (Microsoft) and IconicPractice (offline); showAccounts answers as the app does (nothing to say).
 // Logs one line per request (op and its fields, never the secret).
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -67,14 +73,14 @@ const joinAddress = option("--join", "127.0.0.1:25599");
 const logFile = option("--log", null);
 const themeFile = option("--theme-file", null);
 let theme = option("--theme", "ember");
-const THEMES = ["ember", "icecream", "moss", "bloodstone", "dusk", "aurora"];
+const THEMES = ["ember", "icecream", "moss", "bloodstone", "raspberry", "dusk", "aurora"];
 const fontFile = option("--font-file", null);
 const fontDefault = option("--font", null);
 const appFont = () => {
 	if (fontFile) {
 		try {
 			const read = fs.readFileSync(fontFile, "utf8").trim();
-			if (read === "default" || read === "minecraft" || read === "sora") return read;
+			if (read === "default" || read === "minecraft" || read === "grotesk") return read;
 		} catch {
 			// No file yet: the --font default.
 		}
@@ -317,7 +323,8 @@ const chatLog = (friend, playing) => {
 
 const wardrobe = flag("--wardrobe") || flag("--wardrobe-empty") || flag("--wardrobe-many");
 const BADGE_TAGS = ["default", "owner", "co_owner", "developer", "staff", "content_creator", "trial_creator", "vip", "special"];
-const ownedBadges = flag("--wardrobe-empty") ? ["default"] : ["default", "staff"];
+const ownedBadges = flag("--wardrobe-empty") ? ["default"]
+	: (option("--owned-badges", null) ?? "default,staff").split(",").map((t) => t.trim()).filter((t) => BADGE_TAGS.includes(t));
 let badge = ownedBadges[ownedBadges.length - 1];
 const ITEM = (n) => `5ca1ab1e-0000-4000-8000-${String(n).padStart(12, "0")}`;
 /** A cape (Minecraft's 64×32 layout, or SCALE times it, as HD capes are): its front in a gradient of the hue, a band and a mark. */
@@ -705,10 +712,61 @@ function realModel(m) {
 }
 function realItem(i, owned) {
 	return { id: i.cosmetic_id, slug: i.slug, kind: i.kind, slot: SLOT_OF[i.kind] ?? null, name: i.name, gift: false, giftFrom: null, test: false,
-		art: i.asset?.version ?? null, addedAt: now0, owned, priceCoins: i.price_coins, source: "store",
+		art: i.asset?.version ?? null, addedAt: Date.parse(i.released_at ?? "") || now0, owned, priceCoins: i.price_coins, source: "store",
 		...(i.direct_price_minor != null ? { priceMinor: i.direct_price_minor, currency: i.direct_currency } : {}),
 		...(i.asset?.animation ? { animation: realManifest(i.asset.animation), animated: true } : {}),
 		...(i.asset?.model ? { model: realModel(i.asset.model) } : {}), collections: [] };
+}
+/** The catalog's creators (the item's own maker), most items first. */
+function realCreators() {
+	const by = new Map();
+	for (const i of REAL) {
+		const h = i.creator?.handle;
+		if (!h) continue;
+		if (!by.has(h)) by.set(h, { handle: h, name: i.creator.display_name ?? h, items: [] });
+		by.get(h).items.push(i);
+	}
+	return [...by.values()].sort((a, b) => b.items.length - a.items.length);
+}
+// The Store's real creators (GET /api/v1/creators/) and their avatars and banners, from FlintQA scripts/ui-store/fetch-creators.mjs:
+// DIR/creators.json and DIR/<id>.png|jpg, id the app's art id (store/storefront.rs art_id: the first 32 hex of the address's
+// sha256). --real-creators DIR (default: the catalog's sibling folder `creators`); none there: every creator's letter tile.
+const realCreatorsDir = option("--real-creators", realDir ? `${realDir}/../creators` : null);
+/** Art id → its file and type ("png" or "jpeg"), for storeArt. */
+const REAL_ART = new Map();
+/** The art id of `url` when its picture is on disk, else null (the game's fallback). */
+function realArt(url) {
+	let id;
+	try { id = crypto.createHash("sha256").update(new URL(url).href).digest("hex").slice(0, 32); } catch { return null; }
+	for (const [ext, type] of [["png", "png"], ["jpg", "jpeg"]]) {
+		const file = `${realCreatorsDir}/${id}.${ext}`;
+		if (fs.existsSync(file)) { REAL_ART.set(id, { file, type }); return id; }
+	}
+	return null;
+}
+const hostOf = (url) => { try { return new URL(url).hostname; } catch { return null; } };
+/** Handle (lower case) → the Store's creator as the app parses it (parse_creator): name, accent, bio, links, art ids. */
+const REAL_MAKERS = new Map();
+if (realCreatorsDir && fs.existsSync(`${realCreatorsDir}/creators.json`)) {
+	for (const c of JSON.parse(fs.readFileSync(`${realCreatorsDir}/creators.json`, "utf8")).creators ?? []) {
+		const v = { ...(c.detail?.handle ? c.detail : {}), ...(c.list ?? c) };
+		if (typeof v.handle !== "string") continue;
+		REAL_MAKERS.set(v.handle.toLowerCase(), { name: v.display_name ?? null, accent: /^#[0-9a-f]{6}$/i.test(v.accent ?? "") ? v.accent.toLowerCase() : null,
+			bio: v.bio ?? "", links: (v.links ?? []).filter((l) => l?.url).slice(0, 8).map((l) => ({ url: l.url, label: l.label || hostOf(l.url) })),
+			avatar: realArt(c.avatar_url ?? v.avatar_url), banner: realArt(c.banner_url ?? v.banner_url) });
+	}
+}
+function realCreatorJson(c) {
+	const m = REAL_MAKERS.get(c.handle.toLowerCase());
+	return { handle: c.handle, name: m?.name ?? c.name, accent: m?.accent ?? null, bio: m?.bio ?? "", links: m?.links ?? [], itemCount: c.items.length,
+		avatar: m?.avatar ?? null, banner: m?.banner ?? null, previewIds: c.items.slice(0, 10).map((i) => i.cosmetic_id) };
+}
+/** storeArt as the app's art_reply: a PNG as {png, type, data}, a JPEG as {type: "jpeg", data}. */
+function realStoreArt(id) {
+	const a = REAL_ART.get(id);
+	if (!a) return { error: "not_found" };
+	const data = fs.readFileSync(a.file).toString("base64");
+	return a.type === "png" ? { png: data, type: "png", data } : { type: "jpeg", data };
 }
 function realAnswer(request) {
 	switch (request.op) {
@@ -716,6 +774,21 @@ function realAnswer(request) {
 			items: REAL.filter((i) => realOwn.has(i.name)).map((i) => realItem(i, true)),
 			shop: REAL.filter((i) => !realOwn.has(i.name)).map((i) => realItem(i, false)), equipped: { ...realWorn }, emotes: [null, null, null, null, null, null, null, null] };
 		case "storeCatalog": return { items: REAL.map((i) => realItem(i, realOwn.has(i.name))), collections: [] };
+		case "storeHome": {
+			const named = (option("--real-hero", null) ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+			const hero = named.length ? named.map((n) => REAL.find((i) => i.name === n)).filter(Boolean)
+				: REAL.filter((i) => !realOwn.has(i.name) && i.kind === "cape" && i.asset?.animation && i.price_coins != null).slice(0, 3);
+			return { banners: hero.map((i, k) => ({ id: `h${k}`, title: i.name, alt: "", art: `hero-${k}`, width: 1600, height: 900, collection: null,
+				linkCosmeticId: i.cosmetic_id, linkUrl: null })), featured: [], collections: [], rotateMs: 6000 };
+		}
+		case "creators": return { creators: realCreators().map(realCreatorJson) };
+		case "creator": {
+			const c = realCreators().find((x) => x.handle === request.handle);
+			if (!c) return { error: "not_found" };
+			return { creator: realCreatorJson(c), items: c.items.map((i) => realItem(i, realOwn.has(i.name))), featured: [], sections: [] };
+		}
+		// The home's hero banners (hero-N) stay drawn here (--wardrobe's storeArt); creators' pictures are the Store's.
+		case "storeArt": return /^hero-\d+$/.test(String(request.id)) ? null : realStoreArt(String(request.id));
 		case "cosmeticArt": {
 			const i = REAL.find((x) => x.cosmetic_id === request.id);
 			return i?.asset?.sha256 ? { png: realFile(i.asset.sha256).toString("base64") } : { error: "This item has no texture." };
@@ -811,7 +884,12 @@ async function answer(request) {
 		}
 	}
 	switch (request.op) {
-		case "accounts": return { active: null, accounts: [], signIn: { state: "idle" } };
+		case "accounts": return flag("--accounts-demo") ? { active: "f1e7a00000004000800000000000f1a7", accounts: [
+			{ uuid: "f1e7a00000004000800000000000f1a7", username: "FlintQA", offline: false },
+			{ uuid: "0d3a1f7c9b2e4c6d8e1f2a3b4c5d6e7f", username: "DemonAlt", offline: false },
+			{ uuid: "7a6b5c4d3e2f40918a7b6c5d4e3f2a1b", username: "IconicPractice", offline: true },
+		], signIn: { state: "idle" } } : { active: null, accounts: [], signIn: { state: "idle" } };
+		case "showAccounts": return {};
 		case "partners": return { source: "network", problem: null, servers: PARTNERS.filter((p) => p.kind === "minecraft_server").length, partners: PARTNERS };
 		case "partnerArt": {
 			const bytes = art.get(request.sha);

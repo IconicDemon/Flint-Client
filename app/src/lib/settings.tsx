@@ -3,30 +3,28 @@ import { api, subscribe } from "./api";
 import { isLanguageSetting, type LanguageSetting } from "./i18n";
 import { sound } from "./sound";
 import { DOWNLOAD_LIMITS, limitSetting } from "./storage";
+import { appIconFrom, DEFAULT_APP_ICON, MATCH_THEME, splitAppIcon, type AppIconId } from "../ui/appIcons";
 
-export type ThemeId = "ember" | "icecream" | "moss" | "bloodstone" | "dusk" | "aurora";
-export type FontId = "default" | "minecraft" | "sora";
+/** Library: the results-per-page choices. */
+export const LIBRARY_PER_PAGE = [10, 20, 50, 100] as const;
+export type LibraryPerPage = (typeof LIBRARY_PER_PAGE)[number];
+
+export type ThemeId = "ember" | "icecream" | "moss" | "bloodstone" | "raspberry" | "dusk" | "aurora";
+export type FontId = "default" | "minecraft" | "grotesk";
 export type EffectsLevel = "full" | "balanced" | "minimal";
 export type GameStartBehavior = "minimize" | "keep" | "tray";
-/** Settings → Appearance → Accent colour: the theme's own accent, or one of a few curated ones (tokens.css [data-accent]). */
-export type AccentId = "theme" | "amber" | "rose" | "mint" | "sky" | "violet";
-
-export const ACCENTS: { id: AccentId; swatch: string | null }[] = [
-  { id: "theme", swatch: null },
-  { id: "amber", swatch: "#cd8b3e" },
-  { id: "rose", swatch: "#e07a93" },
-  { id: "mint", swatch: "#3eb489" },
-  { id: "sky", swatch: "#569ce6" },
-  { id: "violet", swatch: "#9276ba" },
-];
-
-export const THEMES: { id: ThemeId; name: string; note: string; swatch: [string, string, string] }[] = [
-  { id: "ember", name: "Orange", note: "Slate black, white and orange", swatch: ["#0c0b0a", "#2a2724", "#cd8b3e"] },
-  { id: "icecream", name: "Ice Cream", note: "Strawberry & vanilla", swatch: ["#fbf6ee", "#e6dacb", "#e07a93"] },
-  { id: "moss", name: "Mint", note: "Cool mint on charcoal", swatch: ["#0a0e0d", "#24322d", "#3eb489"] },
-  { id: "bloodstone", name: "Cherry", note: "Deep crimson", swatch: ["#0d0a0a", "#2b2323", "#ac383e"] },
-  { id: "dusk", name: "Passion Fruit", note: "Plum violet", swatch: ["#0b0a0e", "#292432", "#9276ba"] },
-  { id: "aurora", name: "Blueberry", note: "Blueberry on deep indigo", swatch: ["#0b0d1c", "#283052", "#6b7fe3"] },
+/**
+ * The themes, in the pickers' order (their colours: styles/tokens.css, made from lib/themePalette.ts). The ids ember, moss,
+ * bloodstone, dusk and aurora are older names kept so saved settings still work.
+ */
+export const THEMES: { id: ThemeId; name: string; note: string }[] = [
+  { id: "ember", name: "Orange", note: "Slate black, white and orange" },
+  { id: "icecream", name: "Ice Cream", note: "Strawberry and vanilla" },
+  { id: "moss", name: "Mint", note: "Cool mint on charcoal" },
+  { id: "bloodstone", name: "Cherry", note: "Deep crimson" },
+  { id: "raspberry", name: "Raspberry", note: "Raspberry pink on charcoal" },
+  { id: "dusk", name: "Passion Fruit", note: "Plum violet" },
+  { id: "aurora", name: "Blueberry", note: "Blueberry on deep indigo" },
 ];
 
 /** Older saved themes map to a current one: Obsidian was remade as Ice Cream, and the older names that read as Obsidian
@@ -37,7 +35,7 @@ const THEME_ALIASES: Record<string, ThemeId> = { obsidian: "icecream", mono: "ic
 export const FONTS: { id: FontId; name: string; note: string; display: string; body: string }[] = [
   { id: "default", name: "Flint Default", note: "Clean, modern text across Flint", display: "Poppins", body: "Poppins" },
   { id: "minecraft", name: "Minecraft", note: "Minecraft's pixel text across Flint", display: "Monocraft", body: "Monocraft" },
-  { id: "sora", name: "Sora", note: "Crisp, open letters that stay easy to read", display: "Sora", body: "Sora" },
+  { id: "grotesk", name: "Space Grotesk", note: "Sharp, technical text across Flint", display: "Space Grotesk", body: "Space Grotesk" },
 ];
 
 export const EFFECTS: { id: EffectsLevel; name: string; note: string }[] = [
@@ -64,8 +62,6 @@ export const SMOOTH_MIN_HEAP_MB = 4096;
 
 export type Settings = {
   theme: ThemeId;
-  /** The launcher's accent: "theme" follows the theme. Launcher only; the game keeps its theme's own. */
-  accent: AccentId;
   font: FontId;
   sounds: boolean;
   volume: number;
@@ -120,13 +116,14 @@ export type Settings = {
   discordPresence: boolean;
   /** Include the Minecraft version and loader in that activity. */
   discordDetails: boolean;
-  aiEffort: "low" | "medium" | "high";
   /** Auto Sync keeps compatible game settings, packs, shaders and mod settings consistent across profiles. */
   autoSync: boolean;
   /** How the Profiles page shows profiles: the card deck or a grid of every profile. */
   profilesView: "deck" | "grid";
   /** The sidebar's profile list under Profiles is open (kept as left, across restarts). */
   sidebarProfilesOpen: boolean;
+  /** Library: results per page (CurseForge shows up to 50, so 100 is 50 there). */
+  libraryPerPage: LibraryPerPage;
   /** Settings → General: an Import button above Settings in the sidebar, for profiles from other launchers. */
   importInSidebar: boolean;
   /** The Friends button in the sidebar (Settings → General); off by default. */
@@ -139,8 +136,14 @@ export type Settings = {
   maxInstalls: number;
   /** Friends: a note when a friend comes online. */
   friendsNotifyOnline: boolean;
+  /** Friends: a note for a message while its chat isn't open (the same switch as in game). */
+  friendsNotifyMessages: boolean;
+  /** Friends: a note when someone asks to be friends or accepts the player's request. */
+  friendsNotifyRequests: boolean;
   /** Friends: the soft sounds for messages, requests and friends coming online (and sending). */
   friendsSounds: boolean;
+  /** Settings → Appearance → App icon: the window, taskbar and (Windows) shortcut icon (src-tauri/src/appicon.rs). */
+  appIcon: AppIconId;
   fontVersion: 2;
   /** The player picked a font themselves (1.0.5): only then does the game follow it; before, Flint's in-game menus keep Minecraft's font. */
   fontChosen?: boolean;
@@ -148,7 +151,6 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "ember",
-  accent: "theme",
   font: "default",
   sounds: true,
   volume: 0.5,
@@ -171,17 +173,20 @@ export const DEFAULT_SETTINGS: Settings = {
   inGameMenu: true,
   discordPresence: true,
   discordDetails: true,
-  aiEffort: "medium",
   autoSync: true,
   profilesView: "deck",
   sidebarProfilesOpen: false,
+  libraryPerPage: 20,
   importInSidebar: false,
   friendsInSidebar: false,
   language: "system",
   maxDownloads: DOWNLOAD_LIMITS.maxDownloads.default,
   maxInstalls: DOWNLOAD_LIMITS.maxInstalls.default,
   friendsNotifyOnline: true,
+  friendsNotifyMessages: true,
+  friendsNotifyRequests: true,
   friendsSounds: true,
+  appIcon: DEFAULT_APP_ICON,
   fontVersion: 2,
 };
 
@@ -203,14 +208,13 @@ export function applyAppearance(s: Settings, systemReduced: boolean) {
   const motion = !s.animations || s.effects === "minimal" || systemReduced ? "reduced" : "full";
   const apply = () => {
     root.dataset.theme = s.theme;
-    root.dataset.accent = s.accent;
     root.dataset.font = s.font;
     root.dataset.motion = motion;
     root.dataset.effects = s.effects;
   };
-  // A new theme or accent cross-fades over the whole window instead of every colour snapping at once (where the web view
-  // can, and only with animations on). The first call at start-up has nothing to fade from.
-  const recolour = root.dataset.theme !== undefined && (root.dataset.theme !== s.theme || root.dataset.accent !== s.accent);
+  // A new theme cross-fades over the whole window instead of every colour snapping at once (where the web view can, and only
+  // with animations on). The first call at start-up has nothing to fade from.
+  const recolour = root.dataset.theme !== undefined && root.dataset.theme !== s.theme;
   const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
   if (recolour && motion === "full" && root.dataset.motion === "full" && typeof doc.startViewTransition === "function") doc.startViewTransition(apply);
   else apply();
@@ -231,6 +235,23 @@ export function SettingsProvider({ initial, children }: { initial: Settings; chi
   }, []);
 
   useEffect(() => applyAppearance(settings, systemReduced), [settings, systemReduced]);
+
+  // App icon on Match theme: a new theme redraws the window and taskbar icon in its colour (src-tauri/src/appicon.rs). Once the
+  // theme has stayed 400 ms: clicking through themes would otherwise rewrite Flint's shortcuts and refresh the desktop's icons
+  // for every one.
+  const iconTheme = useRef(initial.theme);
+  useEffect(() => {
+    if (settings.theme === iconTheme.current) return;
+    if (splitAppIcon(settings.appIcon).colour !== MATCH_THEME) {
+      iconTheme.current = settings.theme;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      iconTheme.current = settings.theme;
+      void api.appIconSet(settings.appIcon, settings.theme).catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [settings.theme, settings.appIcon]);
 
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
@@ -285,14 +306,16 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   const s = { ...DEFAULT_SETTINGS, ...raw } as Settings;
   s.theme = THEME_ALIASES[s.theme] ?? s.theme;
   if (!THEMES.some((t) => t.id === s.theme)) s.theme = "ember";
-  if (!ACCENTS.some((a) => a.id === s.accent)) s.accent = "theme";
+  // The Accent colour setting (1.0.5 to 1.0.8) was retired in 1.0.9: each theme's own accent is used; a saved one is dropped.
+  delete (s as Record<string, unknown>).accent;
   if (!EFFECTS.some((e) => e.id === s.effects)) s.effects = raw.reducedEffects === true ? "minimal" : "full";
   delete (s as Record<string, unknown>).reducedEffects;
   s.wallpaperDim = Math.min(1, Math.max(0, Number.isFinite(Number(s.wallpaperDim)) ? Number(s.wallpaperDim) : DEFAULT_SETTINGS.wallpaperDim));
   if (raw.fontVersion !== 2) {
     s.font = (raw.font as string) === "pixel" ? "minecraft" : "default";
   }
-  // Editorial (modern), Technical and Gothic (1.0.8, replaced by Sora) were retired; they fall back to Flint Default.
+  // Editorial (modern), Technical, Gothic (1.0.8) and Sora (1.0.8, replaced by Space Grotesk in 1.0.9) were retired; they fall
+  // back to Flint Default.
   if (!FONTS.some((f) => f.id === s.font)) s.font = "default";
   s.fontVersion = 2;
   s.volume = Math.min(1, Math.max(0, Number(s.volume) || 0));
@@ -304,6 +327,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   s.gameMaximized = s.gameMaximized !== false;
   if (!GAME_WINDOW_SIZES.includes(s.gameWindowSize)) s.gameWindowSize = "auto";
   s.sidebarProfilesOpen = s.sidebarProfilesOpen === true;
+  if (!LIBRARY_PER_PAGE.includes(s.libraryPerPage)) s.libraryPerPage = 20;
   s.importInSidebar = s.importInSidebar === true;
   s.friendsInSidebar = s.friendsInSidebar === true;
   if (!isLanguageSetting(s.language)) s.language = "system";
@@ -315,10 +339,15 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   // Retired: the on/off minimize switch (now gameStartBehavior) and the AI gateway address.
   delete (s as Record<string, unknown>).minimizeOnLaunch;
   delete (s as Record<string, unknown>).aiGatewayUrl;
+  // Retired in 1.0.9: the assistant's reasoning effort, which nothing read.
+  delete (s as Record<string, unknown>).aiEffort;
+  s.appIcon = appIconFrom(s.appIcon);
   s.profilesView = s.profilesView === "grid" ? "grid" : "deck";
   s.maxDownloads = limitSetting(raw.maxDownloads, DOWNLOAD_LIMITS.maxDownloads);
   s.maxInstalls = limitSetting(raw.maxInstalls, DOWNLOAD_LIMITS.maxInstalls);
   s.friendsNotifyOnline = s.friendsNotifyOnline !== false;
+  s.friendsNotifyMessages = s.friendsNotifyMessages !== false;
+  s.friendsNotifyRequests = s.friendsNotifyRequests !== false;
   s.friendsSounds = s.friendsSounds !== false;
   return s;
 }

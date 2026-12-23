@@ -1,79 +1,60 @@
 package com.flintclient.client.control.rshift;
 
 import com.flintclient.client.control.ControlState;
-import com.flintclient.client.platform.Clock;
-import com.flintclient.client.platform.Frame;
+import com.flintclient.client.control.sound.MenuSounds;
 import com.flintclient.client.platform.MenuHost;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.ui.FlintFrame;
-import com.flintclient.client.ui.Motion;
-import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.ds.DsScreen;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Daily Rewards, a window of its own (not part of the Right Shift menu), laid out as a daily streak page: opened from the main menu's Daily Rewards card (and
- * on Minecraft 1.8.9 from its title screen), over Flint's artwork or the game, dimmed and blurred like Flint's other menus,
- * nothing drifting or pulsing behind it. It fades and rises in over 180 ms and out over 120 ms; Escape or its close
- * button go back to where it was opened from. Same window on every Minecraft line (shared code, the Right Shift menu's look).
- * A fault while building, drawing or handling input closes it and is logged once.
+ * Daily Rewards, a window of its own (not part of the Right Shift menu): opened from the main menu's Daily Rewards card (and
+ * on Minecraft 1.8.9 from its title screen), a dialog card ({@link RewardsPage}) over Flint's artwork or the game, blurred
+ * where the menu blur is on and dimmed by the kit. It opens and closes with the kit's motion ({@link DsScreen}); Escape or
+ * its close button go back to where it was opened from, with the open and close cues the sound code picks for that place.
+ * Same window on every Minecraft line (shared code). A fault while building, drawing or handling input closes it (the
+ * engine screen's safety net) and is logged once.
  */
-public final class DailyRewardsScreen extends KitScreen {
-	private static final long CLOSE_TIMEOUT_MILLIS = 600;
-	private static final float RISE = 12;
-	private static final float DROP = 6;
+public final class DailyRewardsScreen extends DsScreen {
+	/** The smallest layout in units (854 × 480 at GUI 2 still fits; below that the scale steps down). */
+	private static final int MIN_W = 420;
+	private static final int MIN_H = 240;
 
 	private final @Nullable Object parent;
-	private final MenuMotion motion = new MenuMotion();
-	private @Nullable RewardsWindow window;
 	private boolean started;
-	private boolean framed;
-	private boolean closing;
-	private boolean closed;
-	private boolean failed;
-	private long closingSince;
+	private boolean leaving;
 
 	public DailyRewardsScreen(@Nullable Object parent) {
-		super("Daily Rewards", 320, 200);
+		super("Daily Rewards", MIN_W, MIN_H);
 		this.parent = parent;
+	}
+
+	/**
+	 * QA tours: opens Daily Rewards over whatever is shown (Close goes back to it). With {@code DailyRewards.qaDemo} first, it
+	 * shows a made-up state instead of the account's.
+	 */
+	public static String qaOpen() {
+		MenuHost.show(new DailyRewardsScreen(com.flintclient.client.platform.HostScreen.current()));
+		return "daily rewards open";
 	}
 
 	@Override
 	protected void build(Node root) {
-		try {
-			window = root.add(new RewardsWindow(this::closeRequested));
-		} catch (RuntimeException | LinkageError e) {
-			broken(e);
-		}
+		root.add(new RewardsPage(this::closeRequested));
 	}
 
 	@Override
 	protected void layoutContent(float width, float height) {
-		if (window != null) {
-			window.setBounds(0, 0, width, height);
+		Node root = root();
+		for (int i = 0; i < root.childCount(); i++) {
+			if (root.child(i) instanceof RewardsPage page) {
+				page.setBounds(0, 0, width, height);
+			}
 		}
 	}
 
-	@Override
-	protected int computeUiScale(int windowW, int windowH) {
-		return MenuStyle.apply(windowW, windowH);
-	}
-
-	@Override
-	protected float tooltipScale() {
-		return MenuStyle.tooltipScale();
-	}
-
-	@Override
-	protected TooltipLook tooltipLook() {
-		return MenuStyle.tooltipLook();
-	}
-
-	@Override
-	protected int minecraftFontScale() {
-		return MenuStyle.pixelScale();
-	}
-
+	/** Opened with the mouse or the keyboard, nothing is focused until the player moves focus (as before). */
 	@Override
 	protected void initialFocus(boolean keyboard) {
 	}
@@ -85,133 +66,32 @@ public final class DailyRewardsScreen extends KitScreen {
 			return;
 		}
 		started = true;
-		try {
-			motion.open();
-			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.openCue(MenuParent.menu(parent)));
-		} catch (RuntimeException | LinkageError e) {
-			broken(e);
-		}
-	}
-
-	@Override
-	protected void update() {
-		if (failed || closing && Clock.millis() - closingSince > CLOSE_TIMEOUT_MILLIS) {
-			finishClose();
-		}
+		MenuSounds.play(MenuSounds.openCue(MenuParent.menu(parent)));
 	}
 
 	@Override
 	protected void closeRequested() {
-		if (closing) {
-			return;
+		if (!leaving) {
+			leaving = true;
+			MenuSounds.play(MenuSounds.closeCue(MenuParent.menu(parent)));
 		}
-		closing = true;
-		closingSince = Clock.millis();
-		motion.close();
-		try {
-			com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSounds.closeCue(MenuParent.menu(parent)));
-		} catch (RuntimeException | LinkageError e) {
-			broken(e);
-		}
+		super.closeRequested();
 	}
 
-	private void finishClose() {
-		closing = false;
-		closed = false;
+	/** Back to where it was opened from (the title screen, the pause menu, the game). */
+	@Override
+	protected void finishClose() {
 		if (hostIsShown()) {
 			hostShow(parent);
 		}
 	}
 
-	/** A fault: logged once, and the window closes (the Right Shift menu and the rest of Flint carry on). */
-	private void broken(Throwable error) {
-		if (!failed) {
-			failed = true;
-			com.flintclient.client.FlintLog.LOGGER.warn("Flint: the Daily Rewards window failed and closed", error);
-		}
-	}
-
-	@Override
-	protected boolean acceptsInput() {
-		return !failed && motion.opening();
-	}
-
-	@Override
-	protected void onEscape() {
-		closeRequested();
-	}
-
-	// ---------- drawing ----------
-
-	@Override
-	protected void paintBackground(Frame frame) {
-		try {
-			super.paintBackground(frame);
-		} catch (RuntimeException | LinkageError e) {
-			broken(e);
-		}
-	}
-
-	/** What is behind the window (blurred when that's on), dimmed with the fade. */
+	/** In a world: the one menu blur (when it is on), then the kit's dim; on the title screen, the menu artwork. */
 	@Override
 	protected void paintBackdrop(Canvas c) {
-		try {
-			boolean first = !framed;
-			framed = true;
-			MenuStyle.applyTheme(ControlState.settings().menuTheme());
-			if (motion.advance(first ? 0 : Motion.frameSeconds())) {
-				closed = true;
-			}
-			float shown = motion.shown();
-			setOpacity(shown);
-			setContentShift(motion.offset(MenuStyle.r(RISE), MenuStyle.r(DROP)));
-			setContentZoom(motion.zoom(0.97F, 0.985F));
-			if (!hostInWorld()) {
-				hostPaintMenuBackdrop(c);
-				c.frame().nextLayer();
-			}
-			if (ControlState.settings().transitionBlur() && MenuHost.menuBlurOn()) {
-				c.frame().blurBehind();
-			}
-			float previous = c.opacity();
-			c.setOpacity(previous * shown);
-			c.fill(0, 0, c.px(hostGuiWidth()), c.px(hostGuiHeight()), MenuStyle.scrim(hostInWorld()));
-			c.setOpacity(previous);
-		} catch (RuntimeException | LinkageError e) {
-			broken(e);
+		if (hostInWorld() && ControlState.settings().transitionBlur() && MenuHost.menuBlurOn()) {
+			c.frame().blurBehind();
 		}
-	}
-
-
-	@Override
-	protected void paint(Frame frame) {
-		if (closed || failed) {
-			FlintFrame.end();
-			finishClose();
-			return;
-		}
-		try {
-			super.paint(frame);
-		} catch (RuntimeException | LinkageError e) {
-			FlintFrame.end();
-			broken(e);
-		}
-	}
-
-	/**
-	 * The window: the page takes the whole screen and draws the Store's frame itself (its header row and content block,
-	 * {@link RewardsPage}), so Daily Rewards looks like the in-game Store and Cosmetics.
-	 */
-	private static final class RewardsWindow extends Node {
-		private final RewardsPage page;
-
-		RewardsWindow(Runnable onClose) {
-			page = add(new RewardsPage(onClose));
-		}
-
-		@Override
-		protected void layout() {
-			page.setBounds(x, y, w, h);
-		}
+		super.paintBackdrop(c);
 	}
 }

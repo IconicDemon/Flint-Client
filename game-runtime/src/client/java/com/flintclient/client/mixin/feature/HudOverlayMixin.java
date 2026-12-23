@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Overlay on the HUD: pumpkin blur, powder snow frost, portal swirl and nausea, each skippable. */
+/** Overlay on the HUD: pumpkin blur, powder snow frost, portal swirl, nausea and the spyglass border, each skippable. */
 @Mixin(targets = McCompat.HUD_CLASS)
 abstract class HudOverlayMixin {
 	@Inject(method = "extractTextureOverlay", at = @At("HEAD"), cancellable = true)
@@ -29,6 +29,14 @@ abstract class HudOverlayMixin {
 	@Inject(method = "extractConfusionOverlay", at = @At("HEAD"), cancellable = true)
 	private void flint$nausea(GuiGraphicsExtractor graphics, float strength, CallbackInfo callback) {
 		if (Mc263Visuals.hideNausea()) {
+			callback.cancel();
+		}
+	}
+
+	/** The spyglass's black border, left out (the zoom stays). */
+	@Inject(method = "extractSpyglassOverlay", at = @At("HEAD"), cancellable = true)
+	private void flint$spyglass(GuiGraphicsExtractor graphics, float scale, CallbackInfo callback) {
+		if (Mc263Visuals.hideSpyglass()) {
 			callback.cancel();
 		}
 	}

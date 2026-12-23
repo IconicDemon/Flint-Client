@@ -1,10 +1,13 @@
 // Browser-only development stand-in for the Rust backend (vite dev without Tauri).
 // Never bundled into production builds; see initBridge() in api.ts.
+import { appIconFaces, appIconFrom, drawAppIconPng, splitAppIcon } from "../ui/appIcons";
 import appPackage from "../../package.json";
 import { curseforgeMock } from "./devMockCurseForge";
 import type { Account, Profile, ProfileState } from "./api";
 import { RELEASE_NOTES } from "../data/releaseNotes";
+import { mockMcNews, mockMcPatchNote, mockMcPatchNotes } from "./devMockNews";
 import { createPartnersMock } from "./devMockPartners";
+import { createServersMock } from "./devMockServers";
 import { createShowcaseMock } from "./devMockShowcase";
 import { createSocialMock, demoSkin } from "./devMockSocial";
 import { communityAccounts, communitySkin, createCommunityMock } from "./devMockCommunity";
@@ -21,6 +24,12 @@ export function listen(event: string, handler: Handler) {
 }
 
 const params = new URLSearchParams(location.search);
+/** `?platform=windows`: one coherent Windows PC (its data folder, CPU and architecture), so no Mac detail leaks into Windows shots. */
+const MOCK_PC =
+  params.get("platform") === "windows"
+    ? { arch: "x86_64", dataDir: "C:\\Users\\Player\\AppData\\Roaming\\Flint Client", sep: "\\", os: "Windows 11 (10.0.26300)", cpu: "AMD Ryzen 7 7800X3D", threads: 16 }
+    : { arch: "aarch64", dataDir: "~/Library/Application Support/Flint Client", sep: "/", os: "macOS 15.1", cpu: "Apple M3 Pro", threads: 12 };
+const pcPath = (...parts: string[]) => [MOCK_PC.dataDir, ...parts].join(MOCK_PC.sep);
 const KEY = "flint-dev-mock";
 type Db = {
   settings: Record<string, unknown>;
@@ -58,6 +67,17 @@ if (params.has("demo")) {
     db.selected = "owner12111";
   }
   if (params.get("theme")) db.settings = { ...db.settings, theme: params.get("theme") };
+  // `?font=grotesk`: the Font setting as if picked there, for captures of each font.
+  if (params.get("font")) db.settings = { ...db.settings, font: params.get("font"), fontChosen: true, fontVersion: 2 };
+  // `?manyprofiles`: 52 more profiles, one with a long name, for the long-name and 50+ item states.
+  if (params.has("manyprofiles")) {
+    const versions = ["26.4", "26.3", "26.2", "1.21.11", "1.21.1", "1.8.9"];
+    db.profiles = [
+      ...db.profiles,
+      { id: "long", name: "Hardcore Survival with Friends and Every Shader Pack", gameVersion: "26.4", loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true } as Profile,
+      ...Array.from({ length: 51 }, (_, i) => ({ id: `p${i}`, name: `Practice ${i + 1}`, gameVersion: versions[i % versions.length], loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true }) as Profile),
+    ];
+  }
   // `?demo&argentum`: a Fabric 1.8.9 profile (Ornithe), for the Content tab's Argentum renderer switch.
   if (params.has("argentum")) {
     db.profiles = [...db.profiles, { id: "demo189", name: "PvP 1.8.9", gameVersion: "1.8.9", loader: "fabric", loaderVersion: "0.20.1", createdAt: Date.now() / 1000, installed: true } as Profile];
@@ -65,7 +85,7 @@ if (params.has("demo")) {
   // `?demo&rail`: six profiles (three pinned) and the sidebar's profile list open, to look at the rail.
   if (params.has("rail")) {
     const now = Date.now() / 1000;
-    const more = ["Bedwars", "Skyblock", "Survival", "PVP 26.2"].map(
+    const more = ["Bedwars", "Skyblock", "Survival", "PvP 26.2"].map(
       (name, i) => ({ id: `rail${i}`, name, gameVersion: i % 2 ? "26.2" : "1.21.11", loader: "fabric", loaderVersion: "0.19.5", createdAt: now - 86_400 * (i + 4), installed: true, ...(i < 3 ? { pinnedAt: now - i } : {}) }) as Profile,
     );
     db.profiles = [...db.profiles, ...more];
@@ -168,18 +188,116 @@ function demoContent() {
     item("shader", "Complementary Shaders - Reimagined", "HVnmMxH1", "ComplementaryReimagined_r5.4.zip", "r5.4", { size: 610_000 }),
   ];
 }
+/*
+ * The Game logs fixture: real-looking files whose names, dates and sizes agree with their text. latest.log ended 15 min
+ * ago, Flint's launch log 10 min ago; the crash report (`?demo=log`: 50 min ago, else 5 min ago) is named after its time.
+ * While a game runs (`?running=`), one timeline: the crash 50 min ago, then this launch 21 min ago, its log still being
+ * written (its last line under a minute ago).
+ */
+const LOG_NOW = Date.now() / 1000;
+const LOG_RUNNING = !!params.get("running");
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const clock = (s: number) => {
+  const d = new Date(s * 1000);
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
+/** Lines as Minecraft writes them ("[19:42:07] [Render thread/INFO]: …"), spread evenly up to `end`. */
+function logText(end: number, span: number, lines: [string, string, string][]): string {
+  return lines
+    .map(([thread, level, message], i) => {
+      const [first, ...rest] = message.split("\n");
+      return [`[${clock(end - span + (span * i) / Math.max(1, lines.length - 1))}] [${thread}/${level}]: ${first}`, ...rest].join("\n");
+    })
+    .join("\n");
+}
+/*
+ * One timeline for the three files. Running: the game log runs up to now, the launch log stopped at "Game started" 21 min
+ * ago, and the crash is from an earlier run. Ready: the last run crashed 5 min ago, so its game log ends at the crash and
+ * the launch log a second later with "Game crashed" (`demo=log`: it closed normally 15 min ago; the crash is older).
+ */
+const CRASHED_LAST = !LOG_RUNNING && params.get("demo") !== "log";
+const CRASH_AT = LOG_NOW - (CRASHED_LAST ? 300 : 3000);
+const LATEST_END = LOG_RUNNING ? LOG_NOW - 40 : CRASHED_LAST ? CRASH_AT : LOG_NOW - 900;
+const SHUTDOWN = /Stopping!|Saving and pausing|Saving chunks|All chunks are saved/;
+const DEMO_LOG_LINES: [string, string, string][] = [
+  ["main", "INFO", "Loading Minecraft 26.2 with Fabric Loader 0.20.1"],
+  ["main", "INFO", "Loading 47 mods:\n\t- fabric-api 0.136.0+26.2\n\t- fabricloader 0.20.1\n\t- flint 1.0.9\n\t- iris 1.9.6+mc26.2\n\t- java 25\n\t- minecraft 26.2\n\t- sodium 0.7.3+mc26.2"],
+  ["main", "INFO", "SpongePowered MIXIN Subsystem Version=0.8.7 Source=union:/mods/fabric-loader.jar Service=Knot/Fabric Env=CLIENT"],
+  ["main", "INFO", "Compatibility level set to JAVA_21"],
+  ["main", "WARN", "Reference map 'iris.refmap.json' for mixins.iris.json could not be read. If this is a development environment you can ignore this message"],
+  ["Datafixer Bootstrap", "INFO", "266 Datafixer optimizations took 412 milliseconds"],
+  ["Render thread", "INFO", "Environment: Environment[sessionHost=https://sessionserver.mojang.com, servicesHost=https://api.minecraftservices.com, name=PROD]"],
+  ["Render thread", "INFO", "Setting user: Steve"],
+  ["Render thread", "INFO", "[Indigo] Different rendering plugin detected; not applying Indigo."],
+  ["Render thread", "INFO", "Backend library: LWJGL version 3.4.1-snapshot"],
+  ["Render thread", "INFO", "Using optional rendering extensions: GL_KHR_debug, GL_ARB_vertex_attrib_binding, GL_ARB_direct_state_access"],
+  ["Render thread", "INFO", "Reloading ResourceManager: vanilla, fabric, sodium, iris, Faithful 32x"],
+  ["Worker-Main-2", "INFO", "Found unifont_all_no_pua-16.0.03.hex, loading"],
+  ["Render thread", "WARN", "Missing sound for event: minecraft:item.goat_horn.play"],
+  ["Render thread", "INFO", "OpenAL initialized on device OpenAL Soft on Speakers (Realtek(R) Audio)"],
+  ["Render thread", "INFO", "Sound engine started"],
+  ["Render thread", "INFO", "Created: 2048x1024x4 minecraft:textures/atlas/blocks.png-atlas"],
+  ["Render thread", "INFO", "Created: 512x512x4 minecraft:textures/atlas/signs.png-atlas"],
+  ["Render thread", "INFO", "[Iris] Shaders are disabled because no valid shaderpack is selected"],
+  ["Server thread", "INFO", "Starting integrated minecraft server version 26.2"],
+  ["Server thread", "INFO", "Generating keypair"],
+  ["Server thread", "INFO", "Preparing start region for dimension minecraft:overworld"],
+  ["Render thread", "INFO", "Preparing spawn area: 100%"],
+  ["Render thread", "INFO", "Time elapsed: 2105 ms"],
+  ["Server thread", "INFO", "Changing view distance to 12, from 10"],
+  ["Server thread", "INFO", "Steve[local:E:3e5c0a1d] logged in with entity id 112 at (12.5, 71.0, -4.5)"],
+  ["Server thread", "INFO", "Steve joined the game"],
+  ["Worker-Main-4", "ERROR", "Failed to download skin texture for Steve\njava.net.SocketTimeoutException: Connect timed out\n\tat java.base/sun.nio.ch.NioSocketImpl.timedFinishConnect(NioSocketImpl.java:546)\n\tat java.base/java.net.Socket.connect(Socket.java:751)\n\tat net.minecraft.client.renderer.texture.SkinTextureDownloader.downloadSkin(SkinTextureDownloader.java:58)"],
+  ["Render thread", "INFO", "[CHAT] Steve joined the game"],
+  ["Server thread", "WARN", "Can't keep up! Is the server overloaded? Running 2041ms or 40 ticks behind"],
+  ["Render thread", "INFO", "Loaded 1373 recipes"],
+  ["Render thread", "INFO", "Saving and pausing game..."],
+  ["Server thread", "INFO", "Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld"],
+  ["Server thread", "INFO", "ThreadedAnvilChunkStorage (New World): All chunks are saved"],
+  ["Render thread", "INFO", "Stopping!"],
+];
+const DEMO_LOG = logText(
+  LATEST_END,
+  1260,
+  CRASHED_LAST
+    ? [
+        ...DEMO_LOG_LINES.filter(([, , m]) => !SHUTDOWN.test(m)),
+        ["Render thread", "ERROR", "Reported exception thrown!\njava.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.PlayerInfo.getProfile()\" because \"info\" is null"],
+        ["Render thread", "INFO", "#@!@# Game crashed! Crash report saved to: #@!@# C:\\Users\\Player\\AppData\\Roaming\\Flint Client\\profiles\\Minecraft-26.2\\crash-reports"],
+      ]
+    : DEMO_LOG_LINES,
+);
+const DEMO_LOG_RUNNING = logText(LATEST_END, 1260, DEMO_LOG_LINES.filter(([, , m]) => !SHUTDOWN.test(m)));
+// The launcher writes its log at the start, and once more a second after the game ends.
+const RUN_START = LATEST_END - 1262;
+const DEMO_LAUNCH_LOG = [
+  logText(RUN_START, 30, [
+    ["Flint", "INFO", "Flint 1.0.9 is starting ‘Minecraft 26.2’ (Minecraft 26.2, Fabric Loader 0.20.1)"],
+    ["Flint", "INFO", "Java 25.0.1 (Microsoft) from java-runtime-epsilon"],
+    ["Flint", "INFO", "Memory: 4 GB, Smooth memory cleaner"],
+    ["Flint", "INFO", "47 mods ready, 2 updated from Modrinth"],
+    ["Flint", "INFO", "Game started"],
+  ]),
+  ...(LOG_RUNNING ? [] : [logText(LATEST_END + 1, 0, [["Flint", CRASHED_LAST ? "WARN" : "INFO", CRASHED_LAST ? "Game crashed after 21 min" : "Game closed normally after 21 min"]])]),
+].join("\n");
+const LAUNCH_END = LOG_RUNNING ? RUN_START : LATEST_END + 1;
+const crashStamp = (() => {
+  const d = new Date(CRASH_AT * 1000);
+  return { file: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}_${pad2(d.getHours())}.${pad2(d.getMinutes())}.${pad2(d.getSeconds())}`, time: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${clock(CRASH_AT)}` };
+})();
 const DEMO_CRASH = [
   "---- Minecraft Crash Report ----",
   "// Who set us up the TNT?",
   "",
-  "Time: 2026-10-30 17:48:13",
-  "Description: Initializing game",
+  `Time: ${crashStamp.time}`,
+  // Mid-game (the launch log's 21 minutes), not at start: the tab list drawn for a player who just left.
+  "Description: Rendering screen",
   "",
-  "java.lang.RuntimeException: Mixin transformation of net.minecraft.client.gui.components.PlayerTabOverlay failed",
-  "\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:440)",
-  "\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.tryLoadClass(KnotClassDelegate.java:340)",
-  "Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered",
-  "\tat org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:380)",
+  'java.lang.NullPointerException: Cannot invoke "net.minecraft.client.multiplayer.PlayerInfo.getProfile()" because "info" is null',
+  "\tat net.minecraft.client.gui.components.PlayerTabOverlay.render(PlayerTabOverlay.java:212)",
+  "\tat net.minecraft.client.gui.Gui.renderTabList(Gui.java:530)",
+  "\tat net.minecraft.client.gui.Gui.render(Gui.java:214)",
+  "\tat net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:1004)",
   "",
   "-- System Details --",
   "Details:",
@@ -197,12 +315,12 @@ const DEMO_CRASH = [
   "\tType: Client",
   "\tLocale: en_US",
 ].join("\n");
-const DEMO_LOG = Array.from({ length: 120 }, (_, i) => {
-  const t = `[17:55:${String(10 + Math.floor(i / 4)).padStart(2, "0")}]`;
-  if (i === 40) return `${t} [main/WARN]: Reference map 'iris.refmap.json' for mixins.iris.json could not be read.`;
-  if (i === 70) return `${t} [Render thread/ERROR]: Failed to load gamemodes!\njava.net.ConnectException: Connection refused\n\tat java.base/sun.nio.ch.Net.pollConnect(Native Method)`;
-  return `${t} [Render thread/INFO]: Loading line ${i} of the game's start-up`;
-}).join("\n");
+const sizeOf = (text: string) => new TextEncoder().encode(text).length;
+const DEMO_LOG_FILES = () => [
+  { name: "flint-launch.log", folder: "logs", kind: "log", size: sizeOf(DEMO_LAUNCH_LOG), modified: LAUNCH_END },
+  { name: `crash-${crashStamp.file}-client.txt`, folder: "crash-reports", kind: "crash", size: sizeOf(DEMO_CRASH), modified: CRASH_AT },
+  { name: "latest.log", folder: "logs", kind: "log", size: sizeOf(DEMO_LOG), modified: LATEST_END },
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fail = params.get("fail") ?? "";
@@ -210,6 +328,8 @@ let mockSignInCancel: (() => void) | null = null;
 const states: Record<string, ProfileState> = {};
 // `?running=<profile id>`: that profile's game is running (packs then go into it live, mods wait for a restart).
 if (params.get("running")) states[params.get("running")!] = { profileId: params.get("running")!, state: "running" } as ProfileState;
+// `?sessions=none`: profiles never played, so the card and the Playtime dialog agree there's nothing yet.
+if (params.get("sessions") === "none") for (const p of db.profiles) Object.assign(p, { lastPlayed: null, playSeconds: 0 });
 const setState = (s: ProfileState) => {
   states[s.profileId] = s;
   emit("profile-state", s);
@@ -236,11 +356,17 @@ const syncMock = {
   started: {} as Record<string, string>,
   excluded: new Set<string>(),
 };
+// The Java runtimes on disk: Settings → Minecraft's "in all" and the storage legend's Java both add up this one list,
+// as the backend's javaplan::runtimes_total feeds both.
+const MOCK_RUNTIMES = [
+  { component: "java-runtime-epsilon", version: "25.0.1", major: 25, size: 152_000_000 },
+  { component: "java-runtime-delta", version: "21.0.7", major: 21, size: 131_000_000 },
+];
 const SYNC_DEMO_PROFILES = [
   { id: "survival", name: "Survival", gameVersion: "26.3", lastPlayed: Date.now() / 1000 - 1800, backups: 3 },
   { id: "pvp", name: "PvP 1.8.9", gameVersion: "1.8.9", lastPlayed: Date.now() / 1000 - 86400, backups: 1 },
   { id: "modded", name: "Create Modded", gameVersion: "1.21.11", lastPlayed: Date.now() / 1000 - 3 * 86400, backups: 0 },
-  { id: "snapshot", name: "Old Snapshot", gameVersion: "1.20.1", lastPlayed: Date.now() / 1000 - 30 * 86400, backups: 0, note: "Shares its changes; Flint doesn't change Minecraft 1.20.1 files" },
+  { id: "snapshot", name: "Old Snapshot", gameVersion: "1.20.1", lastPlayed: Date.now() / 1000 - 30 * 86400, backups: 0, note: "Minecraft 1.20.1: sends its changes to your other profiles, but doesn't take theirs" },
 ];
 function syncOverview() {
   const enabled = db.settings?.autoSync !== false;
@@ -264,7 +390,7 @@ function syncOverview() {
 const argentumOn = new Set<string>();
 /** Profiles with Resource pack features on (content/packfeatures.rs pack_features). */
 const packFeaturesOn = new Set<string>();
-const JAVA_PLAN =["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
+const JAVA_PLAN =["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((version) => {
   const own = version.startsWith("26.") ? { component: "java-runtime-epsilon", major: 25, minimum: 25 } : version === "1.8.9" ? { component: "jre-legacy", major: 8, minimum: 8 } : version.startsWith("1.19") ? { component: "java-runtime-gamma", major: 17, minimum: 17 } : { component: "java-runtime-delta", major: 21, minimum: 21 };
   const withMenu = version.startsWith("26.") || version.startsWith("1.19") ? own : { component: "java-runtime-epsilon", major: 25, minimum: 21, fallback: 21 };
   return { version, withMenu, withoutMenu: own };
@@ -344,11 +470,12 @@ const NOTCH: Account = {
   skinModel: "classic",
   addedAt: Date.now() / 1000,
 };
-const SKIN = "https://textures.minecraft.net/texture/292009a4925b58f02c77dadc3ecef07ea4c7472f64e0fdc32ce5522489362680";
+// `&skin=steve` wears Minecraft's Steve instead (Notch's skin is bald from behind, so a back view reads as a mannequin).
+const SKIN = params.get("skin") === "steve" ? "https://textures.minecraft.net/texture/1a4af718455d4aab528e7a61f86fa25e6a369d1768dcb13f7df319a713eb810b" : "https://textures.minecraft.net/texture/292009a4925b58f02c77dadc3ecef07ea4c7472f64e0fdc32ce5522489362680";
 
-async function skinData(): Promise<string | null> {
+async function skinData(url = SKIN): Promise<string | null> {
   try {
-    const blob = await (await fetch(SKIN)).blob();
+    const blob = await (await fetch(url)).blob();
     return await new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -360,7 +487,7 @@ async function skinData(): Promise<string | null> {
 }
 
 const catalog = {
-  versions: ["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((id, i) => ({
+  versions: ["26.4.1", "26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.1", "1.19.2", "1.19", "1.8.9"].map((id, i) => ({
     id,
     available: true,
     fabric: true,
@@ -378,6 +505,33 @@ const SAMPLE_MODS: [string, string, string, string, string?][] = [
   ["YL57xq9U", "iris", "Iris Shaders", "Shader pack support built for Sodium.", "https://cdn.modrinth.com/data/YL57xq9U/18d0e7f076d3d6ed5bedd472b853909aac5da202_96.webp"],
   ["w7ThoJFB", "zoomify", "Zoomify", "A configurable zoom key.", "https://cdn.modrinth.com/data/w7ThoJFB/e2de67a0bfb9e8aa2347982ab3ec5463f26cca31_96.webp"],
 ];
+
+/** More mods for `?library=many` (a full page): longer names and descriptions, no icons (the neutral tile shows). */
+const MORE_SAMPLE_MODS: [string, string, string, string, string?][] = [
+  ["OVuFYfre", "enhanced-block-entities", "Enhanced Block Entities", "Makes chests, beds and signs render as fast as normal blocks, and lets resource packs give them models."],
+  ["BVzZfTc1", "entity-texture-features", "Entity Texture Features", "Random and emissive entity textures from resource packs, plus blinking and player skin features."],
+  ["MPCX6s5C", "not-enough-animations", "Not Enough Animations", "Third person animations for eating, maps, clocks, compasses, crossbows and more."],
+  ["uXXizFIs", "ferrite-core", "FerriteCore", "Uses less memory."],
+  ["nmDcB62a", "modernfix", "ModernFix", "Faster loading, lower memory use and many bug fixes, all in one mod."],
+  ["5ZwdcRci", "immediatelyfast", "ImmediatelyFast", "Speeds up immediate mode rendering: text, entities, the HUD and maps."],
+  ["mOgUt4GM", "modmenu", "Mod Menu", "Adds a mods button to the title screen to see and configure your mods."],
+  ["1IjD5062", "continuity", "Continuity", "Connected textures from resource packs."],
+  ["LQ3K71Q1", "dynamic-fps", "Dynamic FPS", "Lowers the frame rate when the game is in the background."],
+  ["9eGKb6K1", "simple-voice-chat", "Simple Voice Chat", "Proximity voice chat for servers and single player."],
+  ["EsAfCjCV", "appleskin", "AppleSkin", "Shows food values and saturation in the HUD and in tooltips."],
+  ["9s6osm5g", "cloth-config", "Cloth Config API", "A configuration screen library for other mods."],
+  ["uLbm7CG6", "language-reload", "Language Reload", "Changes the game's language much faster."],
+  ["fQEb0iXm", "krypton", "Krypton", "Optimizes the networking stack."],
+  ["NNAgCjsB", "entityculling", "Entity Culling", "Skips drawing entities and block entities you can't see."],
+];
+
+/** The sample mods' authors as Modrinth lists them (the Library's cards say "by <author>"). */
+const SAMPLE_AUTHORS: Record<string, string> = {
+  sodium: "jellysquid3", lithium: "2No2Name", "xaeros-minimap": "xaero96", iris: "coderbot", zoomify: "isXander",
+  "enhanced-block-entities": "FoundationGames", "entity-texture-features": "Traben", "not-enough-animations": "tr7zw", "ferrite-core": "malte0811",
+  modernfix: "embeddedt", immediatelyfast: "RaphiMC", modmenu: "Prospector", continuity: "PepperCode1", "dynamic-fps": "juliand665",
+  "simple-voice-chat": "henkelmax", appleskin: "squeek502", "cloth-config": "shedaniel", "language-reload": "Jerozgen", krypton: "astei", entityculling: "tr7zw",
+};
 
 async function install(id: string) {
   setState({ profileId: id, state: "checking", stage: "validate", label: "Validating version" });
@@ -749,7 +903,9 @@ async function launchMock(id: string) {
   }
   setState({ profileId: id, state: "launching", label: "Starting Minecraft" });
   await sleep(900);
-  setState({ profileId: id, state: "running" });
+  // Java started; Minecraft's window opens a little later (Home's loop plays on until then).
+  setState({ profileId: id, state: "running", windowOpen: false });
+  setTimeout(() => setState({ profileId: id, state: "running", windowOpen: true }), 2500);
   setTimeout(() => setState({ profileId: id, state: "ready" }), 6000);
 }
 
@@ -758,9 +914,13 @@ const cfMock = curseforgeMock(params);
 // Home's sponsored card (devMockShowcase.ts): `?showcase=<set>` picks the slides.
 const showcaseMock = createShowcaseMock(params);
 const partnersMock = createPartnersMock(params, () => db.profiles, () => Object.values(states).filter((s) => s.state === "running").map((s) => s.profileId), launchMock);
+// Servers (devMockServers.ts): `?servers=<set>` picks what the servers answer.
+const serversMock = createServersMock(params, () => db.profiles, () => Object.values(states).filter((s) => s.state === "running").map((s) => s.profileId), launchMock);
 
 // Files dropped from the file manager, in the browser preview: `window.flintMockDrop("over" | "drop" | "leave", paths)`.
 (window as unknown as { flintMockDrop: (type: string, paths?: string[]) => void }).flintMockDrop = (type, paths = []) => emit("file-drop", { type, paths });
+// Screenshots raise a backend event (a friend request, a message) as the app would get it: FlintQA groups109 toast shots.
+(window as unknown as { flintMockEmit: (event: string, payload: unknown) => void }).flintMockEmit = (event, payload) => emit(event, payload);
 
 /** The player's own jars in the browser preview (custommods.rs): what the real check says for these test files. */
 function mockAddFiles(profileId: string, paths: string[]) {
@@ -794,18 +954,19 @@ function mockAddFiles(profileId: string, paths: string[]) {
  * page shows while it waits (the R13 "snappy" sweep), not for looking at pages.
  */
 const NET_MS = params.has("net") ? Number(params.get("net")) || 450 : 0;
-const NETWORK = /^(skin_profile|library_search|curseforge_search|project_|store_|social_|partners_|showcase_|badge_|news|content_updates|check_updates|modrinth)/;
+const NETWORK = /^(skin_profile|library_search|curseforge_search|project_|store_|social_|partners_|servers_|showcase_|badge_|news|content_updates|check_updates|modrinth)/;
 
 export async function invoke(cmd: string, args: Record<string, any> = {}): Promise<unknown> {
   await sleep(NET_MS ? (NETWORK.test(cmd) ? NET_MS : 15) : 40);
   if (cmd.startsWith("social_")) return socialMock(cmd, args);
   if (cmd.startsWith("partners_")) return partnersMock(cmd, args);
+  if (cmd.startsWith("servers_")) return serversMock(cmd, args);
   if (cmd.startsWith("showcase_")) return showcaseMock(cmd, args);
   switch (cmd) {
     case "game_link_answer":
       return true;
     case "app_info":
-      return { version: appPackage.version, build: null, commit: null, platform: params.get("platform") ?? "macos", arch: "aarch64", dataDir: "~/Library/Application Support/Flint Client", qa: params.has("qa"), forceOnboarding: params.has("onboarding"), gatewayConfigured: fail !== "ai", discordUrl: "https://discord.gg/flintclient", qaStartPage: params.get("page") ?? undefined, perfRun: params.get("perfRun") ?? undefined };
+      return { version: appPackage.version, build: params.has("devbuild") ? null : "2026.1220.1830", commit: params.has("devbuild") ? null : "5ab2763", platform: params.get("platform") ?? "macos", arch: MOCK_PC.arch, dataDir: MOCK_PC.dataDir, qa: params.has("qa"), forceOnboarding: params.has("onboarding"), gatewayConfigured: fail !== "ai", discordUrl: "https://discord.gg/flintclient", qaStartPage: params.get("page") ?? undefined, perfRun: params.get("perfRun") ?? undefined };
     case "season_media_base":
       return null;
     case "season_get":
@@ -825,11 +986,12 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "auth_sign_in": {
       // ?fail=auth-stuck: the browser never opens and the sign-in waits until Cancel (the waiting screen's link and code).
       const url = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=mock&response_type=code";
-      const waiting = { stage: "browser", url, code: "FLNT7K2Q", codeUrl: "https://www.microsoft.com/link" };
+      const waiting = { stage: "browser", url, code: "R3KZ8QWT", codeUrl: "https://www.microsoft.com/link" };
       emit("auth-status", waiting);
-      await sleep(fail === "auth-stuck" ? 300 : 1400);
-      if (fail === "auth-stuck") {
-        emit("auth-status", { ...waiting, opened: false });
+      await sleep(fail === "auth-stuck" || fail === "auth-wait" ? 300 : 1400);
+      // ?fail=auth-wait: the browser opened and the sign-in waits there until Cancel (the plain waiting screen).
+      if (fail === "auth-stuck" || fail === "auth-wait") {
+        if (fail === "auth-stuck") emit("auth-status", { ...waiting, opened: false });
         await new Promise<void>((resolve) => (mockSignInCancel = resolve));
         emit("auth-status", { stage: "failed" });
         throw "Sign-in was cancelled.";
@@ -858,6 +1020,8 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return qa;
     }
     case "auth_status":
+      // `?authdown`: Minecraft's sign-in services don't answer (the top bar's status chip shows).
+      if (params.has("authdown")) return { state: "unreachable" };
       return { state: "ok", username: db.accounts.find((a: { uuid: string }) => a.uuid === db.active)?.username };
     case "accounts_list":
       return { active: db.active, accounts: db.accounts };
@@ -882,7 +1046,15 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       db.accounts = db.accounts.filter((a) => a.uuid !== args.uuid);
       if (db.active === args.uuid) db.active = db.accounts[0]?.uuid ?? null;
       return save();
+    // Offline players' default skins come from the player's own Minecraft install, which the mock doesn't have: the demo
+    // skin stands in for it, and ?nojar shows the dialog before Minecraft is installed.
+    case "offline_skin":
+      // `?jarskins`: a capture serves /__jarskin with the default skin Minecraft picks for the name (read from an installed
+      // client jar on the capturing computer, the way the launcher does); otherwise the demo skin.
+      if (params.has("nojar")) return { dataUrl: null, model: "classic" };
+      return { dataUrl: await skinData(params.has("jarskins") ? `/__jarskin?name=${encodeURIComponent(String(args.name ?? ""))}` : SKIN), model: "classic" };
     case "skin_texture": {
+      if (db.accounts.find((a) => a.uuid === args.uuid)?.offline) return params.has("nojar") ? { dataUrl: null, model: "classic" } : { dataUrl: await skinData(), model: "classic", capeUrl: null };
       const applied = appliedSkin(args.uuid);
       if (applied) return { ...applied, capeUrl: null };
       if (demoSkin(args.uuid)) return { dataUrl: demoSkin(args.uuid), model: params.has("slim") ? "slim" : "classic", capeUrl: null };
@@ -926,6 +1098,11 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       if (args.on) packFeaturesOn.add(args.profileId as string);
       else packFeaturesOn.delete(args.profileId as string);
       return null;
+    case "profiles_set_flint_in_game":
+      // data.rs: off is kept as false, on (the default) as no value.
+      db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, flintInGame: args.on ? null : false } : p));
+      save();
+      return { profile: db.profiles.find((p) => p.id === args.id), nextLaunch: false };
     case "profiles_set_memory":
       db.profiles = db.profiles.map((p) => (p.id === args.id ? { ...p, memoryMb: args.memoryMb ?? null } : p));
       save();
@@ -943,14 +1120,19 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
         return 0;
       };
       const current = p?.loaderVersion ?? "0.19.2";
-      let recommended = false;
-      const versions = list.map(([version, stable]) => {
-        const allowed = cmp(version, min) >= 0;
-        const rec = allowed && stable && !recommended;
-        if (rec) recommended = true;
-        return { version, stable, allowed, reason: allowed ? undefined : `Flint Client needs ${min} or newer`, recommended: rec, current: version === current };
-      });
-      return { loader: p?.gameVersion === "1.8.9" ? "Ornithe (Fabric for 1.8.9)" : "Fabric", current, versions, running: false };
+      const listFor = (flint: boolean) => {
+        let recommended = false;
+        return list.map(([version, stable]) => {
+          const allowed = !flint || cmp(version, min) >= 0;
+          const rec = allowed && stable && !recommended;
+          if (rec) recommended = true;
+          return { version, stable, allowed, reason: allowed ? undefined : `Flint Client needs ${min} or newer`, recommended: rec, current: version === current };
+        });
+      };
+      const versionsFlintOn = listFor(true);
+      const versionsFlintOff = listFor(false);
+      const versions = p?.flintInGame === false ? versionsFlintOff : versionsFlintOn;
+      return { loader: p?.gameVersion === "1.8.9" ? "Ornithe (Fabric for 1.8.9)" : "Fabric", current, versions, versionsFlintOn, versionsFlintOff, running: false };
     }
     case "profile_repair": {
       // As repair.rs answers: its steps, then what it changed. `?repair=none` is a failure the rules can't read.
@@ -1026,10 +1208,30 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       db.selected = args.id;
       return save();
     case "profiles_inspect":
-      return { profile: db.profiles.find((p) => p.id === args.id), path: `~/Library/Application Support/Flint Client/profiles/${args.id}`, mods: (db.mods[args.id] ?? []).length, worlds: 0, screenshots: 0, resourcePacks: 0 };
+      return { profile: db.profiles.find((p) => p.id === args.id), path: pcPath("profiles", args.id), mods: (db.mods[args.id] ?? []).length, worlds: 0, screenshots: 0, resourcePacks: 0 };
     case "version_catalog":
       await sleep(300);
       return catalog;
+    case "mc_news":
+      return mockMcNews(params);
+    case "mc_patch_notes":
+      return mockMcPatchNotes(params);
+    case "mc_patch_note":
+      return mockMcPatchNote(String(args.id));
+    case "quick_play_recent": {
+      // The preview's own profiles, as Rust reads them from the saves and the game's logs (?quickplay=none: nothing yet).
+      if (params.get("quickplay") === "none") return [];
+      const [a, b] = db.profiles.filter((p) => p.installed);
+      const ago = (min: number) => Math.floor(Date.now() / 1000) - min * 60;
+      const at = (p: Profile | undefined, kind: "world" | "server", name: string, target: string, min: number) =>
+        p ? [{ key: `${p.id}:${kind}:${target}`, kind, profileId: p.id, profileName: p.name, version: p.gameVersion, loader: p.loader, name, target, detail: kind === "server" ? target : "", icon: null, lastPlayed: ago(min) }] : [];
+      // A world has its icon.png (here a picture of the game); these servers sent no favicon yet, so their letter shows.
+      const world = at(b ?? a, "world", "Survival 2026", "Survival 2026", 60 * 20).map((w) => ({ ...w, icon: new URL("../assets/wallpapers/thumbs/26_2.jpg", import.meta.url).href }));
+      return [...at(a, "server", "Minemen Club", "minemen.club", 42), ...world, ...at(a, "server", "Hypixel", "mc.hypixel.net", 60 * 26)];
+    }
+    case "quick_play_launch":
+      await sleep(600);
+      return null;
     case "news_feed": {
       // Flint's public release feed as news_feed passes it on: every release this build knows, plus (?news=next) one it
       // doesn't, as after a newer release is out; ?news=offline fails like a computer with no internet and no saved copy.
@@ -1052,14 +1254,22 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "profile_stop":
       return setState({ profileId: args.id, state: "ready" });
     case "library_search": {
+      // ?library=loading: the search never answers (placeholders); ?library=empty: nothing found; ?fail=library: unreachable.
+      if (params.get("library") === "loading") await new Promise(() => {});
       await sleep(260);
+      // As modrinth.rs words a timeout ("{context}: {friendly_network}").
+      if (fail === "library") throw "Modrinth search failed: the request timed out";
       const p = args.params as { kind: string; query: string; offset: number; limit: number };
-      const pool = p.kind === "mod" ? SAMPLE_MODS : SAMPLE_MODS.slice(0, 3).map(([id, slug, title]) => [`${p.kind}-${id}`, `${slug}-${p.kind}`, `${title} ${p.kind === "shader" ? "Shaders" : "Pack"}`, `A sample ${p.kind} for development.`]);
+      // ?library=many: a full page out of many results, with long names and projects that have no icon.
+      const many = params.get("library") === "many";
+      const pool = p.kind === "mod" ? (many ? [...SAMPLE_MODS, ...MORE_SAMPLE_MODS] : SAMPLE_MODS) : SAMPLE_MODS.slice(0, 3).map(([id, slug, title]) => [`${p.kind}-${id}`, `${slug}-${p.kind}`, `${title} ${p.kind === "shader" ? "Shaders" : "Pack"}`, `A sample ${p.kind} for development.`]);
       const q = p.query.toLowerCase();
       const hits = pool
         .filter(([, , title]) => !q || title.toLowerCase().includes(q))
-        .map(([projectId, slug, title, description, icon], i) => ({ projectId, slug, title, description, iconUrl: p.kind === "modpack" ? MOCK_PACK_ICON : p.kind === "mod" ? (icon ?? null) : null, author: "dev", downloads: 9_000_000 - i * 1_200_000, follows: 30_000 - i * 3000, categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
-      return { hits, offset: p.offset, limit: p.limit, total: hits.length, stale: false, staging: true, rateLimit: { limit: 300, remaining: 297, resetIn: 42 } };
+        .filter(() => params.get("library") !== "empty")
+        .map(([projectId, slug, title, description, icon], i) => ({ projectId, slug, title, description, iconUrl: p.kind === "modpack" ? MOCK_PACK_ICON : p.kind === "mod" ? (icon ?? null) : null, author: SAMPLE_AUTHORS[slug.replace(`-${p.kind}`, "")] ?? "", downloads: Math.round(9_000_000 / (1 + i * 0.35)), follows: Math.round(30_000 / (1 + i * 0.3)), categories: ["optimization"], projectType: p.kind, dateModified: "2026-09-20T10:00:00Z", gallery: null }));
+      // ?staging: answers as the development API would (its chip shows in development builds only).
+      return { hits, offset: p.offset, limit: p.limit, total: many && hits.length ? 1250 : hits.length, stale: false, staging: params.has("staging"), rateLimit: { limit: 300, remaining: 297, resetIn: 42 } };
     }
     case "curseforge_search":
       return cfMock.search(args.params);
@@ -1077,7 +1287,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "library_project": {
       if (cfMock.owns(args.id)) return cfMock.project(args.id);
       const m = SAMPLE_MODS.find(([id]) => id === args.id) ?? SAMPLE_MODS[0];
-      return { id: m[0], slug: m[1], title: m[2], description: m[3], body: `## ${m[2]}\n\n${m[3]}\n\n- Development mock description.`, iconUrl: null, projectType: "mod", categories: ["optimization"], loaders: ["fabric"], gameVersions: ["26.3", "26.2"], clientSide: "required", serverSide: "optional", downloads: 9_000_000, followers: 30_000, license: { id: "LGPL-3.0-only", name: "GNU Lesser General Public License v3.0 only" }, published: "2020-01-01T00:00:00Z", updated: "2026-09-20T00:00:00Z", gallery: [], members: [{ username: "dev", role: "Owner", owner: true }], stale: false };
+      return { id: m[0], slug: m[1], title: m[2], description: m[3], body: `## ${m[2]}\n\n${m[3]}\n\n- Development mock description.`, iconUrl: null, projectType: "mod", categories: ["optimization"], loaders: ["fabric"], gameVersions: ["26.3", "26.2"], clientSide: "required", serverSide: "optional", downloads: 9_000_000, followers: 30_000, license: { id: "LGPL-3.0-only", name: "GNU Lesser General Public License v3.0 only" }, published: "2020-01-01T00:00:00Z", updated: "2026-09-20T00:00:00Z", gallery: [], author: SAMPLE_AUTHORS[m[1]] ?? null, members: [{ username: SAMPLE_AUTHORS[m[1]] ?? "Flint", role: "Owner", owner: true }], stale: false };
     }
     case "library_versions":
       if (cfMock.owns(args.id)) return cfMock.versions(args.id);
@@ -1257,30 +1467,107 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "profile_worlds":
       return [{ id: "New World", name: "New World", lastPlayed: Date.now() / 1000 - 7200, icon: null, datapacks: 0 }];
     case "profile_files":
-      return { path: `~/Library/Application Support/Flint Client/profiles/${args.profileId}`, total: 15_000_000, folders: ["mods", "resourcepacks", "shaderpacks", "saves", "screenshots", "config", "logs"].map((id, i) => ({ id, count: i, size: i * 1_000_000, exists: i < 5 })) };
+      return { path: pcPath("profiles", args.profileId), total: 15_000_000, folders: ["mods", "resourcepacks", "shaderpacks", "saves", "screenshots", "config", "logs"].map((id, i) => ({ id, count: i, size: i * 1_000_000, exists: i < 5 })) };
     case "profile_logs":
-      return [
-        { name: "flint-launch.log", folder: "logs", kind: "log", size: 82_000, modified: Date.now() / 1000 - 600 },
-        { name: "crash-2026-10-30_17.48.13-client.txt", folder: "crash-reports", kind: "crash", size: 29_000, modified: Date.now() / 1000 - (params.get("demo") === "log" ? 3000 : 300) },
-        { name: "latest.log", folder: "logs", kind: "log", size: 29_000, modified: Date.now() / 1000 - 900 },
-      ];
+      // `?logs=none`: a profile with no logs yet; `?logs=wait`: still reading the folder (the loading state).
+      if (params.get("logs") === "none") return [];
+      if (params.get("logs") === "wait") return new Promise(() => {});
+      return DEMO_LOG_FILES();
     case "play_sessions": {
+      // `?sessions=none`: nothing recorded yet; `?sessions=wait`: still loading; `?sessions=upgrade`: the first run after
+      // 1.0.8, where each profile's old total was carried over as its earlier play and no session exists yet.
+      if (params.get("sessions") === "none") return [];
+      if (params.get("sessions") === "wait") return new Promise(() => {});
+      // `?sessions=fail`: the list can't be read (locked by another program), every time.
+      if (params.get("sessions") === "fail") throw new Error("Your play sessions couldn't be read right now (os error 32).");
+      // `?sessions=newer`: the list was saved by a newer Flint (after going back a version).
+      if (params.get("sessions") === "newer") throw new Error("newer-flint: Your play sessions were saved by a newer Flint and can't be read by this one.");
+      if (params.get("sessions") === "upgrade") return db.profiles.filter((p) => (p.playSeconds ?? 0) > 0).map((p) => ({ profileId: p.id, started: 0, seconds: p.playSeconds!, earlier: true }));
       const now = Math.floor(Date.now() / 1000);
-      return [5, 3, 2, 1, 0].map((daysAgo, i) => ({ profileId: db.profiles[0]?.id ?? "demo", started: now - daysAgo * 86400 - 3600, seconds: 1200 + i * 900 }));
+      // Half a year of evenings across every profile (the same each time), plus the 26.2 profile's play from before 1.0.9:
+      // every capture of one profile shows the same hours.
+      {
+        let seed = 7;
+        const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        const out: { profileId: string; started: number; seconds: number }[] = [];
+        // The demo's own profiles get the same sessions whatever else a capture adds (?manyprofiles, ?rail), so every view
+        // of one profile shows the same hours; the added ones get a few evenings of their own after that.
+        const added = (id: string) => /^(long|p\d+|rail\d+)$/.test(id);
+        const base = db.profiles.filter((p) => !added(p.id));
+        for (let daysAgo = 181; daysAgo >= 0; daysAgo--) {
+          const weekend = new Date((now - daysAgo * 86400) * 1000).getDay() % 6 === 0;
+          if (rand() > (weekend ? 0.8 : 0.5)) continue;
+          for (let n = 1 + Math.floor(rand() * (weekend ? 3 : 2)); n > 0; n--) {
+            const profile = base[Math.floor(rand() * rand() * base.length)];
+            out.push({ profileId: profile?.id ?? "demo", started: now - daysAgo * 86400 - 3600 * (2 + n * 2), seconds: Math.round(600 + rand() * rand() * 9000) });
+          }
+        }
+        db.profiles.filter((p) => added(p.id)).forEach((p, i) => {
+          for (let k = 0; k < 1 + (i % 3); k++) out.push({ profileId: p.id, started: now - (3 + ((i * 5 + k * 11) % 170)) * 86400 - 7200, seconds: 900 + ((i * 37 + k * 53) % 60) * 60 });
+        });
+        const earlier = db.profiles.filter((p) => p.id === "demo262").map((p) => ({ profileId: p.id, started: 0, seconds: p.playSeconds ?? 0, earlier: true }));
+        // The 26.2 profile's last game: the 21 minutes its launch log ends with, two hours ago (its "Last played"),
+        // so "This week" never reads 0 next to it.
+        const last = db.profiles.some((p) => p.id === "demo262") ? [{ profileId: "demo262", started: now - 7200 - 1260, seconds: 1260 }] : [];
+        return [...earlier, ...out.filter((s) => s.started < now - 7200 - 1260), ...last];
+      }
     }
     case "profile_screenshots":
-      return [
-        { name: "2026-11-29_21.14.03.png", size: 2_310_000, modified: Math.floor(Date.now() / 1000) - 3600 },
-        { name: "2026-11-27_18.02.41.png", size: 1_980_000, modified: Math.floor(Date.now() / 1000) - 3 * 86400 },
-      ];
+      // ?shots=none: no screenshots anywhere; ?shots=othersonly: none in this profile, some in other folders.
+      if (params.get("shots") === "none" || params.get("shots") === "othersonly") return [];
+      // ?shots=many: 64 screenshots over three weeks.
+      if (params.get("shots") === "many") return Array.from({ length: 64 }, (_, i) => demoShot(0.05 + i * 0.33, 1_700_000 + (i % 9) * 61_000));
+      return [0.08, 0.2, 0.31, 0.45, 1.2, 1.35, 1.6, 2.1].map((daysAgo, i) => demoShot(daysAgo, 1_900_000 + i * 70_000));
+    case "other_screenshots": {
+      // Other launchers' folders as screenshots.rs finds them: paths and counts only (made-up paths, no real folders).
+      // ?shots=many adds a folder with a long path (an instance named by its player).
+      if (params.get("shots") === "none") return { folders: [], shots: [] };
+      const paths = params.get("shots") === "many" ? [...DEMO_SHOT_FOLDERS, DEMO_LONG_SHOT_FOLDER] : DEMO_SHOT_FOLDERS;
+      const folders = paths.map((path, i) => ({ path, shots: [[0.5, 0.7, 1.4, 1.5, 2.3], [0.9, 1.7, 3.1, 3.2], [6.2, 6.4, 7.1], [0.6, 2.6, 4.4, 5.1, 8.2, 9.9]][i] }));
+      return {
+        folders: folders.map((f) => ({ path: f.path, count: f.shots.length })),
+        shots: folders.flatMap((f) => f.shots.map((daysAgo, i) => demoShot(daysAgo, 1_400_000 + i * 90_000)).map((shot) => ({ ...shot, folder: f.path, path: `${f.path}\\${shot.name}` }))),
+      };
+    }
     case "profile_screenshot_picture":
-      throw new Error("No preview in the browser preview.");
+    case "other_screenshot_picture": {
+      // A capture script may hand in real pictures (window.__demoShotPictures, by order); else none, as before.
+      const pictures = (globalThis as { __demoShotPictures?: string[] }).__demoShotPictures;
+      const key = String(args.name ?? args.path ?? "");
+      if (!pictures?.length) throw new Error("No preview in the browser preview.");
+      return pictures[[...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % pictures.length];
+    }
     case "profile_screenshot_open":
+    case "other_screenshot_open":
       return;
+    case "other_screenshot_copy":
+      return String(args.path ?? "").split("\\").pop() ?? "copy.png";
     case "profile_log_share":
       return { url: "https://mclo.gs/demo123", shortened: false };
+    case "profile_log_save":
+      return { path: "C:\\Users\\Steve\\Downloads\\Flint " + String(args.name), shortened: false };
+    case "app_icon_set":
+      // ?fail=appicon: Windows refuses to change Flint's shortcuts (the window still changes); ?fail=appicon-window: the icon
+      // can't be drawn at all; ?fail=appicon-slow: the change takes a few seconds (the busy look).
+      if (fail === "appicon-window") throw "Couldn't change the window's icon: Windows couldn't read it";
+      if (fail === "appicon-slow") await sleep(4000);
+      return { light: params.get("taskbar") === "light", shortcutsFailed: fail === "appicon" };
+    case "app_icon_look": {
+      // ?taskbar=light; ?scale=1.5: Windows display scaling, the icon 24 px times it as appicon.rs `taskbar_size` rounds it
+      // (?taskbarsize=N sets it outright); ?taskbarbar=#000000: the measured bar colour (Windows 11's default otherwise).
+      const light = params.get("taskbar") === "light";
+      const dpi = Math.round((Number(params.get("scale")) || 1) * 96);
+      const size = Number(params.get("taskbarsize")) || Math.floor((24 * dpi + 48) / 96);
+      const bar = /^#[0-9a-f]{6}$/i.test(params.get("taskbarbar") ?? "") ? params.get("taskbarbar")!.toLowerCase() : light ? "#f3f3f3" : "#202020";
+      const { style, colour } = splitAppIcon(appIconFrom(args.id));
+      return { light, bar, size, png: drawAppIconPng(style, appIconFaces(style, colour, light, String(args.theme)), size, light) };
+    }
+    case "app_icon_taskbar":
+      // ?taskbar=light: Windows' light taskbar; dark otherwise.
+      return params.get("taskbar") === "light";
     case "profile_log_read":
-      return String(args.name).startsWith("crash-") ? DEMO_CRASH : DEMO_LOG;
+      // A running game's log hasn't reached its shutdown lines yet.
+      return String(args.name).startsWith("crash-") ? DEMO_CRASH : args.name === "flint-launch.log" ? DEMO_LAUNCH_LOG : states[args.profileId]?.state === "running" ? DEMO_LOG_RUNNING : DEMO_LOG;
     case "jobs_list":
       // Copies: the store must never hold the objects this mock keeps changing.
       return jobs.map((j: any) => ({ ...j }));
@@ -1301,7 +1588,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return importListing(args.launcher, args.folder);
     case "import_pick_folder":
       await sleep(300);
-      return importMode === "nofolder" ? null : "C:\\Users\\Steve\\Games\\PvP Pack";
+      return importMode === "nofolder" ? null : "C:\\Users\\Player\\Games\\PvP Pack";
     case "import_preview":
       await sleep(320);
       return importPreview(args.request);
@@ -1310,7 +1597,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "import_progress":
       return args.job === importRun.job ? { job: args.job, profiles: importRun.profiles.map((r) => ({ ...r })) } : null;
     case "system_info":
-      return { totalMemory: 17_179_869_184, memory: { totalMb: 16384, maxMb: 12288, recommendedMb: 4096, warnMb: 9728 }, cpus: 10, os: "macos", arch: "aarch64" };
+      return { totalMemory: 17_179_869_184, memory: { totalMb: 16384, maxMb: 12288, recommendedMb: 4096, warnMb: 9728 }, cpus: MOCK_PC.threads, os: params.get("platform") ?? "macos", arch: MOCK_PC.arch };
     case "java_validate":
       if (!String(args.path).includes("java")) throw "That file isn't a Java executable.";
       return { version: "21.0.4", major: 21, summary: "Java 21.0.4 (Eclipse Temurin)" };
@@ -1321,7 +1608,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       return list;
     }
     case "diagnostics_text":
-      return "Flint Client 0.5.2\nSystem: macos aarch64, 10 CPU threads\nMemory: 16.0 GB installed, 16.0 GB usable, up to 12.0 GB for Minecraft";
+      return `Flint Client ${appPackage.version}\nSystem: ${params.get("platform") ?? "macos"} ${MOCK_PC.arch}, ${MOCK_PC.threads} CPU threads\nMemory: 16.0 GB installed, 16.0 GB usable, up to 12.0 GB for Minecraft`;
     case "skin_profile":
       return { name: db.accounts.find((a) => a.uuid === args.uuid)?.username ?? "Notch", variant: "classic", capes: capes() };
     case "skin_upload":
@@ -1398,10 +1685,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       const path = String(db.settings?.javaPath ?? "");
       return {
         versions: JAVA_PLAN,
-        runtimes: [
-          { component: "java-runtime-epsilon", version: "25.0.1", major: 25, size: 152_000_000 },
-          { component: "java-runtime-delta", version: "21.0.7", major: 21, size: 131_000_000 },
-        ],
+        runtimes: MOCK_RUNTIMES,
         custom: path ? { path, version: "21.0.4", major: 21 } : undefined,
         inGameMenu: db.settings?.inGameMenu !== false,
         automatic: db.settings?.automaticOptimization !== false,
@@ -1445,7 +1729,7 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
     case "flintpack_take_opened": {
       const name = params.get("pack");
       params.delete("pack");
-      return name ? `C:\\Users\\Steve\\Downloads\\${name}.flintpack` : null;
+      return name ? `C:\\Users\\Player\\Downloads\\${name}.flintpack` : null;
     }
     case "flintpack_scan":
       return {
@@ -1459,9 +1743,9 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
         ],
       };
     case "flintpack_pick_save":
-      return `C:\\Users\\Steve\\Downloads\\${db.profiles.find((p) => p.id === args.profileId)?.name ?? "Profile"}.flintpack`;
+      return `C:\\Users\\Player\\Downloads\\${db.profiles.find((p) => p.id === args.profileId)?.name ?? "Profile"}.flintpack`;
     case "flintpack_pick_open":
-      return "C:\\Users\\Steve\\Downloads\\PvP Practice.flintpack";
+      return "C:\\Users\\Player\\Downloads\\PvP Practice.flintpack";
     case "flintpack_inspect": {
       const packName = String(args.path).split("\\").pop()!.replace(/\.flintpack$/i, "");
       const taken = new Set(db.profiles.map((p) => p.name.toLowerCase()));
@@ -1536,10 +1820,10 @@ export async function invoke(cmd: string, args: Record<string, any> = {}): Promi
       storageMock.errorsCleared = true;
       return;
     case "environment_info":
-      return { os: params.get("platform") === "windows" ? "Windows 10.0.26300" : "macOS 15.1", arch: "aarch64", cpu: "Apple M3 Pro", threads: 12, memoryMb: 16384 };
+      return { os: MOCK_PC.os, arch: MOCK_PC.arch, cpu: MOCK_PC.cpu, threads: MOCK_PC.threads, memoryMb: 16384 };
     case "diagnostics_export":
       await sleep(500);
-      return { path: "C:\\Users\\Steve\\Downloads\\Flint diagnostics 2026-11-02-19-27.zip", size: 1_840_000, files: 14 };
+      return { path: "C:\\Users\\Player\\Downloads\\Flint diagnostics 2026-11-02-19-27.zip", size: 1_840_000, files: 14 };
     case "diagnostics_reveal":
       return;
     case "cape_mod_conflicts":
@@ -1646,7 +1930,7 @@ const storageMock = {
     const categories = [
       { id: "game", bytes: 685 * MB - size("unusedGame") + 69 * MB, files: 5_240 },
       { id: "profiles", bytes: 342 * MB + 61 * MB, files: 1_310 },
-      { id: "runtimes", bytes: 101 * MB, files: 412 },
+      { id: "runtimes", bytes: MOCK_RUNTIMES.reduce((s, r) => s + r.size, 0), files: 412 },
       { id: "cache", bytes: size("cache") + 15_000, files: 19 },
       { id: "rollback", bytes: size("rollback"), files: 3 },
       { id: "sync", bytes: 5.7 * MB, files: 64 },
@@ -1655,12 +1939,12 @@ const storageMock = {
     ].map((c) => ({ ...c, bytes: Math.round(c.bytes) }));
     const rollback = !storageMock.cleaned.has("rollback");
     return {
-      root: "~/Library/Application Support/Flint Client",
+      root: MOCK_PC.dataDir,
       total: categories.reduce((s, c) => s + c.bytes, 0),
       categories,
       profiles: [
         { id: "demo263", name: "Demon", folder: "Demon-26.3", gameVersion: "26.3", loader: "fabric", bytes: 211 * MB, rollbackBytes: rollback ? 3.4 * MB : 0, rollbackFiles: rollback ? 2 : 0, syncBackupBytes: 120_000, syncBackups: 4 },
-        { id: "demo262", name: "PvP", folder: "PvP-26.2", gameVersion: "26.2", loader: "fabric", bytes: 131 * MB, rollbackBytes: rollback ? 0.8 * MB : 0, rollbackFiles: rollback ? 1 : 0, syncBackupBytes: 0, syncBackups: 0 },
+        { id: "demo262", name: "Minecraft 26.2", folder: "Minecraft-26.2", gameVersion: "26.2", loader: "fabric", bytes: 131 * MB, rollbackBytes: rollback ? 0.8 * MB : 0, rollbackFiles: rollback ? 1 : 0, syncBackupBytes: 0, syncBackups: 0 },
         { id: null, name: "Survival-1.21.1", folder: "Survival-1.21.1", gameVersion: null, loader: null, bytes: 61 * MB, rollbackBytes: 0, rollbackFiles: 0, syncBackupBytes: 0, syncBackups: 0 },
       ],
       linkedBytes: 0,
@@ -1672,9 +1956,26 @@ const storageMock = {
   errors() {
     const now = Date.now() / 1000;
     return [
-      { at: now - 240, kind: "game", title: "PvP", message: "Minecraft crashed: Initializing game (exit code 1).", gameVersion: "26.2" },
-      { at: now - 3 * 3600, kind: "job", title: "Installing Iris Shaders", message: "Couldn't reach Modrinth: the request timed out" },
-      { at: now - 2 * 86400, kind: "profile", title: "Demon", message: "Couldn't download the game asset 3f/3f8b… from resources.download.minecraft.net: the file arrived incomplete. Files that finished downloading are kept, so Retry continues from here.", gameVersion: "26.3" },
+      { at: now - 240, kind: "game", title: "Minecraft 26.2", message: "Minecraft crashed: Rendering screen (exit code 1).", gameVersion: "26.2" },
+      { at: now - 3 * 3600, kind: "job", title: "Installing Iris Shaders", message: "Couldn't reach Modrinth: the request timed out." },
+      { at: now - 2 * 86400, kind: "profile", title: "Demon", message: "A game file from Minecraft's servers arrived incomplete. Files that finished downloading are kept, so Retry continues from here.", gameVersion: "26.3" },
     ];
   },
 };
+
+/** Made-up folders of another launcher's screenshots (Minecraft's own folder first, as screenshots.rs `discover` finds it). */
+const DEMO_SHOT_FOLDERS = [
+  "C:\\Users\\Player\\AppData\\Roaming\\.minecraft\\screenshots",
+  "C:\\Users\\Player\\Games\\Instances\\Survival\\minecraft\\screenshots",
+  "D:\\Minecraft\\PvP\\screenshots",
+];
+const DEMO_LONG_SHOT_FOLDER = "D:\\Games\\Minecraft Instances\\Hardcore Survival with Friends - Season 4 (1.21.11)\\minecraft\\screenshots";
+
+/** A screenshot taken `daysAgo` days ago (fractions are hours), named the way Minecraft names them. */
+function demoShot(daysAgo: number, size: number): { name: string; size: number; modified: number; taken: string } {
+  const at = new Date(Date.now() - daysAgo * 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  const time = `${pad(at.getHours())}.${pad(at.getMinutes())}.${pad(at.getSeconds())}`;
+  return { name: `${day}_${time}.png`, size, modified: Math.floor(at.getTime() / 1000), taken: `${day}T${time.replace(/\./g, ":")}` };
+}

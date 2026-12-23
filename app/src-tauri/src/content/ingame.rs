@@ -34,7 +34,12 @@ pub const ART_HOSTS: [&str; 2] = ["cdn.modrinth.com", "media.forgecdn.net"];
 const MAX_ART: usize = 1024 * 1024;
 /// The size a WebP icon is made into (the game draws icons at most about this big).
 const ART_SIZE: u32 = 96;
-const ART_KEPT: usize = 160;
+/// The box a WebP preview (a pack's or shader's featured picture) is made to fit: the game's preview cards are about
+/// this big at GUI scale 2.
+const PREVIEW_SIZE: (u32, u32) = (384, 216);
+/// Pictures kept on disk: more than the largest page prefetches (100 hits, an icon and a preview each), so a page's own
+/// pictures never push each other out while it shows.
+const ART_KEPT: usize = 240;
 const PAGE: u32 = 24;
 
 /// The mods put into each profile while its game runs (from the in-game Library or the launcher's): that game hasn't loaded
@@ -263,7 +268,20 @@ pub async fn view(state: &AppState, profile_id: &str) -> CmdResult<Value> {
 }
 
 /// One page of a search on `source` for `kind` content that fits the profile, each hit marked with what the profile has.
-pub async fn search(state: &AppState, profile_id: &str, source: &str, kind: &str, query: &str, offset: u32, sort: Option<&str>) -> CmdResult<Value> {
+/// `limit`: results per page (1.0.9 games ask for 10, 20, 50 or 100; CurseForge gives 50 at most), [PAGE] when absent.
+/// `category`: a Modrinth category slug. The answer says which were used, so a game knows this app applied them.
+#[allow(clippy::too_many_arguments)]
+pub async fn search(
+    state: &AppState,
+    profile_id: &str,
+    source: &str,
+    kind: &str,
+    query: &str,
+    offset: u32,
+    sort: Option<&str>,
+    limit: Option<u32>,
+    category: Option<&str>,
+) -> CmdResult<Value> {
     let profile = find_profile(state, profile_id)?;
     if !KINDS.contains(&kind) {
         return Err("bad request".into());
@@ -276,10 +294,10 @@ pub async fn search(state: &AppState, profile_id: &str, source: &str, kind: &str
         query: query.chars().take(120).collect(),
         index: sort.map(str::to_owned),
         offset: offset.min(9_000),
-        limit: Some(PAGE),
+        limit: Some(limit.unwrap_or(PAGE).clamp(1, if source == "curseforge" { 50 } else { 100 })),
         game_version: Some(profile.game_version.clone()),
         loader: needs_fabric(kind).then(|| "fabric".to_owned()),
-        categories: Vec::new(),
+        categories: category.filter(|_| source != "curseforge").map(|c| vec![c.to_owned()]).unwrap_or_default(),
         client_only: kind == "mod",
     };
     let answer = if source == "curseforge" { curseforge::search(state, &params).await? } else { crate::modrinth::search(state, &params).await? };
@@ -288,11 +306,13 @@ pub async fn search(state: &AppState, profile_id: &str, source: &str, kind: &str
     if params.offset == 0 {
         rank(&mut hits, query);
     }
-    prefetch(art_dir(state), hits.iter().filter_map(|h| h["icon"].as_str().map(str::to_owned)).collect());
+    prefetch(art_dir(state), hits.iter().flat_map(|h| [h["icon"].as_str(), h["preview"].as_str()]).flatten().map(str::to_owned).collect());
     Ok(json!({
         "hits": hits,
         "total": answer["total"].as_u64().unwrap_or(0).min(10_000),
         "offset": params.offset,
+        "limit": params.limit,
+        "category": params.categories.first(),
         "unavailable": answer["unavailable"],
         "message": answer["message"],
     }))
@@ -353,12 +373,14 @@ fn trim_hit(hit: &Value, kind: &str, have: &Present) -> Option<Value> {
         "description": text(&hit["description"], 200),
         "downloads": hit["downloads"].as_u64().unwrap_or(0),
         "icon": hit["iconUrl"].as_str().filter(|u| art_url(u)),
+        // Packs and shaders show a big preview (the project's featured picture); mods keep their icon only.
+        "preview": hit["gallery"].as_str().filter(|u| kind != "mod" && art_url(u)),
         "installed": installed.map(|h| json!({ "fileName": h.file_name, "pending": h.pending, "state": h.state(), "enabled": h.enabled })),
     }))
 }
 
 /// What installing `id` would put in: its own file and the libraries it needs, or why it can't go in.
-async fn planned(state: &AppState, profile_id: &str, kind: &str, id: &str) -> CmdResult<(Profile, Vec<InstallItem>, Vec<Value>, String)> {
+pub(crate) async fn planned(state: &AppState, profile_id: &str, kind: &str, id: &str) -> CmdResult<(Profile, Vec<InstallItem>, Vec<Value>, String)> {
     let profile = find_profile(state, profile_id)?;
     if !KINDS.contains(&kind) || !curseforge::valid_ref(id) {
         return Err("bad request".into());
@@ -411,6 +433,11 @@ pub async fn plan(state: &AppState, profile_id: &str, kind: &str, id: &str) -> C
     Ok(json!({ "parts": parts }))
 }
 
+/// The file a project has in the profile, if any (hosting.rs: is e4mc in already).
+pub(crate) fn has_project(state: &AppState, profile_id: &str, kind: &str, project_id: &str) -> CmdResult<Option<String>> {
+    Ok(present(state, profile_id)?.find(kind, project_id, "", "").map(|have| have.file_name.clone()))
+}
+
 /// Installs `id` and what it needs into the profile, as the Library does (a job in the launcher). Packs aren't turned on.
 pub async fn install(app: &AppHandle, state: &AppState, profile_id: &str, kind: &str, id: &str) -> CmdResult<Value> {
     let (_, items, _, title) = planned(state, profile_id, kind, id).await?;
@@ -420,6 +447,7 @@ pub async fn install(app: &AppHandle, state: &AppState, profile_id: &str, kind: 
     state.jobs.finish(app, &job, &outcome);
     let outcome = outcome?;
     let files: Vec<Value> = outcome["files"].as_array().cloned().unwrap_or_default();
+    crate::hosting::note_added(id, &files);
     // A mod added while the game runs applies at its next start (`restart`: the game offers Restart now). Nothing starts for
     // it now. A resource pack or shader pack is in its folder at once, ready in Minecraft's Resource Packs screen or Iris's
     // Shader Packs screen (a mod it needs, such as Iris, comes in at the next start).
@@ -668,7 +696,8 @@ where
             let _permit = art_permits().acquire().await.map_err(|_| "Flint couldn't get this picture.".to_owned())?;
             fetch(url.clone()).await?
         };
-        let (kind, bytes) = tokio::task::spawn_blocking(move || for_game(raw)).await.ok().flatten().ok_or("unsupported picture")?;
+        let size = art_size(&url);
+        let (kind, bytes) = tokio::task::spawn_blocking(move || for_game(raw, size)).await.ok().flatten().ok_or("unsupported picture")?;
         remember(&url, kind, &bytes);
         if let Some(dir) = dir {
             let (key, copy) = (url.clone(), bytes.clone());
@@ -736,7 +765,9 @@ static PREFETCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 
 /// A page of hits' icons, fetched in the background as the hits go to the game, in their order (what the game draws first
 /// comes first), so they are at hand, or on their way, when the game asks.
-fn prefetch(dir: PathBuf, urls: Vec<String>) {
+fn prefetch(dir: PathBuf, mut urls: Vec<String>) {
+    // Never more than the cache keeps: the last would only push out the first.
+    urls.truncate(ART_KEPT);
     if urls.is_empty() {
         return;
     }
@@ -759,12 +790,18 @@ where
         .await;
 }
 
-/// A PNG or JPEG as it is; a WebP as a small PNG; anything else (GIF, SVG) isn't for the game.
-fn for_game(bytes: Vec<u8>) -> Option<(&'static str, Vec<u8>)> {
+/// The box a picture is made to fit: a preview (Modrinth's gallery pictures live under `/images/`, CurseForge's
+/// screenshots under `/attachments/` as thumbnails already) is bigger than an icon.
+fn art_size(url: &str) -> (u32, u32) {
+    if url.contains("/images/") { PREVIEW_SIZE } else { (ART_SIZE, ART_SIZE) }
+}
+
+/// A PNG or JPEG as it is; a WebP as a PNG that fits `size`; anything else (GIF, SVG) isn't for the game.
+fn for_game(bytes: Vec<u8>, size: (u32, u32)) -> Option<(&'static str, Vec<u8>)> {
     match crate::partners::media::content_type(&bytes)? {
         "image/png" => Some(("png", bytes)),
         "image/jpeg" => Some(("jpeg", bytes)),
-        "image/webp" => crate::partners::game::webp_to_png(&bytes, ART_SIZE, ART_SIZE).map(|png| ("png", png)),
+        "image/webp" => crate::partners::game::webp_to_png(&bytes, size.0, size.1).map(|png| ("png", png)),
         _ => None,
     }
 }
@@ -876,7 +913,16 @@ mod tests {
         assert_eq!(out["description"].as_str().unwrap().chars().count(), 200);
         assert!(out["icon"].is_null(), "an icon from another host isn't offered");
         assert!(out["installed"].is_null());
+        assert!(out["preview"].is_null());
         assert!(trim_hit(&json!({ "projectId": "../x", "title": "A" }), "mod", &have).is_none());
+        let gallery = "https://cdn.modrinth.com/data/HVnmMxH1/images/aa11.webp";
+        let shader = json!({ "projectId": "HVnmMxH1", "title": "Complementary", "gallery": gallery });
+        assert_eq!(trim_hit(&shader, "shader", &have).unwrap()["preview"], gallery, "a shader shows its preview");
+        assert!(trim_hit(&shader, "mod", &have).unwrap()["preview"].is_null(), "a mod keeps its icon only");
+        let elsewhere = json!({ "projectId": "HVnmMxH1", "title": "P", "gallery": "https://elsewhere.example/images/a.png" });
+        assert!(trim_hit(&elsewhere, "resourcepack", &have).unwrap()["preview"].is_null(), "only the picture hosts");
+        assert_eq!(art_size(gallery), PREVIEW_SIZE);
+        assert_eq!(art_size("https://cdn.modrinth.com/data/HVnmMxH1/icon.webp"), (ART_SIZE, ART_SIZE));
     }
 
     #[test]

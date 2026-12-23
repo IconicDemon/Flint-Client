@@ -38,7 +38,7 @@ import subprocess
 import sys
 from collections import OrderedDict
 
-VERSIONS = ["1.19", "1.19.2", "1.21.1", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4"]
+VERSIONS = ["1.19", "1.19.2", "1.21.1", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"]
 DEFAULT_LOOM = os.path.expanduser("~/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft")
 
 # Enums whose serialised form options.txt stores: (classes it has lived in, oldest place last; "string"|"int";

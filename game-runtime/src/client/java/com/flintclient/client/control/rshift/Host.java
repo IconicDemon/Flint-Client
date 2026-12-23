@@ -30,4 +30,11 @@ interface Host {
 	/** The Theme tab, the one place Flint's colours are picked (General's Theme row leads there). */
 	default void openTheme() {
 	}
+
+	/** Settings page {@code key} ("profiles", "graphics", ...): where a page-link row leads. */
+	default void openPage(String key) {
+		if (key.equals(Catalog.THEME)) {
+			openTheme();
+		}
+	}
 }

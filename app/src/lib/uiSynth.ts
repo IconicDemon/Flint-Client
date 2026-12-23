@@ -1,7 +1,7 @@
 /*
- * Flint's interface sounds, rendered from a short recipe into samples. One renderer for the launcher (played from an
- * AudioBuffer) and for the in-game .ogg files (game-runtime/tools/ui_sounds/make_ui_sounds.mjs imports this file), so
- * both sound exactly alike.
+ * The launcher's interface sounds, rendered from a short recipe into samples and played from an AudioBuffer. (The game's
+ * menu sounds are made by game-runtime/tools/ui_sounds/make_ui_sounds.mjs; its notify sound is the launcher's friend sound,
+ * friendCue.ts.)
  *
  * Every sound is a few soft mallet taps on a small wooden or felt body: each tap is a handful of damped partials with a
  * rounded (raised-cosine) attack, a slight pitch settle at the start, a gentle low-pass and a fade to true zero at the end.

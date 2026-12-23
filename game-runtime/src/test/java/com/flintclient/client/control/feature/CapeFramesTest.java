@@ -33,8 +33,18 @@ class CapeFramesTest {
 		assertEquals(32, CapeFrames.keptScale(animation(32, 8), CapeFrames.MAX_BYTES), "HD is kept at its own 32 px per unit, never halved");
 		assertEquals(32, CapeFrames.keptScale(animation(32, 40), CapeFrames.MAX_BYTES), "40 HD frames take 58 MiB");
 		assertEquals(32, CapeFrames.keptScale(animation(32, 65), CapeFrames.MAX_BYTES), "65 HD frames take 95 MiB");
-		assertEquals(16, CapeFrames.keptScale(animation(32, 66), CapeFrames.MAX_BYTES), "66 don't fit 96 MiB: halved");
-		assertEquals(16, CapeFrames.keptScale(animation(32, 120), CapeFrames.MAX_BYTES));
+		// Bug 8 (1.0.9): the Store's long HD capes (72, 77, 81, 120 frames) were worn at 16 px per unit. Every one is kept at 32.
+		assertEquals(32, CapeFrames.keptScale(animation(32, 66), CapeFrames.MAX_BYTES), "66 HD frames: full size now");
+		assertEquals(32, CapeFrames.keptScale(animation(32, 81), CapeFrames.MAX_BYTES), "the owner's 81-frame cape: full size");
+		assertEquals(32, CapeFrames.keptScale(animation(32, CapeAnimation.MAX_FRAMES), CapeFrames.MAX_BYTES), "the longest the Store takes");
+		assertEquals(CapeFrames.bytes(CapeAnimation.MAX_FRAMES, 32), CapeFrames.MAX_BYTES, "one cape's budget is exactly the longest HD animation");
+		// 1.0.8's budget (QA's before): 66 and more halved.
+		assertEquals(32, CapeFrames.keptScale(animation(32, 65), CapeFrames.MAX_BYTES_108));
+		assertEquals(16, CapeFrames.keptScale(animation(32, 66), CapeFrames.MAX_BYTES_108), "66 didn't fit 96 MiB: halved");
+		assertEquals(16, CapeFrames.keptScale(animation(32, 120), CapeFrames.MAX_BYTES_108));
+		// A small heap's budget (StoreCapes.MAX_FRAME_BYTES of a 1 GiB heap: 128 MiB) still halves the longest.
+		assertEquals(32, CapeFrames.keptScale(animation(32, 87), 128 * MIB));
+		assertEquals(16, CapeFrames.keptScale(animation(32, 88), 128 * MIB));
 		assertEquals(8, CapeFrames.keptScale(animation(16, 66), 24 * MIB), "66 standard frames don't fit 24 MiB: halved");
 		assertEquals(4, CapeFrames.keptScale(animation(4, 120), CapeFrames.MAX_BYTES), "never above the animation's own scale");
 		assertEquals(8, CapeFrames.keptScale(animation(8, 2), CapeFrames.MAX_BYTES));

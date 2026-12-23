@@ -182,6 +182,38 @@ public final class FullscreenMode {
 		return askedAgain ? SpaceStep.REFUSED : SpaceStep.ASK_AGAIN;
 	}
 
+	/** How many times exclusive fullscreen is fitted back to its mode after one setMode ({@link #exclusiveOff}): never a fight. */
+	public static final int EXCLUSIVE_FITS = 4;
+	/** For how long after exclusive fullscreen is made its window is checked each frame; once a second after that. */
+	public static final long EXCLUSIVE_WATCH_NANOS = 3_000_000_000L;
+
+	/**
+	 * Whether exclusive fullscreen's window is kept on its mode ({@link #exclusiveOff}): on Windows, where the display's mode
+	 * change reaches the other windows afterwards (Windows fits them to the smaller desktop, and Flint's own launcher was sized
+	 * then: windowfit.rs) and Windows was measured resizing the game's window after a mode change (the borderless settle: 2578 ×
+	 * 1458 on a 2560 × 1440 monitor). Elsewhere the window manager places the fullscreen window itself.
+	 */
+	public static boolean holdExclusive(String osName) {
+		return osName.startsWith("Windows");
+	}
+
+	public static boolean holdExclusive() {
+		return holdExclusive(OS);
+	}
+
+	/**
+	 * Whether an exclusive fullscreen window at {@code winX}, {@code winY} of {@code winW} × {@code winH} is off its monitor's
+	 * mode, the display now {@code modeW} × {@code modeH} with the monitor at {@code monX}, {@code monY}: not exactly over it.
+	 * A window larger than a low mode (1024 × 576, 800 × 600) shows its bottom-left corner only, the picture drawn at the
+	 * window's size; one smaller or moved leaves part of the screen black. Unknown sizes (0) never count.
+	 */
+	public static boolean exclusiveOff(int winX, int winY, int winW, int winH, int monX, int monY, int modeW, int modeH) {
+		if (winW <= 0 || winH <= 0 || modeW <= 0 || modeH <= 0) {
+			return false;
+		}
+		return winW != modeW || winH != modeH || winX != monX || winY != monY;
+	}
+
 	/** Logs what fullscreen became, once per change (no log line per frame or per repeated apply). */
 	public static void log(String what) {
 		if (!what.equals(lastLogged)) {

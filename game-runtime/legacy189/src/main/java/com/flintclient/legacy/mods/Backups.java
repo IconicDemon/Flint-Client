@@ -66,7 +66,7 @@ public final class Backups extends Module {
 			backupOnLeave = on && onLeave.on();
 			boolean down = on && mc.screen == null && AutoText.held(saveKey.code());
 			if (down && !keyDown) {
-				backUp(mc, server, "Backed up ");
+				backUp(mc, server, "Backed up · ");
 			}
 			keyDown = down;
 			long now = System.currentTimeMillis();
@@ -87,7 +87,7 @@ public final class Backups extends Module {
 			worldDir = null;
 			worldServer = null;
 			if (backupOnLeave && on) {
-				zipLater(mc, dir, name, "Backed up ");
+				zipLater(mc, dir, name, "Backed up · ");
 			}
 		}
 	}
@@ -98,7 +98,7 @@ public final class Backups extends Module {
 		if (server == null || worldDir == null) {
 			return false;
 		}
-		backUp(mc, server, "Backed up ");
+		backUp(mc, server, "Backed up · ");
 		return true;
 	}
 
@@ -141,7 +141,7 @@ public final class Backups extends Module {
 				message = said + name;
 			} catch (IOException | RuntimeException e) {
 				Flint.LOG.warn("Flint: couldn't back up {}", name, e);
-				message = "Couldn't back up " + name;
+				message = "Couldn't back up · " + name;
 			} finally {
 				busy.set(false);
 			}

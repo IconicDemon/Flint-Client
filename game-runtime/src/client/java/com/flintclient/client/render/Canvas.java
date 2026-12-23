@@ -58,6 +58,11 @@ public final class Canvas {
 	/** The unit scale of each enclosing {@link #begin}, restored by {@link #end}. */
 	private float[] outerScales = new float[8];
 	private float opacity = 1.0F;
+	/** How far the fading layers being drawn have come in, multiplied ({@link #pushLayer}); 1 outside any. */
+	private float reveal = 1.0F;
+	/** The opacity and reveal each open {@link #pushLayer} replaced, two floats each. */
+	private final float[] layers = new float[2 * 16];
+	private int layerDepth;
 	/**
 	 * The open {@link #pushEdgeFade}s, 6 floats each in screen pixels: the top band's edge (clear) and inner side (full) and its
 	 * strength, the bottom band's inner side and edge and its strength. Only the innermost applies.
@@ -107,6 +112,15 @@ public final class Canvas {
 	 * always has); nested calls keep it and only switch the unit scale until their {@code end}.
 	 */
 	public static Canvas begin(Frame frame, int unitScale) {
+		return begin(frame, (float) unitScale);
+	}
+
+	/**
+	 * {@link #begin(Frame, int)} at a scale that may be fractional (a kit screen at a half step, 1.5 or 2.5): {@link #px} rounds
+	 * each position to a whole pixel and text is rasterised for its exact size ({@link TextLine}), as in
+	 * {@link #beginAtGuiScale(Frame, float)}; unlike that, {@link #guiScale()} stays the window's.
+	 */
+	public static Canvas begin(Frame frame, float unitScale) {
 		Canvas canvas = SHARED;
 		if (canvas.depth == 0) {
 			canvas.frames++;
@@ -131,6 +145,8 @@ public final class Canvas {
 		if (depth == 0) {
 			guiOverride = 0;
 			opacity = 1.0F;
+			layerDepth = 0;
+			setReveal(1.0F);
 			fadeDepth = 0;
 			clips = 0;
 			offsetDepth = 0;
@@ -217,6 +233,8 @@ public final class Canvas {
 			frame.endPixels();
 			frame = null;
 			opacity = 1.0F;
+			layerDepth = 0;
+			setReveal(1.0F);
 			fadeDepth = 0;
 		}
 	}
@@ -308,6 +326,52 @@ public final class Canvas {
 		this.opacity = Math.clamp(opacity, 0.0F, 1.0F);
 	}
 
+	/**
+	 * How far the fading layers being drawn have come in (0..1, 1 outside any): a screen opening or closing, a Home card
+	 * coming in ({@link #pushLayer}). A plain {@link #setOpacity} (a part dimmed at rest) doesn't count.
+	 */
+	public float reveal() {
+		return reveal;
+	}
+
+	/**
+	 * Sets how far the layer being drawn has come in (a screen's own open and close fade, set beside its opacity). What the game
+	 * draws itself (items, faces, the player) can't take an alpha on every line, so it waits until its layer is all there
+	 * ({@link Frame#revealed()}) instead of showing at full over a layer that is still clear.
+	 */
+	public void setReveal(float reveal) {
+		this.reveal = Math.clamp(reveal, 0.0F, 1.0F);
+		Frame.reveal(this.reveal);
+	}
+
+	/**
+	 * Starts a layer that fades as one (a Home card and everything on it): until {@link #popLayer}, everything is drawn at
+	 * {@code alpha} times the opacity already set, and the game's own pictures (items, faces, the player) wait until the layer
+	 * is all there ({@link #setReveal}), so nothing shows at full before its card. Pairs with {@link #popLayer}.
+	 */
+	public void pushLayer(float alpha) {
+		if (layerDepth < layers.length / 2) {
+			layers[2 * layerDepth] = opacity;
+			layers[2 * layerDepth + 1] = reveal;
+		}
+		layerDepth++;
+		float a = Math.clamp(alpha, 0.0F, 1.0F);
+		setOpacity(opacity * a);
+		setReveal(reveal * a);
+	}
+
+	/** Ends the innermost {@link #pushLayer}: the opacity and reveal it replaced come back. */
+	public void popLayer() {
+		if (layerDepth == 0) {
+			return;
+		}
+		layerDepth--;
+		if (layerDepth < layers.length / 2) {
+			opacity = layers[2 * layerDepth];
+			setReveal(layers[2 * layerDepth + 1]);
+		}
+	}
+
 	/** {@code argb} with the current opacity applied (unchanged at full opacity). */
 	public int tint(int argb) {
 		return opacity == 1.0F ? argb : Palette.withAlpha(argb, opacity);
@@ -346,6 +410,14 @@ public final class Canvas {
 	public static float edgeAlpha(float t, float strength) {
 		float u = Math.clamp(t, 0.0F, 1.0F);
 		return 1.0F - Math.clamp(strength, 0.0F, 1.0F) * (1.0F - u * u * (3.0F - 2.0F * u));
+	}
+
+	/**
+	 * The open edge fade's strength (0..1) at this canvas's pixel row {@code y}; 1 with none open. For what is drawn past the
+	 * canvas (a skin face straight to the frame): multiply its alpha by this at its middle, as the canvas does a small picture.
+	 */
+	public float fadeAlpha(float y) {
+		return fadeAt(y);
 	}
 
 	/** The open edge fade's strength at this canvas's pixel row {@code y} (1 with none open). */
@@ -436,6 +508,9 @@ public final class Canvas {
 	 * as one at the strength at its middle, since slices of a scaled picture can show seams where they meet.
 	 */
 	private void fadedBlit(Texture texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int texW, int texH, int argb) {
+		if (com.flintclient.client.season.SnowShield.recording) {
+			shield(x, y, x + w, y + h, argb);
+		}
 		if (!inFade(y, y + h)) {
 			frame.blit(texture, x, y, u, v, w, h, sw, sh, texW, texH, argb);
 			return;
@@ -499,6 +574,16 @@ public final class Canvas {
 	public void pushExactZoom(float scale, float cx, float cy) {
 		pushZoom(scale, cx, cy);
 		scaledText++;
+	}
+
+	/**
+	 * Turns everything drawn until the matching {@link #popOffset()} by {@code radians} about the pixel point ({@code cx},
+	 * {@code cy}) (negative: anticlockwise; Minecraft's tilted splash line). Text is turned with it, not snapped to whole pixels.
+	 */
+	public void pushRotate(float radians, float cx, float cy) {
+		save();
+		scaledText++;
+		frame.pushRotate(radians, cx, cy);
 	}
 
 	private void save() {
@@ -646,11 +731,33 @@ public final class Canvas {
 				m++;
 			}
 		}
+		if (com.flintclient.client.season.SnowShield.recording && m > 0) {
+			// The batch as one box (a pixel icon is many small fills).
+			int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, a = 0;
+			for (int i = 0; i < m; i++) {
+				int k = i * 5;
+				x0 = Math.min(x0, r[k]);
+				y0 = Math.min(y0, r[k + 1]);
+				x1 = Math.max(x1, r[k + 2]);
+				y1 = Math.max(y1, r[k + 3]);
+				a = Math.max(a, r[k + 4] >>> 24);
+			}
+			shield(x0, y0, x1, y1, a << 24);
+		}
 		frame.fillRects(r, m);
+	}
+
+	/** The season's snow keeps out of what the UI draws ({@link com.flintclient.client.season.SnowShield}), in window pixels. */
+	private void shield(int x0, int y0, int x1, int y1, int argb) {
+		com.flintclient.client.season.SnowShield.add(Math.round(zoom * x0 + moveX), Math.round(zoom * y0 + moveY), Math.round(zoom * x1 + moveX),
+			Math.round(zoom * y1 + moveY), argb);
 	}
 
 	private void fillRaw(int x0, int y0, int x1, int y1, int argb) {
 		if (x1 > x0 && y1 > y0 && (argb >>> 24) != 0) {
+			if (com.flintclient.client.season.SnowShield.recording) {
+				shield(x0, y0, x1, y1, argb);
+			}
 			if (inFade(y0, y1)) {
 				fadedGradient(x0, y0, x1, y1, argb, argb);
 			} else {
@@ -660,6 +767,9 @@ public final class Canvas {
 	}
 
 	public void gradient(int x0, int y0, int x1, int y1, int top, int bottom) {
+		if (com.flintclient.client.season.SnowShield.recording) {
+			shield(x0, y0, x1, y1, Math.max(top >>> 24, bottom >>> 24) << 24);
+		}
 		if (x1 > x0 && y1 > y0 && inFade(y0, y1)) {
 			fadedGradient(x0, y0, x1, y1, tint(top), tint(bottom));
 		} else {
@@ -1067,12 +1177,17 @@ public final class Canvas {
 
 	/** The Flint mark, {@code heightPx} tall, at full colour (alpha scales it). */
 	public void mark(int x, int y, int heightPx, float alpha) {
-		MaskAtlas.Entry e = MaskAtlas.get().mark(heightPx);
+		mark(x, y, heightPx, alpha, false);
+	}
+
+	/**
+	 * The Flint mark, {@code heightPx} tall with its top left on the pixel ({@code x}, {@code y}): the brand vector rasterised at
+	 * exactly that size and drawn one texel a pixel ({@link MaskAtlas#mark(int, boolean)}); {@code creamCore} as there.
+	 */
+	public void mark(int x, int y, int heightPx, float alpha, boolean creamCore) {
+		MaskAtlas.Entry e = MaskAtlas.get().mark(heightPx, creamCore);
+		// Never dressed for a season (audit G10): winter lives in the menu background only.
 		blit(e, x, y, e.width(), e.height(), false, false, tint(Palette.withAlpha(0xFFFFFFFF, alpha)));
-		if (com.flintclient.client.season.SeasonScene.capped()) {
-			// A season is on: the mark wears a snow cap.
-			com.flintclient.client.season.SeasonScene.snowCap(this, x, y, e.width(), e.height(), alpha);
-		}
 	}
 
 	/**
@@ -1116,14 +1231,20 @@ public final class Canvas {
 	/** Draws a line with its baseline at {@code baselinePx}. */
 	public void text(TextLine line, int x, int baselinePx, int argb) {
 		argb = tint(argb);
-		if ((argb >>> 24) == 0) {
+		// Below 4/255 text is skipped, never drawn: Minecraft 1.21.1's and older fonts take such a colour as opaque (review 12-22,
+		// sw12101-03: a fading splash came out at full strength).
+		if ((argb >>> 24) < 4) {
 			return;
 		}
 		line.prepare(scale, text);
+		if (com.flintclient.client.season.SnowShield.recording) {
+			int cap = Math.max(1, Math.round(line.preparedCapPx()));
+			shield(x, baselinePx - cap * 2, x + line.widthPx(), baselinePx + cap / 2 + 1, argb);
+		}
 		if (fadeDepth > 0) {
 			// A line of text fades as one, at the strength where its capitals' middle is.
 			argb = fadeTint(argb, baselinePx - line.preparedCapPx(), baselinePx);
-			if ((argb >>> 24) == 0) {
+			if ((argb >>> 24) < 4) {
 				return;
 			}
 		}
@@ -1156,6 +1277,7 @@ public final class Canvas {
 
 	/** {@link #text(TextLine, int, int, int)} once prepared and tinted: its runs at its draw scale. */
 	private void draw(TextLine line, int x, int baselinePx, int argb) {
+		line = line.inked(argb, text);
 		int s = line.drawScale();
 		float top = (float) baselinePx / s - FlintFonts.BASELINE;
 		TextRun whole = line.whole();

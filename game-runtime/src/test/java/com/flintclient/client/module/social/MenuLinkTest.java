@@ -155,4 +155,22 @@ class MenuLinkTest {
 		Pixels same = new Pixels(2, 2, new int[4]);
 		assertTrue(MenuArt.fitPixels(same, 10, 10) == same, "never enlarged");
 	}
+
+	@Test
+	void linksAMinecraftLinkScreenCannotReadAreRefused() {
+		assertEquals("https://example.org/a?b=c#d", MenuLink.https("https://example.org/a?b=c#d"));
+		for (String bad : new String[] {"https://example.org/a|b", "https://example.org/{x}", "https://example.org/\\x", "https://example.org/\"q\"",
+			"https://example.org/<a>", "https://example.org/^", "https://example.org/`x`"}) {
+			assertNull(MenuLink.https(bad), bad);
+		}
+	}
+
+	@Test
+	void anAnswerWithNoPartnersIsAnEmptyListWithNoProblem() {
+		// The app's game view of the production Store on 12-21 (partners: []): nothing listed, nothing wrong.
+		Partners none = MenuLink.readPartners(json("{\"source\":\"network\",\"problem\":null,\"servers\":0,\"partners\":[]}"));
+		assertTrue(none.partners().isEmpty());
+		assertEquals(0, none.servers());
+		assertNull(none.problem());
+	}
 }

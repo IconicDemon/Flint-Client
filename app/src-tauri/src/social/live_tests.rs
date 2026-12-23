@@ -58,6 +58,8 @@ impl Recorder {
                 SocialEvent::Accepted { .. } => kind == "accepted",
                 SocialEvent::Message { .. } => kind == "message",
                 SocialEvent::Online { .. } => kind == "online",
+                SocialEvent::GroupMessage { .. } => kind == "group_message",
+                SocialEvent::Invite { .. } => kind == "invite",
             })
             .count()
     }
@@ -358,12 +360,12 @@ async fn what_a_push_cant_place_asks_for_a_sync() {
     let fake = Fake::start().await;
     let (steve, alex) = strangers(&fake, false, false).await;
     // From someone not on the list (yet): nothing placed, a sync asked for.
-    let stranger = Message { id: 999, from: STEVE.into(), to: ALEX.into(), body: "hi".into(), sensitive: false, at: None, read: false, client_id: None };
+    let stranger = Message { id: 999, from: STEVE.into(), to: ALEX.into(), body: "hi".into(), sensitive: false, at: None, read: false, client_id: None, attachment: None };
     let applied = alex.social.apply_live(LiveEvent::Message(stranger));
     assert!(applied.resync && !applied.changed && applied.events.is_empty());
     assert!(alex.social.apply_live(LiveEvent::Resync).resync);
     // Not to or from this player: passed over.
-    let elsewhere = Message { id: 1000, from: "0".repeat(32), to: "1".repeat(32), body: "x".into(), sensitive: false, at: None, read: false, client_id: None };
+    let elsewhere = Message { id: 1000, from: "0".repeat(32), to: "1".repeat(32), body: "x".into(), sensitive: false, at: None, read: false, client_id: None, attachment: None };
     assert_eq!(alex.social.apply_live(LiveEvent::Message(elsewhere)), Applied::default());
     // Before any sync for the account: a sync.
     let fresh = launcher(&fake, false, false);
@@ -454,7 +456,7 @@ async fn a_push_during_a_sync_isnt_lost_to_its_older_answer() {
     let notch = "4".repeat(32);
     let request = FriendRequest { id: json!(777), uuid: notch.clone(), name: "Notch".into(), at: None };
     assert_eq!(alex.social.apply_live(LiveEvent::Request { request, outgoing: false }).events.len(), 1);
-    let message = Message { id: 5000, from: STEVE.into(), to: ALEX.into(), body: "during".into(), sensitive: false, at: None, read: false, client_id: None };
+    let message = Message { id: 5000, from: STEVE.into(), to: ALEX.into(), body: "during".into(), sensitive: false, at: None, read: false, client_id: None, attachment: None };
     assert_eq!(alex.social.apply_live(LiveEvent::Message(message)).events.len(), 1);
     alex.social.apply_live(LiveEvent::Presence { uuid: STEVE.into(), status: "busy".into(), in_game: None, last_seen: None });
     let step = syncing.await.unwrap();
@@ -997,6 +999,50 @@ async fn measure_local_hub() {
         }
         lines.push(summary("hub down: message Steve -> Alex (RPC, polled, chat open)", samples));
         a.set_focus(None);
+    }
+    println!("\n{}\n", lines.join("\n"));
+}
+
+/// Chat speed (1.0.9), two launchers against the local fake backend with production-like delays (+120 ms per HTTP call,
+/// +30 ms per push: the Store answered in 180-210 ms on 12-20 with a fresh TLS handshake). Both players have the chat open
+/// and talk back and forth, a message every 1-4 s. Sender: send -> its answer; recipient: send -> its state having it.
+/// With the push socket, and with it down (polling is the only way then).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "measures chat speed, ~2 minutes: cargo test measure_chat_speed -- --ignored --nocapture"]
+async fn measure_chat_speed() {
+    use rand::Rng;
+    const N: usize = 20;
+    let mut lines = Vec::new();
+    for (label, store) in [("socket up", true), ("socket down, chat open", false)] {
+        let fake = Fake::start().await;
+        let (mut steve, mut alex) = friends(&fake, store, false).await;
+        paced(&mut steve);
+        paced(&mut alex);
+        steve.start(TIMING);
+        alex.start(TIMING);
+        let (s, a) = (steve.social.clone(), alex.social.clone());
+        if store {
+            until("live", Duration::from_secs(5), || s.live_up() && a.live_up()).await;
+        }
+        s.set_focus(Some(ALEX.into()));
+        a.set_focus(Some(STEVE.into()));
+        fake.with(|w| {
+            w.http_delay_ms = 120;
+            w.push_delay_ms = 30;
+        });
+        let (mut acks, mut arrivals) = (Vec::new(), Vec::new());
+        for n in 0..N {
+            tokio::time::sleep(Duration::from_millis(rand::thread_rng().gen_range(1000..4000))).await;
+            let (from, to, to_uuid, from_uuid) = if n % 2 == 0 { (&steve, &alex, ALEX, STEVE) } else { (&alex, &steve, STEVE, ALEX) };
+            let started = Instant::now();
+            let sent = from.send(to_uuid, &format!("{label} {n}")).await;
+            acks.push(started.elapsed());
+            let other = to.clone_handle();
+            until("delivery", Duration::from_secs(40), || other.ids(from_uuid).contains(&sent.id)).await;
+            arrivals.push(started.elapsed());
+        }
+        lines.push(summary(&format!("{label}: sender, send -> answer"), acks));
+        lines.push(summary(&format!("{label}: recipient, send -> has it"), arrivals));
     }
     println!("\n{}\n", lines.join("\n"));
 }

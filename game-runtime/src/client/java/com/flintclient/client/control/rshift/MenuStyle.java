@@ -28,15 +28,15 @@ final class MenuStyle {
 	// ---------- colours (ARGB, sampled from the reference) ----------
 
 	static int SCRIM = 0x8C000000;
-	/** The scrim over this launch's menu wallpaper (no world loaded): light, so the picture reads behind the window. */
+	/** The scrim over the menu background (no world loaded): light, so the background reads behind the window. */
 	static int SCRIM_OVER_WALLPAPER = 0x1A000000;
 
 	/**
-	 * The scrim a window draws over what is behind it: over the menu wallpaper (no world loaded and this launch has one) only a
-	 * touch, its own veil already dims it; else {@link #SCRIM}.
+	 * The scrim a window draws over what is behind it: over the menu background (no world loaded) only a touch, its own veil
+	 * already dims it; else {@link #SCRIM}.
 	 */
 	static int scrim(boolean inWorld) {
-		return !inWorld && com.flintclient.client.ui.MenuWallpaper.active() ? SCRIM_OVER_WALLPAPER : SCRIM;
+		return !inWorld ? SCRIM_OVER_WALLPAPER : SCRIM;
 	}
 	static int WINDOW = 0xFF080808;
 	static int HEADER = 0xFF050505;
@@ -68,8 +68,17 @@ final class MenuStyle {
 	static int ACCENT_PRESS = 0xFFEC722E;
 	static int ON_ACCENT = 0xFF230F04;
 
+	/**
+	 * The menu's only two chip styles (owner-eye #5), drawn by {@link #chip}: the neutral chip (CHIP fill, CHIP_EDGE, CHIP_TEXT)
+	 * and the accent-outline chip (PILL fill, PILL_EDGE, CHIP_ACCENT_TEXT) for "New", a selected filter and a state tag. Flat, 8
+	 * design px corners, a 1 px edge. CHIP_SELECTED and BADGE are the accent chip's fill, so screens that paint those tokens
+	 * themselves land on the same two looks.
+	 */
 	static int CHIP = 0xFF121212;
 	static int CHIP_HOVER = 0xFF1A1A1A;
+	static int CHIP_EDGE = 0xFF2E2E2E;
+	static int CHIP_EDGE_HOVER = 0xFF3A3A3A;
+	static int CHIP_ACCENT_TEXT = 0xFFF97316;
 	static int CHIP_TEXT = 0xFF9A9A9A;
 	static int CHIP_COUNT = 0xFF666666;
 	static int CHIP_SELECTED = 0xFFF5F5F5;
@@ -134,6 +143,17 @@ final class MenuStyle {
 	static int SECTION_EDGE = 0xFF1C1C1C;
 	static int TRACK_OFF = 0xFF262626;
 	static int KNOB_OFF = 0xFF7A7A7A;
+	/**
+	 * Switches ({@link PageControls.Switch}), as Dawn's toggle, in the accent: a tinted track with a solid knob. Off is the text's
+	 * tint with a grey knob, on the accent's tint with an accent knob. The edge keeps 3:1 against the blocks a switch sits on and
+	 * the knob 3:1 against its track, in every theme ({@link #computeColors}); opaque.
+	 */
+	static int SWITCH_OFF_TRACK = 0xFF1C1F23;
+	static int SWITCH_OFF_EDGE = 0xFF6B6F75;
+	static int SWITCH_OFF_KNOB = 0xFF9A9A9A;
+	static int SWITCH_ON_TRACK = 0xFF3A2312;
+	static int SWITCH_ON_EDGE = 0xFFF97316;
+	static int SWITCH_ON_KNOB = 0xFFF97316;
 	static int SEGMENTS = 0xFF0B0B0B;
 	static int SEGMENT_HOVER = 0xFF1A1A1A;
 	static int FIELD = 0xFF0B0B0B;
@@ -153,10 +173,10 @@ final class MenuStyle {
 	static int RING_DARK = 0xFF0E1013;
 	/** The light a block takes under the pointer, from its top-left corner. */
 	static int HOVER_LIGHT = 0xFF3F4956;
-	/** Text, and green for what is on (the status button's fill is it at 40%). */
+	/** Text, and the accent for what is on (the status button's fill is it at 40%): one "on" colour, no second green. */
 	static int TEXT = 0xFFEDEDED;
-	static int SUCCESS = 0xFF2A9328;
-	static int SUCCESS_TEXT = 0xFF34A832;
+	static int SUCCESS = 0xFFF97316;
+	static int SUCCESS_TEXT = 0xFFF97316;
 	static int WARN = 0xFFE3B46A;
 
 	// ---------- blocks and controls (the reference's design tokens, on black) ----------
@@ -326,9 +346,10 @@ final class MenuStyle {
 		}
 		int bg = Palette.lerp(solid(l.background), solid(l.surface1), 0.6F);
 		if (l.light()) {
-			// A light look: cream blocks ringed in its border colour; the pointer darkens a block a little.
-			// Its accent a touch deeper on the menu, so it reads as a mark on cream (3:1) with cocoa text on it (4.5:1).
-			return new int[] {bg, solid(l.surface1), solid(l.surface4), Palette.lerp(solid(l.surface3), solid(l.surface4), 0.5F),
+			// A light look: the window is the cream page itself and the blocks its lighter cards, a clear step apart, ringed in its
+			// border colour a touch deeper so it holds 1.4:1 on the page (balance 12-21: never near-white blocks on a near-white window); the pointer darkens a block a little.
+			// Its accent a touch deeper on the menu, so it reads as a mark on cream (3:1) with its light words on it (4.5:1).
+			return new int[] {solid(l.background), solid(l.surface1), Palette.lerp(solid(l.surface4), solid(l.ink), 0.08F), Palette.lerp(solid(l.surface3), solid(l.surface4), 0.5F),
 				Palette.lerp(solid(l.surface3), solid(l.ink), 0.10F), solid(l.ink), Palette.lerp(solid(l.accent), solid(l.accentPress), 0.4F)};
 		}
 		return new int[] {bg, solid(l.surface1), solid(l.surface3), Palette.lerp(bg, solid(l.surface1), 0.5F),
@@ -352,17 +373,19 @@ final class MenuStyle {
 		int bg = BG;
 		int text = TEXT;
 		java.util.function.DoubleFunction<Integer> ink = k -> Palette.lerp(bg, text, (float) k);
-		NEUTRAL = l == MenuTheme.Look.FLINT ? 0xFFB8B8B8 : ink.apply(l.light() ? 0.66 : 0.72);
+		NEUTRAL = l == MenuTheme.Look.FLINT ? 0xFFB8B8B8 : ink.apply(l.light() ? 0.73 : 0.72);
 		// Over a see-through fill the grey text keeps its bar (lightened as needed).
 		NEUTRAL = readableGrey(NEUTRAL, TEXT, BG, seeThrough, !glassColors ? BACKDROP : l.light() ? GLASS_BACKDROP_DARK : GLASS_BACKDROP,
 			glassColors && !l.light() ? GLASS_CARD_DARK : 0);
-		MUTED = l == MenuTheme.Look.FLINT ? 0xFF999999 : ink.apply(l.light() ? 0.58 : 0.60);
+		MUTED = l == MenuTheme.Look.FLINT ? 0xFF999999 : ink.apply(l.light() ? 0.66 : 0.60);
 		MUTED = readableGrey(MUTED, TEXT, BG, seeThrough, !glassColors ? BACKDROP : l.light() ? GLASS_BACKDROP_DARK : GLASS_BACKDROP,
 			glassColors && !l.light() ? GLASS_CARD_DARK : 0);
 		boolean light = l.light();
-		SUCCESS = 0xFF2A9328;
+		// What is on (enabled, owned, claimed, online) is the theme's accent: one "on" colour, never a second green (owner-eye
+		// #4). Its words are the accent deepened (lightened on a dark look) just enough to read on the window and a block.
+		SUCCESS = a;
+		SUCCESS_TEXT = keep(a, TEXT, 4.5, BG | 0xFF000000, BG2 | 0xFF000000);
 		// On a light look the meanings are deepened so their words read on cream (WCAG AA).
-		SUCCESS_TEXT = light ? 0xFF145214 : 0xFF4CC94A;
 		WARN = light ? 0xFF7A5A00 : 0xFFE3B46A;
 		RED = light ? 0xFFB8282B : 0xFFDD3538;
 		ACCENT = a;
@@ -400,16 +423,21 @@ final class MenuStyle {
 		CLOSE_EDGE = a;
 		CLOSE_MARK = a;
 		LABEL = NEUTRAL;
-		PILL = Palette.over(Palette.withAlpha(a, 0.10F), bg);
-		PILL_HOVER = Palette.over(Palette.withAlpha(a, 0.16F), bg);
+		// On cream the accent tint is a step stronger, so a tag reads as the accent and not as beige (balance 12-21).
+		PILL = Palette.over(Palette.withAlpha(a, light ? 0.16F : 0.10F), bg);
+		PILL_HOVER = Palette.over(Palette.withAlpha(a, light ? 0.22F : 0.16F), bg);
 		PILL_EDGE = a;
 		CHIP = soft;
 		CHIP_HOVER = soft2;
 		CHIP_TEXT = NEUTRAL;
 		CHIP_COUNT = ink.apply(0.6);
-		CHIP_SELECTED = a;
-		CHIP_SELECTED_TEXT = ON_ACCENT;
-		CHIP_SELECTED_COUNT = Palette.lerp(a, ON_ACCENT, 0.5F);
+		CHIP_EDGE = ink.apply(0.16);
+		CHIP_EDGE_HOVER = ink.apply(0.26);
+		CHIP_ACCENT_TEXT = keep(SUCCESS_TEXT, TEXT, 4.5, PILL, PILL_HOVER);
+		// A selected chip is the accent-outline chip (its tint and words), never a solid accent block.
+		CHIP_SELECTED = PILL;
+		CHIP_SELECTED_TEXT = CHIP_ACCENT_TEXT;
+		CHIP_SELECTED_COUNT = CHIP_ACCENT_TEXT;
 		VIEW = soft;
 		VIEW_HOVER = soft2;
 		VIEW_ICON = NEUTRAL;
@@ -427,8 +455,9 @@ final class MenuStyle {
 		STAR = NEUTRAL;
 		STAR_HOVER = TEXT;
 		STAR_ON = a;
-		BADGE = SUCCESS;
-		BADGE_TEXT = TEXT;
+		// A tag that marks a real state ("Equipped", "Shown"): the accent chip's tint and its words, never a green block.
+		BADGE = PILL;
+		BADGE_TEXT = CHIP_ACCENT_TEXT;
 		ICON_ON = TEXT;
 		ICON_OFF = NEUTRAL;
 		NAME_ON = TEXT;
@@ -438,11 +467,11 @@ final class MenuStyle {
 		OPTIONS_PRESS = ink.apply(0.03);
 		OPTIONS_RULE = RING_LIGHT;
 		OPTIONS_TEXT = TEXT;
-		// Status: on is the green at 40% with green text; off is the text at 5% with grey text.
+		// Status: on is the accent at 40% with accent text (kept 4.5:1 on it); off is the text at 5% with grey text.
 		ENABLED = Palette.over(Palette.withAlpha(SUCCESS, 0.40F), bg);
 		ENABLED_HOVER = Palette.over(Palette.withAlpha(SUCCESS, 0.50F), bg);
 		ENABLED_EDGE = SUCCESS;
-		ENABLED_TEXT = SUCCESS_TEXT;
+		ENABLED_TEXT = keep(SUCCESS_TEXT, TEXT, 4.5, ENABLED, ENABLED_HOVER);
 		DISABLED = soft;
 		DISABLED_HOVER = soft2;
 		DISABLED_TEXT = NEUTRAL;
@@ -482,9 +511,60 @@ final class MenuStyle {
 		BLOCK_FILL_TOP = BG2;
 		BLOCK_FILL_BOTTOM = bg;
 		BLOCK_HOVER_TOP = HOVER_LIGHT;
+		makeSwitches(a, light);
 		if (glassColors) {
 			glassColors(light, a);
 		}
+	}
+
+	/**
+	 * The switch colours for accent {@code a}: tinted tracks over the window, an edge that keeps 3:1 against the window, a block
+	 * and a tile under the pointer, a knob that keeps 3:1 against its own track. Made from the solid colours (glass included:
+	 * a switch is opaque on the sheet).
+	 */
+	private static void makeSwitches(int a, boolean light) {
+		int window = BG | 0xFF000000;
+		int[] under = {window, BG2 | 0xFF000000, Palette.lerp(BG2, HOVER_LIGHT, 0.35F) | 0xFF000000};
+		int text = TEXT | 0xFF000000;
+		SWITCH_OFF_TRACK = Palette.over(Palette.withAlpha(text, light ? 0.08F : 0.10F), window);
+		SWITCH_OFF_EDGE = keep(Palette.lerp(window, text, 0.30F), text, 3.0, under);
+		SWITCH_OFF_KNOB = keep(NEUTRAL | 0xFF000000, text, 3.0, SWITCH_OFF_TRACK);
+		SWITCH_ON_TRACK = Palette.over(Palette.withAlpha(a, light ? 0.16F : 0.22F), window);
+		SWITCH_ON_EDGE = keep(a | 0xFF000000, text, 3.0, under);
+		SWITCH_ON_KNOB = keep(a | 0xFF000000, text, 3.0, SWITCH_ON_TRACK);
+	}
+
+	/**
+	 * {@code argb} (opaque) moved toward {@code toward} just far enough to keep {@code min} against each of {@code against}; past
+	 * {@code toward}, on to black or white (whichever the first surface leaves room for). Pure.
+	 */
+	static int keep(int argb, int toward, double min, int... against) {
+		int from = argb | 0xFF000000;
+		int to = toward | 0xFF000000;
+		for (int i = 0; i <= 40; i++) {
+			int c = Palette.lerp(from, to, i / 40.0F) | 0xFF000000;
+			if (worst(c, against) >= min) {
+				return c;
+			}
+		}
+		int extreme = contrast(against.length > 0 ? against[0] : to, 0xFF000000) >= contrast(against.length > 0 ? against[0] : to, 0xFFFFFFFF)
+			? 0xFF000000 : 0xFFFFFFFF;
+		for (int i = 1; i <= 40; i++) {
+			int c = Palette.lerp(to, extreme, i / 40.0F) | 0xFF000000;
+			if (worst(c, against) >= min) {
+				return c;
+			}
+		}
+		return extreme;
+	}
+
+	/** The lowest contrast of {@code argb} against any of {@code against}. Pure. */
+	static double worst(int argb, int... against) {
+		double worst = Double.MAX_VALUE;
+		for (int s : against) {
+			worst = Math.min(worst, contrast(argb, s));
+		}
+		return worst;
 	}
 
 	// ---------- glass (Theme › Appearance › Glass) ----------
@@ -497,11 +577,11 @@ final class MenuStyle {
 	static int GLASS_EDGE = 0x14FFFFFF;
 	static int GLASS_EDGE_HOVER = 0x29FFFFFF;
 	static int GLASS_HIGHLIGHT = 0x24FFFFFF;
-	/** The soft light a layer takes from its top edge, gone a third of the way down (the specular sheen). */
-	static int GLASS_SHEEN = 0x09FFFFFF;
+	/** No sheen any more (owner: no glows, flat surfaces): kept, fully clear, for the block cache. */
+	static int GLASS_SHEEN = 0x00FFFFFF;
 	/** The window's tint over the blurred game: dark looks, light looks (Menu transparency at its default). */
 	static final float GLASS_DARK = 0.48F;
-	static final float GLASS_LIGHT = 0.60F;
+	static final float GLASS_LIGHT = 0.62F;
 	/** The blur Glass asks for at least (General › Menu blur strength above it wins; 0 there keeps the game sharp). */
 	static final int GLASS_MIN_BLUR = 7;
 	/** Grey text on glass is kept readable over a bright scene (snow, sky) behind the tint, not only a mid grey. */
@@ -540,8 +620,15 @@ final class MenuStyle {
 	 */
 	static float glassAlphaFor(int percent, boolean blurred, boolean light) {
 		float base = light ? GLASS_LIGHT : GLASS_DARK;
-		float a = base + (30 - Math.clamp(percent, 0, 50)) / 200.0F + (blurred ? 0 : 0.13F);
-		return Math.clamp(a, base, 0.92F);
+		// The default (30): the theme's glass, 0.13 denser over a sharp game.
+		float rest = Math.min(0.92F, base + (blurred ? 0 : 0.13F));
+		int p = Math.clamp(percent, 0, 50);
+		if (p <= 30) {
+			// Owner 12-21 ("menu transparency … weren't working"): 0 is solid with Glass on too, as the row says, and every step
+			// between shows (the old curve stayed near the glass tint from 0 to 30 and didn't move at all above it).
+			return rest + (1 - rest) * (30 - p) / 30.0F;
+		}
+		return Math.max(SEE_THROUGH_MIN, rest - (p - 30) / 20.0F * 0.12F);
 	}
 
 
@@ -561,6 +648,10 @@ final class MenuStyle {
 
 	/** The least tint from {@code target} up (steps of 0.01, at most 0.92) whose sheet and card keep the text readable. Pure. */
 	static float readableGlassAlpha(float target, int bg, int text, int layer, int backdrop) {
+		if (target >= 0.92F) {
+			// Denser than the cap already (0 % transparency is solid): as asked.
+			return Math.min(1, target);
+		}
 		for (float a = target; a < 0.92F; a += 0.01F) {
 			int sheet = Palette.over(Palette.withAlpha(bg, a), backdrop);
 			if (contrast(text, sheet) >= GLASS_TEXT_CONTRAST && contrast(text, Palette.over(layer, sheet)) >= GLASS_TEXT_CONTRAST) {
@@ -580,14 +671,17 @@ final class MenuStyle {
 	 * marks as they are.
 	 */
 	private static void glassColors(boolean light, int a) {
-		int white = 0xFFFFFFFF;
-		GLASS_LAYER_TOP = Palette.withAlpha(white, light ? 0.30F : 0.03F);
-		GLASS_LAYER_LOW = Palette.withAlpha(white, light ? 0.22F : 0.02F);
-		GLASS_LAYER_HOVER = Palette.withAlpha(white, light ? 0.40F : 0.06F);
-		GLASS_EDGE = Palette.withAlpha(white, light ? 0.50F : 0.07F);
-		GLASS_EDGE_HOVER = Palette.withAlpha(white, light ? 0.75F : 0.14F);
-		GLASS_HIGHLIGHT = Palette.withAlpha(white, light ? 0.70F : 0.14F);
-		GLASS_SHEEN = Palette.withAlpha(white, light ? 0.20F : 0.035F);
+		// A light look's layers are its card cream (not pure white) and its edges a cocoa hairline (white on cream vanishes), so
+		// the cards stand a clear step off the sheet over any scene, snow included (balance 12-21).
+		int white = light ? BG2 | 0xFF000000 : 0xFFFFFFFF;
+		GLASS_LAYER_TOP = Palette.withAlpha(white, light ? 0.62F : 0.03F);
+		GLASS_LAYER_LOW = Palette.withAlpha(white, light ? 0.48F : 0.02F);
+		GLASS_LAYER_HOVER = Palette.withAlpha(white, light ? 0.78F : 0.06F);
+		GLASS_EDGE = light ? Palette.withAlpha(TEXT, 0.16F) : Palette.withAlpha(white, 0.07F);
+		GLASS_EDGE_HOVER = light ? Palette.withAlpha(TEXT, 0.28F) : Palette.withAlpha(white, 0.14F);
+		GLASS_HIGHLIGHT = Palette.withAlpha(white, light ? 0.60F : 0.14F);
+		// No sheen (owner: no glows, flat surfaces).
+		GLASS_SHEEN = 0x00FFFFFF;
 		int soft = Palette.withAlpha(TEXT, 0.06F);
 		int soft2 = Palette.withAlpha(TEXT, 0.10F);
 		int rule = Palette.withAlpha(TEXT, light ? 0.10F : 0.07F);
@@ -601,6 +695,10 @@ final class MenuStyle {
 		PILL_HOVER = Palette.withAlpha(a, 0.18F);
 		CHIP = soft;
 		CHIP_HOVER = soft2;
+		CHIP_EDGE = Palette.withAlpha(TEXT, 0.18F);
+		CHIP_EDGE_HOVER = Palette.withAlpha(TEXT, 0.28F);
+		CHIP_SELECTED = PILL;
+		BADGE = PILL;
 		VIEW = soft;
 		VIEW_HOVER = soft2;
 		SEARCH = soft;
@@ -658,38 +756,38 @@ final class MenuStyle {
 		/** The opener's big buttons (EDIT FLINT MODS, HUDS). */
 		HUB_BUTTON(FlintFonts.UI_HEAVY, 16),
 		/** A default button's label. */
-		BUTTON(FlintFonts.UI_BOLD, 14),
-		CHIP(FlintFonts.UI_BOLD, 14),
-		COUNT(FlintFonts.UI_SEMI, 10),
-		SEARCH(FlintFonts.UI_SEMI, 16),
+		BUTTON(FlintFonts.UI_BOLD, 14, 13F),
+		CHIP(FlintFonts.UI_BOLD, 14, 13F),
+		COUNT(FlintFonts.UI_SEMI, 10, 11F),
+		SEARCH(FlintFonts.UI_SEMI, 16, 13F),
 		/** A card's name. */
-		NAME(FlintFonts.UI_SEMI, 20),
+		NAME(FlintFonts.UI_SEMI, 20, 14.5F),
 		/** The card's status button. */
-		CARD_BUTTON(FlintFonts.UI_SEMI, 14),
+		CARD_BUTTON(FlintFonts.UI_SEMI, 14, 13F),
 		/** The NEW badge. */
-		BADGE(FlintFonts.UI_BOLD, 10),
-		HINT_KEY(FlintFonts.UI_BOLD, 12),
-		HINT(FlintFonts.UI, 14),
-		EMPTY(FlintFonts.UI_SEMI, 18),
-		EMPTY_NOTE(FlintFonts.UI, 14),
+		BADGE(FlintFonts.UI_BOLD, 10, 11F),
+		HINT_KEY(FlintFonts.UI_BOLD, 12, 11F),
+		HINT(FlintFonts.UI, 14, 12F),
+		EMPTY(FlintFonts.UI_SEMI, 18, 16F),
+		EMPTY_NOTE(FlintFonts.UI, 14, 12F),
 		// ---------- a module's settings page ----------
 		/** The description beside the page's icon. */
-		SENTENCE(FlintFonts.UI_SEMI, 16),
-		PAGE_BUTTON(FlintFonts.UI_BOLD, 14),
+		SENTENCE(FlintFonts.UI_SEMI, 16, 13F),
+		PAGE_BUTTON(FlintFonts.UI_BOLD, 14, 13F),
 		/** A section's title. */
-		SECTION_TITLE(FlintFonts.UI_BOLD, 14),
+		SECTION_TITLE(FlintFonts.UI_BOLD, 16, 16F),
 		/** A settings page's name, in its title block. */
-		PAGE_TITLE(FlintFonts.UI_HEAVY, 20),
+		PAGE_TITLE(FlintFonts.UI_HEAVY, 20, 24F),
 		/** A row's name. */
-		ROW_LABEL(FlintFonts.UI_SEMI, 14),
-		ROW_NOTE(FlintFonts.UI_SEMI, 12),
+		ROW_LABEL(FlintFonts.UI_SEMI, 14, 14.5F),
+		ROW_NOTE(FlintFonts.UI_SEMI, 12, 12F),
 		/** A radio button's label (medium buttons). */
-		SEGMENT(FlintFonts.UI_BOLD, 14),
+		SEGMENT(FlintFonts.UI_BOLD, 14, 13F),
 		/** A select's value and a key bind's key. */
-		VALUE(FlintFonts.UI_SEMI, 13),
+		VALUE(FlintFonts.UI_SEMI, 13, 14F),
 		/** A slider's value box. */
-		RANGE(FlintFonts.UI_HEAVY, 12),
-		CAPTION(FlintFonts.UI, 12);
+		RANGE(FlintFonts.UI_HEAVY, 12, 12F),
+		CAPTION(FlintFonts.UI, 12, 11F);
 
 		/** The weight in Flint's own typeface. */
 		private final FlintFonts role;
@@ -706,6 +804,17 @@ final class MenuStyle {
 			this.designPx = designPx;
 		}
 
+		/**
+		 * {@code caps}: the capital height in pixels at 1080p this type is drawn at (r2 ruling, 12-20, the kit's DsType ramp: page
+		 * titles 24, section titles 16, row labels and names 14.5, descriptions 12, captions 11; Flint's typeface's capitals are
+		 * 0.778 of a design pixel's size here). The old opener and pause-screen types keep their sizes.
+		 */
+		Type(FlintFonts role, float designPx, float caps) {
+			this.role = role;
+			this.size = designPx * 1.8F * (caps / (0.778F * designPx));
+			this.designPx = designPx;
+		}
+
 		FontFace face() {
 			FontFace current = face;
 			if (current == null) {
@@ -713,11 +822,31 @@ final class MenuStyle {
 					int s = pixelScale();
 					current = PixelFace.fixed(designPx <= 10 ? Math.max(2, s - 1) : s);
 				} else {
-					current = ScaledFont.of(role, size * units);
+					current = faceAt(units, scale);
 				}
 				face = current;
 			}
 			return current;
+		}
+
+		/**
+		 * This type in Flint's typeface at {@code u} layout units per R, drawn at {@code s} pixels per unit: its own size, with the
+		 * em the whole pixels it is rasterised at ({@link ScaledFont#atPixels}), so window and Menu sizes whose text rounds alike
+		 * share the face (12-22, H2: each window size used to make a set of its own, and past 64 faces the nearest old size was
+		 * handed out, so text at a new size was drawn at another window's). Pure but for the face table.
+		 */
+		ScaledFont faceAt(float u, int s) {
+			return ScaledFont.atPixels(role, sizeAt(u), s);
+		}
+
+		/** Its size in layout units at {@code u} units per R, before the em is rounded to pixels. Pure. */
+		float sizeAt(float u) {
+			return size * u;
+		}
+
+		/** The weight in Flint's own typeface. */
+		FlintFonts role() {
+			return role;
 		}
 	}
 
@@ -757,12 +886,15 @@ final class MenuStyle {
 		float width(Canvas c) {
 			TextLine shown = line();
 			float trailing = type.tracking * type.size * units;
-			return Math.max(0, (float) c.width(shown) / c.scale() - trailing);
+			// Measured at the frame's own scale (2.5 at 1440p), the scale the letters are drawn at: never the rounded one.
+			return Math.max(0, c.width(shown) / c.unitScale() - trailing);
 		}
 	}
 
 	// ---------- see-through over a live game ----------
 
+	/** The thinnest fill a see-through frame takes (glass at 100 %; the flat look stops at 0.5, {@link #seeThroughFor}). */
+	static final float SEE_THROUGH_MIN = 0.36F;
 	/** The fills' opacity over a live game (General › Menu transparency, and more opaque without the blur); 1 is solid. */
 	private static float seeThrough = 1;
 	/** Whether this frame's blocks are drawn see-through (the Right Shift menu over a live game, while it paints). */
@@ -784,7 +916,7 @@ final class MenuStyle {
 	/** This frame's fill opacity (the Right Shift menu sets it while it paints over a live game); a change remakes the colours. */
 	static void useSeeThrough(float alpha, boolean on) {
 		seeThroughOn = on;
-		float a = Math.clamp(alpha, 0.5F, 1);
+		float a = Math.clamp(alpha, SEE_THROUGH_MIN, 1);
 		if (Math.abs(a - seeThrough) > 1e-4F) {
 			seeThrough = a;
 			if (applied) {
@@ -874,9 +1006,14 @@ final class MenuStyle {
 	 * remade only when the result changes. Returns the interface scale.
 	 */
 	static int apply(int pxW, int pxH) {
-		int s = Math.max(1, Math.round(fit(pxW, pxH) * 3.2F));
+		int s = scaleFor(fit(pxW, pxH));
 		applyAt(pxW, pxH, s);
 		return scale;
+	}
+
+	/** The whole interface scale {@link #apply} picks at factor {@code f}: near a third of it, at least 1. Pure. */
+	static int scaleFor(float f) {
+		return Math.max(1, Math.round(f * 3.2F));
 	}
 
 	/**
@@ -896,6 +1033,26 @@ final class MenuStyle {
 		}
 	}
 
+	/**
+	 * {@link #applyAt} for a screen drawn at an exact, possibly half-step scale ({@code unitScale} window pixels per unit: the
+	 * Right Shift menu's own, as the Cosmetics and Store tabs now take): the reference's proportions in those units, so a design
+	 * pixel is the same size on the window whichever scale the screen is at.
+	 */
+	static void applyExact(int pxW, int pxH, float unitScale) {
+		float f = fit(pxW, pxH);
+		int s = Math.max(1, Math.round(unitScale));
+		float u = f / Math.max(0.5F, unitScale);
+		syncFont();
+		if (f != factor || s != scale || u != units || Type.WORDMARK.face == null) {
+			factor = f;
+			scale = s;
+			units = u;
+			for (Type type : Type.values()) {
+				type.face = null;
+			}
+		}
+	}
+
 	/** The reference's factor for a {@code pxW × pxH} window, times General › Menu size (the window still bounds the menu). */
 	private static float fit(int pxW, int pxH) {
 		return factorFor(pxW, pxH, menuZoom());
@@ -907,16 +1064,40 @@ final class MenuStyle {
 	 * needs nothing made). For the font warm-up ({@link ModMenuScreen#menuFonts}). Pure but for the settings it reads.
 	 */
 	static List<FontFace> facesFor(int pxW, int pxH) {
+		return facesAt(fit(pxW, pxH));
+	}
+
+	/**
+	 * {@link #facesFor} at factor {@code f}: the faces {@link #apply} gives the types at a window of that factor ({@link
+	 * Type#faceAt}). Pure but for the font setting and the face table.
+	 */
+	static List<FontFace> facesAt(float f) {
 		if (UiFont.minecraft()) {
 			return List.of();
 		}
-		float f = fit(pxW, pxH);
-		float u = f / Math.max(1, Math.round(f * 3.2F));
+		int s = scaleFor(f);
+		float u = f / s;
 		List<FontFace> faces = new ArrayList<>();
 		for (Type type : Type.values()) {
-			faces.add(ScaledFont.of(type.role, type.size * u));
+			faces.add(type.faceAt(u, s));
 		}
 		return faces;
+	}
+
+	/**
+	 * The types' faces now, for QA's log: the factor and scale, then each type's em in pixels at that scale ("-" for one not made
+	 * yet; "minecraft" with Minecraft's font). Makes no face. Render thread.
+	 */
+	static String typeSizes() {
+		StringBuilder out = new StringBuilder("f=").append(factor).append(" s=").append(scale);
+		if (UiFont.minecraft()) {
+			return out.append(" minecraft").toString();
+		}
+		for (Type type : Type.values()) {
+			FontFace made = type.face;
+			out.append(' ').append(type.name()).append('=').append(made == null ? "-" : String.valueOf(Math.round(made.size() * scale)));
+		}
+		return out.toString();
 	}
 
 	/**
@@ -933,6 +1114,31 @@ final class MenuStyle {
 		}
 		return fonts;
 	}
+
+	/**
+	 * The window's scale {@code base} at Menu size {@code zoom}, on the half steps Flint's pages are drawn at (Small a half step
+	 * or more down, Large a half step or more up, so each choice shows), never under 1 nor past what keeps a 640 x 360 page
+	 * inside the window. Pure.
+	 */
+	static float sizedScale(float base, float zoom, int windowW, int windowH) {
+		float scaled = base * zoom / com.flintclient.client.control.model.MenuSize.MEDIUM.zoom();
+		// Under 2 (windows under about 1080 px tall) a half step is a third of the size: Small went from 1.5 to 1, where text is
+		// 6 to 7 px (fit review 12-22). There the steps are quarters, and Small never goes under SMALLEST (body text 12 px).
+		float step = base < 2 ? 0.25F : 0.5F;
+		if (scaled < base - 1e-3F) {
+			float down = Math.min(base - step, (float) Math.floor(scaled / step) * step);
+			return Math.max(Math.min(SMALLEST, base), Math.max(1F, down));
+		}
+		if (scaled > base + 1e-3F) {
+			// The most a 640 x 360 page still fits the window at, to a twentieth (1024 x 768: 1.6, so Large shows there too).
+			float cap = Math.max(base, (float) Math.floor(Math.min(windowW / 640F, windowH / 360F) * 20) / 20F);
+			return Math.min(cap, Math.max(base + step, (float) Math.ceil(scaled / step) * step));
+		}
+		return base;
+	}
+
+	/** The least scale Small takes a page to (it never shrinks a page already under it): body text 12.5 px, captions 10 px. */
+	static final float SMALLEST = 1.25F;
 
 	/** General › Menu size as a share of the window-fitted size (Medium's before the settings are loaded). */
 	static float menuZoom() {
@@ -1027,8 +1233,7 @@ final class MenuStyle {
 	}
 
 	/**
-	 * A block, the menu's one surface, in Flint's own finish: a fine edge (lighter at the top, as if lit from above) around a
-	 * fill that deepens downward, with a soft band of light along its top. {@code hover} warms the edge and lifts the light;
+	 * A block, the menu's one surface: flat, one fill and a 1 px edge (no sheen, no glow). {@code hover} lightens both a little;
 	 * {@code active} turns it all the accent.
 	 */
 	static void block(Canvas c, float x, float y, float w, float h, float radius, float hover, float active) {
@@ -1107,8 +1312,6 @@ final class MenuStyle {
 		}
 		int b = Math.max(1, c.px(d(1.25F)));
 		c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), Palette.withAlpha(BG2, alpha), Palette.withAlpha(BG, alpha));
-		int band = Math.max(1, Math.min((ph - 2 * b) / 3, c.px(d(40))));
-		c.roundGradient(x0 + b, y0 + b, pw - 2 * b, band, Math.max(0, rp - b), Palette.withAlpha(TEXT, 0.05F), Palette.withAlpha(TEXT, 0));
 		c.ring(x0, y0, pw, ph, rp, b, Palette.lerp(RING_LIGHT, HOVER_LIGHT, 0.5F));
 	}
 
@@ -1149,7 +1352,6 @@ final class MenuStyle {
 		if (!cached) {
 			c.ring(x0, y0, pw, ph, rp, b, edge);
 			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, ph - 2 * b, Math.max(0, rp - b), top, low);
-			c.roundGradient(x0 + b, y0 + b, pw - 2 * b, band, Math.max(0, rp - b), GLASS_SHEEN, GLASS_SHEEN & 0x00FFFFFF);
 		}
 		// The top light: inside the top edge, between the corners' curves.
 		if (pw > 2 * rp) {
@@ -1236,6 +1438,24 @@ final class MenuStyle {
 	 * only (no glow), so this draws nothing. Kept so every caller stays one line.
 	 */
 	static void halo(Canvas c, float x, float y, float w, float h, float radius, float t, int argb) {
+	}
+
+	/**
+	 * A chip in one of the menu's two styles: the neutral chip ({@code accent} 0) or the accent-outline chip ({@code accent} 1),
+	 * eased between them for a filter being chosen; the pointer deepens the fill and edge a little. 8 design px corners, a 1 px
+	 * edge, flat. Words go on in {@link #chipInk}.
+	 */
+	static void chip(Canvas c, float x, float y, float w, float h, float accent, float hover) {
+		int fill = Palette.lerp(Palette.lerp(CHIP, CHIP_HOVER, hover), Palette.lerp(PILL, PILL_HOVER, hover), accent);
+		int edge = Palette.lerp(Palette.lerp(CHIP_EDGE, CHIP_EDGE_HOVER, hover), PILL_EDGE, accent);
+		float rad = Math.min(radius(), h / 2);
+		box(c, x, y, w, h, rad, fill);
+		ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), edge);
+	}
+
+	/** A chip's words: grey on the neutral chip (white under the pointer), the accent's text on the accent chip. */
+	static int chipInk(float accent, float hover) {
+		return Palette.lerp(Palette.lerp(CHIP_TEXT, TEXT, hover * 0.6F), CHIP_ACCENT_TEXT, accent);
 	}
 
 	/**
@@ -1361,7 +1581,7 @@ final class MenuStyle {
 	static void centered(Canvas c, Label label, float centerX, float centerY, int argb, float maxW) {
 		TextLine line = label.line();
 		int max = c.px(maxW);
-		int shown = Math.min(c.width(line, max), Math.round(label.width(c) * c.scale()));
+		int shown = Math.min(c.width(line, max), c.px(label.width(c)));
 		c.text(line, c.px(centerX) - shown / 2, c.baselineFor(line, c.px(centerY)), argb, max);
 	}
 

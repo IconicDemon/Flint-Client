@@ -5,6 +5,8 @@
   "plugin": "com.flintclient.client.FlintMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "feature.TrueTypeFaceMixin",
+    "feature.FontGammaMixin",
     "feature.WindowIconMixin",
     "feature.ArmorHurtGlintMixin",
     "feature.FullscreenWindowMixin",
@@ -14,6 +16,8 @@
     "feature.GuiMouseAccessor",
     "feature.SkinPixelsMixin",
     "v264.AbstractContainerScreenMixin",
+    "v264.CreativeTabsQuietMixin",
+    "v264.TabManagerQuietMixin",
     "v264.AvatarRendererMixin",
     "v264.ChatComponentMixin",
     "v264.ChatHeadsConnectionMixin",
@@ -38,6 +42,7 @@
     "v264.ScreenWatermarkMixin",
     "v264.SpyglassZoomMixin",
     "v264.TitleScreenFlintButtonMixin",
+    "v264.ScreenLiveBackgroundMixin",
     "v264.HudFeatureMixin",
     "v264.HudTabKeyMixin",
     "v264.ToastManagerMixin",
@@ -56,6 +61,7 @@
     "cosmetics.DebugScreenCosmeticsMixin",
     "cosmetics.InventoryScreenCosmeticsMixin",
     "cosmetics.GuiEntityCosmeticsMixin",
+    "fx.VulkanSamplerBiasMixin",
     "fx.PanelBlurMixin",
     "fx.SuperSampleTargetMixin",
     "fx.SuperSampleViewportMixin",
@@ -93,6 +99,7 @@
     "pov.PovTimeMixin",
     "pov.PovExportMixin",
     "pov.PovToastHideMixin",
+    "feature.LibraryToastHoldMixin",
     "pov.PovEntityDataMixin"
   ],
   "injectors": {

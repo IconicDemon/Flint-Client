@@ -7,7 +7,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Realistic's cloth: it hangs at Feather's angles, streams out as the wearer runs and settles back without bouncing, moves the
+ * Realistic's cloth: it hangs at its rest angles, streams out as the wearer runs and settles back without bouncing, moves the
  * same at any frame rate and on every frame (drawn between its steps), and stays whole however wildly it is pushed.
  */
 class CapeClothTest {
@@ -53,7 +53,7 @@ class CapeClothTest {
 	}
 
 	@Test
-	void atRestItHangsAtFeathersAngle() {
+	void atRestItHangsAtItsRestAngle() {
 		CapeCloth cloth = started();
 		frames(cloth, still(), START, 2, 60);
 		for (int chain = 0; chain < CapeCloth.CHAINS; chain++) {
@@ -256,7 +256,7 @@ class CapeClothTest {
 		swim.swimming = true;
 		swim.forward = SPRINT;
 		long at = frames(cloth, swim, START, 1, 60);
-		assertEquals(CapeCloth.REST, lift(cloth, CapeCloth.MIDDLE), 0.5, "swimming, moving along the body doesn't lift it (Feather)");
+		assertEquals(CapeCloth.REST, lift(cloth, CapeCloth.MIDDLE), 0.5, "swimming, moving along the body doesn't lift it");
 		swim.pitch = 30;
 		frames(cloth, swim, at, 0.05, 60);
 		assertTrue(lift(cloth, CapeCloth.MIDDLE) > CapeCloth.REST + 1, "pitching down swings it up: " + lift(cloth, CapeCloth.MIDDLE));

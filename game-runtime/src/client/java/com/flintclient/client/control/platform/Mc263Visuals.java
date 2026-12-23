@@ -2,6 +2,7 @@ package com.flintclient.client.control.platform;
 
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.control.feature.Mods;
+import com.flintclient.client.control.feature.ViewOverlays;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.UtilityMods;
 import com.flintclient.client.control.model.mods.VisualMods;
@@ -33,20 +34,58 @@ public final class Mc263Visuals {
 	private static final HookGuard GUARD = new HookGuard("visual modules", (path, error) -> FlintClient.LOGGER.warn(
 		"Flint: the {} hook failed; it's off for this session", path, error));
 	private static final Identifier SHOT = Identifier.fromNamespaceAndPath(FlintClient.MOD_ID, "screenshot_preview");
-	private static final float LOW_FIRE = 0.3F;
 
 	private Mc263Visuals() {
 	}
 
 	// ---------- overlay ----------
 
-	/** The fire overlay: 0 as vanilla, 1 lowered, 2 hidden. */
-	public static int fire() {
-		return GUARD.on() && Mods.on(OVERLAY) ? Mods.state(OVERLAY).option(VisualMods.Overlay.FIRE) : 0;
+	/** Whether the first-person flames are left out (0% opacity, or Fire Resistance with Hide with Fire Resistance on). */
+	public static boolean fireHidden() {
+		if (!GUARD.on() || !Mods.on(OVERLAY)) {
+			return false;
+		}
+		ModuleState state = Mods.state(OVERLAY);
+		boolean resistant = false;
+		if (ViewOverlays.hidesWithFireResistance(state)) {
+			net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
+			resistant = player != null && player.hasEffect(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE);
+		}
+		return ViewOverlays.fireHidden(state, resistant);
 	}
 
-	public static float lowFireOffset() {
-		return LOW_FIRE;
+	/** How far the first-person flames move up (below 0: down), in screen units; 0 while Overlay is off. */
+	public static float fireHeight() {
+		return GUARD.on() && Mods.on(OVERLAY) ? ViewOverlays.fireHeight(Mods.state(OVERLAY)) : 0;
+	}
+
+	/** The flames' alpha (0..1) from Minecraft's (Fire opacity). */
+	public static float fireAlpha(float vanilla) {
+		return GUARD.on() && Mods.on(OVERLAY) ? ViewOverlays.fireAlpha(vanilla, Mods.state(OVERLAY).integer(VisualMods.Overlay.FIRE_OPACITY))
+			: vanilla;
+	}
+
+	/** The flames' packed colour from Minecraft's (Fire opacity: only the alpha changes). */
+	public static int fireColor(int argb) {
+		return GUARD.on() && Mods.on(OVERLAY) ? ViewOverlays.fireColor(argb, Mods.state(OVERLAY).integer(VisualMods.Overlay.FIRE_OPACITY))
+			: argb;
+	}
+
+	/** Whether the spyglass's black border is left out (the zoom stays). */
+	public static boolean hideSpyglass() {
+		return GUARD.on() && Mods.on(OVERLAY) && Mods.state(OVERLAY).bool(VisualMods.Overlay.SPYGLASS);
+	}
+
+	/** Whether a particle about to be made is the Elder Guardian's curse ghost, left out (only that kind is ever asked about). */
+	public static boolean hideParticle(net.minecraft.core.particles.ParticleOptions options) {
+		return options.getType() == net.minecraft.core.particles.ParticleTypes.ELDER_GUARDIAN && GUARD.on() && Mods.on(OVERLAY)
+			&& Mods.state(OVERLAY).bool(VisualMods.Overlay.ELDER_GUARDIAN);
+	}
+
+	/** Night Vision's glow (0..1) from Minecraft's: steady to the end, or none, as Overlay says. */
+	public static float nightVision(float vanilla) {
+		return GUARD.on() && Mods.on(OVERLAY) ? ViewOverlays.nightVision(Mods.state(OVERLAY).option(VisualMods.Overlay.NIGHT_VISION), vanilla)
+			: vanilla;
 	}
 
 	public static boolean hideUnderwater() {

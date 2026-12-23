@@ -27,6 +27,14 @@ public final class FullscreenSync {
 		options.exclusiveFullscreen().set(!ControlState.settings().gameBool(GameOptions.BORDERLESS_FULLSCREEN));
 	}
 
+	/**
+	 * Flint's switch was just set from the menu (Graphics › Fullscreen mode): Minecraft's follows now, before the menu makes the
+	 * window fullscreen, so it is made the chosen kind the first time.
+	 */
+	public static void now(Minecraft mc) {
+		tick(mc);
+	}
+
 	/** Each client tick (a field check unless one of the two switches changed). */
 	static void tick(Minecraft mc) {
 		boolean exclusive = mc.options.exclusiveFullscreen().get();

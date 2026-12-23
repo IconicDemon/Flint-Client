@@ -60,7 +60,7 @@ abstract class CameraMixin {
 	private double flint$thirdPerson(Camera camera, double distance, Operation<Double> original) {
 		Mc263Camera.ThirdPerson third = Mc263Camera.thirdPerson();
 		if (third == null) {
-			return original.call(camera, distance);
+			return original.call(camera, (double) Mc263Features.freelookDistance((float) distance));
 		}
 		if (third.pitch != 0 || third.yaw != 0) {
 			setRotation(yRot + third.yaw, Mth.clamp(xRot + third.pitch, -90F, 90F));
@@ -79,7 +79,7 @@ abstract class CameraMixin {
 			}
 			setPosition(to);
 		}
-		return original.call(camera, distance * third.scale);
+		return original.call(camera, (double) Mc263Features.freelookDistance((float) (distance * third.scale)));
 	}
 
 	@Inject(method = "setup", at = @At("HEAD"))

@@ -1,6 +1,7 @@
 // Development only: the REAL production Flint Store catalog and cosmetic art for the browser dev mock (`?demo&store=prod`,
 // lib/devMockProd.ts), so previews can be checked against every real animated cape. Read-only public GETs, nothing else:
 // - /catalog/cosmetics, /catalog/community: https://store.flintclient.com/api/v1/catalog/{cosmetics,community}/ (public);
+// - /creators: https://store.flintclient.com/api/v1/creators/ (public: the partner creators, their logos and banners);
 // - /art?u=<url>: a file the catalog lists, only from Flint's public art hosts (kept on disk, by URL, for the next run).
 // No sign-in, no session, no cookies, no purchases. CORS open to the local dev server.
 //
@@ -15,8 +16,8 @@ const port = Number(process.argv[2] || 5899);
 const cacheDir = path.resolve(process.argv[3] || path.join(os.tmpdir(), "flint-prod-art"));
 fs.mkdirSync(cacheDir, { recursive: true });
 const STORE = "https://store.flintclient.com";
-const CATALOGS = { "/catalog/cosmetics": "/api/v1/catalog/cosmetics/", "/catalog/community": "/api/v1/catalog/community/" };
-const ART = [/^https:\/\/vkqzlqjbpvxrskwpvijt\.supabase\.co\/storage\/v1\/object\/public\/cosmetic-assets\//, /^https:\/\/assets\.flintclient\.com\//];
+const CATALOGS = { "/catalog/cosmetics": "/api/v1/catalog/cosmetics/", "/catalog/community": "/api/v1/catalog/community/", "/creators": "/api/v1/creators/" };
+const ART = [/^https:\/\/vkqzlqjbpvxrskwpvijt\.supabase\.co\/storage\/v1\/object\/public\/cosmetic-assets\//, /^https:\/\/assets\.flintclient\.com\//, /^https:\/\/store\.flintclient\.com\/media\/creator\//];
 const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
 
 async function get(url) {
@@ -39,7 +40,7 @@ http
       if (req.method !== "GET") throw Object.assign(new Error("GET only"), { code: 405 });
       if (CATALOGS[url.pathname]) {
         // The last copy when the Store can't be reached a moment.
-        const copy = path.join(cacheDir, url.pathname.slice(1).replace("/", "-") + ".json");
+        const copy = path.join(cacheDir, url.pathname.slice(1).replaceAll("/", "-") + ".json");
         let body;
         try {
           body = await get(STORE + CATALOGS[url.pathname]);

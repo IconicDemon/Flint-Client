@@ -1,119 +1,97 @@
 package com.flintclient.client.control;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
-/** The game window's icon (WindowIcon): Flint's flame at every size, the launcher's own pictures, Windows and Linux only. */
+/**
+ * The game window's icon (WindowIcon): Minecraft's own on every line, Flint ships no picture of its own; on Windows the SDL
+ * window class gets the size of Minecraft's pictures that suits it.
+ */
 class WindowIconTest {
+	/** Minecraft's icon sizes, in the order IconSet.getStandardIcons hands them. */
+	private static final int[] MINECRAFT_SIZES = {256, 128, 48, 32, 16};
+
 	@Test
-	void everySizeIsAWholeSquarePictureWithSeeThroughCorners() throws IOException {
-		List<byte[]> pngs = WindowIcon.pngs();
-		assertEquals(WindowIcon.SIZES.length, pngs.size(), "a size is missing or broken, so Minecraft's icon would stay");
-		for (int i = 0; i < WindowIcon.SIZES.length; i++) {
-			int size = WindowIcon.SIZES[i];
-			assertTrue(WindowIcon.isPng(pngs.get(i), size), size + " isn't a " + size + "x" + size + " PNG");
-			BufferedImage image = ImageIO.read(new ByteArrayInputStream(pngs.get(i)));
-			assertNotNull(image, size + " doesn't decode");
-			assertEquals(size, image.getWidth());
-			assertEquals(size, image.getHeight());
-			assertTrue(image.getColorModel().hasAlpha(), size + " has no transparency");
-			assertEquals(0, image.getRGB(0, 0) >>> 24, size + "'s corner isn't see-through");
-			assertTrue(image.getRGB(size / 2, size / 2) >>> 24 > 0, size + " is empty in the middle");
+	void flintShipsNoWindowIconOfItsOwn() {
+		for (int size : new int[] {16, 32, 48, 64, 128, 256}) {
+			assertNull(WindowIcon.class.getResource("/assets/flintclient/textures/window/icon_" + size + ".png"),
+				"a Flint window icon picture is back in the jar (" + size + " px): the game window must keep Minecraft's");
 		}
 	}
 
 	@Test
-	void largestFirstAsMinecraftHandsThem() {
-		for (int i = 1; i < WindowIcon.SIZES.length; i++) {
-			assertTrue(WindowIcon.SIZES[i - 1] > WindowIcon.SIZES[i]);
+	void sideReadsASquarePngsHeader() {
+		for (int size : MINECRAFT_SIZES) {
+			assertEquals(size, WindowIcon.side(png(size, size)));
 		}
-		assertEquals(16, WindowIcon.SIZES[WindowIcon.SIZES.length - 1], "1.8.9 and 1.19.2 need the 16 px picture");
+		assertEquals(0, WindowIcon.side(png(32, 16)), "not square");
+		assertEquals(0, WindowIcon.side(null));
+		assertEquals(0, WindowIcon.side(new byte[0]));
+		assertEquals(0, WindowIcon.side(new byte[64]));
+		byte[] broken = png(32, 32);
+		broken[13] = 'X';
+		assertEquals(0, WindowIcon.side(broken), "no IHDR chunk");
 	}
 
 	@Test
-	void streamsHandEachSizeAndNothingElse() throws IOException {
-		for (int size : new int[] {16, 32}) {
-			try (InputStream in = WindowIcon.stream(size)) {
-				assertNotNull(in);
-				assertTrue(WindowIcon.isPng(in.readAllBytes(), size));
-			}
-		}
-		assertNull(WindowIcon.stream(20));
+	void picksTheSmallestPictureAtLeastAsBig() {
+		List<byte[]> minecraft = minecraftLike();
+		assertEquals(16, WindowIcon.side(WindowIcon.pick(minecraft, 16)), "small icon at 100%");
+		assertEquals(32, WindowIcon.side(WindowIcon.pick(minecraft, 20)), "small icon at 125%: scaled down from 32");
+		assertEquals(32, WindowIcon.side(WindowIcon.pick(minecraft, 32)), "big icon at 100%");
+		assertEquals(48, WindowIcon.side(WindowIcon.pick(minecraft, 40)), "big icon at 125%");
+		assertEquals(48, WindowIcon.side(WindowIcon.pick(minecraft, 48)), "big icon at 150%");
+		assertEquals(128, WindowIcon.side(WindowIcon.pick(minecraft, 64)), "big icon at 200%: Minecraft has no 64");
+		assertEquals(256, WindowIcon.side(WindowIcon.pick(minecraft, 300)), "bigger than any: the biggest");
 	}
 
 	@Test
-	void brokenBytesAreNoPicture() {
-		assertFalse(WindowIcon.isPng(new byte[0], 16));
-		assertFalse(WindowIcon.isPng(new byte[64], 16));
-		assertFalse(WindowIcon.isPng(WindowIcon.pngs().get(0), 16), "the 256 px picture passed as 16 px");
+	void anyOrderAndBrokenPicturesSkipped() {
+		List<byte[]> mixed = new ArrayList<>(minecraftLike());
+		java.util.Collections.reverse(mixed);
+		mixed.add(0, new byte[] {1, 2, 3});
+		mixed.add(png(24, 12));
+		assertEquals(32, WindowIcon.side(WindowIcon.pick(mixed, 24)));
+		byte[] only = png(16, 16);
+		assertSame(only, WindowIcon.pick(List.of(new byte[10], only), 32), "only one good picture: that one");
+		assertNull(WindowIcon.pick(List.of(), 32));
+		assertNull(WindowIcon.pick(List.of(new byte[40]), 32));
 	}
 
 	@Test
-	void windowsAndLinuxOnlyAndItCanBeTurnedOff() {
-		assertTrue(WindowIcon.wanted("Windows 11", null));
-		assertTrue(WindowIcon.wanted("Linux", null));
-		assertFalse(WindowIcon.wanted("Mac OS X", null), "macOS keeps Minecraft's Dock icon");
-		assertFalse(WindowIcon.wanted("Windows 11", "false"));
-		assertTrue(WindowIcon.wanted("Linux", "true"));
+	void classIconOnWindowsOnly() {
+		assertTrue(WindowIcon.classIconWanted("Windows 11"));
+		assertTrue(WindowIcon.classIconWanted("Windows 10"));
+		assertFalse(WindowIcon.classIconWanted("Linux"), "no window class icon on Linux: the window's own icon is Minecraft's");
+		assertFalse(WindowIcon.classIconWanted("Mac OS X"), "macOS keeps Minecraft's Dock icon");
 	}
 
-	/** The same flame as the launcher: its icon.ico's pictures (16, 32, 48, 64, 256) and its 128 px PNG, byte for byte. */
-	@Test
-	void theLaunchersOwnFlame() throws IOException {
-		Path icons = launcherIcons();
-		assumeTrue(icons != null, "the launcher's icons aren't beside this checkout");
-		Map<Integer, byte[]> fromIco = icoPictures(Files.readAllBytes(icons.resolve("icon.ico")));
-		List<byte[]> pngs = WindowIcon.pngs();
-		for (int i = 0; i < WindowIcon.SIZES.length; i++) {
-			int size = WindowIcon.SIZES[i];
-			byte[] launcher = size == 128 ? Files.readAllBytes(icons.resolve("128x128.png")) : fromIco.get(size);
-			assertNotNull(launcher, "the launcher has no " + size + " px picture");
-			assertArrayEquals(launcher, pngs.get(i), size + " px isn't the launcher's picture");
-		}
+	private static List<byte[]> minecraftLike() {
+		return Arrays.stream(MINECRAFT_SIZES).mapToObj(size -> png(size, size)).toList();
 	}
 
-	private static Path launcherIcons() {
-		for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
-			Path icons = dir.resolve("app/src-tauri/icons");
-			if (Files.isRegularFile(icons.resolve("icon.ico"))) {
-				return icons;
-			}
+	private static byte[] png(int width, int height) {
+		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		image.setRGB(width / 2, height / 2, 0xFF5D9E3A);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try {
+			ImageIO.write(image, "png", out);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
-		return null;
-	}
-
-	private static Map<Integer, byte[]> icoPictures(byte[] ico) {
-		ByteBuffer b = ByteBuffer.wrap(ico).order(ByteOrder.LITTLE_ENDIAN);
-		Map<Integer, byte[]> out = new HashMap<>();
-		int count = b.getShort(4) & 0xFFFF;
-		for (int i = 0; i < count; i++) {
-			int entry = 6 + i * 16;
-			int width = ico[entry] == 0 ? 256 : ico[entry] & 0xFF;
-			int length = b.getInt(entry + 8);
-			int offset = b.getInt(entry + 12);
-			byte[] picture = new byte[length];
-			System.arraycopy(ico, offset, picture, 0, length);
-			out.put(width, picture);
-		}
-		return out;
+		return out.toByteArray();
 	}
 }

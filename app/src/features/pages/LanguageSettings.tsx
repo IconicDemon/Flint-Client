@@ -54,12 +54,11 @@ export function LanguagePicker() {
         name={nativeName(l)}
         detail={source ? t("settings.language.source") : englishName(l)}
         aside={
-          source ? null : (
-            <>
-              <span title={t("settings.language.coverageDetail", { translated: coverage.translated, count: coverage.total })}>
-                {t("settings.language.coverage", { percent: percent.format(coverage.percent / 100) })}
-              </span>
-            </>
+          // Only a language that isn't finished says how far it is; a full one needs no "100%".
+          source || coverage.complete ? null : (
+            <span title={t("settings.language.coverageDetail", { translated: coverage.translated, count: coverage.total })}>
+              {t("settings.language.coverage", { percent: percent.format(coverage.percent / 100) })}
+            </span>
           )
         }
       />
@@ -75,7 +74,7 @@ export function LanguagePicker() {
             <Option
               selected={settings.language === "system"}
               onSelect={() => choose("system")}
-              mark={<Icon name="globe" size={16} />}
+              mark={t("settings.language.systemMark")}
               name={t("settings.language.system")}
               detail={systemUnavailable ? t("settings.language.systemUnavailable") : t("settings.language.systemFollows", { language: nativeName(system) })}
             />

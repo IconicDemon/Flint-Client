@@ -302,8 +302,32 @@ public final class FlintQa implements ClientModInitializer {
 		}
 	}
 
+	/**
+	 * A tour's key name as LWJGL 2 names it: the newer lines' short names ("rshift", "backspace", "enter") and Minecraft's own
+	 * ("key.keyboard.right.shift") too, so one tour line works on every version.
+	 */
+	static String lwjglKeyName(String name) {
+		String k = name.toLowerCase(java.util.Locale.ROOT);
+		if (k.startsWith("key.keyboard.")) {
+			k = k.substring("key.keyboard.".length());
+		}
+		return switch (k) {
+			case "rshift", "right.shift" -> "RSHIFT";
+			case "lshift", "left.shift" -> "LSHIFT";
+			case "rctrl", "right.control" -> "RCONTROL";
+			case "lctrl", "left.control" -> "LCONTROL";
+			case "ralt", "right.alt" -> "RMENU";
+			case "lalt", "left.alt" -> "LMENU";
+			case "backspace" -> "BACK";
+			case "enter" -> "RETURN";
+			case "page.up" -> "PRIOR";
+			case "page.down" -> "NEXT";
+			default -> k.toUpperCase(java.util.Locale.ROOT);
+		};
+	}
+
 	private static int key(String name) {
-		int code = Keyboard.getKeyIndex(name.toUpperCase(java.util.Locale.ROOT));
+		int code = Keyboard.getKeyIndex(lwjglKeyName(name));
 		if (code == Keyboard.KEY_NONE) {
 			throw new IllegalArgumentException("no key " + name);
 		}
@@ -461,7 +485,18 @@ public final class FlintQa implements ClientModInitializer {
 					}
 				}
 			}
-			if (hit == null) {
+			int[] flintAt = hit == null ? flintWidget(mc, screen, wanted) : null;
+			if (hit == null && flintAt != null) {
+				// A Flint-drawn button (the title's Singleplayer, Multiplayer, Utilities): its middle, in GUI units.
+				Window window = new Window(mc);
+				moveTo(flintAt[0] * mc.width / window.getWidth(), flintAt[1] * mc.height / window.getHeight());
+				((ScreenAccessor) screen).flintqa$mouseClicked(flintAt[0], flintAt[1], 0);
+				Screen after = mc.screen;
+				if (after != null) {
+					((ScreenAccessor) after).flintqa$mouseReleased(flintAt[0], flintAt[1], 0);
+				}
+				log("clicked Flint's '" + rest(c, 1) + "'");
+			} else if (hit == null) {
 				fail("no widget " + rest(c, 1) + " on " + name(screen));
 			} else {
 				int gx = hit.x + hit.getWidth() / 2;
@@ -471,6 +506,30 @@ public final class FlintQa implements ClientModInitializer {
 				((ScreenAccessor) screen).flintqa$mouseClicked(gx, gy, 0);
 				((ScreenAccessor) screen).flintqa$mouseReleased(gx, gy, 0);
 				log("clicked '" + hit.message + "'");
+			}
+		} else if (op.equals("sizes")) {
+			// sizes [LABEL]: the GL window, Minecraft's size, its framebuffer, the GUI and the open screen agree (QaLayout.sizes).
+			Window sw = new Window(mc);
+			String r = QaLayout.sizes(screen, screen != null ? screen.width : 0, screen != null ? screen.height : 0, mc.getRenderTarget().width,
+				mc.getRenderTarget().height, org.lwjgl.opengl.Display.getWidth(), org.lwjgl.opengl.Display.getHeight(), mc.width,
+				mc.height, sw.getWidth(), sw.getHeight(), sw.getScale());
+			String label = (c.length > 1 ? "[" + rest(c, 1) + "] " : "") + name(screen) + " ";
+			if (r.startsWith("SIZES OK")) {
+				pass(label + r);
+			} else {
+				fail(label + r);
+			}
+		} else if (op.equals("layout")) {
+			// layout [TAG]: the Flint kit screen shown checked at this window size and GUI scale (QaLayout).
+			java.util.List<String> problems = QaLayout.check(screen);
+			String where = name(screen) + " at " + org.lwjgl.opengl.Display.getWidth() + "x" + org.lwjgl.opengl.Display.getHeight() + " gui "
+				+ mc.options.guiScale + (c.length > 1 ? " [" + rest(c, 1) + "]" : "");
+			if (problems == null) {
+				log("layout: " + where + " is not a Flint kit screen");
+			} else if (problems.isEmpty()) {
+				pass("layout " + where);
+			} else {
+				fail("layout " + where + ": " + problems.size() + " problem(s): " + String.join(" ; ", problems.subList(0, Math.min(12, problems.size()))));
 			}
 		} else if (op.equals("nodes")) {
 			log("nodes on " + name(screen) + ":" + hook("names", new Class<?>[0]));
@@ -626,6 +685,9 @@ public final class FlintQa implements ClientModInitializer {
 				}
 			});
 			log("dimension " + target);
+		} else if (op.equals("pause")) {
+			// pause: the pause menu, as Escape in a world opens it (a hidden window's key events never reach the world).
+			mc.openScreen(new net.minecraft.client.gui.screen.menu.GameMenuScreen());
 		} else if (op.equals("leave-world")) {
 			// leave-world: as Save and Quit to Title does.
 			mc.world.disconnect();
@@ -866,5 +928,51 @@ public final class FlintQa implements ClientModInitializer {
 		Field f = owner.getDeclaredField(name);
 		f.setAccessible(true);
 		return f;
+	}
+
+	/**
+	 * The middle (GUI units) of a visible button a Flint screen drew itself (its widgets, not 1.8.9's ButtonWidgets) whose
+	 * label is {@code wanted} (lower case), or starts with it; null when there is none.
+	 */
+	private static int[] flintWidget(Minecraft mc, Screen screen, String wanted) {
+		try {
+			Method children;
+			try {
+				children = screen.getClass().getMethod("children");
+			} catch (NoSuchMethodException e) {
+				return null;
+			}
+			java.util.List<?> widgets = (java.util.List<?>) children.invoke(screen);
+			Object hit = null;
+			for (int pass = 0; pass < 2 && hit == null; pass++) {
+				for (Object w : widgets) {
+					Object message = w.getClass().getMethod("getMessage").invoke(w);
+					String label = message == null ? "" : String.valueOf(message.getClass().getMethod("getString").invoke(message)).toLowerCase(java.util.Locale.ROOT);
+					boolean visible = w.getClass().getField("visible").getBoolean(w);
+					if (visible && (pass == 0 ? label.equals(wanted) : !label.isEmpty() && label.startsWith(wanted))) {
+						hit = w;
+						break;
+					}
+				}
+			}
+			if (hit == null) {
+				return null;
+			}
+			Class<?> type = hit.getClass();
+			double x = ((Number) type.getMethod("getX").invoke(hit)).doubleValue() + ((Number) type.getMethod("getWidth").invoke(hit)).doubleValue() / 2;
+			double y = ((Number) type.getMethod("getY").invoke(hit)).doubleValue() + ((Number) type.getMethod("getHeight").invoke(hit)).doubleValue() / 2;
+			// Flint's screens lay out at their own scale (the title says so) or at MenuScale; clicks arrive in GUI units.
+			double pixels;
+			try {
+				pixels = ((Number) screen.getClass().getMethod("menuPixels").invoke(screen)).doubleValue();
+			} catch (NoSuchMethodException e) {
+				pixels = ((Number) Class.forName("com.flintclient.client.ui.MenuScale").getMethod("pixels").invoke(null)).doubleValue();
+			}
+			double k = pixels / Math.max(1, new Window(mc).getScale());
+			return new int[] {(int) Math.floor(x * k), (int) Math.floor(y * k)};
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOG.warn("QA could not read the Flint screen's widgets", e);
+			return null;
+		}
 	}
 }

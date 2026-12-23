@@ -53,7 +53,8 @@ final class MinimapView extends ModuleView {
 			return;
 		}
 		mapPx = p.s.px(state.integer(Minimap.SIZE));
-		gap = p.s.px(3);
+		// Under the map, clear of the compass letter on its bottom edge (fit review 12-22: the coordinates sat tight under it).
+		gap = p.s.px(3) + compassOutset(p, state);
 		int textH = lineCount == 0 ? 0 : gap + linesHeight(p, lineCount) + 2 * p.s.px(2);
 		width = mapPx;
 		for (int i = 0; i < lineCount; i++) {
@@ -107,6 +108,26 @@ final class MinimapView extends ModuleView {
 	@Override
 	boolean panelled() {
 		return false;
+	}
+
+	/** The compass letters on the frame reach past the map's edge (their discs are centred just inside it). */
+	@Override
+	int outsetPx(HudPen p, ModuleState state) {
+		return hidden ? 0 : compassOutset(p, state);
+	}
+
+	/**
+	 * How far the compass letters on the frame reach past the map's edge, in pixels: a letter's disc (about 9.5 units) centred
+	 * about 0.75 of a unit inside the edge; nothing with the compass inside the map or off.
+	 */
+	private static int compassOutset(HudPen p, ModuleState state) {
+		if (state.option(Minimap.COMPASS) != 1) {
+			return 0;
+		}
+		float unit = p.s.px(100) / 100.0F;
+		int disc = Math.max(9, Math.round(unit * 9.5F));
+		int in = Math.max(1, Math.round(unit * 0.75F));
+		return Math.max(0, (disc + 1) / 2 - in);
 	}
 
 	@Override

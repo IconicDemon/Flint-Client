@@ -16,8 +16,8 @@
         "title": "Flint Client",
         "width": 1560,
         "height": 940,
-        "minWidth": 1080,
-        "minHeight": 660,
+        "minWidth": 940,
+        "minHeight": 560,
         "center": true,
         "visible": false,
         "resizable": true,
@@ -28,8 +28,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media:; object-src 'none'; base-uri 'none'; form-action 'none'",
-      "devCsp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media: ws://localhost:1421; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner: http://flint-mcnews.localhost flint-mcnews:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media:; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; img-src 'self' asset: data: blob: https: http://flint-modicon.localhost flint-modicon: http://flint-partner.localhost flint-partner: http://flint-mcnews.localhost flint-mcnews:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data: blob: http://flint-media.localhost flint-media:; connect-src 'self' ipc: http://ipc.localhost http://flint-media.localhost flint-media: ws://localhost:1421; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -65,9 +65,6 @@
       "icons/icon.ico"
     ],
     "copyright": "© 2026 Flint Client",
-    "resources": {
-      "resources/wallpapers/": "wallpapers/"
-    },
     "fileAssociations": [
       {
         "ext": [

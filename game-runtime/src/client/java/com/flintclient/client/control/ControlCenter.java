@@ -2,13 +2,17 @@ package com.flintclient.client.control;
 
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.control.editor.HudEditor;
+import com.flintclient.client.control.feature.MenuKeyYield;
 import com.flintclient.client.control.fx.MotionBlur;
 import com.flintclient.client.control.hud.CpsCounter;
 import com.flintclient.client.control.hud.render.HudRenderer;
+import com.flintclient.client.control.model.MenuKeyChoice;
 import com.flintclient.client.control.platform.ControlKeys;
 import com.flintclient.client.control.platform.ControlPlatform;
 import com.flintclient.client.control.platform.HookGuard;
+import com.flintclient.client.control.platform.KeyYield;
 import com.flintclient.client.control.platform.Mc263ControlPlatform;
+import com.flintclient.client.control.platform.Mc263NoticeToast;
 import com.flintclient.client.control.platform.ReleaseLatch;
 import com.flintclient.client.control.rshift.HudPageScreen;
 import com.flintclient.client.control.rshift.ModMenuScreen;
@@ -107,9 +111,15 @@ public final class ControlCenter {
 	}
 
 	public static void onClientTick() {
+		MenuKeyYield.tick(menuKeyDown());
 		if (!menuWarm && Minecraft.getInstance().gui.overlay() == null && Minecraft.getInstance().gui.screen() != null) {
 			menuWarm = true;
 			com.flintclient.client.StartupTrace.titleShown();
+			try {
+				com.flintclient.client.thirdparty.XaeroOnline.remember();
+			} catch (RuntimeException | LinkageError e) {
+				FlintClient.LOGGER.debug("Flint: couldn't note Xaero's start-up files", e);
+			}
 			try {
 				com.flintclient.client.control.rshift.ModMenuScreen.warmUp();
 				// The Right Shift window's own text sizes, made ahead on workers like the menu's: its first opening built every one of
@@ -117,6 +127,11 @@ public final class ControlCenter {
 				var window = Minecraft.getInstance().getWindow();
 				com.flintclient.client.render.FontPreload.prepareFaces(
 					com.flintclient.client.control.rshift.ModMenuScreen.menuFonts(window.getWidth(), window.getHeight()));
+				// The 1.0.9 kit's type ramp as the Right Shift menu measures it in this window, made ahead the same way: at its own
+				// scale (a half step at most window heights: the faces at their size in pixels). The whole GUI scale prepared the
+				// wrong sizes, and the first opening made its fonts unprepared (QA 12-21, 1280x720: a 69 ms first frame).
+				com.flintclient.client.render.FontPreload.prepareRefs(
+					com.flintclient.client.control.rshift.FlintMenu.fontsAhead(window.getWidth(), window.getHeight()));
 				// Also made ahead on the warm-up thread: the menu's icon font, which the first opening otherwise read between the key
 				// and its first frame (QA, 26.3: a 29-50 ms frame).
 				com.flintclient.client.platform.Services.warmUp(() -> {
@@ -171,6 +186,216 @@ public final class ControlCenter {
 		} catch (RuntimeException | LinkageError e) {
 			KEYBINDS.fail(e);
 		}
+		guarded(YIELD, () -> tickMenuKeyChoice(mappings));
+	}
+
+	/** Right Shift shared with another mod ({@link MenuKeyYield}): "yield" path, off for the session if it fails. */
+	private static final HookGuard YIELD = new HookGuard("menu key yield", ControlCenter::turnedOff);
+	/** Whether the menu key was checked against other mods' key mappings (once, after start-up, when every mod has its keys). */
+	private static boolean menuKeyChecked;
+
+	/**
+	 * Every tick: the choice changed in the menu (either choice gives the menu Right Shift back), a key the player set while Flint
+	 * had stepped aside (theirs: the step aside is forgotten), the step aside kept in memory ({@link MenuKeyYield#shouldUnbind}:
+	 * unbound this session, options.txt untouched), and once after start-up, another mod's Minecraft key mapping on Right Shift
+	 * (as {@link KeyYield} does for Flint's other keys).
+	 */
+	private static void tickMenuKeyChoice(ControlKeys mappings) {
+		KeyMapping menu = mappings.controlCenter();
+		MenuKeyYield.Change change = MenuKeyYield.poll();
+		if (change != MenuKeyYield.Change.NONE) {
+			if (MenuKeyYield.unbound()) {
+				restoreMenuKey(menu);
+			} else if (change == MenuKeyYield.Change.TAKE_BACK && menu.isUnbound()) {
+				// Flint menu picked with no key on the menu at all: Right Shift is what was asked for.
+				Mc263ControlPlatform.resetBinding(menu);
+			}
+		}
+		if (MenuKeyYield.unbound() && !menu.isUnbound()) {
+			// Bound in Controls or in Settings while Flint had stepped aside: the player's key.
+			MenuKeyYield.playerBoundKey(menu.saveString());
+		}
+		if (ControlState.settingsIfLoaded() == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		boolean firstCheck = !menuKeyChecked && mc.gui.overlay() == null;
+		if (firstCheck) {
+			menuKeyChecked = true;
+			// Every mod's keys exist now: what Flint stepped aside for may have left the profile (forgotten quietly).
+			MenuKeyYield.forgetIfGone(name -> mappingNamed(mc, name));
+		}
+		if (MenuKeyYield.unbound() && !MenuKeyYield.steppedAside()) {
+			// Asked again (the row's reset) or forgotten: Right Shift is the menu's again.
+			restoreMenuKey(menu);
+		}
+		if (!MenuKeyYield.unbound() && MenuKeyYield.shouldUnbind(MenuKeyYield.choice(), MenuKeyYield.steppedAside(), menu.saveString(),
+			menu.isDefault())) {
+			unbindMenuKey(menu);
+		}
+		if (firstCheck && watchingMenuKey(menu)) {
+			// Another mod's key mapping on Right Shift (the game's own are left to Controls). Unbound in memory only (yieldDefault
+			// never saves), as for the step aside above.
+			String other = KeyYield.yieldDefault(mc, menu, true);
+			if (other != null) {
+				MenuKeyYield.unbound(true);
+				MenuKeyYield.steppedAsideFor(MenuKeyYield.KEY_REF + other);
+				Mc263NoticeToast.show(MenuKeyYield.NOTICE);
+			}
+		}
+	}
+
+	/** Whether a key mapping named {@code name} exists (another mod's key still in the game). */
+	private static boolean mappingNamed(Minecraft mc, String name) {
+		for (KeyMapping k : mc.options.keyMappings) {
+			if (k != null && name.equals(k.getName())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The menu key went down or a key or mouse button did (first thing in each line's input handlers): {@link MenuKeyYield#downEvent}. */
+	public static void inputDown(boolean keyboard, int code) {
+		ControlKeys mappings = keys;
+		if (mappings == null || !YIELD.on()) {
+			return;
+		}
+		try {
+			MenuKeyYield.downEvent(keyboard && code == mappings.controlCenter().getDefaultKey().getValue());
+		} catch (RuntimeException | LinkageError e) {
+			YIELD.fail(e);
+		}
+	}
+
+	/** Leaves the menu key unbound in memory (Minecraft's key lookup too), never in options.txt ({@link #optionsSaving}). */
+	private static void unbindMenuKey(KeyMapping menu) {
+		menu.setKey(InputConstants.UNKNOWN);
+		KeyMapping.resetMapping();
+		MenuKeyYield.unbound(true);
+	}
+
+	/** Gives the menu key its default (Right Shift) back after {@link #unbindMenuKey}; options.txt already has it. */
+	private static void restoreMenuKey(KeyMapping menu) {
+		MenuKeyYield.unbound(false);
+		menu.setKey(menu.getDefaultKey());
+		KeyMapping.resetMapping();
+	}
+
+	/**
+	 * Around every save of options.txt ({@code start}: before it is written, else after): while the menu key is unbound in memory
+	 * for the step aside, options.txt gets its default (Right Shift), so the step aside stays this profile's own setting (a
+	 * launcher copying keys between profiles carries nothing). The key lookup isn't rebuilt, so nothing else notices.
+	 */
+	public static void optionsSaving(boolean start) {
+		ControlKeys mappings = keys;
+		if (mappings == null || !MenuKeyYield.unbound()) {
+			return;
+		}
+		try {
+			KeyMapping menu = mappings.controlCenter();
+			if (start) {
+				// Only the key Flint left unbound is written as its default; a key the player just set is saved as it is.
+				savingDefault = menu.isUnbound();
+				if (savingDefault) {
+					menu.setKey(menu.getDefaultKey());
+				}
+			} else if (savingDefault) {
+				savingDefault = false;
+				menu.setKey(InputConstants.UNKNOWN);
+			}
+		} catch (RuntimeException | LinkageError e) {
+			YIELD.fail(e);
+		}
+	}
+
+	/** Whether the save under way ({@link #optionsSaving}) writes the menu key's default for the step aside (put back after). */
+	private static boolean savingDefault;
+
+	/** Whether Flint watches for another mod answering its menu key now ({@link MenuKeyYield#watching}). */
+	private static boolean watchingMenuKey(KeyMapping menu) {
+		return !menu.isUnbound() && MenuKeyYield.watching(MenuKeyYield.choice(), MenuKeyYield.steppedAside(), menu.saveString(), menu.isDefault());
+	}
+
+	/** Whether the menu key is held now (for {@link MenuKeyYield#tick}); false before the keys exist. */
+	private static boolean menuKeyDown() {
+		ControlKeys mappings = keys;
+		if (mappings == null || !YIELD.on()) {
+			return false;
+		}
+		try {
+			return Mc263ControlPlatform.physicallyDown(mappings.controlCenter());
+		} catch (RuntimeException | LinkageError e) {
+			YIELD.fail(e);
+			return false;
+		}
+	}
+
+	/**
+	 * From the start of every {@code setScreen} (every line's screen hook): {@code opening} is about to show. When it is another
+	 * mod's own screen opened on a fresh Right Shift press in game ({@link MenuKeyYield#verdict}), Flint steps aside (Other mods
+	 * first: its menu key is unbound in memory, remembered, said once) or, with Flint menu chosen, the other screen is kept from
+	 * opening (Flint's menu is up, or opens on that press). Returns whether to cancel the opening.
+	 */
+	public static boolean screenOpening(@Nullable Screen opening) {
+		ControlKeys mappings = keys;
+		if (opening == null || mappings == null || !KEYBINDS.on() || !YIELD.on() || !BetaFeatures.RIGHT_SHIFT_CUSTOMIZATION) {
+			return false;
+		}
+		try {
+			KeyMapping menu = mappings.controlCenter();
+			if (menu.isUnbound() || ControlState.settingsIfLoaded() == null || Minecraft.getInstance().level == null
+				|| !MenuKeyYield.otherModScreen(opening.getClass(), Screen.class)) {
+				return false;
+			}
+			String bound = menu.saveString();
+			MenuKeyChoice choice = MenuKeyYield.choice();
+			boolean watching = MenuKeyYield.watching(choice, MenuKeyYield.steppedAside(), bound, menu.isDefault());
+			boolean forced = MenuKeyYield.forced(choice, bound);
+			Screen before = Mc263ControlPlatform.currentScreen();
+			boolean pressNow = MenuKeyYield.freshPress(((com.flintclient.client.mixin.control.KeyMappingAccessor) menu).flint$clickCount() > 0,
+				Mc263ControlPlatform.physicallyDown(menu), MenuKeyYield.downLastTick());
+			MenuKeyYield.Verdict verdict = MenuKeyYield.verdict(watching, forced, pressNow, MenuKeyYield.sincePress(),
+				before == null ? null : before.getClass().getName(), MenuKeyYield.menuKeyLast());
+			if (verdict == MenuKeyYield.Verdict.BLOCK) {
+				// Flint menu chosen: Right Shift is Flint's, so the other mod's screen stays closed on this press.
+				FlintClient.LOGGER.info("Flint: Right Shift opens Flint's menu (chosen); {} stays closed", opening.getClass().getName());
+				return true;
+			}
+			if (verdict == MenuKeyYield.Verdict.STEP_ASIDE) {
+				MenuKeyYield.takeDeferred();
+				unbindMenuKey(menu);
+				MenuKeyYield.steppedAsideFor(MenuKeyYield.SCREEN_REF + opening.getClass().getName());
+				Mc263NoticeToast.show(MenuKeyYield.NOTICE);
+			}
+		} catch (RuntimeException | LinkageError e) {
+			YIELD.fail(e);
+		}
+		return false;
+	}
+
+	/** Whether another mod's own screen is what the game shows now ({@link MenuKeyYield#otherModScreen}). */
+	private static boolean otherModScreenUp() {
+		Screen now = Mc263ControlPlatform.currentScreen();
+		return now != null && Minecraft.getInstance().level != null && MenuKeyYield.otherModScreen(now.getClass(), Screen.class);
+	}
+
+	/**
+	 * From the end of every client tick (after other mods' end-of-tick work): Flint's menu, when its key was pressed this tick
+	 * while Flint watches for another mod answering it. A mod that opened its own screen on the same press goes first (and Flint
+	 * steps aside, {@link #screenOpening}); else the menu opens now, before the frame is drawn, so it is no later than before.
+	 */
+	public static void onTickEnd() {
+		if (!MenuKeyYield.takeDeferred() || keys == null || !KEYBINDS.on()) {
+			return;
+		}
+		try {
+			if (Mc263ControlPlatform.currentScreen() == null && Minecraft.getInstance().gui.overlay() == null) {
+				requestOpen();
+			}
+		} catch (RuntimeException | LinkageError e) {
+			KEYBINDS.fail(e);
+		}
 	}
 
 	/**
@@ -187,11 +412,24 @@ public final class ControlCenter {
 		try {
 			boolean open = takeClicks(mappings.controlCenter(), OPEN_KEY_HELD);
 			boolean editor = takeClicks(mappings.hudEditor(), EDITOR_KEY_HELD);
-			// Axiom's Editor key is Right Shift too: where Axiom's Editor opens, the press is Axiom's, as without Flint.
+			// A building mod's editor key is Right Shift too: where its editor opens, the press is that mod's, as without Flint.
 			if (open && com.flintclient.client.thirdparty.AxiomEditorKey.takes(mappings.controlCenter())) {
 				open = false;
 			}
-			if (open) {
+			if (open && GameState.inWorld() && Minecraft.getInstance().gui.screen() == null) {
+				// Noted whatever the choice: another mod's screen opening a moment later is seen as its answer to this press.
+				MenuKeyYield.pressed();
+			}
+			if (open && GameState.inWorld() && Minecraft.getInstance().gui.screen() == null
+				&& com.flintclient.client.module.social.SocialNotices.takeAnswer()) {
+				// A friend request's toast is up ("Press Right Shift to answer"): the key opens Friends on its Requests.
+				com.flintclient.client.ui.FlintScreens.openFriendRequests();
+			} else if (open && GameState.inWorld() && watchingMenuKey(mappings.controlCenter())) {
+				// Right Shift may be another mod's too: its own key handling gets this tick to answer, then Flint's menu opens at the
+				// tick's end (onTickEnd), before the frame, so no later than before.
+				MenuKeyYield.defer();
+			} else if (open && !otherModScreenUp()) {
+				// (Another mod's own screen up now opened on a later key of the same moment, Shift + X say: it stays.)
 				requestOpen();
 			} else if (editor) {
 				requestHudEditor();
@@ -247,10 +485,6 @@ public final class ControlCenter {
 		if (!BetaFeatures.RIGHT_SHIFT_CUSTOMIZATION) {
 			return;
 		}
-		if (parent == null && GameState.inWorld() && HudEditor.available()) {
-			requestHudEditor();
-			return;
-		}
 		openWindow(parent);
 	}
 
@@ -265,10 +499,10 @@ public final class ControlCenter {
 		}
 		try {
 			Minecraft minecraft = Minecraft.getInstance();
-			if (minecraft.gui.screen() instanceof ModMenuScreen) {
+			if (minecraft.gui.screen() instanceof com.flintclient.client.control.rshift.FlintMenu) {
 				return;
 			}
-			minecraft.gui.setScreen(new ModMenuScreen(parent));
+			minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintMenu(parent));
 		} catch (RuntimeException | LinkageError e) {
 			OPEN.fail(e);
 		}

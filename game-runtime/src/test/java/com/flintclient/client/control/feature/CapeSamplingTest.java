@@ -157,4 +157,50 @@ class CapeSamplingTest {
 		int[] low = CapeSampling.bleed(new int[] {0x336699FF, 0}, 2, 1, 0x000000FF);
 		assertArrayEquals(new int[] {0x336699FF, 0x33669900}, low);
 	}
+
+	@Test
+	void stillHdCapesOf8To16PxPerUnitAreDoubled() {
+		// Bug 8 (1.0.9): a Dawn-size still HD cape (1024 x 512, 16 px per unit) is uploaded at 2048 x 1024, texel for texel.
+		assertTrue(CapeSampling.doubles(1024, 512, true, false, true));
+		assertTrue(CapeSampling.doubles(512, 256, true, false, true), "8 px per unit painted art");
+		assertFalse(CapeSampling.doubles(1024, 512, false, false, true), "pixel art keeps nearest at its own size");
+		assertFalse(CapeSampling.doubles(1024, 512, true, true, true), "an animated cape: its frames are written at their own size");
+		assertFalse(CapeSampling.doubles(2048, 1024, true, false, true), "32 px per unit is already the most a cape is drawn at");
+		assertFalse(CapeSampling.doubles(64, 32, true, false, true));
+		assertFalse(CapeSampling.doubles(1000, 512, true, false, true), "not a 64 x 32 multiple");
+	}
+
+	@Test
+	void stillHdCapesAreNotDoubledWhereMinecraftDrawsCapesNearest() {
+		// 1.21.1 and 1.19.x reset every cape texture to nearest at each draw: doubling would only take 4x the memory there.
+		assertTrue(CapeSampling.doubles(1024, 512, true, false, true));
+		assertFalse(CapeSampling.doubles(1024, 512, true, false, false));
+		assertFalse(CapeSampling.doubles(512, 256, true, false, false));
+		// The line's own rule (CapeMagnification, replaced in src/mc12101 for 1.21.1, 1.19.2 and 1.19) decides the short form.
+		assertEquals(CapeMagnification.AS_SAMPLED, CapeSampling.doubles(1024, 512, true, false));
+	}
+
+	@Test
+	void doubledIsEveryTexelAsATwoByTwoBlockAndItsMipmapIsThePictureItself() {
+		int[] px = {1, 2, 3, 4, 5, 6};
+		int[] d = CapeSampling.doubled(px, 3, 2);
+		assertArrayEquals(new int[] {1, 1, 2, 2, 3, 3, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 4, 4, 5, 5, 6, 6}, d);
+		// The next mipmap level (each 2 x 2 block averaged) is the original picture: from further away it looks as before.
+		Random random = new Random(8);
+		int w = 64;
+		int h = 32;
+		int[] art = new int[w * h];
+		for (int i = 0; i < art.length; i++) {
+			art[i] = 0xFF000000 | random.nextInt(0x1000000);
+		}
+		int[] big = CapeSampling.doubled(art, w, h);
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				int p = art[y * w + x];
+				for (int k = 0; k < 4; k++) {
+					assertEquals(p, big[(y * 2 + k / 2) * w * 2 + x * 2 + k % 2]);
+				}
+			}
+		}
+	}
 }

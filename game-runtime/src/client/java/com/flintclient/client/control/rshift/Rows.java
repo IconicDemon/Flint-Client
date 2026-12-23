@@ -73,8 +73,14 @@ final class Rows {
 		}
 		if (Catalog.THEME.equals(row.action())) {
 			// The theme is picked on the Theme tab only; General keeps a way there.
-			return new Line(row.label(), new Button("Flint's colours are picked on the Theme tab"), new PageControls.TextButton("Open Theme",
+			return new Line(row.label(), new Button("Flint's colors are picked on the Theme tab"), new PageControls.TextButton("Open Theme",
 				Glyph.PALETTE, PageControls.Look.PLAIN, host::openTheme));
+		}
+		if (row.action() != null && Catalog.PAGE_LINKS.contains(row.action())) {
+			// A way to another Settings page (General › Profiles leads to the profiles).
+			String page = row.action();
+			return new Line(row.label(), new Button("Opens " + page.substring(0, 1).toUpperCase(Locale.ROOT) + page.substring(1)),
+				new PageControls.TextButton("Open", Glyph.CHEVRON_RIGHT, PageControls.Look.PLAIN, () -> host.openPage(page)));
 		}
 		if (row.action() != null && !row.action().equals(Catalog.LINK)) {
 			return new Line(row.label(), new Button(actionNote(row.action())), new PageControls.TextButton(actionText(row.action()), Glyph.FOLDER,
@@ -106,6 +112,8 @@ final class Rows {
 		return switch (action) {
 			case "screenshots" -> "Opens Minecraft's screenshots folder (F2 saves there)";
 			case "resourcepacks" -> "Opens the folder Minecraft reads resource packs from";
+			case "flint" -> "Opens the folder with Flint's settings and profiles";
+			case "logs" -> "Opens Minecraft's logs folder (useful for a bug report)";
 			default -> action;
 		};
 	}
@@ -851,13 +859,18 @@ final class Rows {
 		for (int i = 0; i < labels.length; i++) {
 			labels[i] = options.get(i).label();
 		}
+		// An option no longer offered (Winter after January 1) shows as the default it now reads as.
+		java.util.function.IntSupplier at = () -> {
+			Object v = a.get();
+			return options.indexOf(choice.type().isInstance(v) ? choice.offeredOr(choice.type().cast(v)) : v);
+		};
 		if (fits(labels)) {
-			return new Segmented(labels, () -> options.indexOf(a.get()), i -> a.set(options.get(i)));
+			return new Segmented(labels, at::getAsInt, i -> a.set(options.get(i)));
 		}
 		Access byIndex = new Access() {
 			@Override
 			Object get() {
-				return options.indexOf(a.get());
+				return at.getAsInt();
 			}
 
 			@Override
@@ -1180,7 +1193,9 @@ final class Rows {
 
 		@Override
 		protected void layout() {
-			float cw = control.prefWidth();
+			// Bug 5 (1.0.9): the control never runs past the row (and the panel): it takes at most 60 % of the row, the label the
+			// rest. Unclamped, a wide control (long choice labels, a long key name, a text field) started left of the row's edge.
+			float cw = Math.min(control.prefWidth(), Math.max(0, w * 0.6F));
 			float ch = control instanceof Switch ? r(Switch.H) : control instanceof Slider ? r(Slider.H)
 				: control instanceof ColorSwatch ? r(ColorSwatch.H) : control instanceof PageControls.Segmented ? r(PageControls.Segmented.H)
 				: control instanceof TextField ? r(46.8F) : r(43.2F);

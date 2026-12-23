@@ -3,6 +3,7 @@ package com.flintclient.client.mixin;
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.compat.render.FontManagerBridge;
 import com.flintclient.client.compat.render.OwnedGlyphProvider;
+import com.flintclient.client.platform.FontGamma;
 import com.flintclient.client.platform.FontSets;
 import com.flintclient.client.render.FontPreload;
 import com.mojang.blaze3d.font.GlyphProvider;
@@ -80,12 +81,14 @@ abstract class FontManagerMixin implements FontManagerBridge {
 			return found;
 		}
 		boolean timing = FontPreload.timing();
-		long start = timing ? System.nanoTime() : 0L;
+		long start = System.nanoTime();
+		int unpreparedBefore = FontPreload.unpreparedMakes();
 		try {
 			GlyphProvider provider = FontPreload.take(id);
 			if (provider == null) {
 				provider = spec.load(Minecraft.getInstance().getResourceManager());
 			}
+			FontGamma.register(id.getPath(), provider);
 			provider = new OwnedGlyphProvider(provider);
 			flint$providers.add(provider);
 			List<GlyphProvider> providers = new ArrayList<>(2);
@@ -96,13 +99,20 @@ abstract class FontManagerMixin implements FontManagerBridge {
 				fallback = spec.loadFallback(Minecraft.getInstance().getResourceManager());
 			}
 			if (fallback != null) {
+				FontGamma.register(id.getPath(), fallback);
 				fallback = new OwnedGlyphProvider(fallback);
 				flint$providers.add(fallback);
 				providers.add(fallback);
 			}
 			FontSet set = new FontSet(textureManager, id);
 			set.reload(providers);
+			// What the font kept for the set's making (its glyphs, measured on a worker as it was prepared) is let go.
+			for (GlyphProvider made : providers) {
+				com.flintclient.client.compat.render.TrueTypeFonts.settled(made);
+			}
 			fontSets.put(id, set);
+			// What a screen's opening spent on it (ui.kit.OpenCost: the first-frame log line).
+			com.flintclient.client.ui.kit.OpenCost.fontSet(System.nanoTime() - start, FontPreload.unpreparedMakes() == unpreparedBefore);
 			if (timing) {
 				FontPreload.logCreated(id, System.nanoTime() - start);
 			}

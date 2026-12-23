@@ -23,7 +23,9 @@
 //!   `friendsAction` (`action`: the page's own actions, `{"kind": "send", …}`, run by the same code). The Friends session
 //!   stays Flint's. Every `friends` answer has the state's `revision`; a game that sends it back as `since`, with `waitMs`
 //!   (at most 25 s), is answered as soon as the state differs, so a message pushed to Flint reaches the game at once. At
-//!   most [`MAX_WAITS`] wait at a time (more are answered at once), and one whose game hung up is let go.
+//!   most [`MAX_WAITS`] wait at a time (more are answered at once), and one whose game hung up is let go. Chat files
+//!   (`social/attachments.rs`): the actions `attach`, `cancelUpload`, `attachment` and `saveAttachment`; the last two
+//!   may download a file first, so they get [`WORK_TIMEOUT`].
 //! - Cosmetics (`store/game.rs`): `cosmetics` (the items the account the game plays as owns in the Flint Store and what it
 //!   wears, from the Store session Flint has; none: an error saying to sign in to the Store in the app), `equip` (`slot`,
 //!   `id` or none: what the app's Store page sends, after which every running game hears of it) and `cosmeticArt` (an owned
@@ -62,7 +64,13 @@
 //!   (Restart now: Minecraft restarts back where the player was, with the new mods; `swap.rs`) and `libraryArt`
 //!   (a hit's icon by its address, from Modrinth's or CurseForge's picture host only). Always the profile the game was
 //!   launched for: a game can't name another.
-//! - Theme: `theme` (the app's theme, Settings › Appearance: `ember`, `icecream`, `moss`, `bloodstone`, `dusk` or `aurora`), which a game
+//! - Hosting with friends (`invite.rs`, `hosting.rs`): `hostInvite` (a world invite or closed note to friends through
+//!   Friends chat, as the account the game plays as), `inviteJoin` (Join on an invite card: the launcher reads the message
+//!   from its own copy of the chat, then tells a running game on that version or starts a profile), `inviteWait` (this
+//!   game's join from the launcher, waiting up to `waitMs`, at most 25 s; with `since`, also the invites and closed notes
+//!   friends sent after it, and `seq` to send next time) and `hostSetup` (whether e4mc can go into the
+//!   game's profile). Joins and setup are always for the game's own profile.
+//! - Theme: `theme` (the app's theme, Settings › Appearance: `ember`, `icecream`, `moss`, `bloodstone`, `raspberry`, `dusk` or `aurora`), which a game
 //!   asks every few seconds while one of Flint's menus is open so a change in the app shows there at once, and `setTheme`
 //!   (`theme`: one of those), a theme the player picked on the in-game Theme page, saved as the app's and shown in its window
 //!   at once (`theme-changed`). One theme everywhere.
@@ -237,6 +245,10 @@ pub trait Backend: Send + Sync + 'static {
     /// a game is already waiting.
     fn add_account(&self, opens: bool) -> impl std::future::Future<Output = CmdResult<AddReply>> + Send;
     fn cancel_add(&self);
+    /// Brings Flint forward on Settings → Accounts for the game's account menu (`add_offline`: with Add offline account open).
+    fn show_accounts(&self, _add_offline: bool) -> CmdResult<()> {
+        Err("unavailable".into())
+    }
     /// Signs `uuid` out of Flint; refused for `playing`, the account the asking game plays as.
     fn remove_account(&self, uuid: &str, playing: Option<&str>) -> CmdResult<()>;
     /// Asks the player in the launcher ([`Confirm`]); true only for a click on Allow (or Remove). Dropping the future (the
@@ -349,6 +361,23 @@ pub trait Backend: Send + Sync + 'static {
     fn emote_events(&self, _playing: String, _since: u64, _wait: Duration) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
         async { Err("unavailable".into()) }
     }
+    /// Sends a world invite or closed note to friends for the game playing as `playing` (invite.rs `app_send`).
+    fn host_invite(&self, _playing: String, _request: crate::invite::SendRequest) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// Joins the invite `from` sent as message `message_id`, for the game playing as `playing` (invite.rs `app_join`).
+    fn invite_join(&self, _playing: String, _from: String, _message_id: i64) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// The join the launcher has for the game of `profile`, waiting up to `wait` for one (`{"join": … | null}`); with
+    /// `since`, also the invites friends sent after it (`"invites"`, `"seq"`).
+    fn invite_wait(&self, _profile: String, _wait: Duration, _since: Option<u64>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
+    /// Whether e4mc can go into `profile` (hosting.rs `setup`).
+    fn host_setup(&self, _profile: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async { Err("unavailable".into()) }
+    }
     /// Makes `theme` (one of [crate::perfcore::THEMES]) the app's theme, as its Settings do.
     fn set_theme(&self, theme: &'static str) -> impl std::future::Future<Output = CmdResult<Value>> + Send;
     /// Makes `font` (one of [crate::perfcore::FONTS]) the app's font, as its Settings do (a pick in the game applies to the
@@ -360,7 +389,9 @@ pub trait Backend: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq)]
 pub enum LibraryRequest {
     State,
-    Search { source: String, kind: String, query: String, offset: u32, sort: Option<String> },
+    /// `limit`: results per page (the game's 10/20/50/100; at most 50 on CurseForge), the app's own page size when absent.
+    /// `category`: a Modrinth category slug to filter by (ignored on CurseForge, whose categories are numbered).
+    Search { source: String, kind: String, query: String, offset: u32, sort: Option<String>, limit: Option<u32>, category: Option<String> },
     Plan { kind: String, id: String },
     Install { kind: String, id: String },
     Remove { kind: String, file: String, keep: bool, also: bool },
@@ -385,12 +416,14 @@ impl LibraryRequest {
         let kind_ok = |k: &str| crate::content::ingame::KINDS.contains(&k);
         Some(match op {
             Op::LibraryState => Self::State,
-            Op::LibrarySearch { source, kind, query, offset, sort } => {
+            Op::LibrarySearch { source, kind, query, offset, sort, limit, category } => {
                 if !kind_ok(&kind) || !matches!(source.as_str(), "modrinth" | "curseforge") || query.chars().count() > 120 || offset > 9_000 {
                     return None;
                 }
                 let sort = sort.filter(|s| matches!(s.as_str(), "relevance" | "downloads" | "updated" | "newest"));
-                Self::Search { source, kind, query: query.trim().to_owned(), offset, sort }
+                let limit = limit.map(|n| n.clamp(1, if source == "curseforge" { 50 } else { 100 }));
+                let category = category.filter(|c| source == "modrinth" && crate::modrinth::valid_id(c));
+                Self::Search { source, kind, query: query.trim().to_owned(), offset, sort, limit, category }
             }
             Op::LibraryPlan { kind, id } if kind_ok(&kind) && crate::curseforge::valid_ref(&id) => Self::Plan { kind, id },
             Op::LibraryInstall { kind, id } if kind_ok(&kind) && crate::curseforge::valid_ref(&id) => Self::Install { kind, id },
@@ -456,6 +489,11 @@ enum Op {
         opens: bool,
     },
     CancelAdd,
+    /// The game's account menu: Flint forward on Settings → Accounts (`addOffline`: with Add offline account open).
+    ShowAccounts {
+        #[serde(default, rename = "addOffline")]
+        add_offline: bool,
+    },
     RemoveAccount {
         uuid: String,
         /// The account the game plays as, which can't be removed from it.
@@ -616,6 +654,12 @@ enum Op {
         offset: u32,
         #[serde(default)]
         sort: Option<String>,
+        /// Results per page (1.0.9 games); older games leave it out.
+        #[serde(default)]
+        limit: Option<u32>,
+        /// A Modrinth category slug (1.0.9 games).
+        #[serde(default)]
+        category: Option<String>,
     },
     LibraryPlan {
         kind: String,
@@ -687,6 +731,44 @@ enum Op {
         playing: String,
         id: String,
     },
+    /// A world invite or closed note to friends (invite.rs): `to` (UUIDs) or `all`, and the invite's fields.
+    HostInvite {
+        /// The account the game plays as (none: the one the link knows it plays as).
+        #[serde(default)]
+        playing: Option<String>,
+        #[serde(default)]
+        to: Option<Vec<String>>,
+        #[serde(default)]
+        all: bool,
+        kind: String,
+        id: String,
+        world: String,
+        address: String,
+        mc: String,
+        /// Unix seconds.
+        expires: i64,
+        #[serde(default, rename = "friendsOnly")]
+        friends_only: bool,
+    },
+    /// Join on an invite card: the launcher reads message `messageId` from `from` in its own copy of the chat.
+    InviteJoin {
+        #[serde(default)]
+        playing: Option<String>,
+        from: String,
+        #[serde(rename = "messageId")]
+        message_id: i64,
+    },
+    /// A join the launcher has for this game (a Join clicked in the app or in another game), waiting up to `waitMs` (at
+    /// most 25 s).
+    InviteWait {
+        #[serde(default, rename = "waitMs")]
+        wait_ms: Option<u64>,
+        /// The `seq` of the last answer: the invites friends sent after it come too.
+        #[serde(default)]
+        since: Option<u64>,
+    },
+    /// Whether e4mc can go into the game's profile (hosting.rs).
+    HostSetup,
 }
 
 /// A showcase slide's id as the Store writes it: 1 to 64 letters, digits, `-` and `_` (a UUID too).
@@ -1079,6 +1161,7 @@ async fn answer<B: Backend>(line: &str, registry: &Arc<Registry>, backend: &Arc<
             backend.cancel_add();
             Ok(json!({}))
         }
+        Op::ShowAccounts { add_offline } => backend.show_accounts(add_offline).map(|_| json!({})),
         Op::RemoveAccount { uuid, playing } => ask_remove(registry, backend, &request.secret, uuid, playing),
         Op::Media { music_only } => match tokio::time::timeout(MEDIA_TIMEOUT, backend.media(music_only)).await {
             Ok(reply) => reply.map(|r| serde_json::to_value(r).unwrap_or_default()),
@@ -1116,7 +1199,11 @@ async fn answer<B: Backend>(line: &str, registry: &Arc<Registry>, backend: &Arc<
             _ => Err("bad request".into()),
         },
         Op::FriendsAction { playing, action } => match (account_id(&playing), own(&playing)) {
-            (Some(_), Some(playing)) => limited(FRIENDS_TIMEOUT, backend.friends_action(playing, action)).await,
+            (Some(_), Some(playing)) => {
+                // A chat file may be downloaded first (5 MB on a slow connection).
+                let timeout = if action.downloads() { WORK_TIMEOUT } else { FRIENDS_TIMEOUT };
+                limited(timeout, backend.friends_action(playing, action)).await
+            }
             (Some(_), None) => Err("account".into()),
             (None, _) => Err("bad request".into()),
         },
@@ -1324,6 +1411,42 @@ async fn answer<B: Backend>(line: &str, registry: &Arc<Registry>, backend: &Arc<
             (Some(_), None) => Err("account".into()),
             (None, _) => Err("bad request".into()),
         },
+        // World invites (invite.rs): only as the account the game plays as, which Friends answers for.
+        Op::HostInvite { playing, to, all, kind, id, world, address, mc, expires, friends_only } => {
+            if playing.as_deref().is_some_and(|p| account_id(p).is_none()) {
+                Err("bad request".into())
+            } else {
+                match crate::invite::SendRequest::checked(to, all, &kind, id, &world, &address, mc, expires, friends_only) {
+                    Err(error) => Err(error),
+                    Ok(request) => match playing.as_deref().map_or_else(|| signed_in.clone(), own) {
+                        Some(playing) => limited(crate::invite::SEND_TIMEOUT, backend.host_invite(playing, request)).await,
+                        None => Err("account".into()),
+                    },
+                }
+            }
+        }
+        Op::InviteJoin { playing, from, message_id } => match (account_id(&from), playing.as_deref().map(account_id)) {
+            (None, _) | (_, Some(None)) => Err("bad request".into()),
+            (Some(from), _) => match playing.as_deref().map_or_else(|| signed_in.clone(), own) {
+                Some(playing) => limited(PARTNERS_TIMEOUT, backend.invite_join(playing, from, message_id)).await,
+                None => Err("account".into()),
+            },
+        },
+        Op::InviteWait { wait_ms, since } => match (Waiting::take(), registry.check(&request.secret)) {
+            (slot, Some(profile)) => {
+                // Without a free wait it answers at once (a join waiting is still given).
+                let wait = if slot.is_some() { Duration::from_millis(wait_ms.unwrap_or(20_000).min(25_000)) } else { Duration::ZERO };
+                tokio::select! {
+                    answer = backend.invite_wait(profile, wait, since) => answer,
+                    _ = gone => Err("gone".into()),
+                }
+            }
+            (_, None) => Err("bad request".into()),
+        },
+        Op::HostSetup => match registry.check(&request.secret) {
+            Some(profile) => limited(LIBRARY_TIMEOUT, backend.host_setup(profile)).await,
+            None => Err("bad request".into()),
+        },
     };
     match result {
         Ok(Value::Object(mut fields)) => {
@@ -1470,6 +1593,19 @@ impl Backend for AppBackend {
 
     fn cancel_add(&self) {
         crate::auth::cancel_sign_in(&self.state());
+    }
+
+    fn show_accounts(&self, add_offline: bool) -> CmdResult<()> {
+        // Hidden QA runs keep the window out of sight (lib.rs FLINT_QA_HIDDEN): the page still changes, nothing comes forward.
+        let hidden = std::env::var("FLINT_QA_HIDDEN").is_ok_and(|v| v == "1");
+        if !hidden {
+            if let Some(window) = tauri::Manager::get_webview_window(&self.app, "main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+        tauri::Emitter::emit(&self.app, "game-show-accounts", json!({ "addOffline": add_offline })).map_err(|e| e.to_string())
     }
 
     fn remove_account(&self, uuid: &str, playing: Option<&str>) -> CmdResult<()> {
@@ -1816,7 +1952,9 @@ impl Backend for AppBackend {
             let state = tauri::Manager::state::<crate::core::AppState>(&app);
             match request {
                 LibraryRequest::State => ingame::view(&state, &profile).await,
-                LibraryRequest::Search { source, kind, query, offset, sort } => ingame::search(&state, &profile, &source, &kind, &query, offset, sort.as_deref()).await,
+                LibraryRequest::Search { source, kind, query, offset, sort, limit, category } => {
+                    ingame::search(&state, &profile, &source, &kind, &query, offset, sort.as_deref(), limit, category.as_deref()).await
+                }
                 LibraryRequest::Plan { kind, id } => ingame::plan(&state, &profile, &kind, &id).await,
                 LibraryRequest::Install { kind, id } => ingame::install(&app, &state, &profile, &kind, &id).await,
                 LibraryRequest::Remove { kind, file, keep, also } => ingame::remove(&state, &profile, &kind, &file, keep, also).await,
@@ -1936,6 +2074,36 @@ impl Backend for AppBackend {
             Ok(json!({ "skins": skins }))
         }
     }
+
+    #[allow(clippy::manual_async_fn)]
+    fn host_invite(&self, playing: String, request: crate::invite::SendRequest) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move { crate::invite::app_send(&app, Some(&playing), request).await }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn invite_join(&self, playing: String, from: String, message_id: i64) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        // The game hears at once; a profile that has to start does so in the background.
+        async move { Ok(crate::invite::app_join(&app, Some(&playing), &from, message_id, false).await) }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn invite_wait(&self, profile: String, wait: Duration, since: Option<u64>) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        async move {
+            let (join, invites, seq) = crate::invite::joins().wait_for(&profile, wait, since).await;
+            Ok(json!({ "join": join, "invites": invites, "seq": seq }))
+        }
+    }
+
+    #[allow(clippy::manual_async_fn)]
+    fn host_setup(&self, profile: String) -> impl std::future::Future<Output = CmdResult<Value>> + Send {
+        let app = self.app.clone();
+        async move {
+            let state = tauri::Manager::state::<crate::core::AppState>(&app);
+            crate::hosting::setup(&state, &profile).await
+        }
+    }
 }
 
 fn to_value(value: impl Serialize) -> CmdResult<Value> {
@@ -2038,6 +2206,10 @@ mod tests {
             async move { Ok(AddReply { started, url: Some("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?x".into()) }) }
         }
         fn cancel_add(&self) {}
+        fn show_accounts(&self, add_offline: bool) -> CmdResult<()> {
+            self.asked.lock().unwrap().push(format!("showAccounts {add_offline}"));
+            Ok(())
+        }
         fn confirm(&self, ask: Confirm) -> impl std::future::Future<Output = bool> + Send {
             self.confirms.lock().unwrap().push(ask);
             let verdict = *self.verdict.lock().unwrap();
@@ -2245,6 +2417,76 @@ mod tests {
             self.asked.lock().unwrap().push(format!("giftLink {} {} {open}", &id[..8], to.as_deref().unwrap_or("-")));
             Ok(json!({ "url": "https://store.flintclient.com/cosmetics/ember/", "opened": open }))
         }
+        async fn host_invite(&self, playing: String, request: crate::invite::SendRequest) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("hostInvite {} {:?} {}", &playing[..8], request.to, request.invite.world));
+            Ok(json!({ "results": [], "sent": 0, "failed": 0, "skipped": 0 }))
+        }
+        async fn invite_join(&self, playing: String, from: String, message_id: i64) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("inviteJoin {} {} {message_id}", &playing[..8], &from[..8]));
+            Ok(json!({ "ok": false, "error": "no_profile", "mc": "26.4" }))
+        }
+        async fn invite_wait(&self, profile: String, wait: Duration, since: Option<u64>) -> CmdResult<Value> {
+            let since = since.map(|n| format!(" since {n}")).unwrap_or_default();
+            self.asked.lock().unwrap().push(format!("inviteWait {profile} {}{since}", wait.as_millis()));
+            Ok(json!({ "join": null }))
+        }
+        async fn host_setup(&self, profile: String) -> CmdResult<Value> {
+            self.asked.lock().unwrap().push(format!("hostSetup {profile}"));
+            Ok(json!({ "available": false, "installed": false, "reason": "e4mc isn't available for Minecraft 26.4." }))
+        }
+    }
+
+    #[tokio::test]
+    async fn invites_go_out_as_the_game_s_own_account_and_joins_and_setup_are_for_its_own_profile() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("profile-1", PLAYING);
+        let ask = |op: Value| ask(address, &secret, op);
+        let invite = |extra: Value| {
+            let mut op = json!({ "op": "hostInvite", "kind": "invite", "id": "k3Jd9aQ2xP", "world": "§aSkyblock", "address": "abacus-ability.us.e4mc.link", "mc": "26.3", "expires": 1_797_771_600i64, "friendsOnly": true });
+            op.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            op
+        };
+        assert_eq!(ask(invite(json!({ "all": true }))).await, json!({ "ok": true, "results": [], "sent": 0, "failed": 0, "skipped": 0 }));
+        assert_eq!(ask(invite(json!({ "to": [FRIEND], "playing": PLAYING_DASHED }))).await["ok"], true);
+        assert_eq!(ask(invite(json!({ "to": [FRIEND], "playing": FRIEND }))).await["error"], "account", "never as another account");
+        assert_eq!(ask(invite(json!({ "to": [FRIEND], "playing": "Steve" }))).await["error"], "bad request");
+        assert_eq!(ask(invite(json!({ "to": [FRIEND], "all": true }))).await["error"], "bad request", "never both");
+        assert_eq!(ask(invite(json!({}))).await["error"], "bad request", "never neither");
+        assert_eq!(ask(invite(json!({ "to": ["Notch"] }))).await["error"], "bad request");
+        assert_eq!(ask(invite(json!({ "all": true, "address": "evil.com/path" }))).await["error"], "bad request");
+        assert_eq!(ask(invite(json!({ "all": true, "mc": "26.3; rm" }))).await["error"], "bad request");
+        assert_eq!(ask(invite(json!({ "all": true, "kind": "party" }))).await["error"], "bad request");
+        assert_eq!(ask(invite(json!({ "all": true, "expires": 1_797_771_600_000i64 }))).await["error"], "bad request", "seconds, never milliseconds");
+        assert_eq!(ask(invite(json!({ "all": true, "expires": "1797771600" }))).await["error"], "bad request");
+        // A game whose account the link doesn't know sends nothing.
+        let unknown = registry.register("profile-2", "not-a-uuid");
+        assert_eq!(super::tests::ask(address, &unknown, invite(json!({ "all": true }))).await["error"], "account");
+
+        let joined = ask(json!({ "op": "inviteJoin", "from": FRIEND, "messageId": 42 })).await;
+        assert_eq!(joined, json!({ "ok": false, "error": "no_profile", "mc": "26.4" }), "the answer's own ok and fields stay");
+        assert_eq!(ask(json!({ "op": "inviteJoin", "from": "ec561538-f3fd-461d-aff5-086b22154bce", "messageId": 43, "playing": PLAYING })).await["ok"], false);
+        assert_eq!(ask(json!({ "op": "inviteJoin", "from": "Notch", "messageId": 42 })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "inviteJoin", "from": FRIEND, "messageId": "42" })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "inviteJoin", "from": FRIEND })).await["error"], "bad request");
+        assert_eq!(ask(json!({ "op": "inviteJoin", "from": FRIEND, "messageId": 42, "playing": FRIEND })).await["error"], "account");
+
+        assert_eq!(ask(json!({ "op": "inviteWait", "waitMs": 60_000 })).await, json!({ "ok": true, "join": null }));
+        assert_eq!(ask(json!({ "op": "inviteWait" })).await["join"], Value::Null);
+        assert_eq!(ask(json!({ "op": "inviteWait", "waitMs": 1000, "since": 7 })).await["join"], Value::Null);
+        let setup = ask(json!({ "op": "hostSetup", "profile": "someone-else" })).await;
+        assert_eq!((setup["ok"].as_bool(), setup["available"].as_bool()), (Some(true), Some(false)));
+
+        let asked = fake.asked.lock().unwrap().clone();
+        assert_eq!(asked.iter().filter(|a| a.starts_with("hostInvite")).count(), 2, "nothing else went out: {asked:?}");
+        assert!(asked.contains(&format!("hostInvite {} All Skyblock", &PLAYING[..8])), "the world's colour codes gone: {asked:?}");
+        assert!(asked.contains(&format!("hostInvite {} Some([\"{FRIEND}\"]) Skyblock", &PLAYING[..8])), "{asked:?}");
+        assert!(asked.contains(&format!("inviteJoin {} {} 42", &PLAYING[..8], &FRIEND[..8])), "{asked:?}");
+        assert!(asked.contains(&format!("inviteJoin {} {} 43", &PLAYING[..8], &FRIEND[..8])), "the friend in Flint's form: {asked:?}");
+        assert_eq!(asked.iter().filter(|a| a.starts_with("inviteJoin")).count(), 2, "{asked:?}");
+        assert!(asked.contains(&"inviteWait profile-1 25000".to_owned()), "at most 25 s: {asked:?}");
+        assert!(asked.contains(&"inviteWait profile-1 20000".to_owned()), "20 s unless asked: {asked:?}");
+        assert!(asked.contains(&"inviteWait profile-1 1000 since 7".to_owned()), "since goes through: {asked:?}");
+        assert!(asked.contains(&"hostSetup profile-1".to_owned()), "always the game's own profile: {asked:?}");
     }
 
     #[tokio::test]
@@ -2792,6 +3034,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_account_menu_brings_flint_forward_on_its_accounts() {
+        let (address, registry, fake) = link().await;
+        let secret = registry.register("p", PLAYING);
+        assert_eq!(ask(address, &"0".repeat(64), json!({ "op": "showAccounts" })).await["error"], "unauthorized");
+        assert_eq!(ask(address, &secret, json!({ "op": "showAccounts" })).await, json!({ "ok": true }));
+        assert_eq!(ask(address, &secret, json!({ "op": "showAccounts", "addOffline": true })).await, json!({ "ok": true }));
+        assert_eq!(ask(address, &secret, json!({ "op": "showAccounts", "addOffline": "yes" })).await["error"], "bad request");
+        assert_eq!(*fake.asked.lock().unwrap(), ["showAccounts false", "showAccounts true"]);
+    }
+
+    #[tokio::test]
     async fn the_showcase_and_its_pictures_are_public_and_asked_for_by_well_formed_ids() {
         let (address, registry, fake) = link().await;
         let secret = registry.register("p", PLAYING);
@@ -2826,8 +3079,8 @@ mod tests {
         let (address, registry, fake) = link().await;
         let secret = registry.register("p", PLAYING);
         // A font picked in the game persists to the app (the real backend writes font + fontChosen + fontVersion).
-        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "sora" })).await, json!({ "ok": true }));
-        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("sora"));
+        assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "grotesk" })).await, json!({ "ok": true }));
+        assert_eq!(fake.font.lock().unwrap().as_deref(), Some("grotesk"));
         assert_eq!(ask(address, &secret, json!({ "op": "setFont", "font": "minecraft" })).await, json!({ "ok": true }));
         assert_eq!(fake.font.lock().unwrap().as_deref(), Some("minecraft"));
         // Only the app's own fonts: an unknown value is refused before the settings are touched.
@@ -2877,6 +3130,12 @@ mod tests {
         assert_eq!(search["ok"], true);
         let asked = fake.asked.lock().unwrap().clone();
         assert!(asked.iter().any(|a| a.contains("Search") && a.contains("query: \"apple skin\"") && a.contains("sort: None")), "{asked:?}");
+        // 1.0.9's results per page: CurseForge takes 50 at most; a category is Modrinth's only.
+        ask(address, &secret, json!({ "op": "librarySearch", "source": "curseforge", "kind": "mod", "limit": 100, "category": "magic" })).await;
+        ask(address, &secret, json!({ "op": "librarySearch", "source": "modrinth", "kind": "mod", "limit": 100, "category": "magic" })).await;
+        let asked = fake.asked.lock().unwrap().clone();
+        assert!(asked.iter().any(|a| a.contains("limit: Some(50), category: None")), "{asked:?}");
+        assert!(asked.iter().any(|a| a.contains("limit: Some(100), category: Some(\"magic\")")), "{asked:?}");
         for good in [
             json!({ "op": "libraryInstall", "kind": "resourcepack", "id": "cf:248787" }),
             json!({ "op": "libraryPlan", "kind": "shader", "id": "BVzZfTc1" }),

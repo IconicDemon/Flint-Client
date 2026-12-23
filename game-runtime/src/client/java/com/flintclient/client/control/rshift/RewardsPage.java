@@ -1,231 +1,427 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.d;
-
 import com.flintclient.client.control.feature.DailyRewards;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
+import com.flintclient.client.control.store.RewardDay;
 import com.flintclient.client.control.store.RewardsClient;
 import com.flintclient.client.platform.Clock;
 import com.flintclient.client.render.Canvas;
+import com.flintclient.client.render.MaskAtlas;
 import com.flintclient.client.render.MeritIcon;
-import com.flintclient.client.render.Palette;
-import com.flintclient.client.ui.kit.Kit;
+import com.flintclient.client.render.TextLine;
+import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
 import com.flintclient.client.ui.kit.Pressable;
+import com.flintclient.client.ui.kit.Wrap;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsIcon;
+import com.flintclient.client.ui.kit.ds.DsIconButton;
+import com.flintclient.client.ui.kit.ds.DsIcons;
+import com.flintclient.client.ui.kit.ds.DsMotion;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsSound;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Daily Rewards window's content ({@link DailyRewardsScreen}), in the in-game Store's frame and finish
- * ({@link WardrobePage}): the header row (the page's name on the left, the Flint mark and FLINT CLIENT in the middle, the Merit
- * balance as a chip and the close button on the right), then one content block holding
+ * The Daily Rewards window's content ({@link DailyRewardsScreen}), 1.0.9 v2 (designs 14-rewards-v2 and 15-rewards-states-v2):
+ * one glass dialog over the dimmed game or the menu artwork, with
  * <ul>
- * <li>the streak (a flame tile, "3-DAY STREAK", the best streak under it) and what today holds, on the right;</li>
- * <li>the week as seven Store-style tiles: "DAY N", the day's Merit and its "+N" in the Store's price pill. Claimed days carry
- * an accent tick, today's tile is lifted with the accent ring and a TODAY tab on its top edge, the days to come are quiet, and
- * day 7 (the weekly bonus) is wider, in gold, with a crown and a BONUS tab. Nothing on the page breathes, bobs or flickers;</li>
- * <li>a track under the tiles that fills to the last claimed day;</li>
- * <li>the Store button and one big accent Claim button ("CLAIM +25"), which once claimed is a quiet block counting down to
- * the next reward (filling as the day passes), or says why a claim was refused.</li>
+ * <li>a header: the real Flint mark in the theme's colours (no tile behind it, lost streak or not), "Daily rewards" (or
+ * "Start a new streak"), the streak and the best on one line ("Claimed +15 today" once claimed), the Merit balance
+ * (a quiet chip with the Merit mark that opens the Flint Store) and the close button;</li>
+ * <li>the week as seven tall tiles: the day, the Merit mark (the pixel star, whole multiples of its 23 pixels) and "+N";
+ * claimed days recessed in the well with a check on the label's line and secondary words (their stars stay full colour), today bordered in the accent, tomorrow with a firmer 1 px border once
+ * today is claimed, day 7 like
+ * the others ("+40" says it is the bonus). The tiles alone show the week's progress (no bar). No glows, washes, gold fills or
+ * second accent anywhere (owner rules 12-20; the Merit's own art is its only gold): flat neutral surfaces, 1 px lines, the
+ * theme's accent only on today;</li>
+ * <li>a footer: when reward days turn over in the player's own time ({@link RewardDay}) and the one action, the words
+ * "Claim N Merits", or the wait for the next reward in plain words ("Next reward in 21 hr 14 min"), or why a claim was refused.</li>
  * </ul>
- * Without rewards to show, the tiles are ghosts (shimmering while loading) and the row says why.
- *
- * <p>The claim moment (none of it with reduced motion): Flint's chime, today's tile pops and its tick stamps in, "+N" rises
- * from the button and the balance counts up (600 ms). The tiles rise in one after another
- * on opening. Every colour comes from the menu's theme (Ice Cream included); sizes scale with the window as the Store's do,
- * so it is whole from 854 × 480 to 4K, in either font.
+ * Amounts are the server's week (5, 5, 10, 15, 20, 25, 40; day 8 starts a new week). Loading shows still blocks in the same
+ * places; without rewards (offline, no account, paused, no Store account, not in this version) the body says why and, where
+ * trying again can help, offers Retry. A claim plays the confirm cue: the claimed day's tick fades in (160 ms) and the balance
+ * counts up (Reduce motion: the swap and the count only); a failed claim plays the error cue.
+ * Colours, fonts and icons come from the kit ({@code ui.kit.ds}); sizes are units (1 unit = 2 design px at GUI scale 2) and
+ * the dialog narrows to the window (1280 × 720 and 854 × 480 at GUI 2 included).
  */
 final class RewardsPage extends Node {
-	private static final int DAYS = 7;
-	// The window, in the Store's design pixels (WardrobePage.Frame).
-	private static final float WIN_W = 1304;
-	private static final float HEAD_H = 64;
-	private static final float HEAD_GAP = 24;
-	private static final float PAD = 32;
-	private static final float TOP_H = 64;
-	private static final float TOP_GAP = 36;
-	private static final float TILE_H = 236;
-	private static final float TILE_GAP = 14;
-	private static final float TRACK_GAP = 22;
-	private static final float TRACK_H = 6;
-	private static final float ACTION_GAP = 30;
-	private static final float ACTION_H = 64;
-	private static final float CLOSE = 48;
-	/** Day 7's tile, as wide as this many of the others. */
-	private static final float BONUS_SHARE = 1.5F;
-	/** The Merit's gold, for the weekly bonus. */
-	static final int GOLD = 0xFFE3B23C;
-	/** The same gold, deep enough to read on a light theme. */
-	private static final int GOLD_DEEP = 0xFFA87510;
-	private static final int WARN = 0xFFD9BD5C;
-	private static final long POP_MILLIS = 240;
-	private static final long RISE_MILLIS = 240;
-	private static final long ENTER_MILLIS = 380;
-	private static final long ENTER_STAGGER = 40;
-	private static final long WAIT_MILLIS = 86_400_000L;
-	private static final int XMARK = 0xF00D;
+	static final int DAYS = 7;
+	// ---------- sizes (units) ----------
+	private static final float CARD_MAX_W = 520;
+	private static final float EDGE = Ds.S32;
+	private static final float PAD = Ds.S32;
+	private static final float PAD_TOP = 14;
+	private static final float RADIUS = 10;
+	/** The header's height (the mark's place), and the Flint mark's height in it. */
+	private static final float EMBLEM = 32;
+	private static final float MARK_H = 20;
+	/** From the header's top to the tiles' top. */
+	private static final float HEAD_H = 47;
+	private static final float TILE_H = 92;
+	private static final float TILE_H_MIN = 70;
+	private static final float TILE_GAP = 6;
+	private static final float TILE_R = 7;
+	/** The Merit mark at 2× its 23 pixels at GUI 2 (46 px). */
+	private static final float STAR_UNITS = 23;
+	/** A claimed day's tick, in units: big enough to read as a check at 1080 (not a caret), centred on the label's capitals. */
+	private static final float CHECK = 9;
+	/** From a tile's right edge to its check's, past the corner's curve ({@link #TILE_R}). */
+	static final float CHECK_INSET = Ds.S8;
+	/** The day label's middle, from the tile's top (the check sits on that line). */
+	private static final float LABEL_CY = 12.5F;
+	/** From the tiles' bottom to the footer's rule, the rule to the footer's middle, the rule to the dialog's bottom. */
+	private static final float RULE_GAP = 18;
+	private static final float FOOT_CY = 21;
+	private static final float FOOT_H = 44.5F;
+	private static final float FOOT_RIGHT = 14.5F;
+	private static final float CHIP_H = 18;
+	private static final float EMPTY_TEXT_W = 300;
+	private static final long RETRY_SHOW_MILLIS = 2500;
+	private static final int CHECK_MILLIS = 160;
+	/** Where the card sits in the free height: a little above the middle, as the design places it (261 px of 633 at 1080p). */
+	private static final float PLACE_Y = 0.41F;
+
+	/** A day tile's surface: a step lighter than the card on the dark themes (#191515 on #151112); the card's own on Ice Cream. */
+	private static int tileFill(boolean light) {
+		return light ? DsTheme.SURFACE_1 : DsTheme.over(DsTheme.SURFACE_1, DsTheme.alpha(DsTheme.FG, 0.025F));
+	}
 
 	private final DailyRewards rewards = DailyRewards.get();
-	private final Label title = new Label(Type.HEADER_TITLE, "DAILY REWARDS");
-	private final Label brand = new Label(Type.HEADER_TITLE, "FLINT CLIENT");
-	private final Label balance = new Label(Type.PILL, "0");
-	private final Label streak = new Label(Type.HEADER_TITLE, "");
-	private final Label best = new Label(Type.PILL_NOTE, "");
-	private final Label status = new Label(Type.PILL, "");
-	private final Label statusNote = new Label(Type.PILL_NOTE, "");
-	private final Label today = new Label(Type.BADGE, "TODAY");
-	private final Label bonus = new Label(Type.BADGE, "BONUS");
-	private final Label[] dayNames = new Label[DAYS];
-	private final Label[] dayRewards = new Label[DAYS];
-	private final Label message = new Label(Type.PILL, "");
-	private final Label note = new Label(Type.PILL_NOTE, "");
-	private final Label plus = new Label(Type.HEADER_TITLE, "");
-	private final CloseButton close;
-	private final ClaimButton claim;
-	private final StoreButton store;
+	// ---------- text (made once, set when it changes) ----------
+	private final TextLine title = DsType.line(DsType.HEADLINE, "Daily rewards");
+	private final TextLine subLead = DsType.line(DsType.STRONG, "");
+	private final TextLine subDot = DsType.line(DsType.BODY, "·");
+	private final TextLine subTail = DsType.line(DsType.BODY, "");
+	private final TextLine resets = DsType.line(DsType.BODY, "");
+	/** The empty and error states' words, a step over the kit's TITLE and BODY so three lines don't sit small in the dialog. */
+	private static final com.flintclient.client.render.FontFace EMPTY_TITLE =
+		com.flintclient.client.render.ScaledFont.exact(com.flintclient.client.render.FlintFonts.KIT_SEMIBOLD, 10.5F);
+	private static final com.flintclient.client.render.FontFace EMPTY_BODY =
+		com.flintclient.client.render.ScaledFont.exact(com.flintclient.client.render.FlintFonts.KIT_REGULAR, 8.5F);
+	private final TextLine emptyTitle = DsType.line(EMPTY_TITLE, "");
+	private final Wrap emptyText = new Wrap(EMPTY_BODY, "");
+	private final TextLine[] dayNames = new TextLine[DAYS];
+	private final TextLine[] dayAmounts = new TextLine[DAYS];
+	// ---------- controls ----------
+	private final DsIconButton close;
+	private final BalanceChip chip;
+	private final DsButton claim;
+	private final WaitPill wait;
+	private final DsButton retry;
+	// ---------- what is shown ----------
 	private long shownBalance = Long.MIN_VALUE;
-	private int shownStreak = -1;
-	private int shownBest = -1;
+	private int shownStreak = Integer.MIN_VALUE;
+	private int shownBest = Integer.MIN_VALUE;
+	private int shownLost = -1;
 	private int shownFirstDay = -1;
+	private int shownNextDay = -1;
+	/** Today's reward not taken yet (claimable, or a claim refused for now): the week shows "Today" on its day. */
+	private boolean shownOpen;
 	private long shownSeconds = -1;
-	private String shownStatus = "";
-	// ---------- layout ----------
-	private float s = 1;
-	private float line;
-	private float fx;
-	private float fw;
-	private float headCY;
-	private float blockY;
-	private float blockH;
-	private float left;
-	private float right;
-	private float topCY;
-	private float topH;
-	private float tileY;
-	private float tileH;
-	private float tileW;
-	private float bonusW;
-	private float tileGap;
-	private float trackY;
-	private float actionY;
-	private float actionH;
-	private float chipIconX;
-	private float chipCY;
-	private float claimLit = -1;
+	private int shownReward = -1;
+	private int shownClaimed = -1;
+	private @Nullable String shownRefusal;
+	private long resetsForMinute = Long.MIN_VALUE;
+	private DailyRewards.@Nullable State shownState;
+	private long retriedAt = Long.MIN_VALUE / 2;
+	/** The ink of the header's second line after the streak: the best, today's claim, day 7, or why the week restarted. */
+	private int tailInk;
+	private boolean bonusReady;
 	// ---------- the claim moment ----------
 	private int seenClaims;
-	private long momentAt = -1;
-	private int momentDay;
-	private final long openedAt = Clock.millis();
-	private long dataAt = -1;
+	private int seenFailures;
+	private int momentDay = -1;
+	private final DsMotion.Tween stamp = new DsMotion.Tween(1);
+	// ---------- layout ----------
+	private float cardX;
+	private float cardY;
+	private float cardW;
+	private float cardH;
+	private float emblemX;
+	private float emblemY;
+	private float textX;
+	private float titleCY;
+	private float subCY;
+	private float tilesX;
+	private float tilesTop;
+	private float tileW;
+	private float tileH;
+	private float ruleY;
+	private float footCY;
 
 	RewardsPage(Runnable onClose) {
 		for (int i = 0; i < DAYS; i++) {
-			dayNames[i] = new Label(Type.PILL_NOTE, "DAY " + (i + 1));
-			dayRewards[i] = new Label(Type.PILL, "");
+			dayNames[i] = DsType.line(DsType.LABEL, "Day " + (i + 1));
+			dayAmounts[i] = DsType.line(DsType.TITLE, "");
 		}
-		close = add(new CloseButton(onClose));
-		claim = add(new ClaimButton());
-		store = add(new StoreButton());
+		close = add(new DsIconButton(DsIcon.X, "Close", onClose));
+		chip = add(new BalanceChip());
+		claim = add(new DsButton("Claim", DsButton.Kind.PRIMARY, this::claimNow).size(DsButton.Size.LG));
+		claim.name("Claim daily reward");
+		wait = add(new WaitPill());
+		retry = add(new DsButton("Retry", DsButton.Kind.PRIMARY, this::retryNow));
 		seenClaims = rewards.claims();
 		rewards.update(System.currentTimeMillis());
+		refresh(System.currentTimeMillis());
 	}
 
-	/** {@code px} design pixels at the window's scale. */
-	private float u(float px) {
-		return d(px) * s;
+	private void claimNow() {
+		rewards.claim(System.currentTimeMillis());
 	}
 
-	private static float lineHeight(Canvas c) {
-		return MenuStyle.pixelScale() * 9F / Math.max(1, c.scale());
+	private void retryNow() {
+		retriedAt = Clock.millis();
+		rewards.retry(System.currentTimeMillis());
 	}
 
-	/** The page's design height at its full size. */
-	static float naturalHeight(Canvas m) {
-		return d(HEAD_H + HEAD_GAP + bodyDesign());
-	}
-
-	private static float bodyDesign() {
-		return PAD + TOP_H + TOP_GAP + TILE_H + TRACK_GAP + TRACK_H + ACTION_GAP + ACTION_H + PAD;
-	}
+	// ---------- layout ----------
 
 	@Override
 	protected void layout() {
 		Canvas m = measure();
-		line = lineHeight(m);
-		float edge = Math.min(d(24), Math.min(w, h) * 0.03F);
-		float availW = Math.max(1, w - 2 * edge);
-		float availH = Math.max(1, h - 2 * edge);
-		float full = HEAD_H + HEAD_GAP + bodyDesign();
-		s = Math.min(1.1F, Math.min(availW / d(WIN_W), availH / d(full)));
-		fw = d(WIN_W) * s;
-		fx = x + (w - fw) / 2;
-		float top = y + (h - d(full) * s) / 2;
-		float headH = Math.max(u(HEAD_H), line + d(12));
-		headCY = top + headH / 2;
-		blockY = top + headH + u(HEAD_GAP);
-		blockH = Math.min(Math.max(0, y + h - edge - blockY), u(bodyDesign()));
-		left = fx + u(PAD);
-		right = fx + fw - u(PAD);
-		topH = Math.max(u(TOP_H), 2 * line + d(10));
-		topCY = blockY + u(PAD) + topH / 2;
-		actionH = Math.max(u(ACTION_H), line + d(20));
-		actionY = blockY + blockH - u(PAD) - actionH;
-		trackY = actionY - u(ACTION_GAP) - u(TRACK_H);
-		tileY = blockY + u(PAD) + topH + u(TOP_GAP);
-		tileH = Math.max(d(40), trackY - u(TRACK_GAP) - tileY);
-		tileGap = u(TILE_GAP);
-		tileW = (right - left - (DAYS - 1) * tileGap) / (DAYS - 1 + BONUS_SHARE);
-		bonusW = tileW * BONUS_SHARE;
+		cardW = Math.max(1, Math.min(CARD_MAX_W, w - 2 * EDGE));
+		// A short window gives the tiles less height first, never the header or the footer.
+		float fixed = PAD_TOP + HEAD_H + RULE_GAP + FOOT_H;
+		tileH = Math.max(TILE_H_MIN, Math.min(TILE_H, h - EDGE - fixed));
+		cardH = fixed + tileH;
+		cardX = x + (w - cardW) / 2;
+		cardY = y + Math.max(EDGE / 2, (h - cardH) * PLACE_Y);
 
-		float cs = Math.max(d(22), u(CLOSE));
-		close.setBounds(fx + fw - cs, headCY - cs / 2, cs, cs);
-		float bw = Math.min((right - left) * 0.55F, Math.max(u(420), claim.preferredWidth(m)));
-		claim.setBounds(right - bw, actionY, bw, actionH);
-		float sw = store.preferredWidth(m);
-		store.setBounds(left, actionY, sw, actionH);
-		store.setVisible(left + sw + u(24) <= right - bw);
+		emblemX = cardX + PAD;
+		emblemY = cardY + PAD_TOP;
+		textX = emblemX + MaskAtlas.markWidth(m.px(MARK_H)) / (float) m.unitScale() + Ds.S12;
+		titleCY = emblemY + 10.5F;
+		subCY = emblemY + 24;
+
+		float rowW = cardW - 2 * PAD;
+		tilesX = cardX + PAD;
+		tileW = Math.max(1, (rowW - (DAYS - 1) * TILE_GAP) / DAYS);
+		tilesTop = emblemY + HEAD_H;
+		float tilesBottom = tilesTop + tileH;
+		ruleY = tilesBottom + RULE_GAP;
+		footCY = ruleY + FOOT_CY;
+
+		float headCY = emblemY + EMBLEM / 2;
+		float cs = close.prefWidth();
+		close.setBounds(cardX + cardW - PAD - cs + Ds.S8, headCY - cs / 2, cs, cs);
+		float chipW = chip.prefWidth();
+		// A pill as tall as the design's, taller only where its Merit is 46 px (from 2560x1440 up) with room around it.
+		float chipH = Math.max(CHIP_H, chip.meritUnits(measure()) + Ds.S4);
+		chip.setBounds(close.x() - Ds.S12 - chipW, headCY - chipH / 2, chipW, chipH);
+
+		float right = cardX + cardW - FOOT_RIGHT;
+		float bw = Math.min(rowW * 0.6F, claim.prefWidth());
+		claim.setBounds(right - bw, footCY - Ds.H_LG / 2, bw, Ds.H_LG);
+		float ww = Math.min(rowW * 0.6F, wait.prefWidth());
+		wait.setBounds(right - ww, footCY - Ds.H_LG / 2, ww, Ds.H_LG);
+
+		float inner = cardW - 2 * PAD;
+		float emptyH = emptyHeight(m, inner);
+		float emptyTop = tilesTop + (ruleY - tilesTop - emptyH) / 2;
+		float rw = retry.prefWidth();
+		retry.setBounds(cardX + cardW / 2 - rw / 2, emptyTop + emptyH - Ds.H_MD, rw, Ds.H_MD);
+	}
+
+	private float emptyHeight(Canvas c, float inner) {
+		return DsType.lineHeight(EMPTY_TITLE) + Ds.S4 + emptyText.height(c, Math.min(EMPTY_TEXT_W, inner)) + Ds.S16 + Ds.H_MD;
 	}
 
 	private float tileX(int i) {
-		return left + i * (tileW + tileGap);
+		return tilesX + i * (tileW + TILE_GAP);
 	}
 
-	private float tileWidth(int i) {
-		return i == DAYS - 1 ? bonusW : tileW;
+	/** The middle of a tile's star, from the tile's height (48.5 of its 92 units in the design). */
+	private float starCY() {
+		return tilesTop + tileH * 0.527F;
 	}
 
-	// ---------- colours (from the menu's theme) ----------
+	// ---------- state ----------
 
-	private static boolean light() {
-		int bg = MenuStyle.BG;
-		return ((bg >> 16 & 255) + (bg >> 8 & 255) + (bg & 255)) > 3 * 128;
+	/** Remakes the texts whose numbers changed, shows the controls the state has, and notices a claim's outcome. */
+	private void refresh(long now) {
+		RewardsClient.Rewards data = rewards.rewards();
+		DailyRewards.State state = rewards.state();
+		boolean can = data != null && rewards.claimable(now);
+		boolean busy = data != null && rewards.claiming();
+		String refusal = data == null ? null : rewards.refusal(now);
+
+		// The claim's outcome: the confirm cue once its Merits are in, the error cue when it came back without them.
+		int claims = rewards.claims();
+		if (claims != seenClaims) {
+			seenClaims = claims;
+			momentDay = rewards.claimedDay();
+			if (DsMotion.reduced()) {
+				stamp.snap(1);
+			} else {
+				stamp.snap(0);
+				stamp.to(1, CHECK_MILLIS);
+			}
+			DsSound.confirm();
+		}
+		// Only a claim that came back without Merits (refused, or no answer); "already claimed" is no error.
+		int failures = rewards.claimFailures();
+		if (failures != seenFailures) {
+			seenFailures = failures;
+			DsSound.error();
+		}
+
+		if (state != shownState) {
+			shownState = state;
+			sayWithout(state);
+		}
+		long value = data == null ? -1 : rewards.shownBalance(now);
+		if (value != shownBalance) {
+			shownBalance = value;
+			chip.amount.set(String.format(Locale.ROOT, "%,d", Math.max(0, value)));
+			chip.word.set(merits(Math.max(0, value)));
+			invalidate();
+		}
+		chip.setVisible(data != null);
+		claim.setVisible(data != null && (can || busy));
+		claim.loading(busy);
+		wait.setVisible(data != null && !(can || busy));
+		retry.setVisible(data == null && retryable(state));
+		retry.loading(Clock.millis() - retriedAt < RETRY_SHOW_MILLIS);
+		if (data == null) {
+			return;
+		}
+
+		List<RewardsClient.Day> track = data.track();
+		int first = track.isEmpty() ? 1 : track.get(0).day();
+		// While a claim is refused for now, today's reward is still today's (not taken): its day keeps "Today" and the accent.
+		boolean open = can || refusal != null;
+		if (first != shownFirstDay || data.nextDay() != shownNextDay || open != shownOpen) {
+			shownFirstDay = first;
+			shownNextDay = data.nextDay();
+			shownOpen = open;
+			for (int i = 0; i < DAYS; i++) {
+				RewardsClient.Day day = i < track.size() ? track.get(i) : null;
+				dayNames[i].set(day == null ? "" : dayLabel(day.day(), data.nextDay(), open));
+				dayAmounts[i].set(day == null ? "" : "+" + day.reward());
+			}
+			invalidate();
+		}
+		bonusReady = can && weekDay(data.nextDay()) == DAYS;
+		boolean lost = streakLost(data.streak(), data.best(), can);
+		boolean justNow = rewards.claims() > 0 && rewards.claimedDay() == data.streak();
+		int claimed = can || refusal != null ? 0 : claimedToday(data, justNow ? rewards.claimedReward() : 0);
+		int lostKey = (lost ? 1 : 0) | (bonusReady ? 2 : 0);
+		if (data.streak() != shownStreak || data.best() != shownBest || lostKey != shownLost || claimed != shownClaimed) {
+			shownStreak = data.streak();
+			shownBest = data.best();
+			shownLost = lostKey;
+			shownClaimed = claimed;
+			title.set(lost ? "Start a new streak" : "Daily rewards");
+			subLead.set(lost ? "" : streakHeadline(data.streak()));
+			if (lost) {
+				subTail.set("You missed a day, so the week starts again · " + bestText(data.best()));
+				tailInk = DsTheme.TEXT_2;
+			} else if (claimed > 0) {
+				subTail.set("Claimed +" + claimed + " today");
+				tailInk = DsTheme.TEXT_2;
+			} else if (bonusReady) {
+				subTail.set("The week's big reward is ready");
+				tailInk = DsTheme.TEXT_2;
+			} else if (data.best() <= 0) {
+				subTail.set("Claim today for day 1");
+				tailInk = DsTheme.TEXT_2;
+			} else {
+				subTail.set(bestText(data.best()));
+				tailInk = DsTheme.TEXT_2;
+			}
+			invalidate();
+		}
+		if (data.nextReward() != shownReward) {
+			shownReward = data.nextReward();
+			claim.setLabel(claimLabel(data.nextReward()));
+			invalidate();
+		}
+		if (refusal != null) {
+			if (!refusal.equals(shownRefusal)) {
+				shownRefusal = refusal;
+				shownSeconds = -1;
+				wait.icon = DsIcon.INFO_CIRCLE;
+				wait.text.set(refusalShort(refusal));
+				wait.tooltip(refusalText(refusal));
+				invalidate();
+			}
+		} else {
+			if (shownRefusal != null) {
+				shownRefusal = null;
+				wait.icon = DsIcon.CLOCK;
+				wait.tooltip(WaitPill.WAITING);
+				invalidate();
+			}
+			long seconds = rewards.untilNext(now) / 1000;
+			if (seconds != shownSeconds) {
+				// Its width only changes when the hours gain or lose a digit.
+				boolean wider = shownSeconds < 0 || Long.toString(seconds / 3600).length() != Long.toString(shownSeconds / 3600).length();
+				shownSeconds = seconds;
+				wait.text.set(waitText(seconds * 1000));
+				if (wider) {
+					invalidate();
+				}
+			}
+		}
+		if (now / 60_000 != resetsForMinute) {
+			resetsForMinute = now / 60_000;
+			resets.set(resetsText(RewardDay.resetTime(data == null ? null : data.rewardDate(), now)));
+		}
 	}
 
-	private static int muted() {
-		return Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, 0.3F);
+	/** Why there are no rewards to show: the empty state's title and line. */
+	private void sayWithout(DailyRewards.State state) {
+		String what;
+		String why;
+		switch (state) {
+			case NO_ACCOUNT -> {
+				what = "Rewards need a Microsoft account";
+				why = "Sign in with Microsoft in the Flint app, then play with that account.";
+			}
+			case OFFLINE -> {
+				what = "Can't reach Flint right now";
+				why = "Check your connection. Flint also tries again by itself.";
+			}
+			case PAUSED -> {
+				String reason = rewards.closedReason();
+				if ("locked".equals(reason)) {
+					what = "Rewards are on hold for this account";
+					why = "Contact Flint support if you think this is a mistake.";
+				} else if ("account_too_new".equals(reason)) {
+					what = "Rewards open a little later for new accounts";
+					why = "Keep playing and check back in a few days.";
+				} else {
+					what = "Daily rewards are paused";
+					why = "They'll be back soon. Try again in a little while.";
+				}
+			}
+			case STORE_ACCOUNT -> {
+				what = "Sign in to the Flint Store first";
+				why = "Sign in once on the Store page in the Flint app, then check again.";
+			}
+			case UNAVAILABLE -> {
+				what = "Daily rewards aren't in this version";
+				why = "Update Flint to collect Merits every day.";
+			}
+			default -> {
+				what = "";
+				why = "";
+			}
+		}
+		emptyTitle.set(what);
+		emptyText.set(why);
+		retry.setLabel(state == DailyRewards.State.STORE_ACCOUNT ? "Check again" : "Retry");
+		invalidate();
 	}
 
-	private static int gold() {
-		return light() ? GOLD_DEEP : GOLD;
-	}
-
-	private static int accentText() {
-		return light() ? Palette.lerp(MenuStyle.ACCENT, 0xFF000000, 0.2F) : Palette.lerp(MenuStyle.ACCENT, 0xFFFFFFFF, 0.2F);
-	}
-
-	/** The ink on an accent fill: dark on a light accent (Flint's orange, as the Store's buttons), light on a deep one. */
-	static int onAccent() {
-		int a = MenuStyle.ACCENT;
-		float lum = 0.2126F * channel(a >> 16) + 0.7152F * channel(a >> 8) + 0.0722F * channel(a);
-		return lum > 0.18F ? Palette.lerp(a, 0xFF000000, 0.86F) : MenuStyle.TEXT;
-	}
-
-	private static float channel(int v) {
-		float c = (v & 0xFF) / 255.0F;
-		return c <= 0.04045F ? c / 12.92F : (float) Math.pow((c + 0.055F) / 1.055F, 2.4);
+	/** Whether asking again can help in {@code state} (Retry is offered). */
+	static boolean retryable(DailyRewards.State state) {
+		return state == DailyRewards.State.OFFLINE || state == DailyRewards.State.PAUSED || state == DailyRewards.State.STORE_ACCOUNT;
 	}
 
 	// ---------- drawing ----------
@@ -234,822 +430,319 @@ final class RewardsPage extends Node {
 	protected void paint(Canvas c) {
 		long now = System.currentTimeMillis();
 		rewards.update(now);
+		refresh(now);
 		RewardsClient.Rewards data = rewards.rewards();
-		noticeClaim(data);
-		if (data != null && dataAt < 0) {
-			dataAt = Clock.millis();
-		}
-		refreshLabels(data, now);
-		boolean can = data != null && rewards.claimable(now);
-		boolean busy = data != null && rewards.claiming();
-		claimLit = MenuStyle.ease(claimLit, can || busy);
-		if (claim.visible() != (data != null)) {
-			claim.setVisible(data != null);
-		}
 
-		// The Store's backdrop: the theme's background, deepest at the top, fading to what is behind.
-		int x0 = c.px(x);
-		int x1 = c.px(x + w);
-		int top = c.px(y);
-		int bottom = c.px(y + h);
-		int band = top + Math.round((bottom - top) * 0.14F);
-		float k = light() ? 0.7F : 1;
-		c.gradient(x0, top, x1, band, Palette.withAlpha(MenuStyle.BG, 0.94F * k), Palette.withAlpha(MenuStyle.BG, 0.8F * k));
-		c.gradient(x0, band, x1, bottom, Palette.withAlpha(MenuStyle.BG, 0.8F * k), Palette.withAlpha(MenuStyle.BG, 0.55F * k));
+		// The dialog: glass over the game.
+		DsPaint.elevation(c, cardX, cardY, cardW, cardH, RADIUS, 3);
+		DsPaint.surface(c, cardX, cardY, cardW, cardH, RADIUS, DsTheme.alpha(DsTheme.SURFACE_1, 0.97F), DsTheme.LINE);
 
-		paintHeader(c);
-		float rad = MenuStyle.radius();
-		WardrobePage.softShadow(c, fx, blockY, fw, blockH, rad);
-		MenuStyle.block(c, fx, blockY, fw, blockH, rad, 0, 0);
-
-		float in = enter(0);
-		float before = entering(c, in);
-		try {
-			if (data == null) {
-				paintWithoutTop(c);
-			} else {
-				paintTop(c, data, can);
-			}
-		} finally {
-			entered(c, in, before);
-		}
-		paintWeek(c, data, can || busy);
-		in = enter(DAYS + 1);
-		before = entering(c, in);
-		try {
-			if (data == null) {
-				paintWithout(c);
-			}
-		} finally {
-			entered(c, in, before);
-		}
-	}
-
-	@Override
-	protected void paintChildren(Canvas c) {
-		paintChild(c, close);
-		MenuStyle.appearing(c, store, enter(DAYS + 1), d(10), (canvas, node) -> paintChild(canvas, node));
-		MenuStyle.appearing(c, claim, enter(DAYS + 1), d(10), (canvas, node) -> paintChild(canvas, node));
-	}
-
-	/** The Store's header row: the page's name, the mark and FLINT CLIENT centred, the Merit chip before the close button. */
-	private void paintHeader(Canvas c) {
-		float zoom = 1.5F;
-		// The balance chip, as the Store's.
-		float ch = Math.max(d(24), Math.min(u(56), close.height() + u(8)));
-		float icon = Math.max(d(12), u(26));
-		float pulse = momentPulse();
-		float cw = u(18) + icon + u(12) + balance.width(c) + u(20);
-		float cx = close.x() - u(14) - cw;
-		chipCY = headCY;
-		MenuStyle.block(c, cx, headCY - ch / 2, cw, ch, MenuStyle.radius(), 0, 0);
-		if (pulse > 0.001F) {
-			MenuStyle.ring(c, cx, headCY - ch / 2, cw, ch, MenuStyle.radius(), Math.max(1, c.px(d(2))), Palette.withAlpha(MenuStyle.ACCENT, 0.8F * pulse));
-		}
-		chipIconX = cx + u(18) + icon / 2;
-		// The chip stays its size (no pop); the ring says the merits came in.
-		int ip = Math.max(4, c.px(icon));
-		if (pulse > 0.001F) {
-			MeritIcon.drawMoving(c, c.px(chipIconX), c.px(headCY), ip, 0xFFFFFFFF);
+		paintHeader(c, data);
+		if (data != null) {
+			paintWeek(c, data);
+			paintFooter(c);
+		} else if (rewards.state() == DailyRewards.State.LOADING) {
+			paintLoading(c);
 		} else {
-			MeritIcon.draw(c, c.px(chipIconX), c.px(headCY), ip, 0xFFFFFFFF);
-		}
-		MenuStyle.text(c, balance, cx + u(18) + icon + u(12), headCY, MenuStyle.TEXT);
-
-		// The mark and the name, centred (left out when the title and the chip leave no room for them).
-		int markH = Math.max(4, c.px(u(56)));
-		float markW = com.flintclient.client.render.MaskAtlas.markWidth(markH) * (u(56) / markH);
-		float gap = u(18);
-		float bw = 1.25F * brand.width(c);
-		float lx = fx + (fw - (markW + gap + bw)) / 2;
-		float titleRoom = Math.max(0, lx - u(24) - fx);
-		boolean centre = lx + markW + gap + bw + u(24) <= cx && title.width(c) <= titleRoom;
-		if (centre) {
-			c.mark(c.px(lx), c.px(headCY) - markH / 2, markH, 1.0F);
-			c.pushZoom(1.25F, c.px(lx + markW + gap), c.px(headCY));
-			try {
-				MenuStyle.text(c, brand, lx + markW + gap, headCY, MenuStyle.WORDMARK);
-			} finally {
-				c.popOffset();
-			}
-		} else {
-			titleRoom = Math.max(0, cx - u(24) - fx);
-		}
-		float z = title.width(c) * zoom <= titleRoom ? zoom : 1;
-		c.pushZoom(z, c.px(fx), c.px(headCY));
-		try {
-			MenuStyle.fitted(c, title, fx, headCY, MenuStyle.WORDMARK, titleRoom / z);
-		} finally {
-			c.popOffset();
+			paintWithout(c);
 		}
 	}
 
-	/** The streak at the left (a flame tile, the streak big, the best under it), today's news at the right. */
-	private void paintTop(Canvas c, RewardsClient.Rewards data, boolean can) {
-		float th = topH;
-		float rad = MenuStyle.radius();
-		boolean lit = data.streak() > 0;
-		MenuStyle.block(c, left, topCY - th / 2, th, th, rad, 0, 0);
-		if (lit) {
-			MenuStyle.box(c, left, topCY - th / 2, th, th, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.14F));
-			MenuStyle.ring(c, left, topCY - th / 2, th, th, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.ACCENT, 0.45F));
-		}
-		Glyph.FIRE.draw(c, left + th / 2, topCY, th * 0.5F, lit ? MenuStyle.ACCENT : MenuStyle.NEUTRAL);
-		float sx = left + th + u(18);
-		float half = (right - left) / 2;
-		float rowA = topCY - th * 0.22F;
-		float rowB = topCY + th * 0.27F;
-		float room = half - (sx - left);
-		float zoom = streak.width(c) * 1.25F <= room ? 1.25F : 1;
-		c.pushZoom(zoom, c.px(sx), c.px(rowA));
-		try {
-			MenuStyle.fitted(c, streak, sx, rowA, MenuStyle.TEXT, room / zoom);
-		} finally {
-			c.popOffset();
-		}
-		float gs = line * 0.8F;
-		Glyph.TROPHY.draw(c, sx + gs / 2, rowB, gs, gold());
-		MenuStyle.fitted(c, best, sx + gs + d(8), rowB, muted(), room - gs - d(8));
+	/** The header: the Flint mark, the title, the streak line (the Merit chip and the close button are children). */
+	private void paintHeader(Canvas c, RewardsClient.@Nullable Rewards data) {
+		// The real Flint mark in the theme's colours on the card itself: no tile, no outline, never greyed (owner 12-20).
+		int markH = c.px(MARK_H);
+		c.mark(c.px(emblemX), c.px(emblemY + EMBLEM / 2) - markH / 2, markH, 1);
 
-		// Today's news, right-aligned: the reward waiting (an accent dot), or what tomorrow brings.
-		float maxW = half - u(20);
-		float sw = Math.min(maxW, status.width(c));
-		float nw = Math.min(maxW, statusNote.width(c));
-		float dot = d(7);
-		if (can) {
-			float dx = right - sw - d(14) - dot / 2;
-			MenuStyle.box(c, dx - dot / 2, rowA - dot / 2, dot, dot, dot / 2, MenuStyle.ACCENT);
-		} else {
-			Glyph.CHECK.draw(c, right - sw - d(14) - dot / 2, rowA, line * 0.8F, MenuStyle.SUCCESS_TEXT);
-		}
-		MenuStyle.fitted(c, status, right - sw, rowA, can ? accentText() : MenuStyle.TEXT, maxW);
-		MenuStyle.fitted(c, statusNote, right - nw, rowB, muted(), maxW);
-	}
-
-	/** Without rewards: a quiet gift tile and what the page is about. */
-	private void paintWithoutTop(Canvas c) {
-		float th = topH;
-		float rad = MenuStyle.radius();
-		MenuStyle.block(c, left, topCY - th / 2, th, th, rad, 0, 0);
-		Glyph.GIFT.draw(c, left + th / 2, topCY, th * 0.48F, MenuStyle.NEUTRAL);
-		float sx = left + th + u(18);
-		float rowA = topCY - th * 0.22F;
-		float rowB = topCY + th * 0.27F;
-		if (!streak.text().equals("MERITS EVERY DAY")) {
-			streak.set("MERITS EVERY DAY");
-		}
-		MenuStyle.fitted(c, streak, sx, rowA, MenuStyle.TEXT, right - sx);
-		String about = "Come back daily: the rewards grow through the week, and day 7 is the bonus.";
-		if (!best.text().equals(about)) {
-			best.set(about);
-		}
-		MenuStyle.fitted(c, best, sx, rowB, muted(), right - sx);
-		shownStreak = -1;
-		shownBest = -1;
-	}
-
-	/** The week: the track under the tiles, then each tile rising in after the one before. */
-	private void paintWeek(Canvas c, RewardsClient.@Nullable Rewards data, boolean open) {
-		List<RewardsClient.Day> track = data == null ? List.of() : data.track();
-		int count = data == null ? DAYS : Math.min(DAYS, track.size());
-		if (count <= 0) {
+		float right = (chip.visible() ? chip.x() : close.x()) - Ds.S16;
+		float room = Math.max(0, right - textX);
+		DsPaint.text(c, title, textX, titleCY, room, DsTheme.TEXT);
+		if (data == null) {
 			return;
 		}
-		int claimed = 0;
-		if (data != null) {
-			for (int i = 0; i < count; i++) {
-				if (data.streak() > 0 && track.get(i).day() <= data.streak()) {
-					claimed++;
-				}
-			}
+		float tx = textX;
+		if (!subLead.text().isEmpty()) {
+			float lw = Math.min(room, DsPaint.width(c, subLead));
+			DsPaint.text(c, subLead, tx, subCY, room, DsTheme.TEXT_2);
+			tx += lw + Ds.S8;
+			DsPaint.text(c, subDot, tx, subCY, Math.max(0, right - tx), DsTheme.TEXT_4);
+			tx += DsPaint.width(c, subDot) + Ds.S8;
 		}
-		float in = enter(1);
-		float before = entering(c, in);
-		try {
-			paintTrack(c, data == null ? 0 : progress(claimed), count);
-		} finally {
-			entered(c, in, before);
-		}
-		boolean loading = data == null && rewards.state() == DailyRewards.State.LOADING;
+		DsPaint.text(c, subTail, tx, subCY, Math.max(0, right - tx), tailInk);
+	}
+
+	/** The week: seven tiles (they alone show the progress: no bar). */
+	private void paintWeek(Canvas c, RewardsClient.Rewards data) {
+		List<RewardsClient.Day> track = data.track();
+		int count = Math.min(DAYS, track.size());
+		boolean can = shownOpen;
 		for (int i = 0; i < count; i++) {
-			in = enter(1 + i);
-			before = entering(c, in);
-			try {
-				if (data == null) {
-					paintGhost(c, i, loading);
-				} else {
-					paintTile(c, i, track.get(i), data, open);
-				}
-			} finally {
-				entered(c, in, before);
-			}
+			paintTile(c, data, track.get(i), i, can);
 		}
 	}
 
-	/** How many days the track shows claimed (fractional while it fills): on opening from none, after a claim from the day before. */
-	private float progress(int claimed) {
-		if (claimed <= 0 || Kit.reduced()) {
-			return claimed;
-		}
-		if (momentAt >= 0 && momentDay - Math.max(1, shownFirstDay) + 1 == claimed) {
-			return claimed - 1 + MenuStyle.appear(momentAt + 120, 240);
-		}
-		return claimed * (dataAt < 0 ? 0 : MenuStyle.appear(dataAt + 120, 240));
-	}
-
-	/** How full the stretch of track from day {@code link + 1} to the next is, with {@code progress} days claimed. */
-	static float linkFill(float progress, int link) {
-		return Math.clamp(progress - (link + 1), 0, 1);
-	}
-
-	/** The track: a quiet rail under the tiles with a stop under each, the accent filling it to the last claimed day. */
-	private void paintTrack(Canvas c, float progress, int count) {
-		float th = Math.max(d(3), u(TRACK_H));
-		float ty = trackY;
-		float x0 = tileX(0) + tileWidth(0) / 2;
-		float x1 = tileX(count - 1) + tileWidth(count - 1) / 2;
-		MenuStyle.box(c, x0, ty, Math.max(th, x1 - x0), th, th / 2, Palette.withAlpha(MenuStyle.TEXT, 0.08F));
-		float fillTo = x0;
-		for (int i = 0; i + 1 < count; i++) {
-			float a = tileX(i) + tileWidth(i) / 2;
-			float b = tileX(i + 1) + tileWidth(i + 1) / 2;
-			float f = linkFill(progress, i);
-			if (f > 0) {
-				fillTo = a + (b - a) * f;
-			}
-		}
-		if (fillTo > x0 + 0.5F) {
-			MenuStyle.box(c, x0, ty, fillTo - x0, th, th / 2, MenuStyle.ACCENT);
-		}
-		float stop = th * 2.2F;
-		for (int i = 0; i < count; i++) {
-			float cx = tileX(i) + tileWidth(i) / 2;
-			boolean on = progress >= i + 1 - 0.001F;
-			int ink = on ? MenuStyle.ACCENT : Palette.lerp(MenuStyle.BG, MenuStyle.TEXT, 0.18F);
-			MenuStyle.box(c, cx - stop / 2, ty + th / 2 - stop / 2, stop, stop, stop / 2, ink);
-		}
-	}
-
-	/** One day's tile in the Store's finish. */
-	private void paintTile(Canvas c, int i, RewardsClient.Day day, RewardsClient.Rewards data, boolean open) {
+	private void paintTile(Canvas c, RewardsClient.Rewards data, RewardsClient.Day day, int i, boolean can) {
+		boolean done = data.streak() > 0 && day.day() <= data.streak();
+		boolean today = can && day.day() == data.nextDay();
+		boolean next = !can && day.day() == data.nextDay();
+		boolean light = DsTheme.light();
 		float tx = tileX(i);
-		float tw = tileWidth(i);
-		boolean bonusDay = day.day() % DAYS == 0;
-		boolean claimedDay = data.streak() > 0 && day.day() <= data.streak();
-		boolean current = !claimedDay && day.day() == data.nextDay();
-		float lit = Math.clamp(claimLit, 0, 1);
-		float ready = current && open ? lit : 0;
-		long millis = Clock.millis();
-		float rad = MenuStyle.radius();
-		// Lifted a little while its reward waits; popping gently as it is claimed.
-		float lift = ready * u(4);
-		float pop = 0;
-		if (momentAt >= 0 && day.day() == momentDay && !Kit.reduced()) {
-			float t = Math.clamp((millis - momentAt) / (float) POP_MILLIS, 0, 1);
-			pop = (float) Math.sin(Math.PI * t) * (1 - t * 0.3F);
-		}
-		float ty = tileY - lift;
-		float cx = tx + tw / 2;
-		boolean zoomed = pop > 0.001F;
-		if (zoomed) {
-			c.pushZoom(1, c.px(cx), c.px(ty + tileH / 2));
-		}
-		try {
-			WardrobePage.softShadow(c, tx, ty, tw, tileH, rad);
-			MenuStyle.block(c, tx, ty, tw, tileH, rad, 0, 0);
-			if (bonusDay) {
-				int x0 = c.px(tx);
-				int y0 = c.px(ty);
-				c.roundGradient(x0, y0, c.px(tx + tw) - x0, c.px(ty + tileH * 0.6F) - y0, c.px(rad), Palette.withAlpha(GOLD, 0.16F),
-					Palette.withAlpha(GOLD, 0));
-			}
-			if (claimedDay) {
-				MenuStyle.box(c, tx, ty, tw, tileH, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.07F));
-			}
-			if (ready > 0.01F) {
-				MenuStyle.box(c, tx, ty, tw, tileH, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.10F * ready));
-				MenuStyle.chosen(c, tx, ty, tw, tileH, rad, ready);
-			} else if (bonusDay) {
-				MenuStyle.ring(c, tx, ty, tw, tileH, rad, Math.max(1, c.px(d(2))), Palette.withAlpha(GOLD, claimedDay ? 0.75F : 0.45F));
-			} else if (claimedDay) {
-				MenuStyle.ring(c, tx, ty, tw, tileH, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.ACCENT, 0.35F));
-			}
-
-			// "DAY N" at the top.
-			float pad = Math.max(d(8), u(16));
-			float nameY = ty + pad + line / 2 + (ready > 0.5F || bonusDay && !claimedDay ? d(4) : 0);
-			int nameInk = ready > 0.5F ? accentText() : bonusDay ? gold() : claimedDay ? MenuStyle.TEXT : muted();
-			MenuStyle.centered(c, dayNames[i], cx, nameY, nameInk, tw - 2 * d(6));
-
-			// The price pill at the bottom: the Merit and "+N".
-			float pillH = Math.max(line + d(6), u(30));
-			float pillY = ty + tileH - pad - pillH;
-			float is = Math.max(d(8), line * 0.9F);
-			float pw = Math.min(tw - 2 * d(6), u(10) + is + u(6) + dayRewards[i].width(c) + u(12));
-			float px = cx - pw / 2;
-			int pillFill;
-			int pillEdge;
-			int pillInk;
-			if (ready > 0.5F) {
-				pillFill = MenuStyle.ACCENT;
-				pillEdge = MenuStyle.ACCENT;
-				pillInk = onAccent();
-			} else if (bonusDay) {
-				pillFill = Palette.withAlpha(GOLD, 0.16F);
-				pillEdge = Palette.withAlpha(GOLD, 0.5F);
-				pillInk = gold();
-			} else {
-				pillFill = Palette.withAlpha(MenuStyle.TEXT, 0.07F);
-				pillEdge = Palette.withAlpha(MenuStyle.TEXT, 0.10F);
-				pillInk = claimedDay || current ? MenuStyle.TEXT : muted();
-			}
-			MenuStyle.box(c, px, pillY, pw, pillH, pillH / 2, pillFill);
-			MenuStyle.ring(c, px, pillY, pw, pillH, pillH / 2, Math.max(1, c.px(d(1))), pillEdge);
-			MeritIcon.draw(c, c.px(px + u(10) + is / 2), c.px(pillY + pillH / 2), Math.max(4, c.px(is)), 0xFFFFFFFF);
-			MenuStyle.fitted(c, dayRewards[i], px + u(10) + is + u(6), pillY + pillH / 2, pillInk, Math.max(d(4), pw - (u(10) + is + u(6)) - d(4)));
-
-			// The Merit in the middle (a small pile on the bonus day, under its crown).
-			float spaceTop = nameY + line / 2 + d(6);
-			float spaceLow = pillY - d(6);
-			float room = Math.max(d(10), spaceLow - spaceTop);
-			float crown = bonusDay ? Math.min(room * 0.24F, u(28)) : 0;
-			float star = Math.max(d(10), Math.min(Math.min(tileW - 2 * pad, room - crown), u(96)));
-			float sy = spaceTop + crown + (room - crown) / 2;
-			// Claimed and today's Merits whole; the days to come quieter (as a locked item in the Store).
-			int tint = claimedDay || ready > 0.5F ? 0xFFFFFFFF : current ? 0xCCFFFFFF : bonusDay ? 0xA6FFFFFF : 0x73FFFFFF;
-			int size = MeritIcon.crispSize(Math.max(4, c.px(star)));
-			float drawn = size / (float) Math.max(1, c.scale());
-			if (bonusDay) {
-				Glyph.CROWN.draw(c, cx, sy - drawn / 2 - crown * 0.45F, crown, Palette.withAlpha(gold(), claimedDay || ready > 0.5F ? 1 : 0.85F));
-			}
-			MeritIcon.draw(c, c.px(cx), c.px(sy), size, tint);
-
-			// The tab on the top edge: TODAY (the accent), else BONUS on day 7.
-			Label tab = ready > 0.5F ? today : bonusDay && !claimedDay ? bonus : null;
-			if (tab != null) {
-				float bh = Math.max(line + d(4), u(24));
-				float bw2 = Math.min(tw - d(8), tab.width(c) + u(22));
-				float bx = cx - bw2 / 2;
-				float by = ty - bh / 2;
-				boolean isToday = tab == today;
-				MenuStyle.box(c, bx, by, bw2, bh, bh / 2, isToday ? MenuStyle.ACCENT : GOLD);
-				MenuStyle.centered(c, tab, cx, by + bh / 2, isToday ? onAccent() : 0xFF241703, bw2 - d(6));
-			}
-			// The tick in the top-right corner once claimed (stamped in on the claim).
-			if (claimedDay) {
-				float stamp = 1;
-				if (momentAt >= 0 && day.day() == momentDay && !Kit.reduced()) {
-					stamp = Math.clamp((millis - momentAt - 120) / 260.0F, 0, 1);
-				}
-				if (stamp > 0.01F) {
-					float base = Math.max(d(7), u(13));
-					float r = base * (1 + 0.6F * (1 - stamp));
-					float bx = tx + tw - pad * 0.5F - base;
-					float by = ty + pad * 0.5F + base;
-					float before = c.opacity();
-					c.setOpacity(before * stamp);
-					MenuStyle.box(c, bx - r, by - r, 2 * r, 2 * r, r, MenuStyle.ACCENT);
-					Glyph.CHECK.draw(c, bx, by, r * 1.1F, onAccent());
-					c.setOpacity(before);
-				}
-			}
-		} finally {
-			if (zoomed) {
-				c.popOffset();
-			}
-		}
-	}
-
-	/** A tile while there are none to show: quiet, its Merit faint, shimmering while the rewards load. */
-	private void paintGhost(Canvas c, int i, boolean loading) {
-		float tx = tileX(i);
-		float tw = tileWidth(i);
-		float cx = tx + tw / 2;
-		float rad = MenuStyle.radius();
-		MenuStyle.block(c, tx, tileY, tw, tileH, rad, 0, 0);
-		if (i == DAYS - 1) {
-			// The weekly bonus keeps its gold edge even without rewards to show.
-			MenuStyle.ring(c, tx, tileY, tw, tileH, rad, Math.max(1, c.px(d(2))), Palette.withAlpha(GOLD, 0.25F));
-		}
-		// Every ghost tile breathes together, slowly (1.6 s), never a wave running across the row.
-		float wave = Kit.reduced() || !loading ? 0 : (float) Math.cos(((Clock.millis() - openedAt) % 1600L) / 1600.0 * 2 * Math.PI);
-		if (loading) {
-			MenuStyle.box(c, tx, tileY, tw, tileH, rad, Palette.withAlpha(MenuStyle.TEXT, 0.02F + 0.02F * wave));
-		}
-		float alpha = loading ? 0.26F + 0.1F * wave : 0.2F;
-		float pad = Math.max(d(8), u(16));
-		MenuStyle.centered(c, dayNames[i], cx, tileY + pad + line / 2, Palette.withAlpha(muted(), 0.6F), tw - d(8));
-		float star = Math.max(d(10), Math.min(tileW - 2 * pad, Math.min(u(80), tileH - 4 * line)));
-		MeritIcon.draw(c, c.px(cx), c.px(tileY + tileH / 2), MeritIcon.crispSize(Math.max(4, c.px(star))), Palette.withAlpha(0xFFFFFFFF, alpha));
-	}
-
-	/** Why there are no rewards to show, in the action row: what is happening over what to do. */
-	private void paintWithout(Canvas c) {
-		DailyRewards.State state = rewards.state();
-		switch (state) {
-			case LOADING -> say("Getting your rewards…", "One moment while Flint checks your account.");
-			case NO_ACCOUNT -> say("Rewards need a Microsoft account", "Sign in with Microsoft in the Flint app, then play with it.");
-			case OFFLINE -> say("Can't reach Flint right now", "Check your connection. Flint tries again by itself.");
-			case PAUSED -> {
-				String why = rewards.closedReason();
-				if ("locked".equals(why)) {
-					say("Rewards are on hold for this account", "Contact Flint support if you think this is a mistake.");
-				} else if ("account_too_new".equals(why)) {
-					say("Rewards open a little later for new accounts", "Keep playing and check back in a few days.");
-				} else {
-					say("Daily rewards are paused", "This page updates by itself when they're back.");
-				}
-			}
-			case STORE_ACCOUNT -> say("Sign in to the Flint Store first", "Sign in once on the Store page in the Flint app.");
-			default -> say("Daily rewards aren't in this build", "Update Flint to collect Merits every day.");
-		}
-		float rad = MenuStyle.radius();
-		float bx = store.visible() ? store.x() + store.width() + u(16) : left;
-		float bw = right - bx;
-		MenuStyle.box(c, bx, actionY, bw, actionH, rad, Palette.withAlpha(MenuStyle.TEXT, 0.04F));
-		MenuStyle.ring(c, bx, actionY, bw, actionH, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.TEXT, 0.10F));
-		float gs = line * 1.1F;
-		float cy = actionY + actionH / 2;
-		float gx = bx + u(22) + gs / 2;
-		boolean loading = state == DailyRewards.State.LOADING;
-		(loading ? Glyph.HOURGLASS : Glyph.INFO).draw(c, gx, cy, gs, loading ? MenuStyle.NEUTRAL : WARN);
-		float tx = gx + gs / 2 + u(16);
-		float maxW = Math.max(0, bx + bw - u(22) - tx);
-		if (actionH >= 2 * line + d(10)) {
-			MenuStyle.fitted(c, message, tx, cy - line / 2 - d(3), MenuStyle.TEXT, maxW);
-			MenuStyle.fitted(c, note, tx, cy + line / 2 + d(3), muted(), maxW);
+		float ty = tilesTop;
+		float cx = tx + tileW / 2;
+		int x0 = c.px(tx);
+		int y0 = c.px(ty);
+		int pw = c.px(tx + tileW) - x0;
+		int ph = c.px(ty + tileH) - y0;
+		int r = Math.min(c.px(TILE_R), Math.min(pw, ph) / 2);
+		if (today) {
+			DsPaint.surface(c, tx, ty, tileW, tileH, TILE_R, tileFill(light), 0);
 		} else {
-			MenuStyle.fitted(c, message, tx, cy, MenuStyle.TEXT, maxW);
+			// A claimed day sits recessed in the kit's well (muted, a step below the days to come), without touching its star.
+			DsPaint.surface(c, tx, ty, tileW, tileH, TILE_R, done ? DsTheme.WELL : tileFill(light), next ? DsTheme.LINE_STRONG : DsTheme.LINE);
+		}
+		if (today) {
+			// Today (its state): a 1.5 px accent border on the flat tile, nothing around it.
+			int b = Math.max(1, Math.round(c.unitScale() * 0.75F));
+			c.ring(x0, y0, pw, ph, r, b, DsTheme.ACCENT);
+		}
+
+		// The day, at the top.
+		int labelInk = today ? DsTheme.ACCENT_TEXT : DsTheme.TEXT_2;
+		DsPaint.textCentered(c, dayNames[i], cx, ty + LABEL_CY, tileW - Ds.S8, labelInk);
+
+		// The Merit mark, the owner's pixel star pixel for pixel in its own colours on every day (never dimmed or tinted).
+		MeritIcon.draw(c, c.px(cx), c.px(starCY()), MeritIcon.crispStar(c.px(starUnits())), 0xFFFFFFFF);
+
+		// The amount, at the bottom: secondary ink once claimed.
+		int amountInk = done ? DsTheme.TEXT_2 : today ? DsTheme.ACCENT_TEXT : DsTheme.TEXT;
+		DsPaint.textCentered(c, dayAmounts[i], cx, ty + tileH - 9, tileW - Ds.S8, amountInk);
+
+		// A claimed day's tick on the label's line, inset from the corner, in secondary ink (it fades in at the claim, with a small scale).
+		if (done) {
+			float in = day.day() == momentDay ? Math.clamp(stamp.value(), 0, 1) : 1;
+			float before = c.opacity();
+			c.setOpacity(before * in);
+			float size = CHECK * (0.85F + 0.15F * in);
+			// On the day label's line, well inside the tile's rounded corner (8 units in from its right edge) at every size.
+			DsIcons.drawCentered(c, DsIcon.CHECK, tx + tileW - CHECK_INSET - CHECK / 2, ty + LABEL_CY, size, DsTheme.TEXT_2);
+			c.setOpacity(before);
 		}
 	}
 
-	private void say(String what, String why) {
-		if (!message.text().equals(what)) {
-			message.set(what);
+	/** The mark's size here: 2× at GUI 2 (whole multiples only). */
+	private float starUnits() {
+		return STAR_UNITS;
+	}
+
+	/** The footer: the rule, when rewards reset, and the action (a child: Claim, or the wait). */
+	private void paintFooter(Canvas c) {
+		int y0 = c.px(ruleY);
+		c.fill(c.px(cardX), y0, c.px(cardX + cardW), y0 + Math.max(1, DsPaint.hairline(c)), DsTheme.LINE);
+		if (resets.text().isEmpty()) {
+			return;
 		}
-		if (!note.text().equals(why)) {
-			note.set(why);
+		float tx = cardX + PAD;
+		float room = Math.max(0, (claim.visible() ? claim.x() : wait.x()) - Ds.S16 - tx);
+		DsPaint.text(c, resets, tx, footCY, room, DsTheme.TEXT_2);
+	}
+
+	/** Loading: still blocks where the streak line, the week and the action go. */
+	private void paintLoading(Canvas c) {
+		float line = DsType.lineHeight(DsType.BODY);
+		stillBlock(c, textX, subCY - line / 2, 90, line, Ds.rTag());
+		for (int i = 0; i < DAYS; i++) {
+			stillBlock(c, tileX(i), tilesTop, tileW, tileH, TILE_R);
+		}
+		int y0 = c.px(ruleY);
+		c.fill(c.px(cardX), y0, c.px(cardX + cardW), y0 + Math.max(1, DsPaint.hairline(c)), DsTheme.LINE);
+		stillBlock(c, cardX + PAD, footCY - line / 2, 150, line, Ds.rTag());
+		stillBlock(c, cardX + cardW - FOOT_RIGHT - 94, footCY - Ds.H_LG / 2, 94, Ds.H_LG, Ds.rControl());
+	}
+
+	/** A loading place holder: a still block in the card's raised ink (no shimmer: the owner's no-loops rule). */
+	private static void stillBlock(Canvas c, float x, float y, float w, float h, float radius) {
+		DsPaint.surface(c, x, y, w, h, radius, DsTheme.over(DsTheme.SURFACE_1, DsTheme.alpha(DsTheme.FG, 0.06F)), 0);
+	}
+
+	/** Without rewards: why, what to do, and Retry where it can help (words only). */
+	private void paintWithout(Canvas c) {
+		float inner = cardW - 2 * PAD;
+		float tw = Math.min(EMPTY_TEXT_W, inner);
+		float emptyH = emptyHeight(c, inner);
+		float top = tilesTop + (ruleY - tilesTop - emptyH) / 2;
+		if (!retry.visible()) {
+			top += (Ds.S16 + Ds.H_MD) / 2;
+		}
+		float cx = cardX + cardW / 2;
+		float ty = top + DsType.lineHeight(EMPTY_TITLE) / 2;
+		DsPaint.textCentered(c, emptyTitle, cx, ty, inner, DsTheme.TEXT);
+		float textTop = ty + DsType.lineHeight(EMPTY_TITLE) / 2 + Ds.S4;
+		List<TextLine> lines = emptyText.lines(c, Math.max(1, c.px(tw)));
+		float pitch = emptyText.lineHeight();
+		for (int i = 0; i < lines.size(); i++) {
+			DsPaint.textCentered(c, lines.get(i), cx, textTop + pitch * i + pitch / 2, inner, DsTheme.TEXT_2);
 		}
 	}
+
+
+	// ---------- words ----------
 
 	/** What a refused claim means for the player, by the server's code. */
 	static String refusalText(String code) {
 		return switch (code) {
 			case "ip_daily_limit" -> "This network already collected today's rewards. Come back after the daily reset.";
 			case "daily_cap_reached" -> "Today's rewards are all handed out. Come back after the daily reset.";
-			case "disabled" -> "Daily rewards were just switched off. This page updates by itself.";
+			case "disabled" -> "Daily rewards were just switched off. This window updates by itself.";
 			case "store_account_required" -> "Sign in to the Flint Store once with this account first.";
 			default -> "Flint couldn't give this reward right now. Try again a little later.";
 		};
 	}
 
-	/** {@link #refusalText} in a few words, for the button. */
+	/** {@link #refusalText} in a few words, for the footer. */
 	static String refusalShort(String code) {
 		return switch (code) {
-			case "ip_daily_limit" -> "Already collected on this network today.";
-			case "daily_cap_reached" -> "Today's rewards are all handed out.";
-			case "disabled" -> "Daily rewards were just switched off.";
-			case "store_account_required" -> "Sign in to the Flint Store first.";
-			default -> "Flint couldn't give this reward right now.";
+			case "ip_daily_limit" -> "Already collected on this network";
+			case "daily_cap_reached" -> "Today's rewards are handed out";
+			case "disabled" -> "Daily rewards were switched off";
+			case "store_account_required" -> "Sign in to the Flint Store first";
+			default -> "Couldn't claim right now";
 		};
 	}
 
-	/** The streak as the page says it. */
-	static String streakText(int days) {
-		return days <= 0 ? "No streak yet" : "Streak: " + days + (days == 1 ? " day" : " days");
-	}
-
-	/** The streak as the page's big line says it. */
+	/** The streak as the header says it ("3-day streak"). */
 	static String streakHeadline(int days) {
-		return days <= 0 ? "START YOUR STREAK" : days + "-DAY STREAK";
+		return days <= 0 ? "Start your streak" : days + "-day streak";
 	}
 
-	/** The best streak as the page says it. */
+	/** The best streak as the header says it ("Best 7 days"). */
 	static String bestText(int days) {
-		return "Best: " + Math.max(0, days) + (days == 1 ? " day" : " days");
+		int d = Math.max(0, days);
+		return "Best " + d + (d == 1 ? " day" : " days");
 	}
 
-	/** The wait for the next reward, as hours, minutes and seconds ("19:57:05"). */
-	static String countdown(long millis) {
-		long seconds = Math.max(0, millis) / 1000;
-		return String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+	/** The Claim button's words ("Claim 15 Merits"): Merit is the currency, Merits when counting, as the main menu's card. */
+	static String claimLabel(int reward) {
+		return "Claim " + reward + " " + merits(reward);
 	}
 
-	/** How far the 24 hours between claims have come (0 just after a claim, 1 at the unlock), from the time still to wait. */
-	static float waitProgress(long untilMillis) {
-		return Math.clamp(1 - untilMillis / (float) WAIT_MILLIS, 0, 1);
+	/** The word after a number of Merit: "Merit" for one, "Merits" for any other count. */
+	static String merits(long count) {
+		return count == 1 ? "Merit" : "Merits";
 	}
 
-	/** Remakes the texts whose numbers changed. */
-	private void refreshLabels(RewardsClient.@Nullable Rewards data, long now) {
-		long value = data == null ? -2 : rewards.shownBalance(now);
-		if (value != shownBalance) {
-			shownBalance = value;
-			balance.set(data == null ? "–" : String.format(Locale.ROOT, "%,d", value));
+	/** The wait for the next reward, as the footer says it in hours and minutes ("Next reward in 21 hr 14 min"). */
+	static String waitText(long millis) {
+		long minutes = Math.max(1, millis / 60_000);
+		long h = minutes / 60;
+		long m = minutes % 60;
+		return "Next reward in " + (h == 0 ? m + " min" : m == 0 ? h + " hr" : h + " hr " + m + " min");
+	}
+
+	/** When reward days turn over, in the player's own time ("New rewards every day at 4:00 PM."). */
+	static String resetsText(String time) {
+		return "New rewards every day at " + time + ".";
+	}
+
+	/** The day's place in its week, 1 to 7 (the server counts on: day 8 starts the next week). */
+	static int weekDay(int day) {
+		return day <= 0 ? day : (day - 1) % DAYS + 1;
+	}
+
+
+	/** A day's name over its tile: "Today" while its reward waits, "Tomorrow" for the next one once claimed, else "Day N" of its week. */
+	static String dayLabel(int day, int nextDay, boolean claimable) {
+		if (day == nextDay) {
+			return claimable ? "Today" : "Tomorrow";
 		}
-		if (data == null) {
-			return;
+		return "Day " + weekDay(day);
+	}
+
+	/** A streak that was there and is gone: nothing running, a best of at least a day, and today's reward waiting. */
+	static boolean streakLost(int streak, int best, boolean claimable) {
+		return streak <= 0 && best > 0 && claimable;
+	}
+
+	/** What today's claim gave: this session's claim when there was one, else the track's day for the streak (0: none). */
+	static int claimedToday(RewardsClient.Rewards data, int justClaimed) {
+		if (justClaimed > 0) {
+			return justClaimed;
 		}
-		List<RewardsClient.Day> track = data.track();
-		int first = track.isEmpty() ? 1 : track.get(0).day();
-		if (first != shownFirstDay) {
-			shownFirstDay = first;
-			for (int i = 0; i < DAYS; i++) {
-				RewardsClient.Day day = i < track.size() ? track.get(i) : null;
-				dayNames[i].set(day == null ? "" : "DAY " + day.day());
-				dayRewards[i].set(day == null ? "" : "+" + day.reward());
+		for (RewardsClient.Day day : data.track()) {
+			if (day.day() == data.streak()) {
+				return day.reward();
 			}
 		}
-		if (data.streak() != shownStreak) {
-			shownStreak = data.streak();
-			streak.set(streakHeadline(data.streak()));
-		}
-		if (data.best() != shownBest) {
-			shownBest = data.best();
-			best.set("Best streak: " + Math.max(0, data.best()) + (data.best() == 1 ? " day" : " days"));
-		}
-		boolean can = rewards.claimable(now);
-		boolean bonusNext = data.nextDay() % DAYS == 0;
-		String st = can ? (bonusNext ? "Your weekly bonus is ready" : "Today's reward is ready") : "Claimed today";
-		String sn = can ? "+" + data.nextReward() + " Merits for day " + data.nextDay()
-			: "Next: +" + data.nextReward() + " Merits" + (bonusNext ? ", the weekly bonus" : "");
-		if (!st.equals(shownStatus) || !sn.equals(statusNote.text())) {
-			shownStatus = st;
-			status.set(st);
-			statusNote.set(sn);
-		}
-		long seconds = rewards.untilNext(now) / 1000;
-		if (seconds != shownSeconds) {
-			shownSeconds = seconds;
-			claim.time.set(countdown(seconds * 1000));
-		}
-		String amount = "+" + data.nextReward();
-		if (!amount.equals(claim.amount.text())) {
-			claim.amount.set(amount);
-		}
+		return 0;
 	}
 
-	private float enter(int step) {
-		if (Kit.reduced()) {
-			return 1;
-		}
-		boolean days = step > 0 && step <= DAYS;
-		long base = days && dataAt >= 0 ? Math.max(dataAt, openedAt) : openedAt;
-		return MenuStyle.appear(base + step * ENTER_STAGGER, ENTER_MILLIS);
-	}
-
-	private static float entering(Canvas c, float in) {
-		float before = c.opacity();
-		if (in < 1) {
-			c.pushOffset(0, Math.round((1 - in) * d(10) * c.scale()));
-			c.setOpacity(before * in);
-		}
-		return before;
-	}
-
-	private static void entered(Canvas c, float in, float before) {
-		if (in < 1) {
-			c.setOpacity(before);
-			c.popOffset();
-		}
-	}
-
-	// ---------- the claim moment ----------
-
-	private void noticeClaim(RewardsClient.@Nullable Rewards data) {
-		int claims = rewards.claims();
-		if (claims == seenClaims) {
-			return;
-		}
-		seenClaims = claims;
-		if (data == null) {
-			return;
-		}
-		momentAt = Clock.millis();
-		momentDay = rewards.claimedDay();
-		plus.set("+" + rewards.claimedReward());
-		com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.CLICK);
-	}
-
-	/** How lit the balance is while it counts up (0 to 1 and back). */
-	private float momentPulse() {
-		if (momentAt < 0) {
-			return 0;
-		}
-		float t = (Clock.millis() - momentAt - DailyRewards.COUNT_DELAY_MILLIS) / (float) (DailyRewards.COUNT_MILLIS + 200);
-		return t <= 0 || t >= 1 ? 0 : (float) Math.sin(Math.PI * t);
-	}
-
-	/** "+N" rising from the button as the balance counts up. */
-	@Override
-	protected void paintOver(Canvas c) {
-		if (momentAt < 0) {
-			return;
-		}
-		long since = Clock.millis() - momentAt;
-		if (since > Math.max(RISE_MILLIS, POP_MILLIS + DailyRewards.COUNT_MILLIS + 300)) {
-			momentAt = -1;
-			return;
-		}
-		if (Kit.reduced()) {
-			return;
-		}
-		// "+N" rising from the button and fading.
-		float rt = Math.clamp(since / (float) RISE_MILLIS, 0, 1);
-		if (rt < 1) {
-			float e = 1 - (1 - rt) * (1 - rt) * (1 - rt);
-			float a = rt < 0.15F ? rt / 0.15F : rt > 0.6F ? (1 - rt) / 0.4F : 1;
-			float py = claim.y() - u(10) - e * u(56);
-			float pxc = claim.x() + claim.width() / 2;
-			float before = c.opacity();
-			c.setOpacity(before * a);
-			try {
-				MenuStyle.centered(c, plus, pxc, py, accentText(), claim.width());
-			} finally {
-				c.setOpacity(before);
-			}
-		}
-	}
-
-	// ---------- the buttons ----------
+	// ---------- the footer's wait ----------
 
 	/**
-	 * Claim, the page's big accent button (the Store's primary: the accent, dark ink, a still halo, lighter under the
-	 * pointer, a pixel lower while held): "CLAIM" with the Merit and "+N". Once claimed it is a quiet block counting down to
-	 * the next reward, filling as the day passes, or saying why the claim was refused. The two cross-fade.
+	 * Once today is claimed (or a claim was refused), the footer's action is plain muted words where Claim stood (no box: it is
+	 * not a button): the wait for the next reward in hours and minutes, or why, with the full reason as its tooltip.
 	 */
-	private final class ClaimButton extends Pressable {
-		private final Label ready = new Label(Type.HUB_BUTTON, "CLAIM");
-		final Label amount = new Label(Type.HUB_BUTTON, "+0");
-		private final Label working = new Label(Type.HUB_BUTTON, "CLAIMING…");
-		private final Label nextIn = new Label(Type.BUTTON, "NEXT REWARD IN");
-		final Label time = new Label(Type.HUB_BUTTON, "00:00:00");
-		private final Label refused = new Label(Type.BUTTON, "");
-		private @Nullable String shownRefusal;
+	private static final class WaitPill extends Node {
+		static final String WAITING = "Today's reward is claimed. The next one opens when the countdown ends.";
+		final TextLine text = DsType.line(DsType.BODY, "");
+		/** The widest wait, so the words fit before their first update (and never jump as the numbers change). */
+		final TextLine widest = DsType.line(DsType.BODY, "Next reward in 23 hr 59 min");
+		DsIcon icon = DsIcon.CLOCK;
 
-		ClaimButton() {
-			super(null);
-			setAction(() -> rewards.claim(System.currentTimeMillis()));
-			name("Claim daily reward");
-		}
-
-		float preferredWidth(Canvas m) {
-			float gs = lineHeight(m) * 1.1F;
-			float a = ready.width(m) + d(16) + gs + d(6) + amount.width(m);
-			float b = gs + d(10) + nextIn.width(m) + d(10) + time.width(m);
-			return Math.max(a, b) + 2 * d(32);
-		}
-
-		private boolean open() {
-			return rewards.claimable(System.currentTimeMillis()) && !rewards.claiming();
+		WaitPill() {
+			tooltip(WAITING);
 		}
 
 		@Override
-		public boolean interactive() {
-			return visible() && open();
-		}
-
-		@Override
-		public boolean focusable() {
-			return interactive();
+		public float prefWidth() {
+			Canvas m = measure();
+			int textPx = icon == DsIcon.CLOCK ? Math.max(m.width(text), m.width(widest)) : m.width(text);
+			return (float) Math.ceil(textPx / (float) m.unitScale());
 		}
 
 		@Override
 		public String narration() {
-			RewardsClient.Rewards data = rewards.rewards();
-			return open() && data != null ? "Claim " + data.nextReward() + " Merits" : "Daily reward claimed";
+			return text.text();
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			if (rewards.rewards() == null) {
-				return;
-			}
-			long now = System.currentTimeMillis();
-			boolean busy = rewards.claiming();
-			float lit = Math.clamp(claimLit, 0, 1);
-			float rad = MenuStyle.radius();
-			int drop = Math.round(press * Math.max(1, c.px(d(1.5F))));
-			c.pushOffset(0, drop);
-			try {
-				float before = c.opacity();
-				if (lit > 0.01F) {
-					c.setOpacity(before * lit);
-					// A still halo, brighter under the pointer (no breathing: the page stays calm).
-					MenuStyle.halo(c, x, y, w, h, rad, busy ? 0.3F : 0.45F + 0.55F * hover, Palette.withAlpha(MenuStyle.ACCENT, 0.26F));
-					int fill = Palette.lerp(MenuStyle.ACCENT, MenuStyle.ACCENT_HOVER, busy ? 0 : hover);
-					fill = Palette.lerp(fill, MenuStyle.ACCENT_PRESS, press);
-					MenuStyle.box(c, x, y, w, h, rad, busy ? Palette.withAlpha(fill, 0.75F) : fill);
-					// The top light, as the Store's blocks have.
-					int x0 = c.px(x);
-					int y0 = c.px(y);
-					c.roundGradient(x0, y0, c.px(x + w) - x0, Math.max(1, c.px(h * 0.5F)), c.px(rad),
-						Palette.withAlpha(0xFFFFFFFF, 0.14F + 0.06F * hover), Palette.withAlpha(0xFFFFFFFF, 0));
-					int ink = onAccent();
-					float cy = y + h / 2;
-					if (busy) {
-						MenuStyle.centered(c, working, x + w / 2, cy, ink, w - d(16));
-					} else {
-						float is = line * 1.1F;
-						float total = ready.width(c) + d(16) + is + d(6) + amount.width(c);
-						float at = x + (w - total) / 2;
-						MenuStyle.text(c, ready, at, cy, ink);
-						at += ready.width(c) + d(16);
-						MeritIcon.draw(c, c.px(at + is / 2), c.px(cy), Math.max(4, c.px(is)), 0xFFFFFFFF);
-						at += is + d(6);
-						MenuStyle.text(c, amount, at, cy, ink);
-					}
-					c.setOpacity(before);
-				}
-				if (lit < 0.99F) {
-					c.setOpacity(before * (1 - lit));
-					String code = rewards.refusal(now);
-					MenuStyle.block(c, x, y, w, h, rad, 0, 0);
-					MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.TEXT, 0.12F));
-					if (code != null) {
-						paintRefused(c, code);
-					} else {
-						float k = waitProgress(rewards.untilNext(now));
-						if (k * w > rad * 2) {
-							MenuStyle.box(c, x, y, w * k, h, rad, Palette.withAlpha(MenuStyle.ACCENT, 0.10F));
-						}
-						paintWait(c);
-					}
-					c.setOpacity(before);
-				}
-				MenuStyle.focusRing(c, x, y, w, h, rad, focus);
-			} finally {
-				c.popOffset();
-			}
-		}
-
-		private void paintWait(Canvas c) {
-			float gs = line * 0.9F;
-			float cy = y + h / 2;
-			boolean words = gs + d(10) + nextIn.width(c) + d(10) + time.width(c) <= w - d(24);
-			float total = gs + d(10) + (words ? nextIn.width(c) + d(10) : 0) + time.width(c);
-			float at = x + (w - total) / 2;
-			Glyph.CLOCK.draw(c, at + gs / 2, cy, gs, muted());
-			at += gs + d(10);
-			if (words) {
-				MenuStyle.text(c, nextIn, at, cy, muted());
-				at += nextIn.width(c) + d(10);
-			}
-			MenuStyle.text(c, time, at, cy, MenuStyle.TEXT);
-		}
-
-		private void paintRefused(Canvas c, String code) {
-			if (!code.equals(shownRefusal)) {
-				shownRefusal = code;
-				refused.set(refusalShort(code));
-			}
-			float gs = line * 0.85F;
-			float room = w - 2 * d(18) - gs - d(10);
-			float total = gs + d(10) + Math.min(room, refused.width(c));
-			float at = x + (w - total) / 2;
-			float cy = y + h / 2;
-			Glyph.INFO.draw(c, at + gs / 2, cy, gs, WARN);
-			MenuStyle.fitted(c, refused, at + gs + d(10), cy, muted(), room);
+			// Plain words, right-aligned where Claim stands: no box (it is not a button).
+			float tw = DsPaint.width(c, text);
+			DsPaint.text(c, text, Math.max(x, x + w - tw), y + h / 2, w, DsTheme.TEXT_2);
 		}
 	}
 
-	/** The close button, as the Store's: a block with a fine ring and the X. */
-	private final class CloseButton extends Pressable {
-		CloseButton(Runnable onClose) {
-			super(null);
-			setAction(onClose);
-			name("Close");
-			tooltip("Close");
-		}
+	// ---------- the balance ----------
 
-		@Override
-		protected void paint(Canvas c) {
-			float rad = MenuStyle.radius();
-			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
-			MenuStyle.pressed(c, x, y, w, h, rad, press);
-			MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.TEXT, 0.28F + 0.4F * hover));
-			WardrobePage.glyph(c, XMARK, x + w / 2, y + h / 2, h * 0.46F, Palette.lerp(MenuStyle.SENTENCE_TEXT, MenuStyle.TEXT, hover));
-			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
-		}
-	}
+	/**
+	 * The Merit balance in the header: the Merit mark, the amount and "Merits" in a quiet pill (the card's own fill on Ice Cream). It opens the Flint Store
+	 * (the old window's "Spend Merits"); hover lightens it, nothing moves.
+	 */
+	private final class BalanceChip extends Pressable {
+		final TextLine amount = DsType.line(DsType.STRONG, "0");
+		final TextLine word = DsType.line(DsType.LABEL, "Merits");
 
-	/** The Flint Store, as the Store's own button (a block, the gem in the accent): opens the in-game Store. */
-	private final class StoreButton extends Pressable {
-		private final Label label = new Label(Type.BUTTON, "SPEND MERITS");
-
-		StoreButton() {
+		BalanceChip() {
 			super(null);
 			setAction(this::open);
-			name("Flint Store");
+			name("Merit balance, open the Flint Store");
 			tooltip("Spend your Merits in the Flint Store");
 		}
 
-		float preferredWidth(Canvas m) {
-			return 2 * d(22) + lineHeight(m) + d(12) + label.width(m);
+		/** The Merit's size here, in units: 23 px, 46 px from 2560x1440 up so it never looks smaller than the amount. */
+		float meritUnits(Canvas c) {
+			return MeritIcon.textStar(c.unitScale()) / c.unitScale();
+		}
+
+		@Override
+		public float prefWidth() {
+			Canvas m = measure();
+			return (float) Math.ceil(Ds.S8 + meritUnits(m) + Ds.S8 + m.width(amount) / (float) m.unitScale() + 3
+				+ m.width(word) / (float) m.unitScale() + Ds.S12);
 		}
 
 		private void open() {
-			com.flintclient.client.ui.kit.KitScreen screen = screen();
+			KitScreen screen = screen();
 			if (screen == null) {
 				return;
 			}
@@ -1062,17 +755,18 @@ final class RewardsPage extends Node {
 
 		@Override
 		protected void paint(Canvas c) {
-			float rad = MenuStyle.radius();
-			MenuStyle.block(c, x, y, w, h, rad, hover, 0);
-			MenuStyle.ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), Palette.withAlpha(MenuStyle.TEXT, 0.12F + 0.2F * hover));
-			MenuStyle.pressed(c, x, y, w, h, rad, press);
-			int ink = Palette.lerp(MenuStyle.SENTENCE_TEXT, MenuStyle.TEXT, hover);
-			float icon = line;
-			float ix = x + d(22);
-			Glyph.GEM.draw(c, ix + icon / 2, y + h / 2, icon * 0.9F, Palette.lerp(MenuStyle.ACCENT, MenuStyle.ACCENT_HOVER, hover));
-			float lx = ix + icon + d(12);
-			MenuStyle.fitted(c, label, lx, y + h / 2, ink, Math.max(d(8), x + w - d(16) - lx));
-			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
+			float r = Ds.rControl();
+			int base = DsTheme.light() ? DsTheme.SURFACE_1 : DsTheme.WELL;
+			int fill = DsTheme.mix(base, DsTheme.over(base, DsTheme.HOVER), hover);
+			DsPaint.surface(c, x, y, w, h, r, fill, hover > 0.01F ? DsTheme.LINE_STRONG : DsTheme.LINE);
+			float cy = y + h / 2;
+			float mu = meritUnits(c);
+			MeritIcon.draw(c, c.px(x + Ds.S8 + mu / 2), c.px(cy), c.px(mu), 0xFFFFFFFF);
+			float tx = x + Ds.S8 + mu + Ds.S8;
+			DsPaint.text(c, amount, tx, cy, 0, DsTheme.TEXT);
+			tx += DsPaint.width(c, amount) + 3;
+			DsPaint.text(c, word, tx, cy, 0, DsTheme.TEXT_2);
+			DsPaint.focusRing(c, x, y, w, h, r, focus);
 		}
 	}
 }

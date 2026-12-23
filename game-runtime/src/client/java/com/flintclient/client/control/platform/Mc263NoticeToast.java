@@ -4,82 +4,121 @@ import com.flintclient.client.FlintClient;
 import com.flintclient.client.module.social.FriendsClient;
 import com.flintclient.client.platform.Frame;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FlintFonts;
 import com.flintclient.client.render.NoticeCard;
 import com.flintclient.client.render.NoticeStyle;
-import com.flintclient.client.render.TextLine;
 import java.util.ArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Flint's toasts, in two forms:
+ * Flint's toasts: every one is the same card ({@code render.NoticeCard}, one width, one height), so Flint's toasts stack as one
+ * clean column under Minecraft's, right edges in line, the same gap between them. Each fills one of Minecraft's 32-unit toast slots
+ * and slides in from the screen's edge and back out with Minecraft's own toast slide.
  *
  * <ul>
- * <li>A short notice ("FPS was turned off · error", "Backed up New World") in Flint's one notification style
- * ({@code render.NoticeStyle}): a slim translucent pill, Flint's mark, a thin orange accent, white text and grey after " · ". It
- * eases in and fades out, always fits the screen (a long name is cut short), and a new notice while one shows takes its place
- * instead of stacking up. Four seconds.</li>
- * <li>A Friends card ({@link #showCard}, {@code render.NoticeCard}): the friend's face, their name over what happened, the kind's
- * dot. It slides in from the screen's edge and back out (Minecraft's toast slide), five seconds. Cards stack, at most
- * {@link #MAX_CARDS} at once (the oldest leaves for a new one), and news about the same friend and kind updates its card
- * instead of adding one: a friend's messages add up ("Sent you 3 messages").</li>
+ * <li>A short notice ({@link #show}: "Backed up New World", "Zoom turned off" over "It ran into a problem"): one at a time, a new one
+ * takes the shown one's place instead of stacking up. Four seconds.</li>
+ * <li>A Friends card ({@link #showCard}): the friend's face, their name over what happened; a friend request says how to answer it
+ * with the player's own menu key. Five seconds. Cards stack, at most {@link #MAX_CARDS} at once (the oldest leaves for a new one),
+ * and news about the same friend and kind updates its card instead of adding one: a friend's messages add up.</li>
+ * <li>Recap's clip card ({@link #showRecap}): the saving card becomes the saved one in place.</li>
  * </ul>
  */
-public final class Mc263NoticeToast implements Toast {
-	private static final long SHOW_MILLIS = 4000;
-	private static final float HEIGHT = NoticeStyle.HEIGHT;
-	/** Friends cards on screen at once. */
-	static final int MAX_CARDS = 3;
+public final class Mc263NoticeToast implements Toast, FlintToast {
+	/** Flint toasts on screen at most (two: {@link NoticeCard#maxShown}). */
+	static final int MAX_CARDS = NoticeCard.SHOWN;
 	/** The notice on screen now, which the next one replaces (game thread). */
 	private static Mc263NoticeToast live;
-	/** The Friends cards on screen or waiting for a slot, oldest first (game thread). */
-	private static final ArrayList<Mc263NoticeToast> CARDS = new ArrayList<>();
-	private TextLine text;
-	private TextLine secondary;
-	/** A Friends card's content (null: a plain notice). */
+	/** Flint's toasts on screen (notices, Friends cards, Recap's), oldest first (game thread). */
+	private static final ArrayList<Mc263NoticeToast> SHOWN = new ArrayList<>();
+	/** Cards waiting for room, oldest first: nothing is ever sent away for a newer one (a friend request least of all). */
+	private static final java.util.ArrayDeque<NoticeCard> WAITING = new java.util.ArrayDeque<>();
+	private static final int MAX_WAITING = 8;
 	private NoticeCard card;
-	/** When the text last changed, in the toast's own time (-1: at the next update). */
-	private long since;
-	private long shownFor;
+	/** When the card last changed, in the toast's own time (-1: at the next update). */
+	private long since = -1;
 	/** Both of Flint's toasts: one that can't draw on this Minecraft hides, and no more are shown this session. */
 	static final HookGuard GUARD = new HookGuard("toasts", (path, error) -> FlintClient.LOGGER.warn("Flint: toasts can't draw on this Minecraft; they're off for this session", error));
 	private Visibility wanted = Visibility.SHOW;
-	private int width = 140;
-
-	private Mc263NoticeToast(String text) {
-		setText(text);
-	}
+	private int width = Math.round(NoticeCard.WIDTH + NoticeStyle.MARGIN);
+	/** Its height in GUI units, the card and the space above it, on whole 32-unit slots: fixed when it comes on. */
+	private final int slotUnits;
+	/** Its slots at Minecraft's toast width ({@link #COLUMN_W}): it takes the vanilla toasts' column only when its words fit its slots. */
+	private int columnUnits;
+	/** Whether it has been on screen (its first update): a friend request's answer key is armed from then. */
+	private boolean seen;
+	/** When Minecraft last updated it (wall clock); one not updated for {@link #STALE_MILLIS} was cleared away. */
+	private long updatedAt = System.currentTimeMillis();
+	private static final long STALE_MILLIS = 20_000;
 
 	private Mc263NoticeToast(NoticeCard card) {
 		this.card = card;
-		this.width = Math.round(NoticeCard.WIDTH + NoticeStyle.MARGIN);
-		since = -1;
+		this.columnUnits = slotUnits(card, true);
+		// Come on beside a vanilla toast: the slots its words need in that toast's column (narrower, maybe a row more).
+		this.slotUnits = Math.max(slotUnits(card, false), Mc263Toasts.vanillaShowing() ? columnUnits : 0);
 	}
 
-	private void setText(String all) {
-		int dot = all.indexOf(" · ");
-		this.text = new TextLine(FlintFonts.SMALL, dot > 0 ? all.substring(0, dot) : all);
-		this.secondary = dot > 0 ? new TextLine(FlintFonts.SMALL, all.substring(dot + 1)) : null;
+	/**
+	 * Minecraft's narrowest toast width (an advancement's, a recipe's), GUI units: the cards' slots in the vanilla column are
+	 * sized for it; they paint at {@link Mc263Toasts#vanillaWidth()} (a system toast is as wide as its words).
+	 */
+	static final float COLUMN_W = 160;
+
+	/** {@code card}'s slots on this screen, in GUI units: the compact or tall card, or taller when its words need it. */
+	static int slotUnits(NoticeCard card) {
+		return slotUnits(card, false);
+	}
+
+	/** {@link #slotUnits(NoticeCard)} at its own width, or in the vanilla toasts' column ({@link #COLUMN_W}). */
+	static int slotUnits(NoticeCard card, boolean column) {
+		boolean compact = compact();
+		var window = Minecraft.getInstance().getWindow();
+		// In toast units: every toast is drawn at Mc263Toasts.pixels() pixels per unit, whatever the GUI scale.
+		int pixels = Mc263Toasts.pixels();
+		float units = column ? COLUMN_W : NoticeCard.widthUnits(window.getWidth() / (float) pixels);
+		float h = card.heightUnits(units, compact, (float) pixels);
+		return Math.round(h + NoticeCard.top(compact));
+	}
+
+	/** Takes {@code next} in place (time starting again) when it fits this toast's slots; false when it needs more. */
+	private boolean replace(NoticeCard next) {
+		int column = slotUnits(next, true);
+		if (Math.max(slotUnits(next, false), Mc263Toasts.vanillaShowing() ? column : 0) > slotUnits) {
+			return false;
+		}
+		columnUnits = column;
+		card = next;
 		since = -1;
+		seen = false;
+		return true;
 	}
 
 	/** Shows {@code text} (render thread or not: it is queued onto the game's thread). */
 	public static void show(String text) {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
+			NoticeCard note = NoticeCard.note(text);
 			Mc263NoticeToast now = live;
-			if (now != null && now.wanted == Visibility.SHOW) {
+			if (now != null && now.wanted == Visibility.SHOW && now.replace(note)) {
 				// One at a time: the new text takes the shown one's place and its time starts again, never a wall of toasts.
-				now.setText(text);
 				return;
 			}
-			live = new Mc263NoticeToast(text);
-			mc.gui.toastManager().addToast(live);
+			if (now != null && now.wanted == Visibility.SHOW) {
+				now.wanted = Visibility.HIDE;
+			}
+			WAITING.removeIf(NoticeCard::isNote);
+			enqueue(note);
 		});
+	}
+
+	/** The menu key's name as Minecraft's Controls show it ("Right Shift"), or null when it isn't bound. */
+	static @Nullable String menuKeyName() {
+		ControlKeys keys = com.flintclient.client.control.ControlCenter.keys();
+		return keys == null || keys.controlCenter().isUnbound() ? null : Mc263ControlPlatform.keyName(keys.controlCenter()).getString();
 	}
 
 	/**
@@ -89,22 +128,29 @@ public final class Mc263NoticeToast implements Toast {
 	public static void showCard(FriendsClient.Notice notice) {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			CARDS.removeIf(shown -> shown.wanted != Visibility.SHOW);
-			for (Mc263NoticeToast shown : CARDS) {
-				if (shown.card.sameAs(notice)) {
+			String key = menuKeyName();
+			for (Mc263NoticeToast shown : SHOWN) {
+				if (shown.wanted == Visibility.SHOW && shown.card.sameAs(notice)
+					&& shown.replace(new NoticeCard(NoticeCard.merge(shown.card.notice(), notice), key))) {
 					// News about the same friend and thing: its card says so and its time starts again.
-					shown.card = new NoticeCard(NoticeCard.merge(shown.card.notice(), notice));
-					shown.since = -1;
 					return;
 				}
 			}
-			if (CARDS.size() >= MAX_CARDS) {
-				// The oldest card slides away to make room.
-				CARDS.remove(0).wanted = Visibility.HIDE;
+			FriendsClient.Notice news = notice;
+			for (java.util.Iterator<NoticeCard> it = WAITING.iterator(); it.hasNext(); ) {
+				NoticeCard waiting = it.next();
+				if (waiting.sameAs(news)) {
+					it.remove();
+					news = NoticeCard.merge(waiting.notice(), news);
+					break;
+				}
 			}
-			Mc263NoticeToast toast = new Mc263NoticeToast(new NoticeCard(notice));
-			CARDS.add(toast);
-			mc.gui.toastManager().addToast(toast);
+			enqueue(new NoticeCard(news, key));
+			// A new card is the one Flint toast with a sound (Minecraft's slide stays silent: FlintToast); an update is silent, and
+			// the Friends settings' Sounds switch turns it off.
+			if (com.flintclient.client.control.ControlState.settings().gameBool(com.flintclient.client.control.model.GameOptions.FRIEND_SOUNDS)) {
+				com.flintclient.client.control.sound.MenuSounds.play(com.flintclient.client.control.sound.MenuSound.NOTIFY);
+			}
 		});
 	}
 
@@ -115,21 +161,82 @@ public final class Mc263NoticeToast implements Toast {
 	public static void showRecap(NoticeCard.Recap recap) {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			CARDS.removeIf(shown -> shown.wanted != Visibility.SHOW);
-			for (Mc263NoticeToast shown : CARDS) {
-				if (shown.card.isRecap()) {
-					shown.card = new NoticeCard(recap);
-					shown.since = -1;
+			NoticeCard next = new NoticeCard(recap);
+			for (Mc263NoticeToast shown : SHOWN) {
+				if (shown.wanted == Visibility.SHOW && shown.card.isRecap() && shown.replace(next)) {
 					return;
 				}
 			}
-			if (CARDS.size() >= MAX_CARDS) {
-				CARDS.remove(0).wanted = Visibility.HIDE;
-			}
-			Mc263NoticeToast toast = new Mc263NoticeToast(new NoticeCard(recap));
-			CARDS.add(toast);
-			mc.gui.toastManager().addToast(toast);
+			WAITING.removeIf(NoticeCard::isRecap);
+			enqueue(next);
 		});
+	}
+
+	/** Queues {@code card} and shows what fits (game thread). */
+	private static void enqueue(NoticeCard card) {
+		if (WAITING.size() >= MAX_WAITING) {
+			WAITING.removeFirst();
+		}
+		WAITING.addLast(card);
+		pump();
+	}
+
+	/** Flint's toasts showing now, the menu hint included. */
+	private static int showing() {
+		// One gone without its time running out (Toast Control's clear key, Minecraft clearing its toasts) stops being updated:
+		// after a while it no longer counts.
+		long now = System.currentTimeMillis();
+		// One held back (behind a Flint dialog or the pause menu) isn't updated either but is still there: it counts.
+		SHOWN.removeIf(shown -> shown.wanted != Visibility.SHOW || now - shown.updatedAt > STALE_MILLIS && !Mc263Toasts.held(shown));
+		return SHOWN.size() + (Mc263HintToast.showing() ? 1 : 0);
+	}
+
+	/**
+	 * Shows the waiting cards that fit: at most {@link NoticeCard#maxShown} Flint toasts (two). The menu
+	 * hint is the one that makes way (it is the least of them); nothing else is ever sent away. Game thread.
+	 */
+	static void pump() {
+		Minecraft mc = Minecraft.getInstance();
+		int max = NoticeCard.maxShown(compact());
+		while (!WAITING.isEmpty()) {
+			if (showing() >= max) {
+				// Full: the menu hint makes way if it is up; else the card waits its turn.
+				Mc263HintToast.makeWay();
+				if (showing() >= max) {
+					return;
+				}
+			}
+			Mc263NoticeToast toast = new Mc263NoticeToast(WAITING.removeFirst());
+			SHOWN.add(toast);
+			if (toast.card.isNote()) {
+				live = toast;
+			}
+			mc.gui.toastManager().addToast(toast);
+		}
+	}
+
+	/**
+	 * Whether a vanilla toast may come on now: every Flint toast showing fits Minecraft's toast column (its words in the slots it
+	 * has at 160 units), so the stack is one width with one right edge (owner rules 12 and 18). One that doesn't (a request
+	 * that came at its own width) leaves within seconds; the vanilla toast waits for it. Game thread.
+	 */
+	static boolean columnReady() {
+		for (Mc263NoticeToast shown : SHOWN) {
+			if (shown.wanted == Visibility.SHOW && shown.columnUnits > shown.slotUnits) {
+				return false;
+			}
+		}
+		return Mc263HintToast.columnReady();
+	}
+
+	/** Whether a Flint toast may come on now beside those showing (the menu hint asks before it shows). */
+	static boolean roomFor() {
+		return showing() < NoticeCard.maxShown(compact());
+	}
+
+	/** Whether the screen is short enough for the compact card (its GUI-scaled height under {@link NoticeCard#TALL_FROM}). */
+	static boolean compact() {
+		return NoticeCard.compact(Minecraft.getInstance().getWindow().getGuiScaledHeight());
 	}
 
 	/** QA: Recap's clip card as {@code phase} (saving, saved, failed, off). */
@@ -161,23 +268,46 @@ public final class Mc263NoticeToast implements Toast {
 
 	@Override
 	public void update(ToastManager manager, long visibleMillis) {
+		updatedAt = System.currentTimeMillis();
 		if (since < 0) {
 			since = visibleMillis;
 		}
-		shownFor = visibleMillis - since;
-		if (wanted == Visibility.HIDE && card != null) {
-			// Sent away for a newer card: it stays away.
+		if (wanted == Visibility.HIDE) {
+			// Its time is up: it stays away.
 			return;
 		}
-		// A Friends card stays a little longer than a short notice (five seconds to four).
-		float longer = card != null ? card.showMillis() / (float) SHOW_MILLIS : 1;
-		wanted = visibleMillis - since >= SHOW_MILLIS * manager.getNotificationDisplayTimeMultiplier() * longer ? Visibility.HIDE : Visibility.SHOW;
+		// Its time on screen (the toasts setting multiplies it where Minecraft has one).
+		long shownFor = Math.round(card.showMillis() * manager.getNotificationDisplayTimeMultiplier());
+		if (!seen) {
+			// On screen now: a friend request's "Press Right Shift to answer" holds from here, for as long as the card shows.
+			seen = true;
+			if (isRequest(card) && menuKeyName() != null) {
+				com.flintclient.client.module.social.SocialNotices.requestShown(shownFor + 500);
+			}
+		}
+		wanted = visibleMillis - since >= shownFor ? Visibility.HIDE : Visibility.SHOW;
+		if (wanted == Visibility.HIDE) {
+			gone(this);
+		}
+	}
+
+	private static boolean isRequest(NoticeCard card) {
+		return card.notice() != null && card.notice().kind() == FriendsClient.Notice.Kind.REQUEST;
+	}
+
+	/** {@code toast} left: a friend request's answer key no longer answers it (unless another request shows), the next card comes on. */
+	private static void gone(Mc263NoticeToast toast) {
+		SHOWN.remove(toast);
+		if (isRequest(toast.card) && SHOWN.stream().noneMatch(shown -> shown.wanted == Visibility.SHOW && isRequest(shown.card))) {
+			com.flintclient.client.module.social.SocialNotices.requestGone();
+		}
+		pump();
 	}
 
 	/**
 	 * Where it stacks: on Minecraft's grid of 32-unit slots, as its own toasts. Minecraft (1.21.2 and later) puts a toast at its slot
-	 * number times its own height, so a toast shorter than 32 units would otherwise overlap the toasts in the slots below it. (No
-	 * {@code @Override}: Minecraft before 1.21.2 has no such method and always uses the 32-unit grid.)
+	 * number times its own height; the grid keeps every toast one slot apart. (No {@code @Override}: Minecraft before 1.21.2 has no
+	 * such method and always uses the 32-unit grid.)
 	 */
 	public float yPos(int slot) {
 		return slot * 32.0F;
@@ -190,7 +320,7 @@ public final class Mc263NoticeToast implements Toast {
 
 	@Override
 	public int height() {
-		return Math.round(card != null ? NoticeCard.HEIGHT : HEIGHT);
+		return slotUnits;
 	}
 
 	@Override
@@ -200,49 +330,52 @@ public final class Mc263NoticeToast implements Toast {
 			return;
 		}
 		try {
-			draw(graphics, font, visibleMillis);
+			width = paint(graphics, card, Mc263Toasts.vanillaShowing() && columnUnits <= slotUnits);
 		} catch (RuntimeException | LinkageError e) {
 			wanted = Visibility.HIDE;
 			Mc263NoticeToast.GUARD.fail(e);
 		}
 	}
 
-	private void draw(GuiGraphicsExtractor graphics, Font font, long visibleMillis) {
+	/**
+	 * Draws {@code card} in its toast: its right edge {@link NoticeCard#top} in from the screen's and as far below the slot's top,
+	 * in the font setting's font, at {@link Mc263Toasts#pixels} pixels per unit (Flint's toast scale from the window, which
+	 * {@code Mc263Toasts.place} gave the toast: undone here so the card lands on whole pixels). Returns the toast's width in its
+	 * own units.
+	 */
+	static int paint(GuiGraphicsExtractor graphics, NoticeCard card, boolean column) {
 		// The Flint app's theme and font, if they changed while no Flint screen was open.
 		com.flintclient.client.control.ThemeSync.tick();
-		Canvas c = Canvas.begin(Frame.of(graphics));
-		// In the font setting's font: Minecraft's at the game's own interface scale (as its toasts), or Flint's own.
-		int fontMode = com.flintclient.client.render.UiFont.begin(c.guiScale());
+		Frame frame = Frame.of(graphics);
+		// Its own Flint frame part: the shapes it adds are uploaded when it ends, whatever drew (or didn't) before it this frame.
+		com.flintclient.client.ui.FlintFrame.begin(frame.target());
+		float layer = Mc263Toasts.placedLayer();
+		frame.pushZoom(1.0F / Math.max(0.0001F, layer), 0, 0);
+		int pixels = Mc263Toasts.pixels();
+		Canvas c = Canvas.begin(frame, layer == 1.0F ? 0.0F : (float) pixels);
+		// Minecraft's font at the toasts' scale, or Flint's own: the font setting's.
+		int fontMode = com.flintclient.client.render.UiFont.begin(Math.max(1, Math.round(c.unitScale())));
 		try {
-			int screen = c.px(Minecraft.getInstance().getWindow().getGuiScaledWidth());
-			if (card != null) {
-				// The card slides in and out with Minecraft's own toast slide (no fade: the face can't fade with it).
-				int w = NoticeCard.widthPx(c, screen);
-				// In GUI units by the exact scale (2.5 at GUI scale 2.5: the rounded one would put the card past the screen's edge).
-				width = Math.max(1, (int) Math.ceil(w / c.unitScale()) + Math.round(NoticeStyle.MARGIN));
-				card.paint(c, c.px(width - NoticeStyle.MARGIN) - w, 0, w);
-				return;
+			boolean compact = compact();
+			float edge = NoticeCard.top(compact);
+			int screen = Minecraft.getInstance().getWindow().getWidth();
+			if (column) {
+				// A vanilla toast shows: the card takes its column, its width and flush with its right edge (one stack, one width).
+				// Its slots were sized at 160, the narrowest vanilla toast, so its words fit any wider column.
+				float columnW = Mc263Toasts.vanillaWidth();
+				int cw = c.px(columnW);
+				card.paint(c, 0, c.px(edge), cw, compact);
+				return Math.round(columnW);
 			}
-			float alpha = NoticeStyle.alpha(shownFor, SHOW_MILLIS);
-			int h = c.px(HEIGHT);
-			int chrome = NoticeStyle.chromeWidth(c, h);
-			int gap = c.px(3);
-			int wanted = chrome + c.width(text) + (secondary != null ? gap + c.width(secondary) : 0);
-			// Never off the screen: at most the screen less a margin either side, the text cut short to fit.
-			int w = NoticeStyle.fitWidth(wanted, screen, c.px(NoticeStyle.MARGIN));
-			width = Math.max(1, (int) Math.ceil(w / c.unitScale()) + Math.round(NoticeStyle.MARGIN));
-			int x0 = c.px(width - NoticeStyle.MARGIN) - w;
-			int x = NoticeStyle.pill(c, x0, 0, w, h, alpha);
-			int room = x0 + w - c.px(NoticeStyle.PAD) - x;
-			int cy = h / 2;
-			int mainW = Math.min(c.width(text), room);
-			c.text(text, x, c.baselineFor(text, cy), NoticeStyle.fade(NoticeStyle.TEXT, alpha), room);
-			if (secondary != null && room - mainW - gap > c.px(8)) {
-				c.text(secondary, x + mainW + gap, c.baselineFor(secondary, cy), NoticeStyle.fade(NoticeStyle.SECONDARY, alpha), room - mainW - gap);
-			}
+			int w = NoticeCard.widthPx(c, screen, compact);
+			int width = Math.max(1, (int) Math.ceil(w / c.unitScale()) + Math.round(edge));
+			card.paint(c, c.px(width - edge) - w, c.px(edge), w, compact);
+			return width;
 		} finally {
 			com.flintclient.client.render.PixelFace.end(fontMode);
 			c.end();
+			frame.pop();
+			com.flintclient.client.ui.FlintFrame.end();
 		}
 	}
 }

@@ -254,6 +254,12 @@
   opacity: var(--disabled-opacity);
 }
 
+/* Keyboard focus: the ring outside the track, on and off alike (the track's own edge would hide the global one). */
+.switch:focus-visible,
+.switch.is-on:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
 /* Checkbox */
 .checkbox {
   display: inline-flex;
@@ -738,23 +744,19 @@
   color: var(--text-2);
 }
 
-.badge-accent {
+/* Chips have two faces in the whole app: the grey fill above and the accent tint. "Good" (success) takes the accent
+   tint; a warning or a problem keeps the grey fill and says so in its colour. No borders, no icons inside. */
+.badge-accent,
+.badge-success {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 
-.badge-success {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
 .badge-danger {
-  background: var(--danger-soft);
   color: var(--danger);
 }
 
 .badge-warning {
-  background: rgba(var(--warning-rgb), 0.12);
   color: var(--warning);
 }
 
@@ -947,13 +949,21 @@
   min-width: 0;
 }
 
+/* A clear gap between a choice and its details, however wide the menu is. */
 .menu-hint {
+  margin-left: 14px;
   color: var(--text-3);
   font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 
 .menu-check {
+  flex: none;
   color: var(--accent-text);
+}
+
+.menu-check.is-blank {
+  width: 15px;
 }
 
 .menu-sep {
@@ -1034,7 +1044,8 @@
 .modal {
   display: flex;
   flex-direction: column;
-  max-width: 100%;
+  /* A wide dialog (Game logs) in a half-screen window: never past the backdrop's 24px edges. */
+  max-width: calc(100vw - 48px);
   max-height: calc(100vh - 48px);
   border-radius: var(--r-xl);
   background: var(--surface-2);
@@ -1042,6 +1053,13 @@
     inset 0 0 0 1px var(--line-strong),
     var(--shadow-3);
   animation: modal-in var(--t-panel) var(--ease-out);
+}
+
+/* Pinned to the top (Modal className "is-top"): its height may change, its top never moves. */
+.modal.is-top {
+  align-self: start;
+  margin-top: clamp(0px, 6vh, 56px);
+  max-height: calc(100vh - 48px - clamp(0px, 6vh, 56px));
 }
 
 .is-closing > .modal {
@@ -1077,7 +1095,15 @@
 }
 
 .modal-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: var(--fs-xl);
+}
+
+.modal-title-icon {
+  display: inline-flex;
+  flex: none;
 }
 
 .modal-body {
@@ -1108,7 +1134,9 @@
   color: var(--bg);
   font-size: var(--fs-xs);
   font-weight: 600;
-  white-space: nowrap;
+  /* Short labels stay on one line; a sentence wraps at a readable width. */
+  width: max-content;
+  max-width: min(300px, calc(100vw - 24px));
   pointer-events: none;
   animation: fade-in var(--t-fast) var(--ease);
 }
@@ -1129,33 +1157,107 @@
   transform: translate(-100%, -50%);
 }
 
-/* Toasts */
-.toasts {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 90;
+/* Toasts (ui/overlays.tsx ToastRail): in the title bar, just left of its chips and the bell, centred in the 64 px band
+   that holds no page content. One at a time on one line: icon, title, ": " and the preview, Accept/Decline for a
+   request, "+N" (the ones waiting; opens the notifications panel) and ×. It fits its content between 300 and 560 px and
+   gives way (ellipsis) where the bar has less room; it takes no width while empty, so the bar still drags there. */
+.toast-rail {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(380px, calc(100vw - 40px));
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  /* Its floor: the jobs, status and update chips go to their icons (and the account chip to its head) before it shrinks
+     past this; only as a last step (overlays.tsx `squeeze`) does it let go, so the window buttons never move. */
+  min-width: 300px;
+  max-width: 560px;
+  margin-left: 16px;
+}
+
+.toast-rail[data-floorless] {
+  min-width: 0;
+}
+
+/* While a toast shows, the bar's chips don't shrink: shrinking clips their words (the update chips hide their overflow).
+   The rail gives way first, down to its floor; past that the squeeze steps turn the chips to their icons. */
+[data-toast-bar]:has(> .toast-rail > .toast) > :is(.jobs-chip, .update-chip, .account-chip) {
+  flex-shrink: 0;
+}
+
+.toast-rail:empty {
+  display: none;
+}
+
+/* Before the shell is up (sign-in, first start): the same rail floats top right, under the window buttons (34 px tall on
+   Windows and Linux; macOS's traffic lights sit higher, on the left). */
+.toast-rail.is-floating {
+  position: fixed;
+  z-index: 90;
+  top: 46px;
+  right: 16px;
+  min-width: min(300px, calc(100vw - 32px));
+  max-width: min(560px, calc(100vw - 32px));
+  margin: 0;
+}
+
+/* Onboarding after its welcome step: the rail sits in the header (56 px), left of the stepper. */
+.ob-top > .toast-rail {
+  margin-left: auto;
+}
+
+.ob-top > .toast-rail:not(:empty) ~ .ob-stepper {
+  margin-left: 0;
 }
 
 .toast {
   display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px 10px 12px 14px;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  min-width: min(300px, 100%);
+  max-width: 100%;
+  height: 40px;
+  padding: 0 5px 0 12px;
+  /* The last guard: nothing in a toast ever draws over a neighbour. */
+  overflow: hidden;
   border-radius: var(--r-md);
   background: var(--surface-3);
   box-shadow:
     inset 0 0 0 1px var(--line-strong),
     var(--shadow-2);
-  animation: toast-in var(--t-toast) var(--ease-out);
+  animation: toast-in 160ms var(--ease-out);
+}
+
+.toast.is-leaving {
+  animation: toast-out 160ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+
+/* The toasts waiting behind the one shown: "+N", a small chip; it opens the notifications panel. */
+.toast-more {
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-4);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-2);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.toast-more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.toast-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .toast > svg {
-  margin-top: 2px;
   flex: none;
   color: var(--text-2);
 }
@@ -1168,23 +1270,163 @@
   color: var(--danger);
 }
 
-.toast > div {
-  flex: 1;
+/* Title and preview on one line: the preview gives way first (down to nothing), then the title, each with an ellipsis. */
+.toast-line {
+  display: flex;
+  flex: 1 1 auto;
   min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  white-space: nowrap;
 }
 
-.toast strong {
-  display: block;
+.toast-line strong {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
   color: var(--fg);
 }
 
-.toast p {
-  margin-top: 2px;
+.toast-preview {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-2);
+}
+
+/* A title about someone ("Ashwyn wants to be friends"): the name stays whole; the words around it give way. */
+.toast-line strong.has-name {
+  display: flex;
+  min-width: 0;
+  text-overflow: clip;
+}
+
+.toast-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Kept: the space beside the name (a flex item's edge spaces would collapse). */
+  white-space: pre;
+}
+
+/* The squeeze steps (overlays.tsx `squeeze`), where the bar is short of room. For the eye only: the line is aria-hidden,
+   and the toast's sr-only line always holds the whole message. */
+.toast[data-squeeze~="preview"] .toast-preview,
+.toast[data-squeeze~="more"] .toast-more,
+.toast[data-squeeze~="close"] .toast-close,
+.toast[data-squeeze~="words"] .toast-words.is-after {
+  display: none;
+}
+
+/* With its preview gone the toast hugs what is left: no stretch of air between the name and its follow-up. */
+.toast[data-squeeze~="preview"] {
+  min-width: 0;
+}
+
+.toast[data-squeeze~="preview"] .toast-line {
+  flex-grow: 0;
+}
+
+/* Decline as its icon only (its name stays: aria-label). */
+.toast-action-icon {
+  display: none;
+}
+
+.toast[data-squeeze~="decline"] .toast-action.is-secondary {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+}
+
+.toast[data-squeeze~="decline"] .toast-action.is-secondary .toast-action-label {
+  display: none;
+}
+
+.toast[data-squeeze~="decline"] .toast-action.is-secondary .toast-action-icon {
+  display: block;
+}
+
+/* A dialog's own feedback, in its flow (overlays.tsx ToastNotice): the toast's look, on a full line. */
+.toast-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin-bottom: 14px;
+  padding: 6px 5px 6px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   font-size: var(--fs-sm);
-  white-space: pre-line;
-  word-break: break-word;
+  line-height: 20px;
+  animation: fade-in var(--t-fast) var(--ease-out);
+}
+
+.toast-notice > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.toast-notice.toast-success > svg {
+  color: var(--success);
+}
+
+.toast-notice.toast-danger {
+  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb), 0.45);
+}
+
+.toast-notice.toast-danger > svg {
+  color: var(--danger);
+}
+
+.toast-notice-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.toast-notice-text strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.toast-notice .toast-action,
+.toast-notice .icon-btn {
+  flex: none;
+}
+
+/* Where each dialog puts it: under its header, on the header's inset. */
+.drawer > .toast-notice {
+  margin: 0 22px 12px;
+}
+
+.drawer.mo-panel > .toast-notice {
+  margin: 0 20px 12px 28px;
+}
+
+.p-drawer-scroll > .toast-notice {
+  margin: 16px 26px 0;
+}
+
+/* A field's own error line, under it. */
+.field-error {
+  margin-top: 8px;
 }
 
 /* Callout (controls.tsx): a note inside a page or dialog; the tone tints the icon and the edge. */
@@ -1243,9 +1485,8 @@
   color: var(--danger);
 }
 
-/* A toast's one follow-up, as a quiet text button under its message. */
+/* A toast's follow-ups ("Show in folder"; Accept and Decline), small buttons on its line. */
 .toast-action {
-  margin: 8px 0 0 -6px;
   height: 26px;
   padding: 0 6px;
   border-radius: var(--r-xs);
@@ -1259,23 +1500,33 @@
   background: rgba(var(--accent-rgb), 0.12);
 }
 
-/* A toast with a picture (a friend's head) and two actions side by side (Accept and Decline). */
-
+/* A friend's head instead of the tone's icon. */
 .toast-media {
+  position: relative;
   display: grid;
   flex: none;
-  margin-top: 1px;
   --fdot-ring: var(--surface-3);
+}
+
+/* What kind of toast it is, on the head (a friend request: a person with a plus), in the presence dot's place. */
+.toast-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--fdot-ring);
 }
 
 .toast-actions {
   display: flex;
+  flex: none;
   gap: 4px;
-  margin: 8px 0 0 -6px;
-}
-
-.toast-actions .toast-action {
-  margin: 0;
 }
 
 .toast-actions .toast-action:not(.is-primary) {
@@ -1393,25 +1644,47 @@
   width: 100%;
 }
 
-/* Six themes in one row, or two rows of three (two columns when narrow): never a lone card on a row of its own. */
+/* Seven themes in one row where they fit, else four and three, the three stretched to the row's full width so both
+   rows share their edges (a 12-column grid: 3 columns a card above, 4 below; the previews have a fixed height, so the
+   rows stay level). Two to a row when very narrow, the last one centred. Never an empty cell at the end. */
 .pick-themes {
   width: 100%;
   container-type: inline-size;
 }
 
 .pick-grid.themes {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-@container (min-width: 400px) {
+.pick-grid.themes > * {
+  grid-column: span 2;
+}
+
+.pick-grid.themes > :last-child:nth-child(odd) {
+  grid-column: 2 / span 2;
+}
+
+@container (min-width: 440px) {
   .pick-grid.themes {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .pick-grid.themes > *,
+  .pick-grid.themes > :last-child:nth-child(odd) {
+    grid-column: span 3;
+  }
+  .pick-grid.themes > :nth-child(n + 5):nth-last-child(-n + 3) {
+    grid-column: span 4;
   }
 }
 
-@container (min-width: 780px) {
+@container (min-width: 900px) {
   .pick-grid.themes {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .pick-grid.themes > *,
+  .pick-grid.themes > :last-child:nth-child(odd),
+  .pick-grid.themes > :nth-child(n + 5):nth-last-child(-n + 3) {
+    grid-column: auto;
   }
 }
 
@@ -1447,6 +1720,11 @@
 .pick-card.is-active {
   background: var(--surface-2);
   box-shadow: var(--ring-selected);
+}
+
+/* The chosen card keeps its selected edge and shows the keyboard ring around it too. */
+.pick-card.is-active:focus-visible {
+  box-shadow: var(--ring-selected), var(--focus-ring);
 }
 
 .pick-check {
@@ -1565,18 +1843,21 @@
 /* Typography specimen in the option's own fonts (data-font-preview sets them). */
 .font-specimen {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   height: 56px;
   padding: 0 14px;
   border-radius: var(--r-sm);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--line);
-  line-height: 56px;
   container-type: inline-size;
 }
 
-.font-aa {
+/* One short line ("Rgy 0123": the letters and figures where faces differ most) at one size in every card. */
+.font-sample {
+  flex: none;
+  line-height: 1;
+  white-space: nowrap;
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-tracking);
@@ -1584,32 +1865,32 @@
   color: var(--fg);
 }
 
-.font-line {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-display);
-  font-weight: var(--display-weight);
-  font-size: var(--fs-md);
-  color: var(--text-2);
-}
-
-[data-font-preview="minecraft"] :is(.font-aa, .font-line) {
+/* The pixel font, pixel-true: Monocraft draws on a grid of 9 dots to the em (1080 units, 120 to a dot), so a size that
+   is a multiple of 9 device pixels makes every dot a whole square of screen pixels. --dpr (FontPicker) turns that into
+   CSS pixels at any zoom: 3 device pixels a dot (27 px at 1x), on a line 10 dots tall. PixelText draws it dot for dot at
+   this size; text the font can't set (another script) stays text, in grey anti-aliasing on its own layer. */
+[data-font-preview="minecraft"] .font-sample {
   font-weight: 400;
   font-synthesis: none;
+  letter-spacing: 0;
+  will-change: transform;
+  font-size: 27px;
+  font-size: calc(round(down, 3 * var(--dpr, 1), 1) * 9px / var(--dpr, 1));
+  line-height: calc(10em / 9);
 }
 
-/* Monocraft's letters are a third wider: its sample line takes a smaller size so the whole phrase fits. */
-[data-font-preview="minecraft"] .font-line {
-  font-size: var(--fs-xs);
+/* Drawn dot for dot (ui/PixelText.tsx): the canvas is the text's own box, its colour taken from the span. */
+.font-specimen .is-pixel {
+  display: block;
+  line-height: 0;
+  /* No layer of its own: a composited layer may land between device pixels and blend every edge. */
+  will-change: auto;
 }
 
-/* A narrow card (three to a row on a laptop-sized window): one step smaller again, so the sample reads whole instead of
-   ending in "matter…". */
-@container (max-width: 232px) {
-  [data-font-preview="minecraft"] .font-line {
-    font-size: var(--fs-2xs);
-  }
+/* Nearest pixel if anything above it is placed between device pixels: an edge may move a pixel, never blend. */
+.pixel-text {
+  display: block;
+  image-rendering: pixelated;
 }
 
 /* Discord's own colour, only on a Discord button or mark (Connect Discord). */
@@ -1634,11 +1915,18 @@
   color: #7983f5;
 }
 
-/* A toast slides up from the corner and settles, a touch smaller at first. */
+/* A toast slides in from the bell's side and fades; it leaves the same way (reduced motion: none, tokens.css). */
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.98);
+    transform: translateX(12px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
   }
 }
 
@@ -1661,4 +1949,10 @@
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+/* Keyboard focus always shows the ring. A control's own resting edge (a secondary button's line, the active segment's
+   lift) is a more specific box-shadow than the global :focus-visible rule in base.css and used to hide it. */
+:is(.btn, .icon-btn, .segmented button, .tabs button, .account-chip, .dropdown-trigger):is(:focus-visible) {
+  box-shadow: var(--focus-ring);
 }

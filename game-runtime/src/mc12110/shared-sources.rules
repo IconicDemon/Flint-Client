@@ -123,6 +123,10 @@ file compat/MapQuads.java
 # 1.21.10's texture setups take no sampler: the texture keeps its own filtering and edge mode.
 s TextureSetup setup = TextureSetup\.singleTexture\(tex\.getTextureView\(\), RenderSystem\.getSamplerCache\(\)\.getClampToEdge\(FilterMode\.NEAREST\)\); => tex.getTexture().setTextureFilter(FilterMode.NEAREST, false);\n\t\ttex.getTexture().setAddressMode(com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE);\n\t\tTextureSetup setup = TextureSetup.singleTexture(tex.getTextureView());
 
+file compat/LivePanoGpu.java
+# 1.21.10's texture setups take no sampler: the pano face keeps its own (Flint's smooth upload: linear, clamped at its edges).
+s TextureSetup setup = TextureSetup\.singleTexture\(tex\.getTextureView\(\), RenderSystem\.getSamplerCache\(\)\.getClampToEdge\(FilterMode\.LINEAR\)\); => tex.getTexture().setTextureFilter(FilterMode.LINEAR, false);\n\t\ttex.getTexture().setAddressMode(com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE);\n\t\tTextureSetup setup = TextureSetup.singleTexture(tex.getTextureView());
+
 file ui/widget/SpriteButton.java
 # 1.21.10's buttons draw in renderWidget (No Chat Reports' picture buttons).
 s public void renderContents\( => public void renderWidget(

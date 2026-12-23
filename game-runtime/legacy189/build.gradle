@@ -200,6 +200,8 @@ processResources {
 		include "menu_background.png.mcmeta"
 		// The season's Village panorama (winter and Christmas), as on every line.
 		include "season/**"
+		// The title screen's square buttons' pixel icons (Mods, Screenshots, Library), as on every line.
+		include "navicons/*.png"
 		into "assets/flintclient/textures/gui"
 	}
 	from(new File(shared, "assets/flintclient/lang")) {
@@ -230,16 +232,25 @@ processResources {
 		include "armor_warning.png"
 		// The Merit, Flint's daily-reward currency (the Rewards tab and the balance).
 		include "merit.png"
+		// The bonus day's Merit cluster (the brand's merit-cluster-31).
+		include "merit_cluster.png"
+		// The hand-pixelled small stars (a small GUI draws the Merit at its text size from these).
+		include "merit_15.png"
+		include "merit_11.png"
+		include "merit_9.png"
+		include "merit_7.png"
+		// The Store's studio mannequin (its cards, hero and item page dress it).
+		include "studio_mannequin.png"
 		// Hit Indicator's crescent and hit marker (the same pictures as every line).
 		include "hit_indicator.png"
 		include "hit_indicator.png.mcmeta"
 		include "hit_marker.png"
+		// Flint's own mod icons (the Right Shift tiles and mod page headers, with their accent masks and light variants), the
+		// same pictures as every line: without them 1.8.9 fell back to the cards' Minecraft items.
+		include "modicons/**"
+		// The Right Shift preview stages' real Minecraft day (PreviewBackdrop), the same pictures as every line.
+		include "preview/**"
 		into "assets/flintclient/textures/gui"
-	}
-	// The game window's icon, Flint's flame (control/WindowIcon; 1.8.9's Display takes the 16 and 32 px ones).
-	from(new File(shared, "assets/flintclient/textures/window")) {
-		include "icon_*.png"
-		into "assets/flintclient/textures/window"
 	}
 	// The Flint marks before Flint players' names (nametags and the player list), and Tier Tagger's gamemode pictures.
 	from(new File(shared, "assets/flintclient/textures/font")) {
@@ -251,9 +262,21 @@ processResources {
 	from(new File(shared, "assets/flintclient/font")) {
 		include "fa-solid-900.ttf"
 		include "nunitosans-*.ttf"
+		// The 1.0.9 kit's clean face (the Flint app's Poppins).
+		include "poppins-*.ttf"
+		// The font setting's third face (Space Grotesk), weight for weight with Poppins (render/UiFont.fileFor).
+		include "spacegrotesk-*.ttf"
 		include "outfit-bold.ttf"
 		include "inter-semibold.ttf"
 		into "assets/flintclient/font"
+	}
+	// The chat's colour emoji: Noto Emoji atlas pages and the list (render/EmojiAtlas, module/social/chat/EmojiData), as on every line.
+	from(new File(shared, "assets/flintclient/emoji")) {
+		into "assets/flintclient/emoji"
+	}
+	// The 1.0.9 kit's icon atlases, one per GUI scale (ui/kit/ds/DsIcons).
+	from(new File(shared, "assets/flintclient/textures/kit")) {
+		into "assets/flintclient/textures/kit"
 	}
 	// The shared Right Shift catalog (cards, sections, rows), which the shared model in this jar reads.
 	from(new File(shared, "assets/flintclient/rshift")) {

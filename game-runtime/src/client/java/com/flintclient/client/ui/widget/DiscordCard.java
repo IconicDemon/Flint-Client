@@ -21,12 +21,15 @@ import org.jspecify.annotations.Nullable;
  * The main menu's "Join our Discord" card, above Daily Rewards: the player's own skin as a 3D player wearing the cape Flint's
  * Discord server gives its members, turning slowly so the cape shows, with a FREE COSMETICS tag. It is a preview, and says so:
  * the cape is drawn on the player here only, nothing is worn or owned by looking at it (the Store decides that, after Discord
- * says the player joined). A click opens the server's invite after Minecraft's link confirmation. Once the player's linked
- * Discord account is in Flint's server, the card goes calm ("You're in!") and opens the Cosmetics window instead.
+ * says the player joined). What it asks for follows what the Store still needs: a player whose Discord isn't linked yet is
+ * asked to link it ("Link your Discord": the Store can only give the reward to a Discord account it knows), a linked one to
+ * join Flint's server ("Join our Discord", its invite after Minecraft's link confirmation). Once the linked account is in the
+ * server, the card is gone.
  *
  * <p>The rewards and the invite are the Flint app's (its Store session; {@code community} on the game link); the card shows only
  * while the Store lists a Discord reward. Where the player can't be drawn, or while the
- * cape's picture loads, the cape's front stands in. Text in Minecraft's font.
+ * cape's picture loads, the cape's front stands in. Its text is always Flint's own face, never Minecraft's pixel font (the
+ * font setting is for the HUD), and is never cut short.
  */
 public final class DiscordCard extends FlintButton {
 	/** One turn of the player, in milliseconds. */
@@ -45,6 +48,8 @@ public final class DiscordCard extends FlintButton {
 	 */
 	private final TextLine titleShort = new TextLine(FlintFonts.LABEL, "");
 	private final TextLine titleSmall = new TextLine(FlintFonts.SMALL_BOLD, "");
+	/** Fewer words a size down: the last resort before anything is cut. */
+	private final TextLine titleShortSmall = new TextLine(FlintFonts.SMALL_BOLD, "");
 	private final TextLine summary = new TextLine(FlintFonts.SMALL, "");
 	private final TextLine summary2 = new TextLine(FlintFonts.SMALL, "");
 	private int wrappedFor = -1;
@@ -64,17 +69,25 @@ public final class DiscordCard extends FlintButton {
 	 * once the player's Discord is linked and in Flint's server (the card's "You're in!"), the card is gone from the menu.
 	 */
 	public static boolean shows(@Nullable Community c) {
-		return c != null && c.discordEnabled() && !"off".equals(c.state()) && !c.discordRewards().isEmpty() && !inServer(c);
+		return com.flintclient.client.module.social.DiscordOffer.shows(c);
+	}
+
+	/**
+	 * The Store doesn't know the player's Discord account yet and can link it: the card asks to link first (joining the server
+	 * alone gives nothing, the Store can't tell who joined).
+	 */
+	public static boolean needsLink(@Nullable Community c) {
+		return com.flintclient.client.module.social.DiscordOffer.needsLink(c);
 	}
 
 	/** The player's Discord account is linked and in Flint's server (or its rewards already say so). */
 	public static boolean inServer(@Nullable Community c) {
-		return c != null && (c.linked() && c.member() || joined(c));
+		return com.flintclient.client.module.social.DiscordOffer.inServer(c);
 	}
 
 	/** The linked Discord account is in Flint's server, and its rewards are the player's. */
 	public static boolean joined(@Nullable Community c) {
-		return c != null && c.member() && c.discordRewards().stream().anyMatch(Reward::unlocked);
+		return com.flintclient.client.module.social.DiscordOffer.joined(c);
 	}
 
 	/** The reward the card dresses the player in: the first Discord cape. */
@@ -98,6 +111,7 @@ public final class DiscordCard extends FlintButton {
 		if (broken) {
 			return;
 		}
+		int font = com.flintclient.client.render.PixelFace.begin(com.flintclient.client.render.PixelFace.OFF);
 		try {
 			paintCard(c);
 		} catch (RuntimeException | LinkageError e) {
@@ -105,6 +119,8 @@ public final class DiscordCard extends FlintButton {
 			active = false;
 			visible = false;
 			com.flintclient.client.FlintClient.LOGGER.warn("Flint: the main menu's " + getClass().getSimpleName() + " failed and is hidden", e);
+		} finally {
+			com.flintclient.client.render.PixelFace.end(font);
 		}
 	}
 
@@ -163,9 +179,12 @@ public final class DiscordCard extends FlintButton {
 			c.text(tag, tx + c.px(1.8F), c.baselineFor(tag, ty + th / 2), Palette.ACCENT_INK);
 		}
 		int inner = right - left;
-		// The whole title always: in fewer words, else a size down, where the card is too narrow for it (the card keeps its
-		// height).
-		TextLine heading = c.width(title) <= inner ? title : c.width(titleShort) <= inner ? titleShort : titleSmall;
+		// The whole title always: in fewer words, else a size down, else both, where the card is too narrow for it (the card
+		// keeps its height).
+		TextLine heading = c.width(title) <= inner ? title
+			: c.width(titleShort) <= inner ? titleShort
+			: c.width(titleSmall) <= inner ? titleSmall
+			: titleShortSmall;
 		c.text(heading, left, y + c.px(18.5F), Palette.TEXT, inner);
 		// The summary on up to two lines, the second clear of the arrow.
 		int key = (inner * 31 + shownSummary.hashCode()) * 31 + com.flintclient.client.render.PixelFace.everywhere();
@@ -173,8 +192,8 @@ public final class DiscordCard extends FlintButton {
 			wrappedFor = key;
 			wrap(c, shownSummary, inner);
 			// Too long for two lines on a small window: the cape's name alone, so nothing ends in an ellipsis.
-			if (c.width(summary2) > inner - c.px(6.5F) && shownSummary.startsWith("Preview: ")) {
-				wrap(c, shownSummary.substring("Preview: ".length()), inner);
+			if (c.width(summary2) > inner - c.px(6.5F) && shownSummary.startsWith("Get ") && shownSummary.endsWith(" free")) {
+				wrap(c, shownSummary.substring("Get ".length(), shownSummary.length() - " free".length()), inner);
 			}
 		}
 		int ink = Palette.lerp(Palette.MUTED, Palette.TEXT_DIM, hover);
@@ -227,17 +246,22 @@ public final class DiscordCard extends FlintButton {
 			shortTitle = t;
 			s = "Finish joining Flint's Discord";
 		} else {
-			t = "Join our Discord";
-			shortTitle = "Join Discord";
+			boolean link = needsLink(now);
+			t = link ? "Link your Discord" : "Join our Discord";
+			shortTitle = link ? "Link Discord" : "Join Discord";
 			List<Reward> rewards = now == null ? List.of() : now.discordRewards();
-			// The player wears it here as a preview only, and the card says so.
-			s = cape != null ? "Preview: " + cape.name() : rewards.size() + " free cosmetics for members";
+			// The player wears it here as a preview only: the words say it is to get, not had.
+			s = cape != null ? "Get " + cape.name() + " free" : rewards.size() == 1 ? "Get a free cosmetic" : "Get " + rewards.size() + " free cosmetics";
 		}
 		if (!t.equals(shownTitle)) {
 			shownTitle = t;
 			title.set(t);
 			titleShort.set(shortTitle);
 			titleSmall.set(t);
+			titleShortSmall.set(shortTitle);
+			boolean link = !joined && needsLink(now);
+			setMessage(Component.translatable(link ? "flintclient.discord.link" : "flintclient.discord.open"));
+			tooltip(Component.translatable(link ? "flintclient.discord.link.tooltip" : "flintclient.discord.tooltip"));
 		}
 		if (!s.equals(shownSummary)) {
 			shownSummary = s;

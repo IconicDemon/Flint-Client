@@ -31,15 +31,23 @@ public final class RewardsClient {
 	 * the server's time when it answered, the largest daily reward, the week of the track to show, what a claim just gave
 	 * (day 0 when nothing was claimed), and why rewards can't be collected now (null when they can): {@code "disabled"} while
 	 * Flint has them switched off, {@code "store_account_required"} before the account's first Store sign-in, or another of
-	 * the server's reasons.
+	 * the server's reasons. {@code rewardDate}: the reward day the server counts now ({@code reward_date}, 4 PM to 4 PM
+	 * Pacific; see {@link RewardDay}), or null when it didn't say.
 	 */
 	public record Rewards(long balance, int streak, int best, boolean canClaim, int nextDay, int nextReward, long nextClaimAt,
 		long streakEndsAt, long serverTime, int maxReward, List<Day> track, int claimedDay, int claimedReward,
-		@Nullable String unavailable) {
+		@Nullable String unavailable, java.time.@Nullable LocalDate rewardDate) {
+		public Rewards(long balance, int streak, int best, boolean canClaim, int nextDay, int nextReward, long nextClaimAt,
+			long streakEndsAt, long serverTime, int maxReward, List<Day> track, int claimedDay, int claimedReward,
+			@Nullable String unavailable) {
+			this(balance, streak, best, canClaim, nextDay, nextReward, nextClaimAt, streakEndsAt, serverTime, maxReward, track,
+				claimedDay, claimedReward, unavailable, null);
+		}
+
 		public Rewards(long balance, int streak, int best, boolean canClaim, int nextDay, int nextReward, long nextClaimAt,
 			long streakEndsAt, long serverTime, int maxReward, List<Day> track, int claimedDay, int claimedReward) {
 			this(balance, streak, best, canClaim, nextDay, nextReward, nextClaimAt, streakEndsAt, serverTime, maxReward, track,
-				claimedDay, claimedReward, null);
+				claimedDay, claimedReward, null, null);
 		}
 	}
 
@@ -137,7 +145,7 @@ public final class RewardsClient {
 		return new Rewards(balance, (int) Math.max(0, number(a, "streak", 0, 1_000_000)), (int) Math.max(0, number(a, "best", 0, 1_000_000)),
 			Boolean.TRUE.equals(JsonFields.bool(a, "can_claim")), nextDay, (int) Math.max(0, number(a, "next_reward", 0, 1_000_000)),
 			time(a, "next_claim_at"), time(a, "streak_ends_at"), time(a, "server_time"), (int) Math.max(0, number(a, "max_reward", 0, 1_000_000)),
-			List.copyOf(track), claimedDay, claimedReward, unavailable(a));
+			List.copyOf(track), claimedDay, claimedReward, unavailable(a), RewardDay.parse(JsonFields.string(a, "reward_date")));
 	}
 
 	/**

@@ -80,10 +80,11 @@
 }
 
 /* The content source: a two-way switch beside the profile picker and as tall as it (46px). The highlight slides to the
-   chosen source and takes its colour; the other source's logo rests in grey until pointed at. */
+   chosen source in the theme's accent (one accent per theme: never the sites' own green or orange); the other source's
+   logo rests in grey until pointed at. */
 .src-switch {
-  --src-color: #1bd96a;
   position: relative;
+  flex: none;
   display: inline-grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
@@ -94,10 +95,6 @@
   isolation: isolate;
 }
 
-.src-switch[data-active="curseforge"] {
-  --src-color: #f16436;
-}
-
 .src-thumb {
   position: absolute;
   z-index: -1;
@@ -106,8 +103,8 @@
   left: 4px;
   width: calc((100% - 8px) / var(--src-count));
   border-radius: calc(var(--r-lg) - 4px);
-  background: color-mix(in oklab, var(--src-color) 6%, var(--surface-4));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--src-color) 20%, var(--line));
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
   transform: translateX(calc(100% * var(--src-index)));
   transition:
     transform 280ms var(--ease),
@@ -161,7 +158,7 @@
 }
 
 .src-opt:focus-visible {
-  outline: 2px solid color-mix(in oklab, var(--src-color) 70%, white);
+  outline: 2px solid var(--accent-text);
   outline-offset: -2px;
 }
 
@@ -255,20 +252,9 @@
     color 200ms var(--ease);
 }
 
-.lib-tab svg {
-  color: var(--text-3);
-  transition:
-    color 200ms var(--ease),
-    transform 200ms var(--ease);
-}
-
 .lib-tab:hover {
   color: var(--fg);
   background: var(--hover);
-}
-
-.lib-tab:hover svg {
-  color: var(--text-2);
 }
 
 /* The highlight is the thumb's: the selected tab itself stays clear, even under the pointer. */
@@ -278,23 +264,13 @@
   background: transparent;
 }
 
-.lib-tab.is-active svg {
-  color: var(--accent-text);
-  transform: scale(1.06);
-}
-
 .lib-tab.is-partner {
   margin-left: auto;
   color: var(--accent-text);
 }
 
-.lib-tab.is-partner svg {
-  color: var(--accent-text);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .lib-tab-thumb.is-ready,
-  .lib-tab svg {
+  .lib-tab-thumb.is-ready {
     transition: none;
   }
 }
@@ -438,8 +414,6 @@
   margin: 0 calc(var(--gutter) * -0.5);
   padding: 4px calc(var(--gutter) * 0.5) 24px;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.14) transparent;
 }
 
 .lib-grid {
@@ -523,7 +497,7 @@
 }
 
 .result-grid .result-open {
-  padding: 0 14px 14px;
+  padding: 0 14px 12px;
 }
 
 .result-list .result-open {
@@ -660,6 +634,11 @@
   padding: 0 16px 0 0;
 }
 
+.result-install {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
 .result-installed {
   display: inline-flex;
   align-items: center;
@@ -693,12 +672,31 @@
   object-fit: cover;
 }
 
-/* No icon of its own: a symbol for what it is, on a soft tile with a faint top light. */
+/* No icon of its own (or it failed to load): a neutral tile with an outlined cube, never a broken picture. */
 .project-icon.is-fallback {
-  background:
-    linear-gradient(to bottom, rgba(var(--ink-rgb), 0.07), transparent 60%),
-    var(--surface-4);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-3);
+}
+
+/* A picture on its way: a soft skeleton under it (the pulse stops with reduced motion). */
+.project-icon.is-loading {
+  background: var(--surface-3);
+  animation: icon-wait 1.2s ease-in-out infinite alternate;
+}
+
+.project-icon.is-loading img {
+  opacity: 0;
+}
+
+.project-icon img {
+  transition: opacity var(--t-fast) var(--ease-out);
+}
+
+@keyframes icon-wait {
+  to {
+    background: var(--surface-4);
+  }
 }
 
 /* Flint's own sets (Performance mods): the accent, so they read as Flint's rather than a missing icon. */
@@ -727,7 +725,8 @@
 .sk {
   display: block;
   border-radius: var(--r-xs);
-  background: var(--surface-3);
+  /* --skeleton: a light theme's step of ink (tokens.css); dark themes use their surface. */
+  background: var(--skeleton, var(--surface-3));
   animation: sk-pulse 1.6s ease-in-out infinite;
 }
 
@@ -1419,6 +1418,29 @@
 .modal-foot-note {
   margin-right: auto;
   font-size: var(--fs-sm);
+}
+
+/* A short window (854x480): the head and toolbar would leave the results a sliver to scroll in and push the pager off
+   the bottom, so the whole page scrolls instead, results and pager included. */
+@media (max-height: 600px) {
+  .library {
+    display: block;
+    overflow: auto;
+    padding-bottom: 24px;
+  }
+
+  .lib-results {
+    overflow: visible;
+  }
+}
+
+/* A narrow window: the source switch and the profile picker move under the title rather than squeezing each other. */
+@media (max-width: 960px) {
+  .lib-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 12px;
+  }
 }
 
 @media (max-width: 1240px) {

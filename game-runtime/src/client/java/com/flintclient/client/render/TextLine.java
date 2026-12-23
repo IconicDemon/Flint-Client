@@ -19,8 +19,16 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TextLine {
 	private static final String ELLIPSIS = "…";
+	private static final TextRun[] EMPTY_RUNS = new TextRun[0];
+	private static final int[] EMPTY_OFFSETS = new int[0];
 	/** Cap height of Minecraft's own font, in its pixels. */
 	static final float MC_CAP_UNITS = 7.0F;
+
+	/**
+	 * Lines are laid out by their face's design advances ({@link #placeByDesign}) where the engine draws design-width glyphs
+	 * ({@link TextEngine#designLayout}); off only for tests with a fake font.
+	 */
+	static boolean byDesign = true;
 
 	private final FontFace face;
 	private final float trackingEm;
@@ -49,6 +57,12 @@ public final class TextLine {
 	private boolean zoomSteady;
 	/** For a zoomed copy: the zoom it is drawn at; a fixed Minecraft-font scale is multiplied by it, to a whole number. */
 	private float pixelZoom = 1;
+	/** Drawn in dark ink ({@link #inked}): its faces' coverage raised ({@link FontRef#dark}). */
+	private boolean dark;
+	/** This line's copy for dark ink, made when it is first drawn in it. */
+	private @Nullable TextLine darkTwin;
+	/** The scale this line was last prepared at, for {@link #inked}. */
+	private float preparedScale = Float.NaN;
 
 	public TextLine(FontFace face, String text) {
 		this(face, text, 0.0F);
@@ -97,7 +111,8 @@ public final class TextLine {
 		if (mode != PixelFace.OFF) {
 			return base + 100_000 * (mode + 1);
 		}
-		return base;
+		// The clean faces (Poppins, Space Grotesk) apart: a line laid out in one is made again in the other.
+		return base + 10_000_000 * UiFont.faceKey();
 	}
 
 	/**
@@ -118,6 +133,24 @@ public final class TextLine {
 		return null;
 	}
 
+	/**
+	 * The font {@code face}'s text is measured and drawn in (light ink) at {@code scale} pixels per unit, as {@link #prepare} picks
+	 * it: the face at its size in pixels at a fractional scale; Minecraft's font where the font setting shows it. For the menu
+	 * readying ({@code control.rshift.MenuRehearsal}), which makes a screen's fonts ahead of its text. Render thread.
+	 */
+	public static FontRef fontAt(FontFace face, float scale) {
+		FontFace shown = PixelFace.shown(face);
+		int at = Math.max(1, Math.round(scale));
+		if (!whole(scale)) {
+			FontFace exact = atScale(shown, scale);
+			if (exact != null) {
+				shown = exact;
+				at = 1;
+			}
+		}
+		return shown.forScale(at);
+	}
+
 	void prepare(int guiScale, TextEngine engine) {
 		prepare((float) guiScale, engine);
 	}
@@ -128,6 +161,7 @@ public final class TextLine {
 			return;
 		}
 		scale = key;
+		preparedScale = guiScale;
 		FontFace face = PixelFace.shown(this.face);
 		if (pixelZoom != 1.0F && face instanceof PixelFace pixels && pixels.fixedScale() > 0) {
 			// Minecraft's font at a fixed scale, zoomed: a whole scale, so it stays a bitmap drawn crisp.
@@ -148,6 +182,29 @@ public final class TextLine {
 		drawScale = fallback ? fallbackScale(face.capHeightPx(at)) : face.drawScale(at);
 		capPx = fallback ? MC_CAP_UNITS * drawScale : face.capHeightPx(at);
 		FontRef font = fallback ? FontRef.MINECRAFT : face.forScale(at);
+		if (dark) {
+			font = font.dark();
+		}
+		if (!fallback && com.flintclient.client.platform.Services.deferText(font, text)) {
+			// A menu readied out of sight (control.rshift.MenuRehearsal): measuring now would make the font (or, on 1.8.9, rasterise
+			// glyphs) on the spot, a 1-20 ms step. That is asked for, made in a step of its own, and the line stays unprepared (an
+			// estimate of its width meanwhile; measured for real when it is next laid out or drawn). Nothing is drawn: the frame is
+			// silent.
+			scale = -1;
+			whole = null;
+			glyphs = EMPTY_RUNS;
+			offsets = EMPTY_OFFSETS;
+			widthPx = Math.round(text.codePointCount(0, text.length()) * capPx * 0.75F);
+			return;
+		}
+		// Minecraft's font renderer hints each glyph's shape and advance together: its own layout is the one those shapes fit
+		// (placed by the design instead, words widened by 1-2 px at 17-19 px and glyphs overlapped at 9 px; on 1.19.x, whose
+		// advances are fractional, gaps came out uneven: "Skin s").
+		FontMetrics metrics = fallback || !byDesign || !engine.designLayout() ? null : FontMetrics.of(face.fontFile());
+		if (metrics != null) {
+			placeByDesign(engine, font, metrics, Math.max(1, Math.round(face.size() * at)), trackingEm * face.size() * at);
+			return;
+		}
 		if (trackingEm == 0.0F) {
 			whole = engine.run(text, font);
 			widthPx = Math.round(engine.width(whole) * drawScale);
@@ -170,6 +227,154 @@ public final class TextLine {
 		}
 		widthPx = x;
 		whole = null;
+	}
+
+	/**
+	 * Lays the line out by the face's design advances ({@link FontMetrics}: {@code emPx} pixels per em, the size the engine
+	 * rasterises it at), as {@link #segments} places and cuts it: each word starts on the pixel nearest its unrounded place and
+ * no gap inside it opens more than half a pixel past the design.
+	 * The engine's own advances are hinted, each rounded to whole pixels, and those roundings added up along a line into false
+	 * spaces and glyphs run together at small sizes ("reque s ts", "Fint" for "Flint").
+	 */
+	private void placeByDesign(TextEngine engine, FontRef font, FontMetrics metrics, float emPx, float trackingPx) {
+		int[] codepoints = text.codePoints().toArray();
+		int n = codepoints.length;
+		int[] hinted = new int[n];
+		float[] pen = new float[n + 1];
+		boolean[] wordStart = new boolean[n];
+		for (int i = 0; i < n; i++) {
+			wordStart[i] = Character.isWhitespace(codepoints[i]) || i > 0 && Character.isWhitespace(codepoints[i - 1]);
+			hinted[i] = Math.round(engine.width(engine.run(Character.toString(codepoints[i]), font)) * drawScale);
+			float em = FontMetrics.advanceEm(metrics, codepoints[i]);
+			pen[i + 1] = pen[i] + (Float.isNaN(em) ? hinted[i] : em * emPx) + (i < n - 1 ? trackingPx : 0.0F);
+		}
+		int[] starts = new int[n + 1];
+		int[] origins = new int[n + 1];
+		int count = segments(pen, hinted, wordStart, trackingPx != 0.0F, starts, origins);
+		glyphs = new TextRun[count];
+		offsets = new int[count];
+		StringBuilder part = new StringBuilder();
+		for (int k = 0; k < count; k++) {
+			part.setLength(0);
+			int end = k + 1 < count ? starts[k + 1] : n;
+			for (int i = starts[k]; i < end; i++) {
+				part.appendCodePoint(codepoints[i]);
+			}
+			glyphs[k] = engine.run(part.toString(), font);
+			offsets[k] = origins[k];
+		}
+		widthPx = Math.round(pen[n]);
+		whole = null;
+	}
+
+	/**
+	 * Places a line of {@code hinted.length} glyphs on whole pixels and cuts it into runs the engine draws as they are.
+	 * {@code pen[i]} is glyph i's ideal place (pixels from the line's start, unrounded). The glyphs take the whole pixels that
+	 * keep every gap inside a word within half a pixel wider (a gap that opens more reads as a space, "dis tribute") and less
+	 * than a pixel narrower than the design's, every gap at a space ({@code wordStart[i]}, or a whitespace glyph) within a pixel
+	 * either way, each glyph within a pixel of its ideal place (further only where no placement can hold that), and of those
+	 * the one nearest the design. A run goes on while the engine's own advance lands each glyph where it was placed; {@code single} (tracked
+	 * text, whose runs carry no tracking) makes every glyph its own run. Fills {@code starts} (each run's first glyph) and
+	 * {@code origins} (its pixel), returns the number of runs. Pure.
+	 */
+	static int segments(float[] pen, int[] hinted, boolean @Nullable [] wordStart, boolean single, int[] starts, int[] origins) {
+		int n = hinted.length;
+		int[] place = new int[n];
+		if (n > 0) {
+			place(pen, n, wordStart, place);
+		}
+		int count = 0;
+		for (int i = 0; i < n; i++) {
+			if (i == 0 || single || place[i] != place[i - 1] + hinted[i - 1]) {
+				starts[count] = i;
+				origins[count] = place[i];
+				count++;
+			}
+		}
+		return count;
+	}
+
+	/** Most a gap inside a word opens past the design's, in pixels. */
+	private static final float GAP_OPEN = 0.5F;
+	/** What closing a space costs against any other pixel of error: a word's space stays at least its design width where it can. */
+	private static final float SPACE_CLOSE_COST = 16.0F;
+	/** Each glyph's candidate pixels: its nearest and this many either side. */
+	private static final int REACH = 2;
+
+	/** {@link #segments}' placement of the line's {@code len} glyphs into {@code place}: dynamic programming. */
+	private static void place(float[] pen, int len, boolean @Nullable [] wordStart, int[] place) {
+		int from = 0;
+		int width = 2 * REACH + 1;
+		float[] cost = new float[len * width];
+		int[] back = new int[len * width];
+		for (float drift = 1.0F; ; drift += 0.5F) {
+			boolean any = false;
+			for (int i = 0; i < len; i++) {
+				float ideal = pen[from + i];
+				int near = Math.round(ideal);
+				any = false;
+				for (int c = 0; c < width; c++) {
+					int at = near - REACH + c;
+					float off = at - ideal;
+					int k = i * width + c;
+					cost[k] = Float.POSITIVE_INFINITY;
+					if (Math.abs(off) > drift + 1.0E-4F) {
+						continue;
+					}
+					if (i == 0) {
+						cost[k] = off * off;
+						any = true;
+						continue;
+					}
+					float design = ideal - pen[from + i - 1];
+					int nearBefore = Math.round(pen[from + i - 1]);
+					for (int b = 0; b < width; b++) {
+						float before = cost[(i - 1) * width + b];
+						if (before == Float.POSITIVE_INFINITY) {
+							continue;
+						}
+						float error = at - (nearBefore - REACH + b) - design;
+						boolean space = wordStart != null && wordStart[from + i];
+						// A word's own gaps may close by under a pixel or open by half of one; the gap before a word (a space) may open by
+						// under a pixel and closes only when nothing else holds (it costs far more than any other error): closed by a
+						// whole pixel, a small caption's space was no wider than the gaps between its letters ("Notsent").
+						if (error > (space ? 1.0F - 1.0E-4F : GAP_OPEN + 1.0E-4F) || error <= -1.0F) {
+							continue;
+						}
+						float total = before + (space && error < 0 ? SPACE_CLOSE_COST : 1.0F) * error * error + off * off;
+						if (total < cost[k]) {
+							cost[k] = total;
+							back[k] = b;
+							any = true;
+						}
+					}
+				}
+				if (!any) {
+					break;
+				}
+			}
+			if (any) {
+				int last = (len - 1) * width;
+				int best = 0;
+				for (int c = 1; c < width; c++) {
+					if (cost[last + c] < cost[last + best]) {
+						best = c;
+					}
+				}
+				for (int i = len - 1; i >= 0; i--) {
+					place[from + i] = Math.round(pen[from + i]) - REACH + best;
+					best = back[i * width + best];
+				}
+				return;
+			}
+			if (drift >= REACH) {
+				// No placement holds the gaps (never at text sizes): each glyph on its nearest pixel.
+				for (int i = 0; i < len; i++) {
+					place[from + i] = Math.round(pen[from + i]);
+				}
+				return;
+			}
+		}
 	}
 
 	/**
@@ -226,6 +431,35 @@ public final class TextLine {
 		return Math.max(1, nearest > exact * 1.1F ? (int) Math.floor(exact) : nearest);
 	}
 
+	/**
+	 * This line as drawn in {@code argb}: for dark ink (a light surface under it) its copy in faces with raised coverage,
+	 * prepared at this line's scale (laid out the same, glyph for glyph); this line itself for light ink and Minecraft's font.
+	 * Prepared first ({@link #prepare}).
+	 */
+	TextLine inked(int argb, TextEngine engine) {
+		if (dark || fallback || Float.isNaN(preparedScale) || !darkInk(argb)) {
+			return this;
+		}
+		TextLine twin = darkTwin;
+		if (twin == null) {
+			twin = new TextLine(face, text, trackingEm);
+			twin.dark = true;
+			twin.pixelZoom = pixelZoom;
+			darkTwin = twin;
+		}
+		twin.set(text);
+		twin.prepare(preparedScale, engine);
+		return twin.fallback ? this : twin;
+	}
+
+	/** Whether {@code argb} is dark ink: its colour under half luminance (so the surface under it is light). Pure. */
+	static boolean darkInk(int argb) {
+		int r = argb >>> 16 & 255;
+		int g = argb >>> 8 & 255;
+		int b = argb & 255;
+		return 0.2126F * r + 0.7152F * g + 0.0722F * b < 127.5F;
+	}
+
 	/** Cap height in pixels as last prepared. */
 	float preparedCapPx() {
 		return capPx;
@@ -279,6 +513,10 @@ public final class TextLine {
 		}
 		fit.set(best);
 		fit.prepare(guiScale, engine);
+		if (scale == -1 || fit.scale == -1) {
+			// Cut from estimates (its font not made yet, out of sight): never kept for a real drawing.
+			fitScale = -1;
+		}
 		return fit;
 	}
 

@@ -13,7 +13,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PACKET: usize = 64 * 1024;
 const DEFAULT_PORT: u16 = 25565;
 
-fn write_varint(out: &mut Vec<u8>, value: i32) {
+pub(crate) fn write_varint(out: &mut Vec<u8>, value: i32) {
     let mut v = value as u32;
     loop {
         if v & !0x7f == 0 {
@@ -26,7 +26,7 @@ fn write_varint(out: &mut Vec<u8>, value: i32) {
 }
 
 /// Reads a VarInt from the start of `bytes`, returning it and how many bytes it used.
-fn read_varint(bytes: &[u8]) -> Option<(i32, usize)> {
+pub(crate) fn read_varint(bytes: &[u8]) -> Option<(i32, usize)> {
     let mut value: u32 = 0;
     for (i, b) in bytes.iter().enumerate().take(5) {
         value |= ((b & 0x7f) as u32) << (7 * i);
@@ -37,7 +37,7 @@ fn read_varint(bytes: &[u8]) -> Option<(i32, usize)> {
     None
 }
 
-fn packet(id: i32, body: &[u8]) -> Vec<u8> {
+pub(crate) fn packet(id: i32, body: &[u8]) -> Vec<u8> {
     let mut inner = Vec::new();
     write_varint(&mut inner, id);
     inner.extend_from_slice(body);
@@ -47,7 +47,7 @@ fn packet(id: i32, body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn handshake(host: &str, port: u16) -> Vec<u8> {
+pub(crate) fn handshake(host: &str, port: u16) -> Vec<u8> {
     let mut body = Vec::new();
     write_varint(&mut body, -1); // protocol version: "any" for a status query
     write_varint(&mut body, host.len() as i32);

@@ -190,7 +190,7 @@ public final class MoreMods {
 				"blue", "Blue", "green", "Green", "aqua", "Aqua", "red", "Red", "light_purple", "Light Purple", "yellow", "Yellow", "white", "White");
 		}
 
-		public static final BoolSetting COLORS = new BoolSetting("subtitleColorsEnabled", "Colors", "Each kind of sound in its own colour", true);
+		public static final BoolSetting COLORS = new BoolSetting("subtitleColorsEnabled", "Colors", "Each kind of sound in its own color", true);
 		public static final OptionSetting MUSIC = color("musicColor", "Music color", 6);
 		public static final OptionSetting RECORDS = color("recordsColor", "Records color", 5);
 		public static final OptionSetting WEATHER = color("weatherColor", "Weather color", 12);

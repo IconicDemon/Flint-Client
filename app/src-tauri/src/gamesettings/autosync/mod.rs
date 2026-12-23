@@ -2100,7 +2100,7 @@ fn profile_note(game_version: &str, support: &VersionSupport) -> Option<String> 
     Some(if crate::data::SUPPORTED_VERSIONS.contains(&game_version) && support.level == SupportLevel::Unknown {
         "Joins at its first launch".into()
     } else {
-        format!("Shares its changes; Flint doesn't change Minecraft {game_version} files")
+        format!("Minecraft {game_version}: sends its changes to your other profiles, but doesn't take theirs")
     })
 }
 

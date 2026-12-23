@@ -177,8 +177,9 @@ final class Parts {
 	}
 
 	/**
-	 * A category button ("All", "HUD"…): Dawn's default button, 40 tall and at least 108 wide, its label 14. The chosen one
-	 * is primary (the accent, white text), the rest secondary (the text at 5%, grey text). Its count is read out, not shown.
+	 * A category button ("All", "HUD"…): 40 tall and at least 108 wide, its label 14, in the menu's two chip styles
+	 * ({@link MenuStyle#chip}): the chosen one is the accent-outline chip (the accent's tint, edge and words), the rest the
+	 * neutral chip (the text at 5%, a 1 px edge, grey words). Its count is read out, not shown.
 	 */
 	static final class Chip extends Pressable {
 		static final float H = 40;
@@ -190,7 +191,7 @@ final class Parts {
 			super(action);
 			this.label = new Label(Type.CHIP, text);
 			this.selected = selected;
-			name(text + ", " + count + " mods");
+			name(text + ", " + count + (count == 1 ? " mod" : " mods"));
 		}
 
 		float width(Canvas c) {
@@ -205,13 +206,11 @@ final class Parts {
 		@Override
 		protected void paint(Canvas c) {
 			on = MenuStyle.ease(on, selected.getAsBoolean());
-			float rad = MenuStyle.radius();
-			int fill = Palette.lerp(MenuStyle.CHIP, MenuStyle.ACCENT, on);
-			MenuStyle.box(c, x, y, w, h, rad, Palette.lerp(fill, 0xFF000000, press * 0.15F));
-			MenuStyle.halo(c, x, y, w, h, rad, hover, on >= 0.5F ? Palette.withAlpha(MenuStyle.ACCENT, 0.30F) : Palette.withAlpha(MenuStyle.TEXT, 0.03F));
-			int ink = Palette.lerp(Palette.lerp(MenuStyle.NEUTRAL, MenuStyle.TEXT, hover * 0.6F), MenuStyle.TEXT, on);
+			// The menu's two chip styles: neutral at rest, the accent-outline chip when chosen (never a solid accent block).
+			MenuStyle.chip(c, x, y, w, h, on, Math.max(hover, press));
+			int ink = MenuStyle.chipInk(on, hover);
 			MenuStyle.centered(c, label, x + w / 2, y + h / 2 + d(0.75F), ink, w - d(20));
-			MenuStyle.focusRing(c, x, y, w, h, rad, focus);
+			MenuStyle.focusRing(c, x, y, w, h, MenuStyle.radius(), focus);
 		}
 	}
 

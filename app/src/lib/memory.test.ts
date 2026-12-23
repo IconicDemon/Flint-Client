@@ -34,17 +34,17 @@ test("the advice gives the range most profiles need and says more isn't faster",
   const text = memoryAdvice(EIGHT);
   assert.match(text, /Most profiles run well with 2–3 GB \(this computer has 8 GB, so up to 5\.5 GB\)/);
   assert.match(text, /2 GB is what Minecraft's own launcher gives/);
-  assert.match(text, /More rarely helps/);
-  assert.match(memoryAdvice(UNKNOWN_LIMITS), /up to 4\.0 GB here/);
+  assert.match(text, /more than it needs can make its pauses longer/);
+  assert.match(memoryAdvice(UNKNOWN_LIMITS), /up to 4 GB here/);
 });
 
 test("profiles with their own memory are named, since it takes this setting's place", () => {
   assert.equal(overridesLine([{ name: "A" }, { name: "B", memoryMb: null }]), null);
-  assert.equal(overridesLine([{ name: "Survival", memoryMb: 6144 }]), "‘Survival’ (6.0 GB) uses its own memory, set in Edit profile.");
-  assert.equal(overridesLine([{ name: "A", memoryMb: 2048 }, { name: "B", memoryMb: 4096 }]), "‘A’ (2.0 GB) and ‘B’ (4.0 GB) use their own memory, set in Edit profile.");
+  assert.equal(overridesLine([{ name: "Survival", memoryMb: 6144 }]), "“Survival” (6 GB) uses its own memory, set in Edit profile.");
+  assert.equal(overridesLine([{ name: "A", memoryMb: 2048 }, { name: "B", memoryMb: 4096 }]), "“A” (2 GB) and “B” (4 GB) use their own memory, set in Edit profile.");
   assert.equal(
     overridesLine(["A", "B", "C", "D", "E"].map((name) => ({ name, memoryMb: 2048 }))),
-    "‘A’ (2.0 GB), ‘B’ (2.0 GB), ‘C’ (2.0 GB) and 2 more use their own memory, set in Edit profile.",
+    "“A” (2 GB), “B” (2 GB), “C” (2 GB) and 2 more use their own memory, set in Edit profile.",
   );
 });
 
@@ -92,14 +92,15 @@ test("anything that isn't a size changes nothing", () => {
 });
 
 test("the field shows GB with one decimal as the language writes it", async () => {
-  assert.equal(memoryInputText(4096), "4.0");
+  assert.equal(memoryInputText(4096), "4");
   assert.equal(memoryInputText(6656), "6.5");
   assert.equal(memoryUnit(), "GB");
   const catalog = (locale: string) => JSON.parse(readFileSync(new URL(`../locales/${locale}.json`, import.meta.url), "utf8"));
   try {
     await setLanguage("de", async (locale) => catalog(locale));
     assert.equal(memoryInputText(6656), "6,5");
-    assert.equal(memoryInputText(12288), "12,0", "no thousands grouping in a field");
+    assert.equal(memoryInputText(12288), "12", "a whole GB has no decimals");
+    assert.equal(memoryInputText(1536000), "1500", "no thousands grouping in a field");
     await setLanguage("ru", async (locale) => catalog(locale));
     assert.equal(memoryUnit(), "ГБ");
     assert.deepEqual(parseMemoryInput("6,5 ГБ", { ...RANGE, max: 8192 }, memoryUnit()), { mb: 6656, adjusted: null });

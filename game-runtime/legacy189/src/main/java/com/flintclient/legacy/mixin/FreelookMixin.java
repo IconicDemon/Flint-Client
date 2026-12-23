@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Freelook: while it is on, the mouse turns only the camera, and the camera is placed with the camera's angles. */
+/** Freelook: while it is held, the mouse turns only the camera; each frame the key is read and the camera is placed with the camera's angles. */
 @Mixin(GameRenderer.class)
 public abstract class FreelookMixin {
 	@Shadow
@@ -21,7 +21,7 @@ public abstract class FreelookMixin {
 	@Redirect(method = "render(FJ)V", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/entity/living/player/LocalClientPlayerEntity;updateLocalPlayerCamera(FF)V"))
 	private void flint$turn(LocalClientPlayerEntity player, float dx, float dy) {
-		if (Flint.ready() && Freelook.active()) {
+		if (Flint.ready() && Freelook.takesMouse()) {
 			Flint.modules().freelook.turn(dx, dy);
 		} else {
 			player.updateLocalPlayerCamera(dx, dy);
@@ -31,7 +31,7 @@ public abstract class FreelookMixin {
 	@Inject(method = "transformCamera(F)V", at = @At("HEAD"))
 	private void flint$cameraAngles(float tickDelta, CallbackInfo ci) {
 		if (Flint.ready()) {
-			Freelook.beginCamera(minecraft.getCamera());
+			Flint.modules().freelook.beginCamera(minecraft, minecraft.getCamera(), tickDelta);
 		}
 	}
 

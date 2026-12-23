@@ -32,6 +32,8 @@ final class MenuResourcesModule implements PerfModule {
 		MaskAtlas.get().release();
 		Backdrop.release();
 		com.flintclient.client.season.SeasonScene.worldJoined();
+		// Flint Live's two pictures (the scene stays built for the next menu).
+		com.flintclient.client.backdrop.LiveBackdrop.release();
 	}
 
 	@Override

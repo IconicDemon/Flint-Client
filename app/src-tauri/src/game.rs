@@ -91,11 +91,32 @@ pub struct Installed {
 /// whether a state it fetched is older than the events it has already shown.
 static STATE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// A running game's window, once open, stays open in every later "running" of the same game (the played mark, an Instant
+/// Swap's new game): `windowOpen` is only ever set by the launch (false) and by [`game_window_shown`] (true).
+fn carry_window_open(previous: Option<&Value>, value: &mut Value) {
+    if value["state"] == "running" && value.get("windowOpen").is_none() && previous.is_some_and(|p| p["state"] == "running" && p["windowOpen"] == true) {
+        value["windowOpen"] = json!(true);
+    }
+}
+
+/// The game's window is open (on Windows once it shows; elsewhere Flint can't tell, and says so as the game starts): its
+/// running state says so. Home's animated wallpaper plays on while Minecraft loads and pauses then, as Flint steps aside.
+fn game_window_shown(app: &AppHandle, id: &str) {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let running = state.profile_states.lock().unwrap().get(id).filter(|v| v["state"] == "running").cloned();
+    if let Some(mut value) = running {
+        value["windowOpen"] = json!(true);
+        emit(app, &state, id, value);
+    }
+}
+
 fn emit(app: &AppHandle, state: &AppState, id: &str, value: Value) {
     let mut value = value;
     value["profileId"] = json!(id);
     // Numbered and emitted under the lock, so events leave in the same order as their numbers.
     let mut states = state.profile_states.lock().unwrap();
+    carry_window_open(states.get(id), &mut value);
     value["seq"] = json!(STATE_SEQ.fetch_add(1, Ordering::Relaxed));
     states.insert(id.to_owned(), value.clone());
     let _ = app.emit("profile-state", value);
@@ -119,7 +140,7 @@ async fn until_cancelled<T>(cancel: &AtomicBool, work: impl std::future::Future<
 }
 
 /// True while the profile shows a busy state (checking, downloading, installing, launching).
-fn shows_busy(state: &AppState, id: &str) -> bool {
+pub(crate) fn shows_busy(state: &AppState, id: &str) -> bool {
     state
         .profile_states
         .lock()
@@ -1705,6 +1726,7 @@ fn after_late_assets(
     window_choices: (crate::gamewindow::OnStart, crate::gamewindow::Place),
     game_dir: &Path,
     aside: Arc<std::sync::Mutex<crate::gamewindow::SteppedAside>>,
+    ended: Arc<AtomicBool>,
     failure: Arc<std::sync::Mutex<Option<String>>>,
 ) -> tauri::async_runtime::JoinHandle<()> {
     let (app, id, game_dir) = (app.clone(), id.to_owned(), game_dir.to_path_buf());
@@ -1733,12 +1755,16 @@ fn after_late_assets(
             Ok(()) => {
                 gate.done();
                 eprintln!("[flint] assets in place {} ms after Java started; the game goes on", began.elapsed().as_millis());
-                emit(&app, &state, &id, json!({ "state": "running", "demo": demo }));
+                emit(&app, &state, &id, json!({ "state": "running", "demo": demo, "windowOpen": false }));
                 #[cfg(not(windows))]
                 tokio::time::sleep(WINDOW_AFTER_GATE).await;
                 if state.running.lock().unwrap().contains_key(&id) {
                     let (on_start, place) = window_choices;
-                    crate::gamewindow::on_game_started(&app, pid, on_start, place, &game_dir, move |done| *aside.lock().unwrap() = done);
+                    let (shown_app, shown_id) = (app.clone(), id.clone());
+                    crate::gamewindow::on_game_started(&app, pid, on_start, place, &game_dir, ended, move |done| {
+                        *aside.lock().unwrap() = done;
+                        game_window_shown(&shown_app, &shown_id);
+                    });
                 }
             }
             Err(error) => {
@@ -2365,6 +2391,20 @@ fn dock_name_arg(game_version: &str, extra: &[String], mac: bool) -> Option<Stri
     (mac && !extra.iter().any(|a| a.starts_with("-Xdock:name="))).then(|| format!("-Xdock:name=Minecraft* {game_version}"))
 }
 
+/// Fabric's launch profile adds `-DFabricMcEmu= net.minecraft.client.main.Main `, a property nothing reads: it puts the
+/// vanilla main class on the command line so Discord's game detection (which matches `javaw.exe` with
+/// `net.minecraft.client.main.Main` in its arguments) lists the game as "Minecraft". With Flint's Rich Presence on,
+/// that detected "Minecraft" took the game's process from Flint's own activity, so the profile read "Playing Minecraft"
+/// instead of Flint. While the presence is on, the property is left out and Discord shows Flint's activity alone; with
+/// it off, the game is detected as Minecraft as in any other launcher. One the player set in the extra arguments stays.
+const DISCORD_DETECTION_PROPERTY: &str = "-DFabricMcEmu=";
+
+fn drop_discord_detection(args: &mut Vec<String>, extra: &[String], presence_on: bool) {
+    if presence_on && !extra.iter().any(|a| a.starts_with(DISCORD_DETECTION_PROPERTY)) {
+        args.retain(|a| !a.starts_with(DISCORD_DETECTION_PROPERTY));
+    }
+}
+
 /// [jvm_args] with the memory cleaner the launch uses (`MemoryCleaner::for_launch`) and the major version of the Java it starts.
 fn jvm_args_with(
     installed: &Installed,
@@ -2531,6 +2571,50 @@ impl Drop for JobReservation<'_> {
 }
 
 /// Explains a game that exited with an error, from its launch log and any new crash report.
+/// Whether the game's process ended as a clean exit: a success code, or (Linux) a SIGABRT / SIGSEGV that came after
+/// Minecraft's own normal stop. Mesa's software and LLVM-based drivers can crash in a library destructor while Java shuts
+/// down, after the world was saved and the game said "Stopping!"; that is no crash for the player. Every other non-zero exit
+/// stays a failure.
+fn finished_cleanly(status: &std::process::ExitStatus, game_dir: &Path, log_path: &Path, since: std::time::SystemTime) -> bool {
+    if status.success() {
+        return true;
+    }
+    let signal = exit_signal(status);
+    if !cfg!(target_os = "linux") || !matches!(signal, Some(SIGABRT | SIGSEGV)) {
+        return false;
+    }
+    let log = crate::diagnostics::read_tail(log_path, 512 * 1024).map(|t| crate::diagnostics::render_log4j(&t)).unwrap_or_default();
+    let crash_report = crate::diagnostics::new_crash_report(game_dir, since).is_some();
+    let clean = stopped_before_signal(&log, crash_report);
+    if clean {
+        eprintln!("[flint] the game stopped normally, then Java ended on signal {} during its shutdown (a graphics library's clean-up): counted as a clean exit", signal.unwrap_or_default());
+    }
+    clean
+}
+
+const SIGABRT: i32 = 6;
+const SIGSEGV: i32 = 11;
+
+#[cfg(unix)]
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
+/// From the game's output: Minecraft finished its normal stop ("Stopping!") and nothing says it crashed (no crash report
+/// since the launch, no "Game crashed!" line, no crash report printed).
+fn stopped_before_signal(log: &str, crash_report: bool) -> bool {
+    if crash_report || log.contains("Game crashed!") || log.contains("---- Minecraft Crash Report ----") {
+        return false;
+    }
+    log.lines().any(|line| line.trim_end().ends_with(": Stopping!"))
+}
+
 fn failure_state(game_dir: &Path, log_path: &Path, since: std::time::SystemTime, exit: Option<i32>, during_startup: bool) -> Value {
     let log = crate::diagnostics::read_tail(log_path, 512 * 1024).map(|t| crate::diagnostics::render_log4j(&t)).unwrap_or_default();
     let crash = crate::diagnostics::new_crash_report(game_dir, since);
@@ -2591,14 +2675,33 @@ pub async fn launch_joining(app: &AppHandle, state: &AppState, id: &str, join: &
     if let Some(why) = crate::core::game_running_outside(state, id, &crate::core::ProcessScan::take()) {
         return Err(why);
     }
-    let result = launch(app, state, id, Some(join)).await;
+    let result = launch(app, state, id, Some(Joining::Partner(join))).await;
     match result {
         Ok(listing) => Ok(listing.unwrap_or_default()),
         Err(e) => Err(settle(app, state, id, e)),
     }
 }
 
-async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate::partners::play::Join>) -> CmdResult<Option<crate::partners::play::Listing>> {
+/// What a launch joins as the game starts.
+pub enum Joining<'a> {
+    /// A partner server the player confirmed: added to the profile's server list first (partners/play.rs).
+    Partner(&'a crate::partners::play::Join),
+    /// A server the player was on before (Home's Quick Play): joined as it is, the server list left untouched.
+    Server(&'a crate::partners::play::Join),
+    /// A world in the profile's saves, by its folder name (Home's Quick Play; Minecraft 1.20 and newer).
+    World(&'a str),
+}
+
+/// Launches a profile straight into a world or a server the player was in (Home's Quick Play, quickplay.rs).
+pub async fn launch_quick(app: &AppHandle, state: &AppState, id: &str, joining: Joining<'_>) -> CmdResult<()> {
+    if let Some(why) = crate::core::game_running_outside(state, id, &crate::core::ProcessScan::take()) {
+        return Err(why);
+    }
+    let result = launch(app, state, id, Some(joining)).await;
+    result.map(|_| ()).map_err(|e| settle(app, state, id, e))
+}
+
+async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<Joining<'_>>) -> CmdResult<Option<crate::partners::play::Listing>> {
     let (app, state, id) = (app.clone(), state, id.to_owned());
     let steps = Steps::new();
     let profile = find_profile(state, &id)?;
@@ -2648,7 +2751,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     };
     let mut sign_in = std::pin::pin!(sign_in);
     // A first Play may start the game while its assets finish downloading (assetgate.rs).
-    let late_ok = crate::assetgate::wanted(&load_settings(state), &profile, crate::runtime::enabled(state));
+    let late_ok = crate::assetgate::wanted(&load_settings(state), &profile, crate::runtime::enabled_for(state, &profile));
     let ((installed, folder, recap), signed_in) = beside(
         async { tokio::join!(install_parts(&app, state, &profile, &cancel, false, Some(&steps), false, late_ok), ready_folder, recap) },
         &mut sign_in,
@@ -2809,6 +2912,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         cleaner,
         java_major.map(u64::from),
     );
+    drop_discord_detection(&mut args, &extra, crate::discord::settings_from(&load_settings(state)).0);
     args.extend(error_file_arg(&game_dir, &extra));
     args.extend(dock_name_arg(&profile.game_version, &extra, cfg!(target_os = "macos")));
     let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
@@ -2817,9 +2921,8 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     let cache_plan = if client_jar.is_some() { crate::jvmcache::plan(&state.paths, &installed.java, &args) } else { crate::jvmcache::Plan::off() };
     let cache_build = (crate::jvmcache::dir(&state.paths), installed.java.clone(), args.clone());
     args.extend(cache_plan.jvm_args());
-    // The seasonal look's config, effects switch and QA preview (season.rs): after the start cache's options, which they
-    // never change.
-    args.extend(crate::season::launch_args(state));
+    // The seasonal look and Flint's services (flint_game_properties): after the start cache's options, which they never change.
+    args.extend(flint_game_properties(state));
     steps.step("start cache");
     // The assets still downloading (assetgate.rs): the game waits for them at this launch's own gate. Without a gate file
     // (the folder can't be written), they download now, before Java starts, as before.
@@ -2855,12 +2958,24 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     }
     // A partner server the player chose: added to this profile's list now (after Auto Sync prepared the profile, before
     // the game can read the list), then joined as the game starts.
-    let listing = join.map(|join| {
-        let listing = crate::partners::play::list_server(state, &id, join);
-        // Quick Play finds the server in the list by the entry's own spelling of its address.
-        args.extend(crate::partners::rules::join_args(&profile.game_version, &listing.address, &join.host, join.port));
-        listing
-    });
+    let listing = match join {
+        Some(Joining::Partner(join)) => {
+            let listing = crate::partners::play::list_server(state, &id, join);
+            // Quick Play finds the server in the list by the entry's own spelling of its address.
+            args.extend(crate::partners::rules::join_args(&profile.game_version, &listing.address, &join.host, join.port));
+            Some(listing)
+        }
+        // A server from Home's Quick Play: Minecraft joins the address it was on; the list is the player's own.
+        Some(Joining::Server(join)) => {
+            args.extend(crate::partners::rules::join_args(&profile.game_version, &join.address, &join.host, join.port));
+            None
+        }
+        Some(Joining::World(world)) => {
+            args.extend(["--quickPlaySingleplayer".to_owned(), world.to_owned()]);
+            None
+        }
+        None => None,
+    };
     // Where the game's window goes (a saved fullscreen state is written into options.txt now, before the game reads it),
     // and the size it opens at (--width/--height, read by every version), so its first frame is already about the size
     // it is placed at once it shows.
@@ -2965,19 +3080,27 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
     }
     drop(reservation);
     let aside = std::sync::Arc::new(std::sync::Mutex::new(crate::gamewindow::SteppedAside::default()));
+    // Set by the exit handler as soon as the game's process is gone, before it reads `aside`: macOS and Linux stop asking
+    // Flint's window to step aside then (gamewindow.rs).
+    let game_ended = Arc::new(AtomicBool::new(false));
     // Why the assets a first Play downloads beside the game's start didn't arrive (the game closed at its gate for it).
     let late_failure: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
     let late_cancel = cancel.clone();
     let late_gate = late.as_ref().map(|(gate, _)| gate.clone());
     let mut late_task = None;
     if let Some((gate, late)) = late {
-        late_task = Some(after_late_assets(&app, &id, gate, late, cancel, demo, child.id(), window_choices, &game_dir, aside.clone(), late_failure.clone()));
+        late_task = Some(after_late_assets(&app, &id, gate, late, cancel, demo, child.id(), window_choices, &game_dir, aside.clone(), game_ended.clone(), late_failure.clone()));
     } else {
-        emit(&app, state, &id, json!({ "state": "running", "demo": demo }));
+        // Home's animated wallpaper plays on while Minecraft loads, until its window opens (windowOpen, game_window_shown).
+        emit(&app, state, &id, json!({ "state": "running", "demo": demo, "windowOpen": false }));
         // Flint steps aside and the game's window opens as it was when the game last closed, once it shows (see gamewindow.rs).
         let (on_start, place) = window_choices;
         let aside = aside.clone();
-        crate::gamewindow::on_game_started(&app, child.id(), on_start, place, &game_dir, move |done| *aside.lock().unwrap() = done);
+        let (shown_app, shown_id) = (app.clone(), id.clone());
+        crate::gamewindow::on_game_started(&app, child.id(), on_start, place, &game_dir, game_ended.clone(), move |done| {
+            *aside.lock().unwrap() = done;
+            game_window_shown(&shown_app, &shown_id);
+        });
     }
 
     let app_handle = app.clone();
@@ -3014,6 +3137,10 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
                 }
             }
         };
+        game_ended.store(true, Ordering::SeqCst);
+        // Linux: a game that stopped normally can still end on a signal from a graphics library's clean-up at exit; that
+        // counts as a clean exit (finished_cleanly), not a crash.
+        let finished = status.as_ref().is_some_and(|s| finished_cleanly(s, &game_dir, &log_path, launched_wall));
         // Handing over to a new game (swap.rs): the profile goes on running in it, so the launcher stays where it is.
         let handing_over = state.game_link.swaps.handing_over(&id) || replaced;
         if !replaced {
@@ -3025,17 +3152,18 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
         if let Some(presence) = app_handle.try_state::<crate::discord::Presence>().filter(|_| !replaced) {
             presence.ended(&id);
         }
-        if !recorded && counts_as_played(status.as_ref().map(|s| s.success()), started.elapsed()) {
+        if !recorded && counts_as_played(status.as_ref().map(|_| finished), started.elapsed()) {
             record(&state).await;
         }
         // The session's length, for the sidebar's most played (before "ready", which has the interface read profiles).
         let played = started.elapsed().as_secs();
         if played > 0 {
+            // The session itself, for the Playtime view (playstats.rs): first, so its one-time carry-over of earlier totals
+            // doesn't count this session twice.
+            crate::playstats::record(&state, &id, launched_wall, played).await;
             let _ = update_profile(&state, &id, |p| p.play_seconds = p.play_seconds.saturating_add(played)).await;
-            // The session itself, for the Playtime view (playstats.rs).
-            crate::playstats::record(&state, &id, launched_wall, played);
         }
-        let clean_exit = status.as_ref().is_some_and(|s| s.success());
+        let clean_exit = finished;
         let exit = if clean_exit { crate::gamesettings::autosync::Exit::Clean } else { crate::gamesettings::autosync::Exit::Unclean };
         // A game that closed at its gate because a first Play's assets didn't arrive shows the download's error (with Retry),
         // not a crash; the reason was recorded before the game could read it. Taken before the download is stopped below,
@@ -3053,7 +3181,7 @@ async fn launch(app: &AppHandle, state: &AppState, id: &str, join: Option<&crate
             _ if late_failed.is_some() => {
                 fail(&app_handle, &state, &id, late_failed.as_deref().unwrap_or_default());
             }
-            Some(s) if !s.success() => {
+            Some(s) if !finished => {
                 let during_startup = started.elapsed() < STARTUP_WINDOW;
                 let failure = failure_state(&game_dir, &log_path, launched_wall, s.code(), during_startup);
                 crate::troubleshoot::record_profile(&state, &id, "game", failure["message"].as_str().unwrap_or_default());
@@ -3118,6 +3246,16 @@ pub async fn qa_launch(app: &AppHandle, state: &AppState, id: &str) -> CmdResult
     }
     let result = launch(app, state, id, None).await;
     result.map(|_| ()).map_err(|e| settle(app, state, id, e))
+}
+
+/// The Flint system properties every game start gets, normal launch and Restart now / Instant Swap alike: the seasonal
+/// look's config, effects switch and QA preview (season.rs), and Flint's services as this app knows them (social.rs), which
+/// the game's daily rewards, Flint marks and short profile codes use when its jar was built without them. Added after the
+/// start cache's options, which they never change. One helper, so the two start paths can't drift apart again.
+fn flint_game_properties(state: &AppState) -> Vec<String> {
+    let mut args = crate::season::launch_args(state);
+    args.extend(state.social.game_args());
+    args
 }
 
 /// Starts the game again after Restart now (swap.rs), once the old one has ended: the same Minecraft, account and settings,
@@ -3196,11 +3334,13 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         cleaner,
         java_major.map(u64::from),
     );
+    drop_discord_detection(&mut args, &extra, crate::discord::settings_from(&load_settings(state)).0);
     args.extend(error_file_arg(&game_dir, &extra));
     args.extend(dock_name_arg(&profile.game_version, &extra, cfg!(target_os = "macos")));
     let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
     args.extend(java_flags);
-    args.extend(crate::season::launch_args(state));
+    // The same Flint properties as a normal launch, so a Restart now / Instant Swap game keeps its services and season look.
+    args.extend(flint_game_properties(state));
     // A mod taken out that couldn't be deleted yet stays out of this one.
     let pending = crate::content::ingame::pending_names(state, id);
     if let Some(folder) = crate::swap::mods_without_pending(&game_dir, &pending)? {
@@ -3291,11 +3431,12 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         }
         let played = started.elapsed().as_secs();
         if played > 0 {
+            // The session itself, for the Playtime view (playstats.rs): first, so its one-time carry-over of earlier totals
+            // doesn't count this session twice.
+            crate::playstats::record(&state, &id, launched_wall, played).await;
             let _ = update_profile(&state, &id, |p| p.play_seconds = p.play_seconds.saturating_add(played)).await;
-            // The session itself, for the Playtime view (playstats.rs).
-            crate::playstats::record(&state, &id, launched_wall, played);
         }
-        let clean = status.as_ref().is_some_and(|s| s.success());
+        let clean = status.as_ref().is_some_and(|s| finished_cleanly(s, &game_dir, &log_path, launched_wall));
         let handing_over = state.game_link.swaps.handing_over(&id);
         if !handing_over {
             // Ended (crashed or stopped), possibly before it was back in the world: the old game's still (topmost, closed only
@@ -3305,7 +3446,7 @@ pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generat
         }
         if handing_over {
             // It handed over in turn.
-        } else if let Some(s) = status.filter(|s| !s.success()) {
+        } else if let Some(s) = status.filter(|_| !clean) {
             let failure = failure_state(&game_dir, &log_path, launched_wall, s.code(), false);
             emit(&app, &state, &id, failure);
         } else {
@@ -3442,6 +3583,81 @@ mod tests {
     use super::*;
     use crate::core::TestDir;
     use crate::perfcore::HardwareInfo;
+
+    #[test]
+    fn a_signal_after_minecraft_s_normal_stop_is_a_clean_exit() {
+        // The Linux run that ended on SIGABRT after "QA DONE" (Mesa clean-up at exit): plain and log4j-rendered lines.
+        let plain = "[22:17:10] [Server thread/INFO]: Saving chunks for level 'ServerLevel[w]'/minecraft:overworld\n[22:17:12] [Render thread/INFO]: Stopping!\n# A fatal error has been detected by the Java Runtime Environment:\n#  SIGSEGV (0xb) at pc=0x00007f00, pid=1978\n";
+        assert!(stopped_before_signal(plain, false));
+        let rendered = crate::diagnostics::render_log4j("<log4j:Event logger=\"net.minecraft.client.Minecraft\" level=\"INFO\" thread=\"Render thread\"><log4j:Message><![CDATA[Stopping!]]></log4j:Message></log4j:Event>\n");
+        assert!(stopped_before_signal(&rendered, false), "{rendered}");
+        // A crash is a crash: a crash report written since the launch, or the game saying it crashed.
+        assert!(!stopped_before_signal(plain, true));
+        assert!(!stopped_before_signal(&format!("#@!@# Game crashed! Crash report saved to: x.txt\n{plain}"), false));
+        assert!(!stopped_before_signal("---- Minecraft Crash Report ----\n[x] [Render thread/INFO]: Stopping!\n", false));
+        // No normal stop at all (the JVM died while playing): stays a failure.
+        assert!(!stopped_before_signal("[22:17:10] [Render thread/INFO]: Loaded 12 advancements\n# SIGSEGV\n", false));
+        assert!(!stopped_before_signal("[22:17:10] [Server thread/INFO]: Stopping server\n", false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_linux_signals_after_a_clean_stop_count_as_clean() {
+        use std::os::unix::process::ExitStatusExt;
+        let dir = TestDir::new();
+        let log = dir.0.join("flint-launch.log");
+        std::fs::write(&log, "[22:17:12] [Render thread/INFO]: Stopping!\n").unwrap();
+        let since = std::time::SystemTime::now();
+        assert!(finished_cleanly(&std::process::ExitStatus::from_raw(0), &dir.0, &log, since));
+        // A non-zero exit code is never clean, whatever the log says.
+        assert!(!finished_cleanly(&std::process::ExitStatus::from_raw(1 << 8), &dir.0, &log, since));
+        // SIGABRT / SIGSEGV after "Stopping!": clean on Linux only; SIGKILL never.
+        assert_eq!(finished_cleanly(&std::process::ExitStatus::from_raw(SIGABRT), &dir.0, &log, since), cfg!(target_os = "linux"));
+        assert_eq!(finished_cleanly(&std::process::ExitStatus::from_raw(SIGSEGV), &dir.0, &log, since), cfg!(target_os = "linux"));
+        assert!(!finished_cleanly(&std::process::ExitStatus::from_raw(9), &dir.0, &log, since));
+        std::fs::write(&log, "[22:17:12] [Render thread/INFO]: Loading\n").unwrap();
+        assert!(!finished_cleanly(&std::process::ExitStatus::from_raw(SIGABRT), &dir.0, &log, since));
+    }
+
+    #[test]
+    fn every_start_path_gives_the_game_flint_s_services() {
+        let dir = TestDir::new();
+        let mut state = AppState::for_tests(dir.0.clone());
+        let endpoints = crate::social::Endpoints::new("https://example.supabase.co", "sb_publishable_unit_test").expect("valid endpoints");
+        state.social = crate::social::Social::new(state.http.clone(), Some(endpoints));
+        let args = flint_game_properties(&state);
+        assert!(args.iter().any(|a| a == "-Dflint.services.url=https://example.supabase.co"), "{args:?}");
+        assert!(args.iter().any(|a| a == "-Dflint.services.key=sb_publishable_unit_test"), "{args:?}");
+        // Unconfigured (a dev build without the project): nothing is added, as before.
+        let bare = AppState::for_tests(dir.0.clone());
+        assert!(!flint_game_properties(&bare).iter().any(|a| a.starts_with("-Dflint.services.")));
+        // Both start paths, launch() and launch_standby() (Restart now / Instant Swap), take them from the one helper.
+        let source = include_str!("game.rs");
+        assert_eq!(source.matches(concat!("args.extend(flint_game_", "properties(state));")).count(), 2);
+        assert_eq!(source.matches(concat!("args.extend(state.social.game_", "args());")).count(), 1, "only inside the helper");
+    }
+
+    #[test]
+    fn a_game_s_window_once_open_stays_open_while_it_runs() {
+        let open = json!({ "state": "running", "windowOpen": true });
+        // The played mark and an Instant Swap's new game say "running" again without it: still open.
+        let mut later = json!({ "state": "running", "demo": false });
+        carry_window_open(Some(&open), &mut later);
+        assert_eq!(later["windowOpen"], true);
+        // A launch says so itself (its window not open yet).
+        let mut launch = json!({ "state": "running", "windowOpen": false });
+        carry_window_open(Some(&open), &mut launch);
+        assert_eq!(launch["windowOpen"], false);
+        // A game that ended, or a state after it, carries nothing.
+        let mut ended = json!({ "state": "ready" });
+        carry_window_open(Some(&open), &mut ended);
+        assert!(ended.get("windowOpen").is_none());
+        let mut next = json!({ "state": "running" });
+        carry_window_open(Some(&json!({ "state": "ready", "windowOpen": true })), &mut next);
+        assert!(next.get("windowOpen").is_none());
+        carry_window_open(None, &mut next);
+        assert!(next.get("windowOpen").is_none());
+    }
 
     #[test]
     fn minecraft_26_4_s_heap_ceiling_flags_give_way_to_the_profile_s_memory() {
@@ -4068,6 +4284,29 @@ mod tests {
         std::fs::remove_file(dest.join("lwjgl.dll")).unwrap();
         extract_natives(&jar, &dest, &exclude, true).unwrap();
         assert_eq!(std::fs::read(dest.join("lwjgl.dll")).unwrap(), b"native one", "a missing native is unpacked again");
+    }
+
+    /// Discord lists any javaw.exe with `net.minecraft.client.main.Main` in its command line as "Minecraft" (its public
+    /// detectable list, checked 2026-12-20). With Flint's presence on, a Fabric launch carries no such text, so Discord
+    /// shows Flint's activity instead of a detected "Minecraft"; off, the launch is untouched; the player's own copy stays.
+    #[test]
+    fn discord_detection_property_only_while_flints_presence_is_off() {
+        let vars: HashMap<&str, String> = HashMap::from([("classpath", "/lib/a.jar:/game/versions/v/v.jar".to_owned())]);
+        let v1_21 = json!({ "javaVersion": { "component": "java-runtime-delta", "majorVersion": 21 }, "arguments": { "jvm": ["-cp", "${classpath}"], "game": [] } });
+        let fabric = json!({ "id": "fabric-loader-0.19.5-1.21.11", "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient", "arguments": { "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "], "game": [] } });
+        let installed = installed_with(v1_21, Some(fabric), None);
+        let launch = |extra: &[String], presence_on: bool| {
+            let mut args = jvm_args(&installed, JvmPolicy::Legacy, 4096, extra, &vars);
+            drop_discord_detection(&mut args, extra, presence_on);
+            args.push("net.fabricmc.loader.impl.launch.knot.KnotClient".to_owned());
+            args
+        };
+        let detected = |args: &[String]| args.iter().any(|a| a.contains("net.minecraft.client.main.Main"));
+        assert!(!detected(&launch(&[], true)), "presence on: Discord can't take the game for vanilla Minecraft");
+        assert!(detected(&launch(&[], false)), "presence off: the launch is exactly Fabric's");
+        assert_eq!(launch(&[], true).len() + 1, launch(&[], false).len(), "only that one property goes");
+        let own = vec!["-DFabricMcEmu= net.minecraft.client.main.Main ".to_owned()];
+        assert!(detected(&launch(&own, true)), "a player who set it keeps it");
     }
 
     /// Settings → Memory cleaner on 1.21.x: Smooth is the official launch with the G1 set swapped for Generational ZGC's two

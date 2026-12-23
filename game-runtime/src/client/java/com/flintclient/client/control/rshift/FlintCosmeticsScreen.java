@@ -26,6 +26,9 @@ import com.flintclient.client.ui.kit.Pressable;
 import com.flintclient.client.ui.kit.ScrollView;
 import com.flintclient.client.ui.kit.SearchField;
 import com.flintclient.client.ui.kit.TextField;
+import com.flintclient.client.ui.kit.ds.DsChipFace;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsTheme;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -109,6 +112,40 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 		return wardrobe() || store;
 	}
 
+	/**
+	 * 1.0.9: the wardrobe is a full-screen activity under the kit's top bar, so it takes the kit's scale (Minecraft's GUI scale,
+	 * as every DsScreen: 1 unit = 2 px at GUI 2), and the page's own proportions follow the window at that scale.
+	 */
+	/**
+	 * Fit review 12-22: the wardrobe and the Store sit under the same top bar as the Right Shift menu's other tabs, so they take
+	 * that menu's own scale ({@code FlintMenu}: from the window's height, times General › Menu size), not Minecraft's GUI scale
+	 * (Auto at 1080p is 4: the bar 1.5x the other tabs'; GUI 1: a tiny bar over a giant player). Switching tabs no longer resizes
+	 * the bar.
+	 */
+	@Override
+	protected float computeUnitScale(int windowW, int windowH) {
+		if (!bare()) {
+			return super.computeUnitScale(windowW, windowH);
+		}
+		float base = com.flintclient.client.ui.kit.UiScale.flint(Kit.prefs().uiScaleDelta(), windowW, windowH, 640, 360,
+			com.flintclient.client.platform.Frame.backingScale());
+		float scale = MenuStyle.sizedScale(base, MenuStyle.menuZoom(), windowW, windowH);
+		MenuStyle.applyExact(windowW, windowH, scale);
+		return scale;
+	}
+
+	@Override
+	protected int computeUiScale(int windowW, int windowH) {
+		if (!bare()) {
+			return super.computeUiScale(windowW, windowH);
+		}
+		int gui = Math.max(1, hostGuiScale() + com.flintclient.client.ui.kit.Kit.prefs().uiScaleDelta());
+		int fit = Math.max(1, com.flintclient.client.ui.kit.UiScale.fit(windowW, windowH, 640, 360));
+		int scale = Math.min(com.flintclient.client.ui.kit.UiScale.MAX, Math.min(gui, fit));
+		MenuStyle.applyAt(windowW, windowH, scale);
+		return scale;
+	}
+
 	@Override
 	protected Node content() {
 		return wardrobe != null ? wardrobe : java.util.Objects.requireNonNull(page);
@@ -142,6 +179,12 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 	/** Escape in a text field of the window: as Escape anywhere in it. */
 	void escapeFromSearch() {
 		onEscape();
+	}
+
+	/** One of the kit's two chip faces on a picture, laid on the theme's first surface (so the art never shows through), faded {@code a}. */
+	private static void chipFace(Canvas c, DsChipFace face, float x, float y, float w, float h, float a) {
+		int fill = DsTheme.over(DsTheme.SURFACE_1 | 0xFF000000, face.fill(0));
+		DsPaint.surface(c, x, y, w, h, Math.min(DsChipFace.radius(), h / 2), Palette.withAlpha(fill, a), Palette.withAlpha(face.edge(0), a));
 	}
 
 	/** The front of a cape (the part a player sees from behind): 10 × 16 of its 64 × 32 layout, at the texture's own scale. */
@@ -239,9 +282,9 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 		private boolean readyLogged;
 
 		CosmeticsPage() {
-			more = add(new Button("Flint Store", Glyph.GEM, PageControls.Look.PLAIN, this::openStore));
+			more = add(new Button("Flint Store", null, PageControls.Look.PLAIN, this::openStore));
 			more.tooltip("Get more cosmetics in the Flint Store");
-			retry = add(new Button("Try again", Glyph.RESET, PageControls.Look.PLAIN, this::load));
+			retry = add(new Button("Try again", null, PageControls.Look.PLAIN, this::load));
 			view = add(new ScrollView(column));
 			view.flatBar(MenuStyle.SCROLL_THUMB, d(10), d(90));
 			search = add(new SearchField("Search by name", 48));
@@ -665,15 +708,14 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 			}
 			emptyTitle.set(heading);
 			emptyBody.set(body);
+			// Words only: no mark above them (an empty state is not decorated).
 			float cx = x + w / 2;
-			float my = y + h / 2 - d(40);
-			float disc = d(64);
-			MenuStyle.emptyMark(c, loading ? Glyph.HOURGLASS : Glyph.GEM, cx, my - d(30), disc, d(26));
+			float ty = y + h / 2 - d(16);
 			if (loading) {
-				MenuStyle.skeleton(c, cx, my + d(14), askedAt);
+				MenuStyle.skeleton(c, cx, ty - d(26), askedAt);
 			}
-			MenuStyle.centered(c, emptyTitle, cx, my + d(40), MenuStyle.EMPTY_TEXT, w - d(80));
-			emptyBody.paintCentered(c, cx, my + d(58), Math.min(w - d(120), d(640)), MenuStyle.EMPTY_NOTE);
+			MenuStyle.centered(c, emptyTitle, cx, ty, MenuStyle.EMPTY_TEXT, w - d(80));
+			emptyBody.paintCentered(c, cx, ty + d(18), Math.min(w - d(120), d(640)), MenuStyle.EMPTY_NOTE);
 		}
 
 		@Override
@@ -925,8 +967,8 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 						if (check) {
 							float cx = ax + artW / 2;
 							float cy = ay + artH - ph / 2 - d(6);
-							MenuStyle.box(c, cx - ph / 2, cy - ph / 2, ph, ph, ph / 2, Palette.withAlpha(0xFF0A0A0A, 0.85F * a));
-							Glyph.CHECK.draw(c, cx, cy, d(11), Palette.withAlpha(MenuStyle.ACCENT, a));
+							chipFace(c, DsChipFace.ACCENT, cx - ph / 2, cy - ph / 2, ph, ph, a);
+							Glyph.CHECK.draw(c, cx, cy, d(11), Palette.withAlpha(DsChipFace.ACCENT.ink(0), a));
 						}
 						pill = null;
 					}
@@ -938,12 +980,14 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 					float pw = pill.width(c) + d(check ? 34 : 20);
 					float px = ax + (artW - pw) / 2;
 					float py = ay + artH - ph - d(6);
-					MenuStyle.box(c, px, py, pw, ph, ph / 2, Palette.withAlpha(0xFF0A0A0A, 0.85F * a));
+					// The kit's two chip faces: ACCENT for what you wear, NEUTRAL for the hint (no dark pill of its own).
+					DsChipFace face = check ? DsChipFace.ACCENT : DsChipFace.NEUTRAL;
+					chipFace(c, face, px, py, pw, ph, a);
 					if (check) {
-						Glyph.CHECK.draw(c, px + d(13), py + ph / 2, d(10), Palette.withAlpha(MenuStyle.ACCENT, a));
-						MenuStyle.text(c, pill, px + d(23), py + ph / 2, Palette.withAlpha(MenuStyle.TEXT, a));
+						Glyph.CHECK.draw(c, px + d(13), py + ph / 2, d(10), Palette.withAlpha(face.ink(0), a));
+						MenuStyle.text(c, pill, px + d(23), py + ph / 2, Palette.withAlpha(face.ink(0), a));
 					} else {
-						MenuStyle.text(c, pill, px + d(10), py + ph / 2, Palette.withAlpha(MenuStyle.TEXT, 0.85F * a));
+						MenuStyle.text(c, pill, px + d(10), py + ph / 2, Palette.withAlpha(face.ink(0), a));
 					}
 				}
 				// The whole name on up to two lines (a longer one ends in an ellipsis on the second).
@@ -1076,5 +1120,10 @@ public final class FlintCosmeticsScreen extends WindowScreen {
 			c.popOffset();
 			c.setOpacity(opacity);
 		}
+	}
+
+	/** QA tours: turns the open Cosmetics page's stage to {@code degrees} and holds it (the pet seat proof at every 45 degrees). */
+	public static String qaFace(int degrees) {
+		return WardrobePage.qaFace(degrees);
 	}
 }

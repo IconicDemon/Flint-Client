@@ -1,53 +1,44 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.r;
-
 import com.flintclient.client.control.feature.tiers.TierLists;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.platform.HostScreen;
 import com.flintclient.client.platform.MenuHost;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.ui.kit.Node;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsCard;
+import com.flintclient.client.ui.kit.ds.DsListRow;
 
 /**
- * Under Tier Tagger's settings on 1.8.9, as on the other lines: the player search (1.8.9's own window, {@link TierSearchScreen})
- * and fetching every tier again.
+ * Under Tier Tagger's settings on 1.8.9, as on the other lines (a kit row on the page's card surface): the player search
+ * (1.8.9's own window, {@link TierSearchScreen}) and fetching every tier again.
  */
 public final class TierTaggerPanel extends Node {
-	private static final float H = 100;
-
-	private final Label title = new Label(Type.ROW_LABEL, "Players");
-	private final Label note = new Label(Type.ROW_NOTE, "Look a player's tiers up, or fetch everyone's again");
-	private final PageControls.TextButton search;
-	private final PageControls.TextButton refresh;
+	private final DsCard card;
 
 	public TierTaggerPanel() {
-		search = add(new PageControls.TextButton("Search a player", Glyph.SEARCH, PageControls.Look.PLAIN,
-			() -> MenuHost.show(new TierSearchScreen(HostScreen.current()))));
-		refresh = add(new PageControls.TextButton("Refresh tiers", Glyph.RESET, PageControls.Look.PLAIN, TierLists::clear));
+		DsButton search = new DsButton("Search a player", DsButton.Kind.SECONDARY,
+			() -> MenuHost.show(new TierSearchScreen(HostScreen.current()))).size(DsButton.Size.SM);
+		DsButton refresh = new DsButton("Refresh tiers", DsButton.Kind.SECONDARY, TierLists::clear).size(DsButton.Size.SM);
+		DsListRow row = new DsListRow("Players", "Look a player's tiers up, or fetch everyone's again").control(new RowFactory.Inline(search, refresh));
+		row.divider(false);
+		card = add(new DsCard().padding(0));
+		card.add(row);
 	}
 
 	@Override
 	public float prefHeight(float width) {
-		return r(H);
+		return card.prefHeight(width);
 	}
 
 	@Override
 	protected void layout() {
-		float bh = r(PageControls.TextButton.H);
-		float by = y + (h - bh) / 2;
-		float at = x + w - r(24) - refresh.prefWidth();
-		refresh.setBounds(at, by, refresh.prefWidth(), bh);
-		at -= r(16) + search.prefWidth();
-		search.setBounds(at, by, search.prefWidth(), bh);
+		card.setBounds(x, y, w, card.prefHeight(w));
 	}
 
 	@Override
 	protected void paint(Canvas c) {
-		MenuStyle.block(c, x, y, w, h, MenuStyle.radius(), 0, 0);
-		float room = search.x() - r(40) - x - r(24);
-		MenuStyle.fitted(c, title, x + r(24), y + h / 2 - r(12), MenuStyle.TAB_TEXT_SELECTED, room);
-		MenuStyle.fitted(c, note, x + r(24), y + h / 2 + r(22), MenuStyle.NEUTRAL, room);
+		// The card draws itself: the mod page's own surface and row.
 	}
 }

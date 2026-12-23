@@ -38,7 +38,7 @@ final class FpsView extends ModuleView {
 	private static final HudText MS = new HudText("ms");
 	private static final HudText LOW = new HudText("1% LOW", "1% low", "1% low");
 
-	private final HudField value = new HudField(3, HudField.TEXT);
+	private final HudField value = new HudField(3, HudField.TEXT).spaced();
 	private final HudField frameTime = new HudField(3, HudField.MUTED).affixes(null, MS);
 	private final HudField low = new HudField(2, HudField.MUTED).affixes(LOW, null);
 	private final FpsBox box = new FpsBox();
@@ -177,6 +177,14 @@ final class FpsView extends ModuleView {
 				p.ring(x, y, width, height, radius, box.borderPx, 0xFF000000 | state.rgb(ModuleSettings.Fps.BORDER_COLOR));
 			}
 		}
+		if (box.box && (state.choice(ModuleSettings.Fps.BACKGROUND_TYPE) == FpsSizing.DYNAMIC
+			|| state.choice(ModuleSettings.Fps.ALIGN) == com.flintclient.client.control.model.TextAlign.CENTER)) {
+			// Centred in its box by what it shows, not by its spare digit cell (fit review 12-22: "30 FPS" sat right of centre);
+			// the box itself keeps its steady width.
+			int tight = run(p, false, 0, 0, false, true);
+			run(p, true, x + Math.max(0, (width - tight) / 2), p.baseline(y + box.textY), false, true);
+			return;
+		}
 		run(p, true, x + box.textX, p.baseline(y + box.textY), false);
 	}
 
@@ -196,6 +204,11 @@ final class FpsView extends ModuleView {
 	 * no gap opens before a dot, and the box keeps the full-cell width.
 	 */
 	private int run(HudPen p, boolean draw, int x, int baseline, boolean slots) {
+		return run(p, draw, x, baseline, slots, false);
+	}
+
+	/** As above; {@code tight}: every part at its own width, no spare cells (the line centred in its box). */
+	private int run(HudPen p, boolean draw, int x, int baseline, boolean slots, boolean tight) {
 		boolean extras = showFrameTime || showLow;
 		int at = x;
 		if (brackets) {
@@ -203,8 +216,8 @@ final class FpsView extends ModuleView {
 			at += p.s.thin / 2;
 		}
 		// Without a box nothing needs to stay steady, so "[80 FPS]" has no spare digit cell.
-		boolean pack = !boxed || !slots;
-		int end = value.run(p, draw, at, baseline, !boxed || extras && !slots);
+		boolean pack = tight || !boxed || !slots;
+		int end = value.run(p, draw, at, baseline, tight || !boxed || extras && !slots);
 		if (showFrameTime) {
 			end = frameTime.run(p, draw, separator(p, draw, end, baseline), baseline, pack);
 		}

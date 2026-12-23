@@ -376,6 +376,30 @@ public final class AccountSwitcher {
 		keep();
 	}
 
+	/**
+	 * The account menu's Manage accounts ({@code addOffline} false) and Add offline account: Flint comes forward on Settings →
+	 * Accounts, the second with its Add offline account dialog open (a player name is typed there, checked as Minecraft checks
+	 * one). The new account then shows in the menu as Flint's list changes.
+	 */
+	public static void showInApp(boolean addOffline) {
+		LauncherLink link = LauncherLink.get();
+		if (link == null) {
+			fail("Flint isn't running. Open the Flint app, then try again.");
+			return;
+		}
+		error = null;
+		revision++;
+		WORKER.execute(() -> {
+			try {
+				link.showAccounts(addOffline);
+			} catch (LauncherLink.LinkException e) {
+				String message = e.unreachable() ? "Flint isn't running. Open the Flint app, then try again."
+					: "bad request".equals(e.getMessage()) ? "Update the Flint app to manage accounts from here." : e.getMessage();
+				Minecraft.getInstance().execute(() -> fail(message));
+			}
+		});
+	}
+
 	private static void follow(LauncherLink.SignIn signIn) {
 		if (signIn.done() && signIn.uuid() != null) {
 			adding = false;

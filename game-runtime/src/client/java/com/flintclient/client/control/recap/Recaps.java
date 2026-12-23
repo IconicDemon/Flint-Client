@@ -255,7 +255,7 @@ public final class Recaps {
 		return switch (phase.toLowerCase(Locale.ROOT)) {
 			case "saving" -> saving(30);
 			case "failed" -> failed(new IllegalStateException("Not enough disk space"));
-			case "off" -> new NoticeCard.Recap(NoticeCard.Phase.OFF, "Recap isn't recording", "Turn Recap on in Right Shift");
+			case "off" -> new NoticeCard.Recap(NoticeCard.Phase.OFF, "Recap isn't recording", "Turn Recap on in " + com.flintclient.client.platform.MenuHost.menuRef());
 			default -> saved(30_000, 14_200_000);
 		};
 	}

@@ -18,6 +18,11 @@ public final class OwnedGlyphProvider implements GlyphProvider {
 		this.provider = provider;
 	}
 
+	/** The provider this one closes. */
+	public GlyphProvider wrapped() {
+		return provider;
+	}
+
 	@Override
 	public @Nullable GlyphInfo getGlyph(int codepoint) {
 		return provider.getGlyph(codepoint);

@@ -1,6 +1,7 @@
 package com.flintclient.client.control.hud.render;
 
 import com.flintclient.client.control.ControlState;
+import com.flintclient.client.control.hud.Anchor;
 import com.flintclient.client.control.hud.HudPlacement;
 import com.flintclient.client.control.hud.ScaleSteps;
 import com.flintclient.client.control.hud.VanillaAreas;
@@ -233,6 +234,8 @@ public final class HudRenderer {
 			failed = true;
 			throw e;
 		}
+		// A friend's world invite, over the HUD (its own fault isolation; nothing when there is none).
+		com.flintclient.client.host.InviteCard.render(frame);
 		// With the HUD drawn: one small step of readying Flint's in-world screens out of sight (nothing when done).
 		com.flintclient.client.control.rshift.MenuRehearsal.frame(frame);
 	}
@@ -241,6 +244,8 @@ public final class HudRenderer {
 		long now = System.nanoTime();
 		hudFrame++;
 		hudFrameAt = now;
+		// Home's Performance graph: every frame in a world counts (a reading each 250 ms).
+		FpsHistory.hudFrame(now);
 		// The Flint app's font (and theme) reach the HUD at once, not only when a Flint screen next opens: a few comparisons a
 		// frame, the app asked every two seconds off the render thread.
 		com.flintclient.client.control.ThemeSync.tick();
@@ -250,7 +255,13 @@ public final class HudRenderer {
 		// Fight Review's and Lag Source's engines (nothing when both are off).
 		TrainingViews.frame(now);
 		pass++;
-		if (HostScreen.current() instanceof HudPageScreen) {
+		// The HUD editor draws the mods itself; the Right Shift menu covers the HUD (Home's Your HUD card shows it in miniature),
+		// so its mods never show through beside the menu's own words (Glass off leaves the world under the page clear).
+		if (HostScreen.current() instanceof HudPageScreen || HostScreen.current() instanceof com.flintclient.client.control.rshift.FlintMenu) {
+			return;
+		}
+		// Minecraft's pause menu with Flint's parts: the mods step aside, so no blurred ghost box sits round the switch.
+		if (com.flintclient.client.platform.PauseHost.hidesHud()) {
 			return;
 		}
 		if (HudData.debugOverlayOpen() && !ControlState.settings().showHudWithDebugScreen()) {
@@ -276,8 +287,12 @@ public final class HudRenderer {
 		try {
 			float screenW = frame.guiWidth();
 			float screenH = frame.guiHeight();
+			// First every module's place (measured, at its spot), then the mods at their default spots stacked so none meets
+			// another (HudStack), then each drawn.
+			STACK.clear();
 			for (int k = 0; k < enabledCount; k++) {
 				int i = ENABLED[k];
+				PLACED[i] = false;
 				ModuleState state = layout.modules().get(i);
 				ModuleView view = HUD_VIEWS[i];
 				// One module that throws is switched off for the session (Faults; the HUD drops it at the next bind), and the
@@ -287,11 +302,28 @@ public final class HudRenderer {
 						throw com.flintclient.client.control.feature.Faults.qaFailure(state.id());
 					}
 					view.update(state, ModuleView.HUD, now);
+					PLACED[i] = placeView(c, HUD_PEN.on(c, HUD_STYLES[i]), view, state, screenW, screenH, i, STACK);
+					FAILED[i] = false;
+				} catch (RuntimeException e) {
+					FAILED[i] = true;
+					com.flintclient.client.control.feature.Faults.moduleFailed(i, "drawing on the HUD", e);
+				}
+			}
+			solveStack(screenW, screenH, c.guiScaleExact());
+			for (int k = 0; k < enabledCount; k++) {
+				int i = ENABLED[k];
+				if (FAILED[i]) {
+					continue;
+				}
+				ModuleState state = layout.modules().get(i);
+				try {
 					// Each module in its own GUI stratum: Minecraft then checks a new piece for overlaps only against that
 					// module's pieces, not every piece of the HUD so far (with many modules on, that check cost a quarter of
 					// the frame). Modules don't overlap one another's drawing order in a way this changes.
 					frame.nextLayer();
-					if (!drawPlaced(c, HUD_PEN.on(c, HUD_STYLES[i]), view, state, screenW, screenH, guiScale, null, i, true) && preview) {
+					if (PLACED[i]) {
+						paintPlaced(c, HUD_PEN.on(c, HUD_STYLES[i]), HUD_VIEWS[i], state, null, i, true, true);
+					} else if (preview) {
 						drawSampleOnHud(c, state, i, screenW, screenH, guiScale, now);
 					}
 				} catch (RuntimeException e) {
@@ -504,7 +536,9 @@ public final class HudRenderer {
 	/**
 	 * Measures {@code view} (already updated), places it by its placement on a {@code screenW × screenH} GUI-unit
 	 * screen, clamped on screen, and draws it with its panel. Returns false when it has nothing to show. When
-	 * {@code scene} is given, records the rectangle (GUI units) for module {@code index}.
+	 * {@code scene} is given, records the rectangle (GUI units) for module {@code index}. One module on its own: mods at their
+	 * default spots are stacked only by the HUD's and the editor's two-step pass ({@link #placeView}, {@link HudStack},
+	 * {@link #paintPlaced}).
 	 */
 	private static boolean drawPlaced(Canvas c, HudPen pen, ModuleView view, ModuleState state, float screenW, float screenH, int guiScale,
 		@Nullable HudScene scene, int index, boolean hud) {
@@ -514,6 +548,31 @@ public final class HudRenderer {
 	/** As above; {@code fade}: the view's own fading applies ({@link ModuleView#opacity}: the HUD's live views). */
 	private static boolean drawPlaced(Canvas c, HudPen pen, ModuleView view, ModuleState state, float screenW, float screenH, int guiScale,
 		@Nullable HudScene scene, int index, boolean hud, boolean fade) {
+		if (!placeView(c, pen, view, state, screenW, screenH, index, null)) {
+			return false;
+		}
+		paintPlaced(c, pen, view, state, scene, index, hud, fade);
+		return true;
+	}
+
+	/** Each module's place this pass ({@link #placeView}): left, top, width and height in GUI units; its box in pixels; its own spot. */
+	private static final float[] PLACE = new float[4 * MODULES];
+	/** Whether the module threw while being placed this pass (it is not drawn). */
+	private static final boolean[] FAILED = new boolean[MODULES];
+	private static final int[] PLACE_PX = new int[2 * MODULES];
+	private static final boolean[] PLACE_OWN = new boolean[MODULES];
+	/** Whether the module has a place this pass (something to show, nothing thrown). */
+	private static final boolean[] PLACED = new boolean[MODULES];
+	/** The mods at their default spots this pass, stacked so none meets another ({@link HudStack}). */
+	private static final HudStack STACK = new HudStack(MODULES);
+
+	/**
+	 * Measures {@code view} (already updated) and places it by its placement on a {@code screenW × screenH} GUI-unit screen,
+	 * clamped on screen ({@link #PLACE}); false when it has nothing to show. At its default spot it is added to {@code stack}
+	 * (when given), which may move it before it is painted ({@link #solveStack}). Allocation-free.
+	 */
+	private static boolean placeView(Canvas c, HudPen pen, ModuleView view, ModuleState state, float screenW, float screenH, int index,
+		@Nullable HudStack stack) {
 		view.measure(pen, state);
 		if (view.width <= 0 || view.height <= 0) {
 			return false;
@@ -553,10 +612,57 @@ public final class HudRenderer {
 			left = SPOT[0];
 			top = SPOT[1];
 		}
-		int x = Math.round(left * unit);
-		int y = Math.round(top * unit);
+		PLACE[4 * index] = left;
+		PLACE[4 * index + 1] = top;
+		PLACE[4 * index + 2] = drawnW;
+		PLACE[4 * index + 3] = drawnH;
+		PLACE_PX[2 * index] = w;
+		PLACE_PX[2 * index + 1] = h;
+		PLACE_OWN[index] = own;
+		HudPlacement spot = state.descriptor().defaultPlacement();
+		if (stack != null && !own && placement.equals(spot)) {
+			Anchor anchor = spot.anchor();
+			stack.add(index, left, top, drawnW, drawnH, view.outsetPx(pen, state) / unit, side(anchor.fx()), side(anchor.fy()), spot.x(), spot.y());
+		}
+		return true;
+	}
+
+	/** {@link HudStack}'s side for an anchor's fraction across or down (0, 0.5, 1). */
+	private static int side(float f) {
+		return f < 0.25F ? HudStack.START : f > 0.75F ? HudStack.END : HudStack.MIDDLE;
+	}
+
+	/**
+	 * Stacks the mods placed at their default spots this pass ({@link HudStack}): one edge per side 4 units in (Minecraft's own
+	 * HUD margin), 4 pixels between their real bounds at every GUI scale, the same order at every size.
+	 */
+	private static void solveStack(float screenW, float screenH, float unit) {
+		if (STACK.count() == 0) {
+			return;
+		}
+		STACK.solve(screenW, screenH, 4.0F / unit, 4.0F);
+		for (int k = 0; k < STACK.count(); k++) {
+			int i = STACK.module(k);
+			PLACE[4 * i] = STACK.left(k);
+			PLACE[4 * i + 1] = STACK.top(k);
+		}
+	}
+
+	/** Draws {@code view} where {@link #placeView} (and the stack) put it, with its panel; records its rectangle. */
+	private static void paintPlaced(Canvas c, HudPen pen, ModuleView view, ModuleState state, @Nullable HudScene scene, int index,
+		boolean hud, boolean fade) {
+		HudStyle s = pen.s;
+		int padX = view.panelled() ? s.padX : 0;
+		int padY = view.panelled() ? s.padY : 0;
+		int w = PLACE_PX[2 * index];
+		int h = PLACE_PX[2 * index + 1];
+		float unit = c.guiScaleExact();
+		float drawnW = PLACE[4 * index + 2];
+		float drawnH = PLACE[4 * index + 3];
+		int x = Math.round(PLACE[4 * index] * unit);
+		int y = Math.round(PLACE[4 * index + 1] * unit);
 		if (scene != null) {
-			scene.set(index, HudScene.SHOWN, x / unit, y / unit, drawnW, drawnH, null, own);
+			scene.set(index, HudScene.SHOWN, x / unit, y / unit, drawnW, drawnH, null, PLACE_OWN[index]);
 		}
 		if (hud) {
 			RECTS[4 * index] = x / unit;
@@ -578,7 +684,6 @@ public final class HudRenderer {
 		} finally {
 			c.setOpacity(before);
 		}
-		return true;
 	}
 
 	/**
@@ -637,7 +742,10 @@ public final class HudRenderer {
 		// The HUD isn't drawn while the editor is open; it resolves its styles again before its next frame.
 		stylesStale = true;
 		int guiScale = c.guiScale();
+		// As the HUD: every module's place first, the mods at their default spots stacked (HudStack), then each drawn.
+		STACK.clear();
 		for (int i = 0; i < MODULES; i++) {
+			PLACED[i] = false;
 			ModuleState state = layout.modules().get(i);
 			if (!state.enabled() || HUD_VIEWS[i] == null || !com.flintclient.client.control.rshift.Catalog.runs(state.descriptor())
 				|| com.flintclient.client.control.feature.ServerRules.blocked(i) || com.flintclient.client.control.feature.StreamerMode.hidesModule(i)) {
@@ -647,10 +755,22 @@ public final class HudRenderer {
 			ModuleView view = HUD_VIEWS[i];
 			HudStyle style = HUD_STYLES[i];
 			style.resolve(layout.appearance(), state.appearance(), null, state.placement().scale(), guiScale);
-			HudPen pen = HUD_PEN.on(c, style);
 			view.update(state, ModuleView.HUD, now);
-			// What Minecraft draws itself (the scoreboard) follows the editor's rectangle while it is dragged.
-			if (drawPlaced(c, pen, view, state, screenW, screenH, guiScale, scene, i, view.descriptor.drawnByMinecraft())) {
+			PLACED[i] = placeView(c, HUD_PEN.on(c, style), view, state, screenW, screenH, i, STACK);
+		}
+		solveStack(screenW, screenH, c.guiScaleExact());
+		for (int i = 0; i < MODULES; i++) {
+			ModuleState state = layout.modules().get(i);
+			if (!state.enabled() || HUD_VIEWS[i] == null || !com.flintclient.client.control.rshift.Catalog.runs(state.descriptor())
+				|| com.flintclient.client.control.feature.ServerRules.blocked(i) || com.flintclient.client.control.feature.StreamerMode.hidesModule(i)) {
+				continue;
+			}
+			ModuleView view = HUD_VIEWS[i];
+			HudStyle style = HUD_STYLES[i];
+			HudPen pen = HUD_PEN.on(c, style);
+			if (PLACED[i]) {
+				// What Minecraft draws itself (the scoreboard) follows the editor's rectangle while it is dragged.
+				paintPlaced(c, pen, view, state, scene, i, view.descriptor.drawnByMinecraft(), view.descriptor.drawnByMinecraft());
 				continue;
 			}
 			view.update(state, ModuleView.PLACEHOLDER, now);
@@ -759,6 +879,7 @@ public final class HudRenderer {
 	 * light up (Music Player's). Allocation-free; never throws.
 	 */
 	public static void chatPointer(double x, double y) {
+		com.flintclient.client.host.InviteCard.pointer(x, y);
 		MusicPlayerView.pointer(x, y, System.nanoTime());
 	}
 
@@ -768,6 +889,10 @@ public final class HudRenderer {
 	 * card drawn in the last frames; never throws (a failure leaves the click to chat).
 	 */
 	public static boolean chatClick(double x, double y, int button) {
+		// A world invite's Join or Dismiss first (its own fault isolation).
+		if (button == com.flintclient.client.platform.Keys.MOUSE_LEFT && com.flintclient.client.host.InviteCard.click(x, y)) {
+			return true;
+		}
 		if (failed || button != com.flintclient.client.platform.Keys.MOUSE_LEFT || MUSIC < 0
 			|| !(HUD_VIEWS[MUSIC] instanceof MusicPlayerView music)) {
 			return false;
@@ -986,6 +1111,40 @@ public final class HudRenderer {
 		for (int r = 0; r < pen.recordCount(); r++) {
 			sketch(canvas, pen, r, ox, oy, scale);
 		}
+	}
+
+	/**
+	 * Where module {@code index} of the active layout sits, at its real saved place and size (its sample content, as the setup
+	 * previews measure it, on {@code canvas} without drawing), on a screen {@code screenW} x {@code screenH} GUI units: x, y, width, height into {@code out4}. False
+	 * when it is off or has no view. For Home's HUD miniature; render thread, no allocation.
+	 */
+	public static boolean placedRect(Canvas canvas, int index, float screenW, float screenH, float[] out4) {
+		if (index < 0 || index >= MODULES || PREVIEW_VIEWS[index] == null) {
+			return false;
+		}
+		Layout layout = ControlState.layout();
+		ModuleState state = layout.modules().get(index);
+		if (!state.enabled()) {
+			return false;
+		}
+		ModuleView view = PREVIEW_VIEWS[index];
+		view.update(state, ModuleView.PREVIEW, System.nanoTime());
+		int unitPx = Math.max(1, canvas.scale());
+		HudPen pen = PREVIEW_PEN.on(canvas, PREVIEW_STYLE);
+		PREVIEW_STYLE.resolve(layout.appearance(), state.appearance(), null, state.placement().scale(), unitPx);
+		view.measure(pen, state);
+		if (view.width <= 0 || view.height <= 0) {
+			return false;
+		}
+		int padX = view.panelled() ? PREVIEW_STYLE.padX : 0;
+		int padY = view.panelled() ? PREVIEW_STYLE.padY : 0;
+		float w = (float) (view.width + 2 * padX) / unitPx;
+		float h = (float) (view.height + 2 * padY) / unitPx;
+		out4[0] = state.placement().clampedLeft(screenW, w);
+		out4[1] = state.placement().clampedTop(screenH, h);
+		out4[2] = w;
+		out4[3] = h;
+		return true;
 	}
 
 	/** Redraws one recorded shape scaled down: text as a bar of its width, the rest as its plain shape. */

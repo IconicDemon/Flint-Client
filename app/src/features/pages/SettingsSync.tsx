@@ -257,7 +257,6 @@ function LatestBackups({ overview }: { overview: AutoSyncOverview | null }) {
   return (
     <Button
       size="sm"
-      icon="folder"
       disabled={!latest}
       title={latest ? t("settings.sync.backups.newestIn", { name: latest.name }) : t("settings.sync.backups.noneYet")}
       onClick={() => latest && void api.autoSyncOpenBackups(latest.id).catch((e) => toast({ tone: "danger", title: t("settings.sync.backups.openFailed"), body: errorText(e) }))}

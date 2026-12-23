@@ -18,7 +18,7 @@ include ModConflicts.java
 include ClassWarmer.java
 # The saved settings and layouts every screen reads, and the quick state lookup over them.
 include control/ControlState.java
-# The game window's icon: Flint's flame pictures, read from the jar (pure JDK).
+# The game window's class icon on Windows (26.3 and later): which of Minecraft's own icon pictures suits a size (pure JDK).
 include control/WindowIcon.java
 # The menus' interface sounds: which plays when (MenuSounds), played through platform/MenuHost.
 include control/sound/**
@@ -37,10 +37,10 @@ skip render/FontPreload.java
 include ui/kit/**
 include ui/Motion.java
 include ui/FlintFrame.java
-# This launch's menu wallpaper (the Flint app picks it).
-include ui/MenuWallpaper.java
 # The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
 include season/**
+# The live menu background: a CPU-drawn Minecraft scene (pure JDK), shown through the platform Texture.
+include backdrop/**
 # The Right Shift menu.
 include control/rshift/**
 # Screens and panels of mods only 26.x and 1.21.x have (their own engine's screens and packs).

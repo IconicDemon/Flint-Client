@@ -100,4 +100,10 @@ public final class Keys {
 		}
 		return out.toString();
 	}
+
+	/** The digit on {@code key} when it is one of the number row's keys (0 to 9), else -1. */
+	public static int digit(int key) {
+		// LWJGL 2 numbers the row 1 to 9 from KEY_1 up, then KEY_0.
+		return key >= Keyboard.KEY_1 && key <= Keyboard.KEY_9 ? key - Keyboard.KEY_1 + 1 : key == Keyboard.KEY_0 ? 0 : -1;
+	}
 }

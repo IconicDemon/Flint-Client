@@ -8,4 +8,8 @@ skip render/CanvasClipTest.java
 
 file control/rshift/CatalogTest.java
 # A module 1.21.1 can't have keeps its card (Unavailable, with the reason): it is still listed, once.
-s assertEquals\(module\.status\(\)\.usable\(\) \? 1 : 0, switches => assertEquals(module.status().usable() || com.flintclient.client.compat.McCompat.unavailable(module.id()) != null ? 1 : 0, switches
+s assertEquals\(module\.status\(\)\.usable\(\) && Catalog\.onLine\(module\) \? 1 : 0, switches => assertEquals((module.status().usable() || com.flintclient.client.compat.McCompat.unavailable(module.id()) != null) && Catalog.onLine(module) ? 1 : 0, switches
+
+file control/rshift/CatalogGroupsTest.java
+# The same here: a module 1.21.1 can't have (Unavailable, with the reason) is still listed, on its card.
+s return module\.status\(\)\.usable\(\) && Catalog\.onLine => return (module.status().usable() || com.flintclient.client.compat.McCompat.unavailable(module.id()) != null) && Catalog.onLine

@@ -77,14 +77,14 @@ export function stripsDone(strips: ImageBitmap[]): Promise<void> {
  * features/store/capeFrames.ts; without it at once), in `order` (lib/capeAnimation.ts `playOrder`: the strip due first).
  * Streams (owner round 13: a cape moves within a second, not after its last strip): the array is handed over as soon as the
  * first strip in `order` is decoded and fills in as the rest are ({@link eachStrip}, {@link stripsDone}); previews hold the
- * latest frame that is in (`heldFrame`). If a strip fails (or `wanted()` turns false first), every strip decoded is freed:
+ * latest frame that is in (`heldFrame`). `full`: HD strips at their own size, not halved (the stage's sharp set). If a strip fails (or `wanted()` turns false first), every strip decoded is freed:
  * before the hand-over the promise rejects, after it the strips are closed (width 0), which previews take as gone.
  */
 export function loadStrips(
   manifest: CapeAnimation,
   fetchStrip: (index: number) => Promise<ArrayBuffer>,
   run: <T>(task: () => Promise<T>) => Promise<T> = (task) => task(),
-  options: { order?: number[]; wanted?: () => boolean } = {},
+  options: { order?: number[]; wanted?: () => boolean; full?: boolean } = {},
 ): Promise<ImageBitmap[]> {
   const order = options.order ?? manifest.strips.map((_, i) => i);
   const out: ImageBitmap[] = new Array(manifest.strips.length);
@@ -116,7 +116,7 @@ export function loadStrips(
           const bytes = await fetchStrip(i);
           if (timing) timing.bytes += bytes.byteLength;
           if (failed !== null || p.released) return;
-          const bitmap = await run(() => decodeStrip(bytes, manifest, i));
+          const bitmap = await run(() => decodeStrip(bytes, manifest, i, options.full));
           if (failed !== null || p.released) {
             bitmap.close();
             return;

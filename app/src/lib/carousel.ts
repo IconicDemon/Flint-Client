@@ -21,6 +21,8 @@ export const WIDE_MIN = 1280;
 export const MEDIUM_MIN = 720;
 /** Below this, neighbours are dropped rather than shrinking every card further. */
 export const MIN_CARD_WIDTH = 180;
+/** A card cropped for a short window is never shorter than this. */
+export const MIN_CARD_HEIGHT = 170;
 /** Space kept clear at each edge of the carousel box (focus and selection rings live here). */
 export const EDGE_GUTTER = 10;
 /**
@@ -84,7 +86,7 @@ function unitExtent(sides: number): number {
  * (it doesn't shift towards the end of the list), cards never wrap around, and no card, shown or
  * hidden, extends past `width / 2 - EDGE_GUTTER` on either side.
  */
-export function computeLayout(count: number, focusIndex: number, width: number, baseWidth: number): Layout {
+export function computeLayout(count: number, focusIndex: number, width: number, baseWidth: number, maxHeight = Infinity): Layout {
   const focus = clampIndex(focusIndex, count);
   const half = Math.max(0, width / 2 - EDGE_GUTTER);
   if (count <= 0 || half <= 0) return { focus, sides: 0, cardWidth: 0, cardHeight: 0, slots: [] };
@@ -122,7 +124,8 @@ export function computeLayout(count: number, focusIndex: number, width: number, 
       z: 10 - distance,
     });
   }
-  return { focus, sides, cardWidth, cardHeight: Math.round(cardWidth * CARD_RATIO), slots };
+  // A short window keeps the card's width (and its neighbours) and crops the picture to a shorter card instead.
+  return { focus, sides, cardWidth, cardHeight: Math.round(Math.min(cardWidth * CARD_RATIO, Math.max(MIN_CARD_HEIGHT, maxHeight))), slots };
 }
 
 /** After `removedId` is deleted, the id that should take its place: the next one, else the previous one. */

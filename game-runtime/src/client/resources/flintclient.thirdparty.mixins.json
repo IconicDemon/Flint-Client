@@ -7,7 +7,10 @@
   "client": [
     "WalksyToastPlacementMixin",
     "BetterGuiScaleStateMixin",
-    "BetterGuiScaleFrameMixin"
+    "BetterGuiScaleFrameMixin",
+    "XaeroPatreonOnlineMixin",
+    "XaeroMinimapOnlineMixin",
+    "XaeroWorldMapOnlineMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -90,7 +90,8 @@ public final class Wardrobe189 {
 				wide = model;
 			}
 		}
-		float s = h / 2.1F;
+		// Matches the modern lines' figure height in the same box (2.1 drew it 6% taller, head at the card top).
+		float s = h / 2.23F;
 		float cx = x + w / 2.0F;
 		float foot = y + h / 2.0F + 0.95F * s;
 		frame.pushGame();
@@ -106,14 +107,21 @@ public final class Wardrobe189 {
 			GlStateManager.activeTexture(GLX.GL_TEXTURE1);
 			GlStateManager.disableTexture();
 			GlStateManager.activeTexture(GLX.GL_TEXTURE0);
-			GlStateManager.translatef(cx, foot, 500.0F);
+			// The feet where the newer lines put them: 0.95 of their h / 2.1 scale under the box's middle (their player is drawn at
+			// 15/16 of that, which s above already is), so the figure sits at the same height in the box on every line.
+			GlStateManager.translatef(cx, foot + 0.95F * (h / 2.1F - s), 500.0F);
 			// Model space is y down with the face on -z; the frame's is y down with the viewer on +z.
 			GlStateManager.scalef(s, s, -s);
+			// The game's player renderer draws a player at 15/16 (RenderPlayer's 0.9375), feet kept: as tall in its box as on every
+			// other line (their previews go through that renderer), so a head never meets the top of a studio well.
+			GlStateManager.scalef(0.9375F, 0.9375F, 0.9375F);
 			GlStateManager.rotatef(-6.0F, 1.0F, 0.0F, 0.0F);
 			GlStateManager.rotatef(135.0F, 0.0F, 1.0F, 0.0F);
 			Lighting.turnOn();
 			GlStateManager.rotatef(-135.0F, 0.0F, 1.0F, 0.0F);
-			GlStateManager.rotatef(yaw, 0.0F, 1.0F, 0.0F);
+			// The yaw as the newer lines take it (their body rotation is 180 + yaw): the same number turns the player the same way
+			// on every line (Home's Cosmetics card faces the front here too).
+			GlStateManager.rotatef(180.0F + yaw, 0.0F, 1.0F, 0.0F);
 			GlStateManager.translatef(0.0F, -1.5078125F, 0.0F);
 			GlStateManager.enableRescaleNormal();
 			GlStateManager.color4f(1, 1, 1, 1);

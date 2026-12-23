@@ -1,7 +1,11 @@
 .home {
   /* Where the character stands: a little right of the window's centre, balancing the launch
      controls on the left. Shared by the stage and the wallpaper's local shading. */
-  --figure-x: 56vw;
+  /* On a very wide window (21:9 and wider: 3440 x 1440, 32:9) Home keeps a 21:9-ish group in the middle, never under
+     1600 px, instead of the launch controls and the side column drifting to the far edges: this much room is left on
+     each side (0 on ordinary windows). The wallpaper still fills the window. */
+  --wide-room: max(0px, (100vw - max(1600px, 230vh)) / 2);
+  --figure-x: calc(56vw - 0.12 * var(--wide-room));
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -87,18 +91,24 @@
   background:
     /* Floor: the ground line everything stands on sinks into the theme's background. */
     linear-gradient(to top, rgba(var(--bg-rgb), 0.94) 0%, rgba(var(--bg-rgb), calc(0.6 + var(--dim) * 0.15)) 20%, rgba(var(--bg-rgb), 0.18) 46%, transparent 64%),
-    /* Sides: deeper behind the launch controls, lighter behind the news column. */
+    /* Sides: deeper behind the launch controls, lighter behind the side column. */
     linear-gradient(to right, rgba(var(--bg-rgb), calc(0.74 + var(--dim) * 0.16)) 0%, rgba(var(--bg-rgb), 0.4) 28%, transparent 50%),
     linear-gradient(to left, rgba(var(--bg-rgb), 0.55) 0%, rgba(var(--bg-rgb), 0.16) 24%, transparent 42%),
     /* Top bar. */
     linear-gradient(to bottom, rgba(var(--bg-rgb), calc(0.5 + var(--dim) * 0.2)), transparent 150px),
-    /* Behind the character: a soft, local quieting of the busiest part of the artwork, so the figure
-       reads through contrast rather than being brightened itself. */
-    radial-gradient(ellipse 26% 40% at var(--figure-x) 50%, rgba(var(--bg-rgb), calc(0.42 + var(--dim) * 0.2)), rgba(var(--bg-rgb), 0.12) 60%, transparent 100%),
-    /* Vignette: the frame closes in toward the corners. */
-    radial-gradient(ellipse 72% 78% at 52% 46%, transparent 34%, rgba(0, 0, 0, calc(0.36 + var(--dim) * 0.25)) 100%),
     /* Overall grade: calmer contrast so the art sits behind the interface. */
     rgba(var(--bg-rgb), calc(0.26 + var(--dim) * 0.36));
+}
+
+/* Ice Cream (balance 12-21): on a light page the overall grade is a milky wash, not a dim, so it is a third as strong and the
+   side column's edge lighter; the floor, the launch side and the top bar keep their strength, so the words over the art read as before. */
+[data-theme="icecream"] .wallpaper-shade {
+  background:
+    linear-gradient(to top, rgba(var(--bg-rgb), 0.94) 0%, rgba(var(--bg-rgb), calc(0.6 + var(--dim) * 0.15)) 20%, rgba(var(--bg-rgb), 0.18) 46%, transparent 64%),
+    linear-gradient(to right, rgba(var(--bg-rgb), calc(0.74 + var(--dim) * 0.16)) 0%, rgba(var(--bg-rgb), 0.4) 28%, transparent 50%),
+    linear-gradient(to left, rgba(var(--bg-rgb), 0.4) 0%, rgba(var(--bg-rgb), 0.1) 24%, transparent 42%),
+    linear-gradient(to bottom, rgba(var(--bg-rgb), calc(0.5 + var(--dim) * 0.2)), transparent 150px),
+    rgba(var(--bg-rgb), calc(0.04 + var(--dim) * 0.12));
 }
 
 /* ---------- Layout: launch · character · side, all resting on one baseline ---------- */
@@ -112,7 +122,8 @@
   grid-template-areas: "launch side";
   align-items: end;
   column-gap: clamp(16px, 2vw, 40px);
-  padding: 72px clamp(22px, 2.6vw, 48px) var(--baseline) calc(var(--content-left) + clamp(28px, 3.4vw, 68px));
+  padding: 72px calc(clamp(22px, 2.6vw, 48px) + var(--wide-room)) var(--baseline)
+    calc(var(--content-left) + clamp(28px, 3.4vw, 68px) + var(--wide-room));
 }
 
 /* ---------- Launch ---------- */
@@ -187,6 +198,12 @@
   text-shadow: 0 2px 30px rgba(0, 0, 0, 0.35);
 }
 
+/* Ice Cream: dark ink on a light scene needs no shadow, and the wide one, cut off at the title's box, drew a plate
+   around it (review v4, P1-1). */
+[data-theme="icecream"] .launch-title {
+  text-shadow: none;
+}
+
 /* Version, loader and installation state read as one row of facts. */
 .launch-chips {
   display: flex;
@@ -237,7 +254,8 @@
   height: 58px;
   padding: 0 30px;
   border-radius: var(--r-lg);
-  background: var(--play-fill, linear-gradient(to bottom, var(--accent-hover), var(--accent) 70%));
+  /* One solid colour in every theme (no gradient); hover and pressed take the theme's own shades. */
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-family: var(--font-display);
   font-size: var(--fs-xl);
@@ -245,24 +263,22 @@
   letter-spacing: 0.01em;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 10px 24px -10px rgba(var(--accent-rgb), 0.35);
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12);
   transition:
-    filter var(--t-micro) var(--ease),
+    background-color var(--t-micro) var(--ease),
     transform var(--t-micro) var(--ease),
     box-shadow var(--t-micro) var(--ease);
 }
 
 .play-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--accent-fill-hover);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-    0 10px 24px -10px rgba(var(--accent-rgb), 0.35);
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12);
 }
 
 .play-btn:active:not(:disabled) {
-  filter: brightness(0.94);
+  background: var(--accent-fill-press);
   transform: translateY(1px);
   transition-duration: 40ms;
 }
@@ -282,7 +298,6 @@
 
 .play-btn.is-busy:hover:not(:disabled),
 .play-btn.is-running:hover:not(:disabled) {
-  filter: none;
   background: rgba(var(--bg-rgb), 0.9);
 }
 
@@ -443,6 +458,22 @@
   transform: translateX(-50%);
 }
 
+/* A soft contact shadow where the feet meet the ground (fit review 12-22: on a 32:9 window the character stood on nothing, over
+   the trees). skinview3d's frame puts the feet at about 88 % of the stage's height at every size. A shadow, never a glow: dark,
+   under the figure, behind it. */
+.home-stage::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 87.5%;
+  width: 44%;
+  height: 6%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.3) 58%, transparent);
+  pointer-events: none;
+}
+
 .skin-stage {
   position: relative;
   display: flex;
@@ -535,15 +566,6 @@
 .skin-hi.is-on {
   opacity: 1;
   transform: none;
-}
-
-/* A soft pool of shade behind the figure, so it reads against any artwork. */
-.skin-stage::before {
-  content: "";
-  position: absolute;
-  inset: 4% -30% 8%;
-  background: radial-gradient(ellipse 40% 48% at 50% 52%, rgba(var(--ink-rgb), 0.05), rgba(var(--ink-rgb), 0.02) 45%, transparent 72%);
-  pointer-events: none;
 }
 
 /* Contact shadow where the feet meet the ground (~88% of the stage for both renderers). */
@@ -661,246 +683,24 @@
   animation: none;
 }
 
-/* ---------- Side column: news, then one line for friends ---------- */
+/* ---------- Side column: Quick Play, the featured partner, then one line for friends ---------- */
 .home-side {
   grid-area: side;
   justify-self: end;
+  /* Bottom-anchored (owner, 12-20): the free space stays above, so the top right is only the bell and account over the
+     scene; the last row ends level with the Play button (the caption under Play keeps 12px + 20px, .launch-state). */
+  align-self: end;
+  margin-bottom: calc(12px + 20px);
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  /* One even gap between the blocks (owner, 12-20): bottom to top friends, Sponsored when on, Featured, Jump back in. */
+  gap: var(--space-4);
   /* 22% of the window up to 380px: the old 316px cap left a thin column on a 1920px window (16%); 1366px and below are unchanged. */
   width: clamp(240px, 22vw, 380px);
   min-width: 0;
   animation: launch-in var(--t-page) 60ms var(--ease-out) both;
-}
-
-/* Friends and Discord sit a little lower than the launch row's baseline, under the featured partner. */
-.home-side > .side-friends {
-  margin-top: 2px;
-  margin-bottom: calc(var(--baseline) * -0.3);
-}
-
-.side-news {
-  padding: 12px 6px 6px;
-  border-radius: var(--r-lg);
-  background: rgba(var(--bg-rgb), 0.62);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
-}
-
-[data-effects="full"] .side-news {
-  background: rgba(var(--bg-rgb), 0.5);
-  backdrop-filter: blur(18px) saturate(1.1);
-}
-
-.side-news > header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 0 10px 4px;
-}
-
-.side-news h2 {
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  /* The label row keeps the height it had, so the Home column still fits the same cards. */
-  line-height: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--text-2);
-}
-
-.side-news > header .faint {
-  font-size: var(--fs-2xs);
-  color: var(--text-3);
-}
-
-.news-item {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  width: 100%;
-  padding: 7px 10px;
-  border-radius: var(--r-sm);
-  text-align: left;
-}
-
-/* A news item with a page to open: a button, with hover and press feedback and the keyboard focus ring. */
-.news-item.is-link {
-  cursor: pointer;
-  transition:
-    background-color var(--t-micro) var(--ease),
-    transform var(--t-micro) var(--ease);
-}
-
-.news-item.is-link:hover {
-  background: rgba(var(--ink-rgb), 0.06);
-}
-
-.news-item.is-link:active {
-  transform: scale(0.985);
-  transition-duration: var(--t-press);
-}
-
-.news-item.is-link:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.news-go {
-  position: absolute;
-  top: 9px;
-  right: 8px;
-  color: var(--text-3);
-  opacity: 0;
-  transition: opacity var(--t-micro) var(--ease);
-}
-
-.news-item.is-link:hover .news-go,
-.news-item.is-link:focus-visible .news-go {
-  opacity: 1;
-}
-
-.news-item > img,
-.news-badge {
-  width: 46px;
-  height: 46px;
-  flex: none;
-  border-radius: var(--r-sm);
-  object-fit: cover;
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
-}
-
-.news-badge {
-  display: grid;
-  place-items: center;
-  background: rgba(var(--ink-rgb), 0.07);
-  color: var(--text-2);
-}
-
-.news-item.is-flint .news-badge {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-/* Flint's own news: sparks off a fire with the Flint flame over its dark side, the size of Mojang's pictures. */
-.news-item > .news-art {
-  position: relative;
-  display: block;
-  width: 46px;
-  height: 46px;
-  flex: none;
-  overflow: hidden;
-  border-radius: var(--r-sm);
-  background: #120a05;
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.08);
-}
-
-.news-item .news-art img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  object-fit: cover;
-}
-
-/* The photo's left side darkened, so the flame reads against it. */
-.news-item > .news-art::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(8, 5, 3, 0.82) 0%, rgba(8, 5, 3, 0.45) 46%, rgba(8, 5, 3, 0) 80%);
-}
-
-.news-item .news-art .news-art-mark {
-  position: absolute;
-  z-index: 1;
-  left: 5px;
-  top: 50%;
-  width: 24px;
-  height: 24px;
-  transform: translateY(-50%);
-  object-fit: contain;
-  filter: drop-shadow(0 0 3px rgba(255, 140, 60, 0.35)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
-}
-
-/* Every Flint release is one compact row: a 16:9 picture beside its text, the same width for every row so the text lines
-   up and the panel stays small. */
-.news-item.is-flint > .news-art {
-  width: calc(46px * 16 / 9);
-  height: 46px;
-}
-
-/* A release's cover (the owner's art, 1.0.1+) as its row's picture: always whole at 16:9 (never cropped, dimmed or covered: its logo is
-   top left and its text runs down the left half), framed by a hairline on every theme. */
-.news-item > .news-art.is-banner {
-  background: #000;
-  box-shadow: none;
-}
-
-.news-item .news-art.is-banner img {
-  object-fit: contain;
-}
-
-.news-item > .news-art.is-banner::after {
-  background: none;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-  pointer-events: none;
-}
-
-.news-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  line-height: 1.3;
-}
-
-/* The version and its date on one line, clear of the open-in-browser arrow that shows on hover. */
-.news-head {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  padding-right: 18px;
-  white-space: nowrap;
-}
-
-.news-head strong {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.news-date {
-  overflow: hidden;
-  font-size: var(--fs-2xs);
-  color: var(--text-3);
-}
-
-/* The release's headline, read whole: three short lines hold every headline so far (the tooltip has it all). */
-.news-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  font-size: var(--fs-xs);
-  line-height: 1.35;
-  color: var(--text-2);
-  overflow-wrap: break-word;
-  /* No lone last word in the wider column ("...and a calmer / feel"), as for paragraphs (base.css). */
-  text-wrap-style: pretty;
-}
-
-.news-loading {
-  display: grid;
-  place-items: center;
-  padding: 12px;
 }
 
 .side-friends {
@@ -923,6 +723,28 @@
   gap: 8px;
   min-width: 0;
   white-space: nowrap;
+}
+
+/* A long translation gives way with an ellipsis, never under the Discord link. */
+.side-friends-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-friends > .side-link {
+  flex: none;
+}
+
+/* Up to a 1680 px window (a column under ~370 px) the heads, the count and the word don't fit: Discord keeps its icon. */
+@media (max-width: 1680px) {
+  .side-friends > .side-link {
+    padding: 0 8px;
+  }
+  .side-friends > .side-link > span,
+  .side-friends > .side-link > .side-link-ext {
+    display: none;
+  }
 }
 
 .side-friends-open {
@@ -1056,6 +878,13 @@
 .showcase-slide.is-current {
   opacity: 1;
   pointer-events: auto;
+  z-index: 1;
+}
+
+/* The slide just left stays fully under the incoming one while it fades in (no empty frame mid-fade). */
+.showcase-slide.is-under {
+  opacity: 1;
+  transition: none;
 }
 
 .showcase-slide.is-link {
@@ -1099,41 +928,37 @@
   opacity: 1;
 }
 
-/* One thin line per slide: the ones shown already, the current one filling up, the rest still to come. */
+/* One small dot per slide, the current one in ink, like the Store hero (owner checklist 12-20: no progress line). */
 .showcase-progress {
   display: flex;
-  gap: 4px;
-  padding: 0 2px;
+  justify-content: center;
+  gap: 2px;
 }
 
 .showcase-step {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 12px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border-radius: var(--r-pill);
 }
 
-.showcase-step::before,
-.showcase-fill {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 2px;
-  margin-top: -1px;
-  border-radius: 2px;
-}
-
 .showcase-step::before {
-  background: rgba(var(--ink-rgb), 0.14);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.24);
+  content: "";
   transition: background-color var(--t-micro) var(--ease);
 }
 
 .showcase-step:hover::before {
-  background: rgba(var(--ink-rgb), 0.28);
+  background: rgba(var(--ink-rgb), 0.44);
+}
+
+.showcase-step.is-current::before {
+  background: var(--text);
 }
 
 .showcase-step:focus-visible {
@@ -1141,35 +966,7 @@
   box-shadow: var(--focus-ring);
 }
 
-.showcase-fill {
-  transform: scaleX(0);
-  transform-origin: left center;
-}
-
-.showcase-step.is-done .showcase-fill {
-  transform: scaleX(1);
-  background: rgba(var(--ink-rgb), 0.4);
-}
-
-.showcase-step.is-current .showcase-fill {
-  background: var(--accent);
-  animation: showcase-fill 6s linear forwards;
-}
-
-.side-showcase.is-paused .showcase-step.is-current .showcase-fill {
-  animation-play-state: paused;
-}
-
-@keyframes showcase-fill {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-/* Reduced motion: slides change without a fade, and the current line is simply full. */
+/* Reduced motion: slides change without a fade. */
 [data-motion="reduced"] .side-showcase,
 [data-motion="reduced"] .showcase-slide,
 [data-motion="reduced"] .showcase-slide img,
@@ -1178,40 +975,117 @@
   transition: none;
 }
 
-[data-motion="reduced"] .showcase-step.is-current .showcase-fill {
-  animation: none;
-  transform: scaleX(1);
-}
-
 /* ---------- Responsive ---------- */
+/* Narrow windows (the launcher's 1080 px minimum, a half screen): the side column is never hidden (lead 12-20, the
+   owner's order bottom to top: friends, Sponsored, Featured, Jump back in). It keeps its 240 px track on the right and
+   the character stands midway between the launch controls and the column. */
 @media (max-width: 1180px) {
-  /* Without the side column the character (or the sign-in card) stands in the middle of the space right of the
-     rail, where a 13-inch MacBook's default window shows it, never pushed towards the right edge; at the smallest
-     windows it keeps clear of the launch controls. */
   .home {
-    --figure-x: max(calc((100vw + var(--content-left)) / 2), calc(var(--content-left) + 530px));
+    --figure-x: calc((var(--content-left) + 360px + 100vw - 268px) / 2);
   }
   .home-layout {
-    grid-template-areas: "launch launch";
+    grid-template-columns: minmax(0, 1fr) 240px;
   }
   .home-side {
+    width: 240px;
+  }
+  .home-stage {
+    width: min(360px, 30vw);
+  }
+}
+
+/* The slim 240 px column (not the stacked half screen): nothing in it is cut. Two friends heads beside "4 friends
+   online", and the green dot alone says a server is online, so its player count shows whole. */
+@media (max-width: 1180px) and (max-height: 819.98px), (min-width: 1000.02px) and (max-width: 1180px) {
+  .side-friends-heads > :nth-child(n + 3) {
     display: none;
+  }
+  .home-side .p-feature-live:has(.p-live-count) > span:nth-child(2) {
+    display: none;
+  }
+}
+
+/* Short windows without a Sponsored card (nothing there to tighten the column): Jump back in keeps two rows, so the
+   column ends under the top bar. */
+@media (max-height: 640px) {
+  .home-side:not([data-fit]) .qp-list > li:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/* The partner's Play keeps its full-size triangle when the row is tight. */
+.home-side .p-feature-row svg {
+  flex: none;
+}
+
+/* Half a screen (960 × 1080, owner 12-20) and other tall narrow windows: the column goes under the launch controls,
+   in the same order, and the character stands on its own in the right half. */
+@media (max-width: 1000px) and (min-height: 820px) {
+  .home {
+    --figure-x: calc(var(--content-left) + 420px + (100vw - var(--content-left) - 420px) / 2);
+  }
+  .home-layout {
+    grid-template-columns: minmax(0, 380px);
+    grid-template-areas:
+      "launch"
+      "side";
+    align-content: end;
+    row-gap: 28px;
+  }
+  .home-launch {
+    max-width: none;
+  }
+  .home-side {
+    justify-self: stretch;
+    width: auto;
+    margin-bottom: 0;
+  }
+  .home-stage {
+    width: min(360px, calc(100vw - var(--content-left) - 460px));
+  }
+}
+
+/* A Sponsored card that is on never steps aside for space (owner 12-20: "every UI gets adjusted"): the blocks above it
+   tighten instead, one step at a time (ShowcaseCard's useRoom sets data-fit). Step 1: two Jump back in rows, a lower
+   Featured picture. Step 2: one row, the lowest picture that still holds the partner's name. */
+.home-side[data-fit] {
+  gap: 12px;
+}
+.home-side[data-fit="1"] .qp-list > li:nth-child(n + 3),
+.home-side[data-fit="2"] .qp-list > li:nth-child(n + 2) {
+  display: none;
+}
+.home-side[data-fit="1"] .p-feature-art {
+  aspect-ratio: 3 / 1;
+}
+.home-side[data-fit="2"] .p-feature-art {
+  aspect-ratio: 4 / 1;
+}
+/* The short banner: the name and address take most of its height, so the shade under them reaches its top (fit review 12-22:
+   at 2159 x 587 the white name sat straight on the art, across its bright pillar). */
+.home-side[data-fit="1"] .p-feature-art::after,
+.home-side[data-fit="2"] .p-feature-art::after {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.62) 55%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+/* A portrait window (a screen turned on its side, 1080 x 1872): the character stands just above the launch controls and the
+   side column, on the same ground line as on a landscape window, instead of floating at mid-height over an empty floor. */
+@media (max-aspect-ratio: 4 / 5) {
+  .home-stage {
+    top: auto;
+    bottom: calc(var(--baseline) + 140px);
+  }
+  /* The scene a little closer, from its ground line: less empty sky over the character (fit review 12-22: the top 55 % of a
+     1080 x 1872 window was sky). The individual scale composes with the still's slow drift. */
+  .home .wallpaper-img {
+    scale: 1.3;
+    transform-origin: 50% 100%;
   }
 }
 
 @media (max-height: 780px) {
   .home-layout {
     padding-top: 60px;
-  }
-  .news-item > img,
-  .news-badge,
-  .news-item > .news-art {
-    width: 40px;
-    height: 40px;
-  }
-  .news-item.is-flint > .news-art {
-    width: calc(40px * 16 / 9);
-    height: 40px;
   }
   .launch-title {
     font-size: clamp(32px, 3vw, 46px);
@@ -1437,8 +1311,6 @@
 .repair-label {
   font-size: var(--fs-2xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-3);
 }
 
@@ -1446,4 +1318,37 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Home's Featured card: the description only where it fits whole (launcher audit H9); the address in the UI font. */
+@media (max-width: 1559px) {
+  .home-side .p-feature-summary {
+    display: none;
+  }
+}
+
+.home-side .p-feature-host {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ice Cream: the scene shows through the column's glass cards, so their faint lines ("26.2 · 42 min ago") measured 3.9:1
+   (review v4, P1-3). There, the cards are more solid and the faint text one step darker (4.5:1 or more). */
+[data-theme="icecream"] .home-side {
+  --text-3: var(--text-2);
+}
+
+[data-theme="icecream"] .side-quick,
+[data-theme="icecream"] .side-showcase,
+[data-theme="icecream"][data-effects="full"] .side-showcase {
+  /* Firm on a light page (balance 12-21): the art behind no longer shows through the side panels. */
+  background: rgba(var(--bg-rgb), 0.93);
+}
+
+/* A tall window: the featured server's line gets a third line before it is cut ("…and weekly…" at 1920 x 1080, review v4
+   P2-1). */
+@media (min-height: 860px) {
+  .home-side .p-feature-summary {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
 }

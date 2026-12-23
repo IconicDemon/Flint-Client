@@ -14,8 +14,14 @@ use tauri::{LogicalSize, WebviewWindow, WindowEvent};
 
 const DESIGN_WIDTH: f64 = 1440.0;
 const DESIGN_HEIGHT: f64 = 900.0;
-const MIN_WIDTH: f64 = 1080.0;
-const MIN_HEIGHT: f64 = 660.0;
+/// 940 wide, so the window snaps to half of a 1920 × 1080 screen (960 × 1080, owner 12-20): every page reflows there.
+const MIN_WIDTH: f64 = 940.0;
+/// A new window is never narrower than this by default; only a snap or a drag takes it down to `MIN_WIDTH`.
+const MIN_DEFAULT_WIDTH: f64 = 1080.0;
+/// 560 tall, so the window fits a 1366 × 768 laptop at 125% (about 1093 × 582 free) with room to spare.
+const MIN_HEIGHT: f64 = 560.0;
+/// A new window is never shorter than this by default (where the screen has the room).
+const MIN_DEFAULT_HEIGHT: f64 = 660.0;
 /// The share of the screen's free width a new window takes, at 16:10.
 const SCREEN_SHARE: f64 = 0.78;
 /// Its height stays within this share of the free height (room for the window's own edge and shadow).
@@ -105,14 +111,14 @@ impl Settle {
 /// × `work_height` logical pixels: 78% of the width at 16:10, at most 90% of the height, never below Flint's minimum
 /// and never larger than the screen.
 pub fn default_size(work_width: f64, work_height: f64) -> (f64, f64) {
-    let mut width = (work_width * SCREEN_SHARE).max(MIN_WIDTH);
+    let mut width = (work_width * SCREEN_SHARE).max(MIN_DEFAULT_WIDTH);
     let mut height = width / RATIO;
-    let tallest = (work_height * HEIGHT_SHARE).max(MIN_HEIGHT);
+    let tallest = (work_height * HEIGHT_SHARE).max(MIN_DEFAULT_HEIGHT);
     if height > tallest {
         height = tallest;
-        width = (height * RATIO).max(MIN_WIDTH);
+        width = (height * RATIO).max(MIN_DEFAULT_WIDTH);
     }
-    (width.min(work_width).round(), height.min(work_height).max(MIN_HEIGHT.min(work_height)).round())
+    (width.min(work_width).round(), height.min(work_height).max(MIN_DEFAULT_HEIGHT.min(work_height)).round())
 }
 
 /// The smallest the window may be (logical pixels) on a monitor whose free area is `work_width` × `work_height`:
@@ -124,10 +130,24 @@ pub fn min_size_for(work_width: f64, work_height: f64) -> (f64, f64) {
     (fit(MIN_WIDTH, work_width), fit(MIN_HEIGHT, work_height))
 }
 
+/// Whether the window may be fitted to its screen now: only while it is shown as a window (`visible`, not `minimized`,
+/// not `maximized`). The window system setting a minimum size sizes the window again, and sizing a maximized window
+/// restores it (ShowWindow SW_RESTORE), which also brings it forward. A game in exclusive fullscreen at a mode below
+/// Flint's minimum (1024 × 576, 800 × 600; 1280 × 720 still fits) shrinks the screen's free area under the launcher,
+/// minimized or in the tray while the game runs: fitting it then pulled it in front of the game, which lost focus and
+/// minimized itself (GLFW's auto-iconify), and the player saw a black screen. The minimum follows the screen once the
+/// window is shown again (that resize runs this again).
+pub fn may_fit(visible: bool, minimized: bool, maximized: bool) -> bool {
+    visible && !minimized && !maximized
+}
+
 /// Keeps the window's minimum size within the free area of the monitor it is on now (`min_size_for`), and when the
 /// window is larger than that area after its scale changed (`shrink`: the desktop's resolution or scale was lowered
 /// while it was open, or it went to a smaller screen), fits it inside. A window being dragged is never moved.
 fn fit_monitor(window: &WebviewWindow, last_min: &std::sync::Mutex<(f64, f64)>, shrink: bool) {
+    if !may_fit(window.is_visible().unwrap_or(false), window.is_minimized().unwrap_or(false), window.is_maximized().unwrap_or(false)) {
+        return;
+    }
     let Some(monitor) = window.current_monitor().ok().flatten() else { return };
     let scale = monitor.scale_factor();
     if scale.is_nan() || scale <= 0.0 {
@@ -293,11 +313,15 @@ mod tests {
     fn the_minimum_size_never_outgrows_the_screen() {
         // A desktop monitor: Flint's own minimum.
         assert_eq!(min_size_for(1920.0, 1032.0), (MIN_WIDTH, MIN_HEIGHT));
-        // 1366 × 768 at 125% (1093 × 582 free) and 1920 × 1080 at 175% (1097 × 590 free): the height fits the screen.
-        assert_eq!(min_size_for(1092.8, 582.4), (MIN_WIDTH, 582.0));
-        assert_eq!(min_size_for(1097.1, 589.7), (MIN_WIDTH, 589.0));
-        // A lowered desktop resolution (1024 × 768, taskbar 40): both sides fit.
-        assert_eq!(min_size_for(1024.0, 728.0), (1024.0, MIN_HEIGHT));
+        // 1366 × 768 at 125% (1093 × 582 free) and 1920 × 1080 at 175% (1097 × 590 free): Flint's minimum fits them.
+        assert_eq!(min_size_for(1092.8, 582.4), (MIN_WIDTH, MIN_HEIGHT));
+        assert_eq!(min_size_for(1097.1, 589.7), (MIN_WIDTH, MIN_HEIGHT));
+        // A screen shorter still (a projector at 1024 × 600, taskbar 40): the height fits it.
+        assert_eq!(min_size_for(1024.0, 540.0), (MIN_WIDTH, 540.0));
+        // Half of a 1920 × 1080 screen (960 × 1032 free): the window snaps there.
+        assert!(min_size_for(960.0, 1032.0).0 <= 960.0);
+        // A lowered desktop resolution (900 × 600, taskbar 40): both sides fit.
+        assert_eq!(min_size_for(900.0, 560.0), (900.0, 560.0));
         // No monitor information: Flint's minimum.
         assert_eq!(min_size_for(0.0, 0.0), (MIN_WIDTH, MIN_HEIGHT));
     }
@@ -307,6 +331,9 @@ mod tests {
         assert_eq!(zoom_for(1440.0, 900.0), 1.0);
         // Smaller than the design size: never zoomed out.
         assert_eq!(zoom_for(1080.0, 660.0), 1.0);
+        // The 940 × 660 minimum and half of a 1920 × 1080 screen: laid out at their own size.
+        assert_eq!(zoom_for(940.0, 660.0), 1.0);
+        assert_eq!(zoom_for(960.0, 1080.0), 1.0);
         // Maximized on 1920 × 1080 (1920 × 1032 free) and on 2560 × 1440 at 125% (2048 × 1114 free): both lay out about
         // 900 logical pixels tall, so the same page shows the same way on both screens.
         let a = zoom_for(1920.0, 1032.0);
@@ -318,6 +345,17 @@ mod tests {
         // Steps, so a drag doesn't re-zoom on every pixel.
         assert_eq!(zoom_for(1500.0, 950.0), zoom_for(1501.0, 951.0));
         assert_eq!(zoom_for(0.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn a_window_out_of_sight_is_never_fitted() {
+        // Shown as a window: fitted (its minimum follows the screen).
+        assert!(may_fit(true, false, false));
+        // Minimized or in the tray while a game runs, or maximized: a game's low exclusive mode must not pull it forward.
+        assert!(!may_fit(true, true, false));
+        assert!(!may_fit(false, false, false));
+        assert!(!may_fit(false, false, true));
+        assert!(!may_fit(true, false, true));
     }
 
     #[test]

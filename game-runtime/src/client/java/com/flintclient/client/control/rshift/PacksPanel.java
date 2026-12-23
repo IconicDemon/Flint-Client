@@ -1,25 +1,26 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.r;
-
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.feature.Features;
 import com.flintclient.client.control.feature.PackFolders;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.UtilityMods.PackOrganizer;
 import com.flintclient.client.control.platform.Mc263Packs;
 import com.flintclient.client.control.platform.Mc263Packs.PackInfo;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FontFace;
-import com.flintclient.client.render.Icon;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
-import com.flintclient.client.ui.kit.Pressable;
-import com.flintclient.client.ui.kit.SearchField;
-import com.flintclient.client.ui.kit.TextField;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsCard;
+import com.flintclient.client.ui.kit.ds.DsListRow;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsSearch;
+import com.flintclient.client.ui.kit.ds.DsTextField;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsToggle;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -29,40 +30,36 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Pack Organizer's page body: every installed resource pack, grouped in Flint's folders (then Unsorted), with a search,
- * a way to make, rename and delete folders, each pack's folder, and its on/off switch. Switches only mark a change; Apply
- * turns the packs on or off through Minecraft (which reloads resources), Discard forgets the changes. Folders are labels
- * ({@link PackFolders}): moving a pack between them changes nothing in Minecraft.
+ * Pack Organizer's page body, drawn with the mod page's own parts (kit search, rows, switches and text buttons, one column, the
+ * cards' surface): every installed resource pack, grouped in Flint's folders (then Unsorted), with a search, a way to make,
+ * rename and delete folders, each pack's folder, and its on/off switch. Switches only mark a change; Apply turns the packs on
+ * or off through Minecraft (which reloads resources), Discard forgets the changes. Folders are labels ({@link PackFolders}):
+ * moving a pack between them changes nothing in Minecraft.
  */
 public final class PacksPanel extends Node {
-	private static final float BAR = 64;
-	private static final float HEAD_H = 70;
-	private static final float ROW_H = 84;
-
-	private final SearchField search = add(new SearchField("Search packs", 60));
-	private final PageControls.TextButton newFolder;
-	private final PageControls.TextButton apply;
-	private final PageControls.TextButton discard;
-	private final Label pending = new Label(Type.ROW_NOTE, "");
-	private final Label empty = new Label(Type.EMPTY_NOTE, "");
+	private final DsSearch search = add(new DsSearch("Search packs"));
+	private final DsButton newFolder;
+	private final DsButton apply;
+	private final DsButton discard;
+	private final TextLine pending = DsType.line(DsType.BODY, "");
+	private final TextLine empty = DsType.line(DsType.BODY, "");
 	private final List<Node> items = new ArrayList<>();
 	private final Map<String, Boolean> changes = new LinkedHashMap<>();
 	private List<PackInfo> packs = List.of();
-	private @Nullable FontFace searchFace;
 	private String builtFor = "\0";
 	private String deleteAsked = "";
 	private long deleteAskedAt;
 
 	public PacksPanel() {
-		newFolder = add(new PageControls.TextButton("New folder", Glyph.PLUS, PageControls.Look.PLAIN, () -> {
+		newFolder = add(new DsButton("New folder", DsButton.Kind.SECONDARY, () -> {
 			Features.packFolders().create("New folder");
 			builtFor = "\0";
-		}));
-		apply = add(new PageControls.TextButton("Apply", Glyph.CHECK, PageControls.Look.ACCENT, this::applyChanges));
-		discard = add(new PageControls.TextButton("Discard", null, PageControls.Look.PLAIN, () -> {
+		}).size(DsButton.Size.SM));
+		apply = add(new DsButton("Apply", DsButton.Kind.PRIMARY, this::applyChanges).size(DsButton.Size.SM));
+		discard = add(new DsButton("Discard", DsButton.Kind.GHOST, () -> {
 			changes.clear();
 			builtFor = "\0";
-		}));
+		}).size(DsButton.Size.SM));
 		search.name("Search packs");
 		search.onChange(text -> builtFor = "\0");
 		reload();
@@ -150,48 +147,64 @@ public final class PacksPanel extends Node {
 				continue;
 			}
 			items.add(add(new FolderHead(group, inGroup.size())));
-			for (PackInfo pack : inGroup) {
-				items.add(add(new PackRow(pack)));
+			if (!inGroup.isEmpty()) {
+				DsCard card = new DsCard().padding(0);
+				DsListRow last = null;
+				for (PackInfo pack : inGroup) {
+					last = card.add(packRow(pack));
+				}
+				if (last != null) {
+					last.divider(false);
+				}
+				items.add(add(card));
 			}
 		}
 		invalidate();
+		if (parent() != null) {
+			parent().invalidate();
+		}
+	}
+
+	private float barHeight() {
+		return Math.max(search.prefHeight(0), Ds.H_SM);
+	}
+
+	private float gapAfter(Node item) {
+		return item instanceof FolderHead ? Ds.S8 : Ds.S24;
 	}
 
 	@Override
 	public float prefHeight(float width) {
-		float total = r(BAR) + r(20);
+		float total = barHeight() + Ds.S24;
 		for (Node item : items) {
-			total += item instanceof FolderHead ? r(HEAD_H) : r(ROW_H);
+			total += item.prefHeight(width) + gapAfter(item);
 		}
-		return total + (changes.isEmpty() ? 0 : r(BAR) + r(20)) + r(20);
+		if (items.isEmpty()) {
+			total += DsType.lineHeight(DsType.BODY) + Ds.S24;
+		}
+		return total + (changes.isEmpty() ? 0 : Ds.H_SM + Ds.S16);
 	}
 
 	@Override
 	protected void layout() {
-		float bar = r(BAR);
-		float at = x + w;
-		at -= newFolder.prefWidth();
-		newFolder.setBounds(at, y, newFolder.prefWidth(), bar);
-		search.setBounds(x, y, Math.max(r(200), at - r(16) - x), bar);
-		FontFace face = Type.SEARCH.face();
-		if (face != searchFace) {
-			searchFace = face;
-			search.look(new TextField.Look(face, MenuStyle.SEARCH, MenuStyle.SEARCH_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS, r(15),
-				r(24), r(30), r(18), MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT));
-		}
-		float top = y + bar + r(20);
+		float bar = barHeight();
+		float nw = newFolder.prefWidth();
+		newFolder.setBounds(x + w - nw, y + (bar - Ds.H_SM) / 2, nw, Ds.H_SM);
+		search.setBounds(x, y, Math.max(100, x + w - nw - Ds.S12 - x), bar);
+		float top = y + bar + Ds.S24;
 		for (Node item : items) {
-			float ih = item instanceof FolderHead ? r(HEAD_H) : r(ROW_H);
-			item.setBounds(x, top, w, ih - r(8));
-			top += ih;
+			float ih = item.prefHeight(w);
+			item.setBounds(x, top, w, ih);
+			top += ih + gapAfter(item);
 		}
 		boolean any = !changes.isEmpty();
 		apply.setVisible(any);
 		discard.setVisible(any);
 		if (any) {
-			float by = top + r(10);
-			apply.setBounds(x + w - apply.prefWidth(), by, apply.prefWidth(), bar);
-			discard.setBounds(apply.x() - r(12) - discard.prefWidth(), by, discard.prefWidth(), bar);
+			float aw = apply.prefWidth();
+			apply.setBounds(x + w - aw, top, aw, Ds.H_SM);
+			float dw = discard.prefWidth();
+			discard.setBounds(apply.x() - Ds.S8 - dw, top, dw, Ds.H_SM);
 		}
 	}
 
@@ -203,172 +216,138 @@ public final class PacksPanel extends Node {
 		if (!changes.isEmpty()) {
 			int n = changes.size();
 			pending.set(n + (n == 1 ? " pack change" : " pack changes") + " waiting · Apply reloads resources");
-			MenuStyle.fitted(c, pending, x + r(8), apply.y() + apply.height() / 2, MenuStyle.ACCENT, discard.x() - x - r(24));
+			DsPaint.text(c, pending, x, apply.y() + Ds.H_SM / 2, Math.max(0, discard.x() - Ds.S16 - x), DsTheme.TEXT_2);
 		}
 		if (items.isEmpty()) {
 			empty.set(packs.isEmpty() ? "No resource packs found" : "No pack matches the search");
-			MenuStyle.text(c, empty, x + r(8), y + r(BAR) + r(60), MenuStyle.EMPTY_NOTE);
+			DsPaint.text(c, empty, x, y + barHeight() + Ds.S24 + DsType.lineHeight(DsType.BODY) / 2, w, DsTheme.TEXT_3);
 		}
 	}
 
-	/** A folder's header: its name (renamed in place), how many packs, and delete (press twice). Unsorted can't be changed. */
+	/** One pack as a kit row: its name and description (or the version it is made for), its folder, and its switch. */
+	private DsListRow packRow(PackInfo pack) {
+		String under = pack.compatible() ? pack.description() : pack.compatibility();
+		DsToggle toggle = new DsToggle(on(pack), v -> {
+			if (v != on(pack)) {
+				toggle(pack);
+				invalidate();
+			}
+		});
+		toggle.name((pack.selected() ? "Turn off " : "Turn on ") + pack.title());
+		RowFactory.Picker folder = new RowFactory.Picker(() -> {
+			String f = Features.packFolders().folderOf(pack.id());
+			return f == null ? "Unsorted" : f;
+		}, null);
+		folder.action = () -> {
+			PackFolders folders = Features.packFolders();
+			folders.move(pack.id(), folders.next(folders.folderOf(pack.id())));
+		};
+		folder.name("Folder of " + pack.title());
+		folder.tooltip("Folder\nPress to move it to the next folder");
+		DsListRow row = new DsListRow(pack.title(), under == null || under.isEmpty() ? null : under.split("\n", 2)[0].trim()) {
+			@Override
+			protected void paint(Canvas c) {
+				boolean value = on(pack);
+				if (toggle.on() != value) {
+					toggle.setOn(value);
+				}
+				super.paint(c);
+			}
+		};
+		row.control(new RowFactory.Inline(folder, toggle));
+		if (pack.required()) {
+			toggle.setDisabled("Minecraft needs this pack");
+		}
+		return row;
+	}
+
+	/** A folder's header: its name (renamed in place), how many packs, and Delete (press twice). Unsorted can't be changed. */
 	private final class FolderHead extends Node {
+		private final TextLine title = DsType.line(DsType.TITLE, "");
+		private final TextLine count = DsType.line(DsType.BODY, "");
+		private final @Nullable DsTextField name;
+		private final @Nullable DsButton delete;
 		private final @Nullable String folder;
-		private final Label title = new Label(Type.SECTION_TITLE, "");
-		private final Label count = new Label(Type.ROW_NOTE, "");
-		private final @Nullable TextField name;
-		private final @Nullable Bin bin;
-		private @Nullable FontFace face;
 
 		FolderHead(@Nullable String folder, int packs) {
 			this.folder = folder;
 			title.set(folder == null ? "Unsorted" : folder);
 			count.set(packs == 1 ? "1 pack" : packs + " packs");
 			if (folder != null) {
-				name = add(new TextField("Folder name", PackFolders.MAX_NAME));
-				name.setText(folder);
-				name.name("Rename folder " + folder);
-				name.onSubmit(text -> {
+				DsTextField field = add(new DsTextField("Folder name", PackFolders.MAX_NAME));
+				field.setText(folder);
+				field.name("Rename folder " + folder);
+				field.onSubmit(text -> {
 					if (!Features.packFolders().rename(folder, text)) {
-						name.setText(folder);
+						field.setText(folder);
 					}
 					KitScreen screen = screen();
 					if (screen != null) {
 						screen.focus(null);
 					}
 				});
-				name.onEscape(() -> {
-					name.setText(folder);
+				field.onEscape(() -> {
+					field.setText(folder);
 					KitScreen screen = screen();
 					if (screen != null) {
 						screen.focus(null);
 					}
 				});
-				bin = add(new Bin(folder));
-			} else {
-				name = null;
-				bin = null;
-			}
-		}
-
-		@Override
-		protected void layout() {
-			FontFace now = Type.VALUE.face();
-			TextField field = name;
-			if (field != null && now != face) {
-				face = now;
-				field.look(new TextField.Look(now, MenuStyle.FIELD, MenuStyle.FIELD_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS, r(12),
-					r(16), 0, 0, MenuStyle.ROW_TEXT, MenuStyle.LABEL, MenuStyle.LABEL));
-			}
-			float cy = y + h / 2;
-			Bin delete = bin;
-			if (delete != null) {
-				delete.setBounds(x + w - r(52), cy - r(26), r(52), r(52));
-			}
-			if (field != null) {
-				field.setBounds(x, cy - r(26), Math.min(r(420), w / 2), r(52));
-			}
-		}
-
-		@Override
-		protected void paint(Canvas c) {
-			float cy = y + h / 2;
-			if (name == null) {
-				Glyph.FOLDER.draw(c, x + r(16), cy, r(28), MenuStyle.LABEL);
-				// The title cut short to the row (the count always shows after it).
-				float room = Math.max(0, w - r(44) - r(16) - count.width(c));
-				MenuStyle.fitted(c, title, x + r(44), cy, MenuStyle.ROW_TEXT, room);
-				MenuStyle.text(c, count, x + r(44) + Math.min(title.width(c), room) + r(16), cy, MenuStyle.LABEL);
-			} else {
-				MenuStyle.text(c, count, name.x() + name.width() + r(16), cy, MenuStyle.LABEL);
-			}
-		}
-
-		/** Delete the folder (its packs go to Unsorted), after a second press within three seconds. */
-		private final class Bin extends Pressable {
-			private final String folder;
-
-			Bin(String folder) {
-				super(null);
-				this.folder = folder;
-				setAction(() -> {
-					if (deleteAsked.equals(folder) && System.currentTimeMillis() - deleteAskedAt < 3000) {
+				name = field;
+				delete = add(new DsButton("Delete", DsButton.Kind.GHOST, () -> {
+					if (asking()) {
 						deleteAsked = "";
 						Features.packFolders().remove(folder);
 					} else {
 						deleteAsked = folder;
 						deleteAskedAt = System.currentTimeMillis();
 					}
-				});
-				name("Delete folder " + folder);
-				tooltip("Delete folder (press twice); its packs go to Unsorted");
-			}
-
-			@Override
-			protected void paint(Canvas c) {
-				boolean asking = deleteAsked.equals(folder) && System.currentTimeMillis() - deleteAskedAt < 3000;
-				MenuStyle.box(c, x, y, w, h, r(12), asking ? Palette.withAlpha(MenuStyle.DANGER, 0.35F) : Palette.lerp(MenuStyle.CHIP,
-					MenuStyle.CHIP_HOVER, hover));
-				Glyph.TRASH.draw(c, x + w / 2, y + h / 2, r(26), asking ? MenuStyle.DANGER_TEXT : MenuStyle.CHIP_TEXT);
-				MenuStyle.focusRing(c, x, y, w, h, r(12), focus);
+				}).size(DsButton.Size.SM));
+				delete.name("Delete folder " + folder);
+				delete.tooltip("Delete folder\nPress twice; its packs go to Unsorted");
+			} else {
+				name = null;
+				delete = null;
 			}
 		}
-	}
 
-	/** One pack: on/off (waiting for Apply), its name and description, a note when it's made for another version, its folder. */
-	private final class PackRow extends Node {
-		private final PackInfo pack;
-		private final PageControls.Switch toggle;
-		private final PageControls.PickField folder;
-		private final Label title = new Label(Type.ROW_LABEL, "");
-		private final Label description = new Label(Type.ROW_NOTE, "");
-		private final Label badge = new Label(Type.BADGE, "");
+		private boolean asking() {
+			return folder != null && deleteAsked.equals(folder) && System.currentTimeMillis() - deleteAskedAt < 3000;
+		}
 
-		PackRow(PackInfo pack) {
-			this.pack = pack;
-			toggle = add(new PageControls.Switch(() -> on(pack), () -> {
-				toggle(pack);
-				invalidate();
-			}));
-			toggle.name((pack.selected() ? "Turn off " : "Turn on ") + pack.title());
-			if (pack.required()) {
-				toggle.setDisabled("Minecraft needs this pack");
-			}
-			folder = add(new PageControls.PickField(() -> {
-				String f = Features.packFolders().folderOf(pack.id());
-				return f == null ? "Unsorted" : f;
-			}, () -> {
-				PackFolders folders = Features.packFolders();
-				folders.move(pack.id(), folders.next(folders.folderOf(pack.id())));
-			}));
-			folder.name("Folder of " + pack.title());
-			folder.tooltip("Press to move it to the next folder");
-			title.set(pack.title());
-			description.set(pack.description());
-			badge.set(pack.compatible() ? "" : pack.compatibility());
+		@Override
+		public float prefHeight(float width) {
+			return Math.max(DsType.lineHeight(DsType.TITLE), name != null ? name.prefHeight(0) : 0);
 		}
 
 		@Override
 		protected void layout() {
-			float cy = y + h / 2;
-			toggle.setBounds(x + r(20), cy - r(PageControls.Switch.H) / 2, r(PageControls.Switch.W), r(PageControls.Switch.H));
-			float fw = Math.min(r(300), w * 0.28F);
-			folder.setBounds(x + w - r(20) - fw, cy - r(26), fw, r(52));
+			if (delete != null) {
+				float dw = delete.prefWidth();
+				delete.setBounds(x + w - dw, y + (h - Ds.H_SM) / 2, dw, Ds.H_SM);
+			}
+			if (name != null) {
+				float fh = name.prefHeight(0);
+				name.setBounds(x, y + (h - fh) / 2, Math.min(RowFactory.FIELD * 2, w / 2), fh);
+			}
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			boolean changed = changes.containsKey(pack.id());
-			MenuStyle.block(c, x, y, w, h, MenuStyle.radius(), 0, 0);
-			MenuStyle.chosen(c, x, y, w, h, MenuStyle.radius(), changed ? 0.7F : 0);
-			float left = toggle.x() + toggle.width() + r(22);
-			float room = folder.x() - r(20) - left;
+			if (delete != null) {
+				String label = asking() ? "Press again to delete" : "Delete";
+				if (!label.equals(delete.label())) {
+					delete.setLabel(label);
+					invalidate();
+				}
+			}
 			float cy = y + h / 2;
-			MenuStyle.fitted(c, title, left, cy - r(13), pack.compatible() ? MenuStyle.ROW_TEXT : MenuStyle.LABEL, room);
-			if (!pack.compatible()) {
-				MenuStyle.fitted(c, badge, left, cy + r(16), MenuStyle.DANGER_TEXT, room);
+			if (name == null) {
+				float room = Math.max(0, w - Ds.S16 - DsPaint.width(c, count));
+				DsPaint.text(c, title, x, cy, room, DsTheme.TEXT);
+				DsPaint.text(c, count, x + Math.min(DsPaint.width(c, title), room) + Ds.S12, cy, w, DsTheme.TEXT_3);
 			} else {
-				MenuStyle.fitted(c, description, left, cy + r(16), MenuStyle.LABEL, room);
+				DsPaint.text(c, count, name.x() + name.width() + Ds.S12, cy, w, DsTheme.TEXT_3);
 			}
 		}
 	}

@@ -1,6 +1,5 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.d;
 import static com.flintclient.client.control.rshift.MenuStyle.r;
 
 import com.flintclient.client.control.rshift.MenuStyle.Label;
@@ -8,6 +7,8 @@ import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.render.Canvas;
 import com.flintclient.client.render.Palette;
 import com.flintclient.client.ui.kit.Pressable;
+import com.flintclient.client.ui.kit.ds.DsChipFace;
+import com.flintclient.client.ui.kit.ds.DsTheme;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
@@ -16,9 +17,9 @@ import org.jspecify.annotations.Nullable;
  * under it. Every tile is drawn here, so a new one is only an {@link Entry} in {@code HudPage}'s list.
  *
  * <p>The icon sits in the tile's optical middle ({@link Glyph#drawCentred}), light grey at rest. Under the pointer the tile
- * lifts a little over a soft shadow, its edge warms, the icon turns the accent and a short accent bar grows along its foot.
- * The name is Minecraft's font at the menu's own text size (never the small step), white on a dark rounded chip so it reads
- * over any world; a name too wide for its room breaks onto two lines at a space, and is never cut.
+ * lightens a little toward white and the icon brightens; no lift, shadow or accent bar. The name is Minecraft's font at the
+ * menu's own text size (never the small step), on the kit's neutral chip face ({@link DsChipFace#NEUTRAL}) laid on the theme's
+ * card surface, so it reads over any world; a name too wide for its room breaks onto two lines at a space, and is never cut.
  */
 final class QuickTile extends Pressable {
 	/** A tile: its name (shown in capitals), its icon and what it opens. */
@@ -140,7 +141,7 @@ final class QuickTile extends Pressable {
 		return nameBottom;
 	}
 
-	/** The name under the tile, on its dark chip (it stays put while the tile lifts). */
+	/** The name under the tile, on the kit's neutral chip. */
 	private void paintName(Canvas c) {
 		float cap = capHeight(c, full);
 		float padX = padX(cap);
@@ -156,9 +157,9 @@ final class QuickTile extends Pressable {
 		float chipTop = y + h + r(LABEL_GAP);
 		nameBottom = chipTop + chipH;
 		float cx = x + w / 2;
-		MenuStyle.box(c, cx - chipW / 2, chipTop, chipW, chipH, Math.min(d(6), chipH / 2), Palette.withAlpha(0xFF000000, 0.68F + 0.1F * hover));
-		// Always on the dark chip, so always near white, whatever the menu's look.
-		int ink = Palette.lerp(0xFFE6E6E6, 0xFFFFFFFF, hover);
+		// The kit's neutral chip face, laid on the theme's card surface so the name reads over any world behind the menu.
+		DsChipFace.NEUTRAL.paintOn(c, cx - chipW / 2, chipTop, chipW, chipH, hover, DsTheme.SURFACE_1);
+		int ink = DsChipFace.NEUTRAL.ink(hover);
 		float lineTop = chipTop + padY;
 		for (Label line : lines) {
 			// Never cut: the row gives every name its room (see HudPage's Hub), so the limit here is only a guard.

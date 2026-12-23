@@ -4,10 +4,12 @@
  * (no Creators, no featured banner) instead of breaking the page. Production may still send the OLD catalog shape: the
  * pages then simply have no creators, sales or banners.
  */
-import { callCommand } from "./api.ts";
+import { seasonTagLive } from "./season.ts";
 import type { StoreBuyResult, StoreCreator, StoreCreatorPage, StoreShopItem } from "./storeSync.ts";
 
 type Raw = Record<string, unknown>;
+/** api.ts on first use, so the readers below load (and are unit-tested) without Tauri. */
+const callCommand = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => (await import("./api.ts")).callCommand<T>(command, args);
 const obj = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
@@ -25,6 +27,9 @@ export function readItem(v: unknown): StoreShopItem | null {
   const name = str(o.name);
   const kind = str(o.kind);
   if (!cosmeticId || !name || !kind) return null;
+  const seasonLabel = str(pick(o, "seasonLabel", "season_label"));
+  // A season label ends with its season (season_until, else the player's winter dates for a winter one); the item stays.
+  const seasonLive = seasonTagLive({ seasonLabel, seasonUntil: str(pick(o, "seasonUntil", "season_until")) });
   const c = obj(o.creator);
   const handle = str(c.handle);
   return {
@@ -46,8 +51,8 @@ export function readItem(v: unknown): StoreShopItem | null {
     animated: !!o.animated,
     hd: !!o.hd,
     limitedEdition: !!pick(o, "limitedEdition", "limited_edition", "limited"),
-    seasonal: !!o.seasonal,
-    seasonLabel: str(pick(o, "seasonLabel", "season_label")),
+    seasonal: seasonLive && !!o.seasonal,
+    seasonLabel: seasonLive ? seasonLabel : null,
     tags: arr(o.tags).filter((t): t is string => typeof t === "string").slice(0, 12),
     collections: arr(o.collections).filter((t): t is string => typeof t === "string").slice(0, 24),
   };
@@ -105,8 +110,11 @@ export async function storeCreator(handle: string): Promise<StoreCreatorPage> {
 
 /** A Store collection: its slug, title, description and items. */
 export type StoreCollection = { slug: string; title: string; description: string | null; ids: string[] };
+/** A staff collection or banner that promotes a season ("Winter Event") ends with it: its season_until, else the player's winter dates. */
+const promoLive = (o: Raw, title: string | null) => seasonTagLive({ seasonLabel: title, seasonUntil: str(pick(o, "seasonUntil", "season_until", "endsAt", "ends_at")) });
 const readCollections = (v: unknown): StoreCollection[] =>
   arr(v)
+    .filter((c) => promoLive(obj(c), str(obj(c).title)))
     .map((c) => {
       const o = obj(c);
       return { slug: str(o.slug) ?? "", title: str(o.title) ?? "", description: str(o.description), ids: arr(o.ids).filter((id): id is string => typeof id === "string") };
@@ -126,29 +134,41 @@ export type StoreHome = { banners: StoreBanner[]; featured: string[]; collection
 export async function storeHome(): Promise<StoreHome> {
   try {
     const r = obj(await callCommand<unknown>("store_home"));
-    return {
-      banners: arr(r.banners)
-        .map((b, i) => {
-          const o = obj(b);
-          return {
-            id: str(o.id) ?? String(i),
-            title: str(o.title) ?? "",
-            alt: str(o.alt) ?? str(o.title) ?? "",
-            imageUrl: https(pick(o, "imageUrl", "image_url", "artUrl", "art", "url")),
-            collection: str(o.collection),
-            cosmeticId: str(pick(o, "linkCosmeticId", "cosmeticId", "cosmetic_id")),
-            linkUrl: https(pick(o, "linkUrl", "link_url")),
-            handle: str(o.handle),
-          };
-        })
-        .filter((b) => b.title || b.imageUrl),
-      featured: arr(r.featured).filter((id): id is string => typeof id === "string"),
-      collections: readCollections(r.collections),
-      rotateMs: Math.max(3000, Math.min(60_000, num(pick(r, "rotateMs", "rotate_ms")) ?? 8000)),
-    };
+    return readHome(r);
   } catch {
     return { banners: [], featured: [], collections: [], rotateMs: 8000 };
   }
+}
+
+/** store_home's answer, checked; a season's banners and collections go with the season (the items stay in the Store). */
+export function readHome(r: Raw): StoreHome {
+  const ended = new Set(
+    arr(r.collections)
+      .map(obj)
+      .filter((c) => !promoLive(c, str(c.title)))
+      .map((c) => str(c.slug))
+      .filter((slug): slug is string => !!slug),
+  );
+  const bannerLive = (o: Raw) => promoLive(o, [str(o.title), str(o.alt)].filter(Boolean).join(" ") || null) && !ended.has(str(o.collection) ?? "");
+  return {
+    banners: arr(r.banners)
+      .map(obj)
+      .filter(bannerLive)
+      .map((o, i) => ({
+        id: str(o.id) ?? String(i),
+        title: str(o.title) ?? "",
+        alt: str(o.alt) ?? str(o.title) ?? "",
+        imageUrl: https(pick(o, "imageUrl", "image_url", "artUrl", "art", "url")),
+        collection: str(o.collection),
+        cosmeticId: str(pick(o, "linkCosmeticId", "cosmeticId", "cosmetic_id")),
+        linkUrl: https(pick(o, "linkUrl", "link_url")),
+        handle: str(o.handle),
+      }))
+      .filter((b) => b.title || b.imageUrl),
+    featured: arr(r.featured).filter((id): id is string => typeof id === "string"),
+    collections: readCollections(r.collections),
+    rotateMs: Math.max(3000, Math.min(60_000, num(pick(r, "rotateMs", "rotate_ms")) ?? 8000)),
+  };
 }
 
 /**

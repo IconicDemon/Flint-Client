@@ -25,6 +25,17 @@ public final class Frame {
 	 * the transforms go to a pose of the frame's own instead of Minecraft's, so the game's drawing is left exactly as it was.
 	 */
 	private static boolean silent;
+	/**
+	 * How far the layer being drawn has faded in (0..1: an opening or closing screen, a Home card coming in), from the canvas
+	 * ({@code render.Canvas#pushLayer}). What the game draws itself (items, faces, the player) can't take an alpha on every
+	 * line, so it waits until its layer is all there ({@link #revealed()}) instead of showing at full over a layer still clear.
+	 */
+	private static float reveal = 1.0F;
+	/**
+	 * A layer at least this far in counts as all there, where pictures can't fade (1.21.1, 1.19.x): 90 %, so they arrive while
+	 * the page is still settling instead of popping in after it (review 12-22).
+	 */
+	private static final float REVEALED = 0.9F;
 	private static final Matrix3x2fStack SILENT_POSE = new Matrix3x2fStack(64);
 
 	private GuiGraphicsExtractor graphics;
@@ -56,6 +67,50 @@ public final class Frame {
 		return silent;
 	}
 
+	/** Sets how far the layer being drawn has faded in ({@link #reveal}); 1 outside any fading layer. Render thread. */
+	public static void reveal(float amount) {
+		reveal = amount;
+	}
+
+	/** How far the layer being drawn has faded in (0..1); 1 outside any fading layer. */
+	public static float reveal() {
+		return reveal;
+	}
+
+	/** Whether the layer being drawn is all there: the game's own pictures (items, faces, the player) draw only then. */
+	public static boolean revealed() {
+		return reveal >= REVEALED;
+	}
+
+	/**
+	 * Whether one of the game's own pictures (an item, the player) is drawn on the layer now: where this game's GUI renderer
+	 * fades them ({@code render.GuiFade}: 1.21.6 and newer) whenever the layer shows at all, faded with it; elsewhere only once the
+	 * layer is all but there ({@link #revealed}). Draw it between {@link #pictureBegin} and {@link #pictureEnd}.
+	 */
+	public static boolean pictureShows() {
+		// 1.21.1 and 1.19.x fade a picture through a target of its own (compat.PictureFade) instead.
+		boolean fades = com.flintclient.client.render.GuiFade.fades() || com.flintclient.client.compat.PictureFade.works();
+		return fades ? reveal > 0.01F : reveal >= REVEALED;
+	}
+
+	/** {@code argb} (-1: white) with its alpha times how far the layer being drawn has come in: a tint that fades with its layer. */
+	public static int fadeTint(int argb) {
+		return reveal >= 1.0F ? argb : (Math.round((argb >>> 24) * Math.max(0.0F, reveal)) << 24) | (argb & 0xFFFFFF);
+	}
+
+	/** Before submitting a game picture: it takes the layer's alpha ({@code render.GuiFade}). */
+	public static void pictureBegin() {
+		com.flintclient.client.render.GuiFade.pending(reveal);
+		// Never while silent (a rehearsal draws nothing): no target to bind.
+		com.flintclient.client.compat.PictureFade.begin(silent ? 1.0F : reveal);
+	}
+
+	/** After submitting a game picture. */
+	public static void pictureEnd() {
+		com.flintclient.client.compat.PictureFade.end();
+		com.flintclient.client.render.GuiFade.pending(1.0F);
+	}
+
 	/** The pose drawing transforms: Minecraft's, or the frame's own while silent. */
 	private Matrix3x2fStack pose() {
 		return silent ? SILENT_POSE : graphics.pose();
@@ -76,10 +131,26 @@ public final class Frame {
 		return Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
 	}
 
-	/** Framebuffer pixels per window point now: 2 on a Retina Mac, 1 on Windows and X11 ({@code UiScale.backing}). */
+	/** Whether this is Windows, where a window is measured in pixels at every display scaling. */
+	private static final boolean ON_WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
+
+	/**
+	 * Framebuffer pixels per window point now: 2 on a Retina Mac, always 1 on Windows ({@code UiScale.backing}: there the two
+	 * sizes disagree for a moment in every resize), 1 on X11. Elsewhere it reads the window's live sizes from the window system,
+	 * not the game's copies, which a resize updates one callback at a time (a Mac told of the framebuffer first would read a
+	 * new framebuffer over an old window for a moment); the SDL lines keep the game's copies, and {@code MenuScale.stale}
+	 * re-lays a menu out whatever the order. Render thread.
+	 */
 	public static float backingScale() {
+		if (ON_WINDOWS) {
+			return 1.0F;
+		}
 		com.mojang.blaze3d.platform.Window window = Minecraft.getInstance().getWindow();
-		return com.flintclient.client.ui.kit.UiScale.backing(window.getWidth(), window.getScreenWidth());
+		float live = com.flintclient.client.ui.kit.LiveBacking.now();
+		if (live > 0.0F) {
+			return live;
+		}
+		return com.flintclient.client.ui.kit.UiScale.backing(ON_WINDOWS, window.getWidth(), window.getScreenWidth());
 	}
 
 	/**
@@ -235,6 +306,15 @@ public final class Frame {
 		pose.scale(scale, scale);
 	}
 
+	/** Turns what follows by {@code radians} about the pixel point ({@code cx}, {@code cy}) until {@link #pop} (negative: anticlockwise). */
+	public void pushRotate(float radians, float cx, float cy) {
+		Matrix3x2fStack pose = pose();
+		pose.pushMatrix();
+		pose.translate(cx, cy);
+		pose.rotate(radians);
+		pose.translate(-cx, -cy);
+	}
+
 	/** Turns what follows by {@code quarterTurns} quarter turns clockwise about ({@code cx}, {@code cy}), which becomes the origin, until {@link #pop}. */
 	public void pushTurn(float cx, float cy, int quarterTurns) {
 		Matrix3x2fStack pose = pose();
@@ -375,6 +455,18 @@ public final class Frame {
 		}
 	}
 
+	/**
+	 * {@code n} quads of {@code texture}, each with its own four corners (top left, bottom left, bottom right, top right) at
+	 * {@code xy} (pairs) and texture coordinates {@code uv} (0..1), tinted {@code argb}: Flint Live's turning title view, through
+	 * each line's own GUI drawing ({@code compat.LivePanoGpu}). The arrays are read when the GUI draws, later this frame.
+	 */
+	public void quads(Texture texture, float[] xy, float[] uv, int n, int argb) {
+		if (silent || n <= 0) {
+			return;
+		}
+		com.flintclient.client.compat.LivePanoGpu.quads(graphics, texture, xy, uv, n, argb);
+	}
+
 	/** A run of text with its top-left at ({@code x}, {@code y}) font units, {@code scale} pixels per font unit, without a shadow. */
 	public void text(TextRun run, float x, float y, int scale, int argb) {
 		if (silent) {
@@ -403,6 +495,22 @@ public final class Frame {
 	 */
 	public static void holdBlur(boolean held) {
 		blurHeld = held;
+	}
+
+	/** How much of the menu blur's strength applies now (0..1): a Flint screen fading in or out eases its blur with it. */
+	private static float blurShare = 1.0F;
+
+	/**
+	 * Sets how much of the menu blur's strength applies ({@code share} 0..1), so a screen's blur eases in and out on its own
+	 * open and close curve instead of popping; a screen that set it puts 1 back when it goes.
+	 */
+	public static void blurShare(float share) {
+		blurShare = Math.max(0.0F, Math.min(1.0F, share));
+	}
+
+	/** The menu blur's strength share now (1 unless a screen is fading, see {@link #blurShare(float)}). */
+	public static float blurShare() {
+		return blurShare;
 	}
 
 	/**

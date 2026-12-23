@@ -31,9 +31,9 @@ function view(raw: Raw, shift: number): ShowcaseSlide {
 
 type Art = { hue: number; night: boolean; eyebrow: string; title: string; line: string; cta: string };
 const ART: Record<string, Art> = {
-  "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b": { hue: 14, night: false, eyebrow: "PARTNER SERVER", title: "EMBERFALL SMP", line: "Season 4 opens Friday", cta: "play.emberfall.example" },
-  "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d": { hue: 168, night: true, eyebrow: "FLINT STORE", title: "AURORA CAPES", line: "Six new animated capes", cta: "Shop now" },
-  "c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f": { hue: 222, night: true, eyebrow: "GLASSWING GAMES", title: "BUILD WEEK", line: "Nine days, one lake, no rules", cta: "Join in" },
+  "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b": { hue: 14, night: false, eyebrow: "Partner server", title: "Emberfall SMP", line: "Season 4 opens Friday", cta: "Join now" },
+  "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d": { hue: 168, night: true, eyebrow: "Flint Store", title: "Aurora capes", line: "Six new animated capes", cta: "Shop now" },
+  "c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f": { hue: 222, night: true, eyebrow: "Glasswing Games", title: "Build week", line: "Nine days, one lake, no rules", cta: "Join in" },
 };
 
 function random(seed: string) {
@@ -50,7 +50,7 @@ const hsl = (h: number, s: number, l: number, a = 1) => `hsla(${((h % 360) + 360
 
 /** A 1200×400 promotion: a blocky sky and ridges in the slide's hue, its words on the left. */
 async function paint(id: string): Promise<ArrayBuffer> {
-  const art = ART[id] ?? { hue: 30, night: false, eyebrow: "SPONSOR", title: "FLINT", line: "A fictional promotion", cta: "Learn more" };
+  const art = ART[id] ?? { hue: 30, night: false, eyebrow: "Sponsor", title: "Flint", line: "A fictional promotion", cta: "Learn more" };
   const [w, h] = [1200, 400];
   const canvas = document.createElement("canvas");
   canvas.width = w;
@@ -70,12 +70,7 @@ async function paint(id: string): Promise<ArrayBuffer> {
     }
   }
   const [gx, gy] = [w * (0.68 + rand() * 0.12), h * 0.36];
-  const glow = g.createRadialGradient(gx, gy, 0, gx, gy, h * 0.9);
-  glow.addColorStop(0, hsl(art.hue + 25, 95, 70, 0.85));
-  glow.addColorStop(0.2, hsl(art.hue + 15, 90, 58, 0.35));
-  glow.addColorStop(1, hsl(art.hue, 80, 40, 0));
-  g.fillStyle = glow;
-  g.fillRect(0, 0, w, h);
+  // A flat blocky sun, no halo around it (owner: zero glows, Flint's own art included; review v4 P2-12).
   const sun = art.night ? 56 : 72;
   g.fillStyle = hsl(art.hue + 35, 100, art.night ? 90 : 80, 0.92);
   g.fillRect(Math.round(gx - sun / 2), Math.round(gy - sun / 2), sun, sun);
@@ -102,26 +97,23 @@ async function paint(id: string): Promise<ArrayBuffer> {
   shade.addColorStop(1, "rgba(6,5,4,0)");
   g.fillStyle = shade;
   g.fillRect(0, 0, w, h);
-  g.fillStyle = "rgba(255,255,255,0.7)";
-  g.font = "600 22px Inter, 'Segoe UI', system-ui, sans-serif";
-  g.letterSpacing = "4px";
-  g.fillText(art.eyebrow, 64, 118);
+  // Only words that stay readable where the slide is shown. The Home card is about 220 to 300 px wide, under a fifth of this
+  // 1200 px picture, so a 22 px eyebrow or button came out about 4 px (fit review 12-22, 1080 x 1872). The card's header already
+  // names the source ("From Flint"), so the picture keeps two things, the title and the button, both at least 10 px there.
+  // (The eyebrow and line stay in ART as the slide's words for its alt text.)
   g.letterSpacing = "1px";
   g.fillStyle = "#fff";
-  g.font = "800 76px Inter, 'Segoe UI', system-ui, sans-serif";
-  g.fillText(art.title, 60, 196);
+  g.font = "800 108px Inter, 'Segoe UI', system-ui, sans-serif";
+  g.fillText(art.title, 60, 190);
   g.letterSpacing = "0px";
-  g.fillStyle = "rgba(255,255,255,0.82)";
-  g.font = "500 30px Inter, 'Segoe UI', system-ui, sans-serif";
-  g.fillText(art.line, 64, 246);
-  g.font = "650 22px Inter, 'Segoe UI', system-ui, sans-serif";
-  const pill = g.measureText(art.cta).width + 44;
+  g.font = "700 56px Inter, 'Segoe UI', system-ui, sans-serif";
+  const pill = g.measureText(art.cta).width + 88;
   g.fillStyle = "rgba(255,255,255,0.94)";
   g.beginPath();
-  g.roundRect(64, 282, pill, 46, 23);
+  g.roundRect(64, 236, pill, 92, 46);
   g.fill();
   g.fillStyle = "#14110d";
-  g.fillText(art.cta, 86, 312);
+  g.fillText(art.cta, 108, 302);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no PNG"))), "image/png"));
   return blob.arrayBuffer();
 }
@@ -131,7 +123,13 @@ export function createShowcaseMock(params: URLSearchParams) {
   const set: SetName = choice in fixtures.sets ? (choice as SetName) : "slides";
   // Times move with the page: the fixtures' "now" is when the page opened.
   const shift = Date.now() - Date.parse(fixtures.now);
-  const slides = () => (fixtures.sets[set].slides as Raw[]).map((raw) => view(raw, shift)).filter((s) => s.endsAt == null || s.endsAt > Date.now());
+  // Captures open on a slide whose link isn't a fixture's .example address (no fixture-looking text on screen).
+  const fixtureHost = (s: { linkHost: string | null }) => (s.linkHost?.includes(".example") ? 1 : 0);
+  const slides = () =>
+    (fixtures.sets[set].slides as Raw[])
+      .map((raw) => view(raw, shift))
+      .filter((s) => s.endsAt == null || s.endsAt > Date.now())
+      .sort((a, b) => fixtureHost(a) - fixtureHost(b));
   const find = (id: string) => slides().find((s) => s.id === id);
 
   return async function showcase(cmd: string, args: Record<string, any>): Promise<unknown> {

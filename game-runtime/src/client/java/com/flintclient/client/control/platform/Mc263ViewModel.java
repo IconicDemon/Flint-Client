@@ -3,6 +3,7 @@ package com.flintclient.client.control.platform;
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.control.feature.HeldItems;
 import com.flintclient.client.control.feature.Mods;
+import com.flintclient.client.control.feature.ViewOverlays;
 import com.flintclient.client.control.model.HeldTransform;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.mods.VisualMods.ViewModel;
@@ -75,6 +76,13 @@ public final class Mc263ViewModel {
 		}
 		try {
 			ModuleState s = Mods.state(VIEW_MODEL);
+			if (stack.getItem() instanceof ShieldItem) {
+				// Shield: its own height, raised (blocking) or not, before its place below.
+				float lift = ViewOverlays.shieldHeight(s, blocking(hand));
+				if (lift != 0) {
+					pose.translate(0.0F, lift, 0.0F);
+				}
+			}
 			float side = side(hand);
 			if (stack.isEmpty()) {
 				HeldTransform t = LOOKUP.hand(s);
@@ -147,6 +155,34 @@ public final class Mc263ViewModel {
 			// A zero axis would flatten the item to nothing (and break its lighting): the least is a hundredth.
 			pose.scale(Math.max(0.01F, t.scaleX()), Math.max(0.01F, t.scaleY()), Math.max(0.01F, t.scaleZ()));
 		}
+	}
+
+	/** Whether your {@code hand} is raising what it holds now (a shield held up). */
+	private static boolean blocking(InteractionHand hand) {
+		net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
+		return player != null && player.isUsingItem() && player.getUsedItemHand() == hand;
+	}
+
+	/**
+	 * Whether the hand holding {@code stack} spins with you during a Riptide spin: Minecraft spins both hands; with View Model's
+	 * Riptide shield fix only the trident's does, and a shield (or anything) in the other hand keeps its pose.
+	 */
+	public static boolean spins(boolean spinning, ItemStack stack) {
+		if (!spinning || stack.is(Items.TRIDENT) || !on()) {
+			return spinning;
+		}
+		return !ViewOverlays.riptideFix(Mods.state(VIEW_MODEL));
+	}
+
+	/**
+	 * Whether Minecraft lowers your hands now ({@code busy}: rowing a boat), unless View Model's Show map in boat keeps a held map
+	 * up. Once a tick.
+	 */
+	public static boolean handsBusy(boolean busy, net.minecraft.world.entity.player.Player player) {
+		if (!busy || !on() || !ViewOverlays.mapInBoat(Mods.state(VIEW_MODEL))) {
+			return busy;
+		}
+		return !(player.getMainHandItem().is(Items.FILLED_MAP) || player.getOffhandItem().is(Items.FILLED_MAP));
 	}
 
 	/** 1 for the hand on the right of the screen, -1 for the left. */

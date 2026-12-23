@@ -1,66 +1,79 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.d;
-import static com.flintclient.client.control.rshift.MenuStyle.r;
-
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.feature.HeldItems;
 import com.flintclient.client.control.model.BoolSetting;
 import com.flintclient.client.control.model.FloatSetting;
-import com.flintclient.client.control.model.HeldItemsSetting;
 import com.flintclient.client.control.model.HeldTransform;
 import com.flintclient.client.control.model.IdKind;
 import com.flintclient.client.control.model.ModuleDescriptor;
 import com.flintclient.client.control.model.ModuleState;
 import com.flintclient.client.control.model.SettingDescriptor;
 import com.flintclient.client.control.model.SettingSection;
+import com.flintclient.client.control.model.mods.MoreMods;
+import com.flintclient.client.control.model.mods.VisualMods;
 import com.flintclient.client.control.model.mods.VisualMods.ViewModel;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
-import com.flintclient.client.control.rshift.PageControls.Switch;
-import com.flintclient.client.control.rshift.PageControls.TextButton;
 import com.flintclient.client.platform.Ids;
 import com.flintclient.client.platform.ItemPainter;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.Node;
 import com.flintclient.client.ui.kit.Pressable;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsButton;
+import com.flintclient.client.ui.kit.ds.DsCard;
+import com.flintclient.client.ui.kit.ds.DsIcon;
+import com.flintclient.client.ui.kit.ds.DsIconButton;
+import com.flintclient.client.ui.kit.ds.DsListRow;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsToggle;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Item Customizer's page, Flint's own: three sections, each a title with its switch over a card. First Person Items: every
- * item's place and the empty hand's (each a switch and a chevron that opens its position, rotation and scale in the card), then
- * the items and kinds of item with a place of their own, added from the item in your hand or the searchable list, each opened
- * the same way or taken off. Animations: the swing, eating and re-equip switches in two columns, the swing speed under its
- * switch. Dropped Item Size: every item's size, the size of the items you choose and that list. Only one place is open at a
- * time; a section that is off is dimmed but stays editable. On 1.8.9 only what its backend honours is listed (no shields).
+ * Item Customizer's page, Flint's own, drawn with the mod page's own parts (the kit's rows, switches and sliders from
+ * {@link RowFactory}, one column, the same card surface): sections, each a title with its switch over a card of rows.
+ * Hand and items: every item's place and the empty hand's (each a switch and a chevron that opens its position, rotation and
+ * scale in the card), then the items and kinds of item with a place of their own, added from the item in your hand or the
+ * searchable list, each opened the same way or taken off; and the map kept up in a boat. Swing and animations: the swing,
+ * eating and re-equip switches, the swing speed under its switch. Shield: its height idle and while blocking, and the Riptide
+ * fix. Fire and Screen overlays: Overlay's rows (its switch), the fire's height and opacity, the screen effects hidden, Night
+ * Vision. Totem: Totem's pop and in-hand size (its switch). Dropped item size: every item's size, the size of the items you
+ * choose and that list. Only one place is open at a time; a section that is off is dimmed with how to turn it on. What this
+ * Minecraft doesn't have (1.8.9's shields, totems, spyglass) is left out.
  */
 final class ItemCustomizerPanel extends Node implements PagePanel {
 	private static final ModuleDescriptor MODULE = ViewModel.DESCRIPTOR;
-	/** The design's spacing, as the settings list's: a section's title, under it, between sections; inside a card. */
-	private static final float TITLE = 30;
-	private static final float UNDER_TITLE = 8;
-	private static final float GAP = 20;
-	private static final float CARD_PAD = 24;
-	private static final float COLUMN_GAP = 64;
-	private static final float ROW_GAP = 8;
 	private static final String ITEMS = "@items";
 	private static final String HANDS = "@hands";
 	private final Host host;
 	private final Card firstPerson;
 	private final Card animations;
 	private final Card dropped;
+	private final Card shield;
+	private final Card fire;
+	private final Card screen;
+	private final Card totem;
+	/** Every card, top to bottom. */
+	private final List<Card> cards;
+	/** The rows of the cards whose rows never change (Shield, Fire, Screen overlays, Totem). */
+	private final Map<Card, List<Node>> fixed = new HashMap<>();
+	/** Rows shown here that belong to another mod (Overlay, Totem): Reset resets them too. */
+	private final List<Catalog.Row> borrowed = new ArrayList<>();
+	private final @Nullable Node mapInBoatLine;
 	private final Node itemsLine;
 	private final Node handsLine;
 	private final Editor itemsEditor;
 	private final Editor handsEditor;
-	private final Caption heldCaption = new Caption("Selected items", "Their own place, over every item's");
-	private final Caption droppedCaption = new Caption("Selected items", "These take the selected size");
+	private final Caption heldCaption = new Caption("Selected items", "Custom position per item");
+	private final Caption droppedCaption = new Caption("Selected items", "Custom size per item");
 	private final ButtonRow heldButtons;
 	private final ButtonRow droppedButtons;
 	private final List<Node> animationLines = new ArrayList<>();
@@ -77,34 +90,57 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		this.host = host;
 		// The item list once (on 1.8.9 that also makes the pictures the rows draw).
 		IdCatalog.of(IdKind.ITEM);
-		firstPerson = add(new Card("First Person Items", "Where your items and hand sit", ViewModel.FIRST_PERSON));
-		animations = add(new Card("Animations", "Your own swing, eating and re-equip", ViewModel.ANIMATIONS));
-		dropped = add(new Card("Dropped Item Size", "How big items on the ground look", ViewModel.DROPPED));
-		itemsLine = firstPerson.add(placeLine("Items", ViewModel.ITEMS, ITEMS, "every item's place"));
-		handsLine = firstPerson.add(placeLine("Empty Hands", ViewModel.EMPTY_HANDS, HANDS, "the empty hand's place"));
-		itemsEditor = firstPerson.add(new Editor(settingParts(ViewModel.ITEM_TRANSFORM)));
-		handsEditor = firstPerson.add(new Editor(settingParts(ViewModel.HAND_TRANSFORM)));
-		firstPerson.add(heldCaption);
-		heldButtons = firstPerson.add(new ButtonRow(
-			new TextButton("Add held item", Glyph.PLUS, PageControls.Look.PLAIN, this::addHeld),
-			new TextButton("Add item or category", Glyph.SEARCH, PageControls.Look.PLAIN, () -> pickHeld())));
+		// Not "Hand & items": on the mod page that is already the section this panel sits in.
+		firstPerson = add(new Card("First-person items", ViewModel.FIRST_PERSON));
+		animations = add(new Card("Swing & animations", ViewModel.ANIMATIONS));
+		boolean shields = Catalog.shows(row("", ViewModel.SHIELD));
+		shield = add(new Card("Shield", ViewModel.SHIELD));
+		fire = add(new Card("Fire", VisualMods.Overlay.DESCRIPTOR));
+		screen = add(new Card("Screen overlays", null, () -> ControlState.layout().module(VisualMods.Overlay.DESCRIPTOR).enabled(), "Fire"));
+		boolean totems = Catalog.runs(MoreMods.Totem.DESCRIPTOR);
+		totem = add(new Card("Totem", MoreMods.Totem.DESCRIPTOR));
+		dropped = add(new Card("Dropped item size", ViewModel.DROPPED));
+		cards = List.of(firstPerson, animations, shield, fire, screen, totem, dropped);
+		// What this Minecraft doesn't have isn't shown at all (1.8.9: no shields, no totems).
+		if (shields) {
+			fixed(shield, MODULE, ViewModel.SHIELD_HEIGHT, ViewModel.SHIELD_BLOCKING_HEIGHT, ViewModel.RIPTIDE_SHIELD);
+		} else {
+			shield.setVisible(false);
+		}
+		fixed(fire, VisualMods.Overlay.DESCRIPTOR, VisualMods.Overlay.FIRE_HEIGHT, VisualMods.Overlay.FIRE_OPACITY, VisualMods.Overlay.FIRE_RESISTANCE);
+		fixed(screen, VisualMods.Overlay.DESCRIPTOR, VisualMods.Overlay.PUMPKIN, VisualMods.Overlay.POWDER_SNOW, VisualMods.Overlay.UNDERWATER,
+			VisualMods.Overlay.PORTAL, VisualMods.Overlay.NAUSEA, VisualMods.Overlay.SPYGLASS, VisualMods.Overlay.ELDER_GUARDIAN,
+			VisualMods.Overlay.NIGHT_VISION);
+		if (totems) {
+			fixed(totem, MoreMods.Totem.DESCRIPTOR, MoreMods.Totem.POP_ANIMATION, MoreMods.Totem.POP_SCALE, MoreMods.Totem.HAND_SCALE);
+		} else {
+			totem.setVisible(false);
+		}
+		itemsLine = placeLine("Items", ViewModel.ITEMS, ITEMS, "every item's place");
+		handsLine = placeLine("Empty hands", ViewModel.EMPTY_HANDS, HANDS, "the empty hand's place");
+		itemsEditor = new Editor(settingParts(ViewModel.ITEM_TRANSFORM));
+		handsEditor = new Editor(settingParts(ViewModel.HAND_TRANSFORM));
+		heldButtons = new ButtonRow(new DsButton("Add held item", DsButton.Kind.SECONDARY, this::addHeld).size(DsButton.Size.SM),
+			new DsButton("Add item or category", DsButton.Kind.SECONDARY, this::pickHeld).size(DsButton.Size.SM));
+		mapInBoatLine = line(ViewModel.MAP_IN_BOAT.label(), MODULE, ViewModel.MAP_IN_BOAT);
 		for (BoolSetting s : List.of(ViewModel.SWING_SCALE, ViewModel.IGNORE_HASTE, ViewModel.IGNORE_FATIGUE, ViewModel.ROTATIONLESS_EAT,
 			ViewModel.CANCEL_REEQUIP, ViewModel.SWING_SPEED)) {
-			Node line = line(s.label(), s);
+			// Plain names for the two that read as jargon.
+			String label = s == ViewModel.ROTATIONLESS_EAT ? "Steady eating and drinking" : s == ViewModel.CANCEL_REEQUIP ? "Skip the re-equip animation"
+				: s.label();
+			Node line = line(label, MODULE, s);
 			if (line != null) {
-				animationLines.add(animations.add(line));
+				animationLines.add(line);
 			}
 		}
-		Node speed = line("Swing speed", ViewModel.SWING_SPEED_VALUE);
-		swingSpeedValue = speed == null ? null : animations.add(speed);
+		swingSpeedValue = line("Swing speed", MODULE, ViewModel.SWING_SPEED_VALUE);
 		for (FloatSetting s : List.of(ViewModel.DROPPED_SCALE, ViewModel.DROPPED_SELECTED_SCALE)) {
-			Node line = line(s.label(), s);
+			Node line = line(s.label(), MODULE, s);
 			if (line != null) {
-				droppedLines.add(dropped.add(line));
+				droppedLines.add(line);
 			}
 		}
-		dropped.add(droppedCaption);
-		droppedButtons = dropped.add(new ButtonRow(new TextButton("Add item", Glyph.SEARCH, PageControls.Look.PLAIN, () -> pickDropped())));
+		droppedButtons = new ButtonRow(new DsButton("Add item", DsButton.Kind.SECONDARY, this::pickDropped).size(DsButton.Size.SM));
 		if (!Catalog.shows(row("", ViewModel.FIRST_PERSON))) {
 			firstPerson.setVisible(false);
 		}
@@ -114,6 +150,18 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		if (!Catalog.shows(row("", ViewModel.DROPPED))) {
 			dropped.setVisible(false);
 		}
+	}
+
+	/**
+	 * Hook for the 1.0.9 mod page (ModPageView): on the View Model group card, Overlay's and Totem's own sections show their
+	 * rows (Fire, Screen overlays, Totem), so this panel shows only Item Customizer's own cards there, never the same rows twice.
+	 */
+	ItemCustomizerPanel ownCardsOnly() {
+		fire.setVisible(false);
+		screen.setVisible(false);
+		totem.setVisible(false);
+		invalidate();
+		return this;
 	}
 
 	// ---------- the model ----------
@@ -126,10 +174,26 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		return new Catalog.Row(label, Catalog.kindOf(setting), MODULE, setting, false);
 	}
 
-	/** A standard row for {@code setting}, or null when this Minecraft line doesn't honour it. */
-	private @Nullable Node line(String label, SettingDescriptor<?> setting) {
-		Catalog.Row row = row(label, setting);
-		return Catalog.shows(row) ? Rows.line(host, row) : null;
+	/** The kit row for {@code module}'s {@code setting}, or null when this Minecraft line doesn't honour it (it isn't shown). */
+	private @Nullable Node line(String label, ModuleDescriptor module, SettingDescriptor<?> setting) {
+		Catalog.Row row = new Catalog.Row(label, Catalog.kindOf(setting), module, setting, false);
+		return Catalog.shows(row) && !RowFactory.hiddenHere(row) ? RowFactory.row(host, row) : null;
+	}
+
+	/** {@code card}'s rows, fixed: {@code module}'s {@code settings} this Minecraft has, one column. */
+	private void fixed(Card card, ModuleDescriptor module, SettingDescriptor<?>... settings) {
+		List<Node> lines = new ArrayList<>(settings.length);
+		for (SettingDescriptor<?> setting : settings) {
+			Catalog.Row row = new Catalog.Row(setting.label(), Catalog.kindOf(setting), module, setting, false);
+			if (module != MODULE && Catalog.shows(row)) {
+				borrowed.add(row);
+			}
+			Node line = line(setting.label(), module, setting);
+			if (line != null) {
+				lines.add(line);
+			}
+		}
+		fixed.put(card, lines);
 	}
 
 	private static void changed(boolean changed) {
@@ -206,7 +270,7 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		invalidate();
 	}
 
-	// ---------- Reset Settings ----------
+	// ---------- Reset ----------
 
 	@Override
 	public void resetAll() {
@@ -220,25 +284,46 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 			}
 		}
 		changed(any);
+		for (Catalog.Row row : borrowed) {
+			if (ControlState.layout().module(row.module()).resetSetting(row.setting())) {
+				ControlState.settings().recordChange(row.module().id());
+			}
+		}
 		open = null;
 		invalidate();
 	}
 
 	// ---------- the rows of a place ----------
 
-	/** Every item's or the empty hand's place: the setting's switch, and a chevron that opens its numbers. */
+	/** Every item's or the empty hand's place: the setting's switch, and a chevron that opens its numbers (down while open). */
 	private Node placeLine(String label, BoolSetting setting, String key, String what) {
 		Rows.Access access = Rows.Access.of(row(label, setting));
-		Switch toggle = new Switch(() -> (Boolean) access.get(), () -> access.set(!(Boolean) access.get()));
-		Parts.Square chevron = new Parts.Square(Glyph.CHEVRON_RIGHT, "Change " + what, () -> toggle(key)).active(() -> key.equals(open));
-		return new Rows.Line(label, access, new SwitchOpen(toggle, chevron, () -> key.equals(open)));
+		DsToggle toggle = new DsToggle((Boolean) access.get(), on -> access.set(on));
+		toggle.name(label);
+		DsIconButton chevron = new DsIconButton(DsIcon.CHEVRON_RIGHT, "Change " + what, () -> toggle(key)).kind(DsButton.Kind.GHOST)
+			.size(DsButton.Size.SM);
+		RowFactory.SettingRow line = new RowFactory.SettingRow(label, setting.description(), access, new RowFactory.Inline(toggle, chevron), false);
+		boolean[] shownOpen = {false};
+		line.sync = () -> {
+			boolean on = (Boolean) access.get();
+			if (toggle.on() != on) {
+				toggle.setOn(on);
+			}
+			boolean opened = key.equals(open);
+			if (opened != shownOpen[0]) {
+				shownOpen[0] = opened;
+				chevron.setIcon(opened ? DsIcon.CHEVRON_DOWN : DsIcon.CHEVRON_RIGHT);
+				chevron.selected(opened);
+			}
+		};
+		return line;
 	}
 
 	/** The nine rows of a place kept in settings (every item's, the empty hand's). */
 	private List<Node> settingParts(List<FloatSetting> parts) {
 		List<Node> out = new ArrayList<>(HeldTransform.SIZE);
 		for (FloatSetting part : parts) {
-			out.add(Rows.line(host, row(part.label(), part)));
+			out.add(RowFactory.row(host, row(part.label(), part)));
 		}
 		return out;
 	}
@@ -248,8 +333,7 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		List<Node> out = new ArrayList<>(HeldTransform.SIZE);
 		for (int i = 0; i < HeldTransform.SIZE; i++) {
 			EntryPart part = new EntryPart(id, i);
-			out.add(new Rows.Line("XYZ".substring(i % 3, i % 3 + 1), part,
-				Rows.decimal(part, ViewModel.HELD.component(i))));
+			out.add(RowFactory.decimal("XYZ".substring(i % 3, i % 3 + 1), null, part, ViewModel.HELD.component(i)));
 		}
 		return out;
 	}
@@ -321,77 +405,52 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 			open = null;
 		}
 		// Rows of entries still there are kept (a slider being dragged stays put).
-		for (String id : new ArrayList<>(heldRows.keySet())) {
-			if (!entries.containsKey(id)) {
-				firstPerson.remove(heldRows.remove(id));
-				Editor editor = heldEditors.remove(id);
-				if (editor != null) {
-					firstPerson.remove(editor);
-				}
-			}
+		heldRows.keySet().retainAll(entries.keySet());
+		heldEditors.keySet().retainAll(entries.keySet());
+		List<Node> fp = new ArrayList<>();
+		fp.add(itemsLine);
+		if (ITEMS.equals(open)) {
+			fp.add(itemsEditor);
 		}
-		List<Card.Block> fp = new ArrayList<>();
-		fp.add(new Card.Block(itemsLine, false));
-		itemsEditor.setVisible(ITEMS.equals(open));
-		fp.add(new Card.Block(itemsEditor, false));
-		fp.add(new Card.Block(handsLine, false));
-		handsEditor.setVisible(HANDS.equals(open));
-		fp.add(new Card.Block(handsEditor, false));
-		fp.add(new Card.Block(heldCaption, false));
+		fp.add(handsLine);
+		if (HANDS.equals(open)) {
+			fp.add(handsEditor);
+		}
+		fp.add(heldCaption);
 		for (String id : entries.keySet()) {
-			EntryRow rowNode = heldRows.computeIfAbsent(id, k -> firstPerson.add(new EntryRow(k, true)));
-			fp.add(new Card.Block(rowNode, false));
+			fp.add(heldRows.computeIfAbsent(id, k -> new EntryRow(k, true)));
 			if (id.equals(open)) {
-				Editor editor = heldEditors.computeIfAbsent(id, k -> firstPerson.add(new Editor(entryParts(k))));
-				editor.setVisible(true);
-				fp.add(new Card.Block(editor, false));
-			} else {
-				Editor editor = heldEditors.get(id);
-				if (editor != null) {
-					editor.setVisible(false);
-				}
+				fp.add(heldEditors.computeIfAbsent(id, k -> new Editor(entryParts(k))));
 			}
 		}
-		fp.add(new Card.Block(heldButtons, false));
+		fp.add(heldButtons);
+		if (mapInBoatLine != null) {
+			fp.add(mapInBoatLine);
+		}
 		firstPerson.blocks(fp);
 
-		List<Card.Block> an = new ArrayList<>();
-		for (Node line : animationLines) {
-			an.add(new Card.Block(line, true));
+		for (Map.Entry<Card, List<Node>> e : fixed.entrySet()) {
+			e.getKey().blocks(e.getValue());
 		}
-		if (swingSpeedValue != null) {
-			boolean on = state().bool(ViewModel.SWING_SPEED);
-			swingSpeedValue.setVisible(on);
-			if (on) {
-				an.add(new Card.Block(swingSpeedValue, true));
-			}
+
+		List<Node> an = new ArrayList<>(animationLines);
+		if (swingSpeedValue != null && state().bool(ViewModel.SWING_SPEED)) {
+			an.add(swingSpeedValue);
 		}
 		animations.blocks(an);
 
 		List<String> listed = state().ids(ViewModel.DROPPED_ITEMS);
-		for (String id : new ArrayList<>(droppedRows.keySet())) {
-			if (!listed.contains(id)) {
-				dropped.remove(droppedRows.remove(id));
-			}
-		}
-		List<Card.Block> dr = new ArrayList<>();
-		for (Node line : droppedLines) {
-			dr.add(new Card.Block(line, true));
-		}
-		dr.add(new Card.Block(droppedCaption, false));
+		droppedRows.keySet().retainAll(listed);
+		List<Node> dr = new ArrayList<>(droppedLines);
+		dr.add(droppedCaption);
 		for (String id : listed) {
-			dr.add(new Card.Block(droppedRows.computeIfAbsent(id, k -> dropped.add(new EntryRow(k, false))), true));
+			dr.add(droppedRows.computeIfAbsent(id, k -> new EntryRow(k, false)));
 		}
-		dr.add(new Card.Block(droppedButtons, false));
+		dr.add(droppedButtons);
 		dropped.blocks(dr);
 	}
 
 	// ---------- layout ----------
-
-	private boolean twoColumns(float width) {
-		float inner = width - 2 * d(CARD_PAD);
-		return inner >= d(760) && inner * measure().scale() / MenuStyle.pixelScale() >= 500;
-	}
 
 	private void ensureBuilt() {
 		long key = structure();
@@ -405,9 +464,11 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 	public float prefHeight(float width) {
 		ensureBuilt();
 		float total = 0;
-		for (Card card : List.of(firstPerson, animations, dropped)) {
+		boolean any = false;
+		for (Card card : cards) {
 			if (card.visible()) {
-				total += (total > 0 ? d(GAP) : 0) + card.prefHeight(width);
+				total += (any ? Ds.S32 : 0) + card.prefHeight(width);
+				any = true;
 			}
 		}
 		return total;
@@ -417,11 +478,11 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 	protected void layout() {
 		ensureBuilt();
 		float at = y;
-		for (Card card : List.of(firstPerson, animations, dropped)) {
+		for (Card card : cards) {
 			if (card.visible()) {
 				float h = card.prefHeight(w);
 				card.setBounds(x, at, w, h);
-				at += h + d(GAP);
+				at += h + Ds.S32;
 			}
 		}
 	}
@@ -431,238 +492,206 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 		if (structure() != builtFor) {
 			// A list or the open place changed: rows come and go, the page is laid out again.
 			invalidate();
+			if (parent() != null) {
+				parent().invalidate();
+			}
 		}
 	}
 
 	// ---------- parts ----------
 
-	/** A section: its title (and what it does, quieter) with its switch, over a card of rows; dimmed while it is off. */
+	/**
+	 * A section, as the mod page draws one: its title with its switch at the right, over a card of kit rows (dividers between,
+	 * none under the last). While it is off its rows wait at 40%, out of reach, with how to turn it on under the title.
+	 */
 	private final class Card extends Node {
-		record Block(Node node, boolean paired) {
+		private final TextLine title;
+		private final BooleanSupplier on;
+		private final Rows.@Nullable Access access;
+		/** The card's switch; none on a card switched with another (Screen overlays, with Fire). */
+		private final @Nullable DsToggle toggle;
+		private final DsCard body;
+		private final TextLine offLine;
+		private boolean off;
+
+		/** A card switched by one of View Model's own settings. */
+		Card(String title, BoolSetting setting) {
+			this(title, Rows.Access.of(row(title, setting)), () -> state().bool(setting), title);
 		}
 
-		private final Label title;
-		private final Label about;
-		private final BoolSetting setting;
-		private final Switch toggle;
-		private List<Block> blocks = List.of();
-		private float dim = -1;
-		/** The card's top below the title, from the section's own top (a scroll moves the section without laying it out again). */
-		private float cardTop;
-
-		Card(String title, String about, BoolSetting setting) {
-			this.title = new Label(Type.SECTION_TITLE, title);
-			this.about = new Label(Type.ROW_NOTE, about);
-			this.setting = setting;
-			Rows.Access access = Rows.Access.of(row(title, setting));
-			this.toggle = add(new Switch(() -> (Boolean) access.get(), () -> access.set(!(Boolean) access.get())));
-			toggle.name(title);
-			toggle.tooltip(title + "\n" + setting.description());
+		/** A card switched by another mod's own switch (Overlay, Totem): its rows are that mod's. */
+		Card(String title, ModuleDescriptor module) {
+			this(title, Rows.Access.of(new Catalog.Row(title, "toggle", module, null, false)), () -> ControlState.layout().module(module).enabled(),
+				title);
 		}
 
-		void blocks(List<Block> value) {
-			blocks = value;
-		}
-
-		private boolean on() {
-			return state().bool(setting);
-		}
-
-		/** Lays the blocks out from {@code top} (or only measures, with {@code apply} false); the card's height. */
-		private float place(float left, float top, float width, boolean apply) {
-			float inner = width - 2 * d(CARD_PAD);
-			boolean two = twoColumns(width);
-			float colW = two ? (inner - d(COLUMN_GAP)) / 2 : inner;
-			float at = top + d(CARD_PAD);
-			boolean first = true;
-			for (int i = 0; i < blocks.size();) {
-				Block b = blocks.get(i);
-				if (!b.node().visible()) {
-					i++;
-					continue;
-				}
-				if (!first) {
-					at += d(ROW_GAP);
-				}
-				first = false;
-				if (b.paired() && two) {
-					Block next = null;
-					int j = i + 1;
-					while (j < blocks.size() && !blocks.get(j).node().visible()) {
-						j++;
-					}
-					if (j < blocks.size() && blocks.get(j).paired()) {
-						next = blocks.get(j);
-					}
-					float h = b.node().prefHeight(colW);
-					if (next != null) {
-						h = Math.max(h, next.node().prefHeight(colW));
-					}
-					if (apply) {
-						b.node().setBounds(left + d(CARD_PAD), at, colW, h);
-						if (next != null) {
-							next.node().setBounds(left + d(CARD_PAD) + colW + d(COLUMN_GAP), at, colW, h);
-						}
-					}
-					at += h;
-					i = next != null ? j + 1 : i + 1;
-				} else {
-					float h = b.node().prefHeight(inner);
-					if (apply) {
-						b.node().setBounds(left + d(CARD_PAD), at, inner, h);
-					}
-					at += h;
-					i++;
-				}
+		/** A card with {@code access}'s switch (none when null), dimmed while {@code on} says it is off ({@code whose}: what turns it on). */
+		Card(String title, Rows.@Nullable Access access, BooleanSupplier on, String whose) {
+			this.title = DsType.line(DsType.TITLE, title);
+			this.on = on;
+			this.access = access;
+			this.offLine = DsType.line(DsType.BODY, "Turn on " + whose + " to change these");
+			body = add(new DsCard().padding(0));
+			if (access != null) {
+				DsToggle s = add(new DsToggle((Boolean) access.get(), v -> access.set(v)));
+				s.name(title + " on");
+				this.toggle = s;
+			} else {
+				this.toggle = null;
 			}
-			return at + d(CARD_PAD) - top;
+			name(title);
+		}
+
+		/** The card's rows now, top to bottom. */
+		void blocks(List<Node> nodes) {
+			body.clearChildren();
+			DsListRow last = null;
+			for (Node n : nodes) {
+				body.add(n);
+				n.setVisible(true);
+				if (n instanceof DsListRow r) {
+					r.divider(true);
+				}
+				last = n instanceof DsListRow r ? r : null;
+			}
+			if (last != null) {
+				// No line under the card's last row (the card's edge is there).
+				last.divider(false);
+			}
+			invalidate();
+		}
+
+		private float head() {
+			float hd = Math.max(DsType.lineHeight(DsType.TITLE), toggle != null ? toggle.prefHeight(toggle.prefWidth()) : 0);
+			return off ? hd + DsType.lineHeight(DsType.BODY) : hd;
 		}
 
 		@Override
 		public float prefHeight(float width) {
-			return d(TITLE) + d(UNDER_TITLE) + place(0, 0, width, false);
+			return head() + Ds.S12 + body.prefHeight(width);
 		}
 
 		@Override
 		protected void layout() {
-			float sh = r(Switch.H);
-			float sw = toggle.prefWidth();
-			toggle.setBounds(x + w - sw, y + (d(TITLE) - sh) / 2, sw, sh);
-			cardTop = d(TITLE) + d(UNDER_TITLE);
-			place(x, y + cardTop, w, true);
+			if (toggle != null) {
+				float sw = toggle.prefWidth();
+				float sh = toggle.prefHeight(sw);
+				float top = Math.max(DsType.lineHeight(DsType.TITLE), sh);
+				toggle.setBounds(x + w - Ds.S24 - sw, y + (top - sh) / 2, sw, sh);
+			}
+			float bt = y + head() + Ds.S12;
+			body.setBounds(x, bt, w, body.prefHeight(w));
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			dim = MenuStyle.ease(dim, !on());
-			float cy = y + d(TITLE) / 2;
-			MenuStyle.fitted(c, title, x, cy, MenuStyle.TEXT, w - toggle.width() - d(24));
-			float after = x + title.width(c) + d(14);
-			float room = toggle.x() - d(24) - after;
-			if (room > d(80)) {
-				MenuStyle.fitted(c, about, after, cy + d(1), MenuStyle.NEUTRAL, room);
+			if (toggle != null && access != null) {
+				boolean value = (Boolean) access.get();
+				if (toggle.on() != value) {
+					toggle.setOn(value);
+				}
 			}
-			MenuStyle.block(c, x, y + cardTop, w, h - cardTop, MenuStyle.radius(), 0, 0);
+			boolean nowOff = !on.getAsBoolean();
+			if (nowOff != off) {
+				off = nowOff;
+				body.setInert(off);
+				invalidate();
+				ItemCustomizerPanel.this.invalidate();
+				if (ItemCustomizerPanel.this.parent() != null) {
+					ItemCustomizerPanel.this.parent().invalidate();
+				}
+			}
+			float th = Math.max(DsType.lineHeight(DsType.TITLE), toggle != null ? toggle.prefHeight(toggle.prefWidth()) : 0);
+			float room = (toggle != null ? toggle.x() - Ds.S16 : x + w) - x;
+			DsPaint.text(c, title, x, y + th / 2, room, DsTheme.TEXT);
+			if (off) {
+				DsPaint.text(c, offLine, x, y + th + DsType.lineHeight(DsType.BODY) / 2, w, DsTheme.TEXT_2);
+			}
 		}
 
 		@Override
 		protected void paintChildren(Canvas c) {
-			float opacity = c.opacity();
+			if (!off) {
+				super.paintChildren(c);
+				return;
+			}
 			for (int i = 0; i < childCount(); i++) {
 				Node child = child(i);
-				boolean content = child != toggle;
-				c.setOpacity(opacity * (content ? 1 - 0.5F * Math.max(0, dim) : 1));
-				paintChild(c, child);
+				if (child == toggle) {
+					paintChild(c, child);
+					continue;
+				}
+				float opacity = c.opacity();
+				c.setOpacity(opacity * 0.4F);
+				try {
+					paintChild(c, child);
+				} finally {
+					c.setOpacity(opacity);
+				}
 			}
-			c.setOpacity(opacity);
 		}
 	}
 
-	/** A small heading inside a card, with a quieter note beside it. */
+	/** A small heading inside a card (a row's height), with a quieter note beside it. */
 	private static final class Caption extends Node {
-		private final Label title;
-		private final Label note;
+		private final TextLine title;
+		private final TextLine note;
 
 		Caption(String title, String note) {
-			this.title = new Label(Type.ROW_LABEL, title);
-			this.note = new Label(Type.ROW_NOTE, note);
+			this.title = DsType.line(DsType.LABEL, title);
+			this.note = DsType.line(DsType.BODY, note);
+			name(title);
 		}
 
 		@Override
 		public float prefHeight(float width) {
-			return d(34);
+			return Ds.ROW;
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			float cy = y + h / 2 + d(4);
-			MenuStyle.fitted(c, title, x, cy, MenuStyle.TEXT, w);
-			float after = x + title.width(c) + d(12);
-			if (after < x + w - d(60)) {
-				MenuStyle.fitted(c, note, after, cy + d(1), MenuStyle.NEUTRAL, x + w - after);
+			float cy = y + h / 2;
+			float left = x + Ds.S24;
+			float right = x + w - Ds.S24;
+			DsPaint.text(c, title, left, cy, right - left, DsTheme.TEXT_2);
+			float after = left + DsPaint.width(c, title) + Ds.S12;
+			if (after < right - Ds.S32) {
+				DsPaint.text(c, note, after, cy, right - after, DsTheme.TEXT_3);
 			}
-			// A hairline above it, the card's rows split from the list.
-			int y0 = c.px(y);
-			c.fill(c.px(x), y0, c.px(x + w), y0 + Math.max(1, c.px(d(1))), MenuStyle.ROW_RULE);
+			DsPaint.divider(c, x + Ds.S24, y + h - 0.5F, w - 2 * Ds.S24, DsTheme.LINE);
 		}
 	}
 
-	/** A place's switch and the chevron that opens its numbers (pointing down while open). */
-	private static final class SwitchOpen extends Node {
-		private final Switch toggle;
-		private final Parts.Square chevron;
-		private final java.util.function.BooleanSupplier opened;
-
-		SwitchOpen(Switch toggle, Parts.Square chevron, java.util.function.BooleanSupplier opened) {
-			this.toggle = add(toggle);
-			this.chevron = add(chevron);
-			this.opened = opened;
-		}
-
-		@Override
-		public float prefWidth() {
-			return toggle.prefWidth() + r(16) + r(40);
-		}
-
-		@Override
-		protected void layout() {
-			float sw = toggle.prefWidth();
-			float sh = r(Switch.H);
-			toggle.setBounds(x, y + (h - sh) / 2, sw, sh);
-			chevron.setBounds(x + sw + r(16), y + (h - r(40)) / 2, r(40), r(40));
-		}
-
-		@Override
-		protected void paintOver(Canvas c) {
-			// The chevron turns down while its numbers are open.
-			if (opened.getAsBoolean()) {
-				float cx = chevron.x() + chevron.width() / 2;
-				float cy = chevron.y() + chevron.height() / 2;
-				MenuStyle.box(c, chevron.x(), chevron.y(), chevron.width(), chevron.height(), Math.min(MenuStyle.radius(), chevron.height() / 2),
-					MenuStyle.CHIP);
-				Glyph.CHEVRON_DOWN.draw(c, cx, cy, chevron.height() * 0.5F, MenuStyle.ACCENT);
-			}
-		}
-
-		@Override
-		public void setDisabled(String reason) {
-			toggle.setDisabled(reason);
-			chevron.setDisabled(reason);
-		}
-
-		@Override
-		public void setEnabled(boolean value) {
-			toggle.setEnabled(value);
-			chevron.setEnabled(value);
-		}
-	}
-
-	/** One entry of a list: its picture, its name (and "Category" for a kind of item); a chevron to its place, and a remove. */
+	/**
+	 * One entry of a list in the kit's row look: its picture and name (and "Category" for a kind of item); for a held item a
+	 * chevron to its place (down while open), and a remove in the reset slot at the right edge.
+	 */
 	private final class EntryRow extends Pressable {
-		private static final float PICTURE = 28;
 		private final String id;
 		private final boolean held;
-		private final Label name;
-		private final Label kind = new Label(Type.ROW_NOTE, "Category");
+		private final TextLine name;
+		private final TextLine kind = DsType.line(DsType.BODY, "Category");
 		private final boolean category;
-		private final Parts.@Nullable Square chevron;
-		private final Parts.Square remove;
+		private final @Nullable DsIconButton chevron;
+		private final DsIconButton remove;
+		private boolean shownOpen;
 
 		EntryRow(String id, boolean held) {
 			super(null);
 			this.id = id;
 			this.held = held;
 			this.category = HeldItems.Category.of(id) != null;
-			this.name = new Label(Type.ROW_LABEL, nameOf(id));
-			name(name.text());
+			this.name = DsType.line(DsType.LABEL, nameOf(id));
+			name(nameOf(id));
 			if (held) {
 				setAction(() -> toggle(id));
-				chevron = add(new Parts.Square(Glyph.CHEVRON_RIGHT, "Change " + name.text() + "'s place", () -> toggle(id)).active(
-					() -> id.equals(open)));
+				chevron = add(new DsIconButton(DsIcon.CHEVRON_RIGHT, "Change " + nameOf(id) + "'s place", () -> toggle(id)).kind(DsButton.Kind.GHOST)
+					.size(DsButton.Size.SM));
 			} else {
 				chevron = null;
 			}
-			remove = add(new Parts.Square(Glyph.TRASH, "Take " + name.text() + " off the list", this::remove));
+			remove = add(new DsIconButton(DsIcon.TRASH, "Take " + nameOf(id) + " off the list", this::remove).kind(DsButton.Kind.GHOST)
+				.size(DsButton.Size.SM));
 		}
 
 		private void remove() {
@@ -682,56 +711,60 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 
 		@Override
 		public float prefHeight(float width) {
-			return r(Rows.H_PLAIN);
+			return Ds.ROW;
 		}
 
 		@Override
 		protected void layout() {
-			float size = r(40);
-			remove.setBounds(x + w - size, y + (h - size) / 2, size, size);
+			float s = Ds.H_SM;
+			remove.setBounds(x + w - Ds.S24 - s, y + (h - s) / 2, s, s);
 			if (chevron != null) {
-				chevron.setBounds(remove.x() - r(12) - size, y + (h - size) / 2, size, size);
+				chevron.setBounds(remove.x() - Ds.S8 - s, y + (h - s) / 2, s, s);
 			}
 		}
 
 		@Override
 		protected void paint(Canvas c) {
 			boolean opened = held && id.equals(open);
-			if (opened || hover > 0.01F) {
-				MenuStyle.box(c, x - d(8), y, w + d(16), h, MenuStyle.radius(), Palette.withAlpha(MenuStyle.TEXT, 0.03F * Math.max(hover, opened ? 1 : 0)));
+			if (chevron != null && opened != shownOpen) {
+				shownOpen = opened;
+				chevron.setIcon(opened ? DsIcon.CHEVRON_DOWN : DsIcon.CHEVRON_RIGHT);
+				chevron.selected(opened);
 			}
-			if (opened) {
-				// The open entry: a short accent bar at its left.
-				MenuStyle.box(c, x - d(8), y + h * 0.25F, d(3), h * 0.5F, d(1.5F), MenuStyle.ACCENT);
+			float k = Math.max(hover * 0.6F, opened ? 0.6F : 0);
+			if (k > 0.01F) {
+				DsPaint.surface(c, x, y, w, h, Ds.rControl(), DsTheme.alpha(DsTheme.HOVER, k), 0);
 			}
+			float left = x + Ds.S24;
 			float cy = y + h / 2;
-			int size = Math.max(16, Math.round(c.px(r(PICTURE)) / 16F) * 16);
+			// The picture at a whole multiple of 16 pixels, so it stays crisp.
+			int size = Math.max(16, Math.round(c.px(Ds.ICON_MD) / 16F) * 16);
 			Object stack = Ids.stack(pictureOf(id));
 			if (stack != null) {
-				ItemPainter.item(c.frame(), stack, c.px(x), c.px(cy) - size / 2, size, null, false);
+				ItemPainter.item(c.frame(), stack, c.px(left), c.px(cy) - size / 2, size, null, false);
 			}
-			float left = x + Math.max(r(PICTURE), size / (float) c.scale()) + r(14);
-			float right = (chevron != null ? chevron.x() : remove.x()) - d(16);
-			MenuStyle.fitted(c, name, left, cy, MenuStyle.ROW_TEXT, right - left);
+			left += Math.max(Ds.ICON_MD, size / (float) c.scale()) + Ds.S16;
+			float right = (chevron != null ? chevron.x() : remove.x()) - Ds.S16;
+			DsPaint.text(c, name, left, cy, Math.max(0, right - left), DsTheme.TEXT);
 			if (category) {
-				float after = left + name.width(c) + d(12);
-				if (after < right - d(40)) {
-					MenuStyle.fitted(c, kind, after, cy + d(1), MenuStyle.NEUTRAL, right - after);
+				float after = left + DsPaint.width(c, name) + Ds.S12;
+				if (after < right - Ds.S32) {
+					DsPaint.text(c, kind, after, cy, right - after, DsTheme.TEXT_3);
 				}
 			}
+			DsPaint.divider(c, x + Ds.S24, y + h - 0.5F, w - 2 * Ds.S24, DsTheme.LINE);
 		}
 	}
 
 	/**
-	 * A place's numbers, opened in the card under its row: Position, Rotation and Scale, each with its X, Y and Z, side by side
-	 * when there is room; and a way back to Minecraft's place.
+	 * A place's numbers, opened in the card under its row: Position, Rotation and Scale, each a caption over its X, Y and Z
+	 * rows (one column, on a quiet inset), and a way back to Minecraft's place.
 	 */
 	private final class Editor extends Node {
 		private static final String[] GROUPS = {"Position", "Rotation", "Scale"};
 		private final List<Node> parts;
-		private final Label[] titles = new Label[3];
-		private final TextButton reset;
-		private int columns = 1;
+		private final TextLine[] titles = new TextLine[3];
+		private final DsButton reset;
 
 		Editor(List<Node> parts) {
 			this.parts = parts;
@@ -739,106 +772,94 @@ final class ItemCustomizerPanel extends Node implements PagePanel {
 				add(part);
 			}
 			for (int i = 0; i < 3; i++) {
-				titles[i] = new Label(Type.ROW_NOTE, GROUPS[i]);
+				titles[i] = DsType.line(DsType.CAPTION, GROUPS[i]);
 			}
-			reset = add(new TextButton("Back to Minecraft's place", Glyph.RESET, PageControls.Look.PLAIN, this::resetPlace));
-			setVisible(false);
+			reset = add(new DsButton("Back to Minecraft's place", DsButton.Kind.GHOST, this::resetPlace).size(DsButton.Size.SM));
 		}
 
 		private void resetPlace() {
 			for (Node part : parts) {
-				if (part instanceof Rows.Line line) {
-					line.resetValue();
-				}
+				RowFactory.reset(part);
 			}
 		}
 
-		private float rowH() {
-			return r(Rows.H_PLAIN);
+		private float caption() {
+			return DsType.lineHeight(DsType.CAPTION) + Ds.S8;
 		}
 
-		/** The narrowest a group can be: its slider, the reset arrow before it and a short name. */
-		private float minColumn() {
-			Node first = parts.get(0);
-			float control = first instanceof Rows.Line line ? line.controlWidth() : r(500);
-			return control + r(40) + r(14) + r(70);
-		}
-
-		private int columnsFor(float width) {
-			float inner = width - 2 * d(20);
-			float gap = d(40);
-			return Math.max(1, Math.min(3, (int) Math.floor((inner + gap) / (minColumn() + gap))));
-		}
-
-		private float groupHeight() {
-			return d(26) + 3 * rowH() + 2 * d(4);
+		private float inner(float width) {
+			return Math.max(0, width - 2 * Ds.S16);
 		}
 
 		@Override
 		public float prefHeight(float width) {
-			int cols = columnsFor(width);
-			int rows = (3 + cols - 1) / cols;
-			return d(16) + rows * groupHeight() + (rows - 1) * d(14) + d(12) + r(PageControls.TextButton.H) * 0.62F + d(16);
+			float total = Ds.S12;
+			for (int g = 0; g < 3; g++) {
+				total += caption();
+				for (int k = 0; k < 3; k++) {
+					total += parts.get(g * 3 + k).prefHeight(inner(width));
+				}
+			}
+			return total + Ds.S8 + Ds.H_SM + Ds.S12;
 		}
 
 		@Override
 		protected void layout() {
-			columns = columnsFor(w);
-			float inner = w - 2 * d(20);
-			float gap = d(40);
-			float colW = (inner - (columns - 1) * gap) / columns;
+			float iw = inner(w);
+			float cy = y + Ds.S12;
 			for (int g = 0; g < 3; g++) {
-				int col = g % columns;
-				int rowIndex = g / columns;
-				float gx = x + d(20) + col * (colW + gap);
-				float gy = y + d(16) + rowIndex * (groupHeight() + d(14)) + d(26);
+				cy += caption();
 				for (int k = 0; k < 3; k++) {
-					parts.get(g * 3 + k).setBounds(gx, gy + k * (rowH() + d(4)), colW, rowH());
+					Node part = parts.get(g * 3 + k);
+					float ph = part.prefHeight(iw);
+					part.setBounds(x + Ds.S16, cy, iw, ph);
+					if (part instanceof DsListRow r) {
+						r.divider(k < 2);
+					}
+					cy += ph;
 				}
 			}
-			float bh = r(PageControls.TextButton.H) * 0.62F;
 			float bw = reset.prefWidth();
-			reset.setBounds(x + w - d(20) - bw, y + h - d(16) - bh, bw, bh);
+			reset.setBounds(x + Ds.S16 + Ds.S24 - Ds.S8, cy + Ds.S8, bw, Ds.H_SM);
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			MenuStyle.box(c, x, y, w, h, MenuStyle.radius(), Palette.withAlpha(MenuStyle.TEXT, 0.025F));
-			float inner = w - 2 * d(20);
-			float gap = d(40);
-			float colW = (inner - (columns - 1) * gap) / columns;
+			DsPaint.surface(c, x + Ds.S16, y + Ds.S4, w - 2 * Ds.S16, h - Ds.S8, Ds.rControl(), DsTheme.SURFACE_2, 0);
+			float cy = y + Ds.S12;
 			for (int g = 0; g < 3; g++) {
-				float gx = x + d(20) + (g % columns) * (colW + gap);
-				float gy = y + d(16) + (g / columns) * (groupHeight() + d(14));
-				MenuStyle.fitted(c, titles[g], gx, gy + d(10), MenuStyle.ACCENT, colW);
+				DsPaint.text(c, titles[g], x + Ds.S16 + Ds.S24, cy + caption() / 2, w, DsTheme.TEXT_3);
+				cy += caption();
+				for (int k = 0; k < 3; k++) {
+					cy += parts.get(g * 3 + k).height();
+				}
 			}
 		}
 	}
 
-	/** A row of buttons at a card's foot, from the left. */
+	/** A row of text buttons at a card's foot, from the rows' text edge. */
 	private static final class ButtonRow extends Node {
-		private final TextButton[] buttons;
+		private final DsButton[] buttons;
 
-		ButtonRow(TextButton... buttons) {
+		ButtonRow(DsButton... buttons) {
 			this.buttons = buttons;
-			for (TextButton b : buttons) {
+			for (DsButton b : buttons) {
 				add(b);
 			}
 		}
 
 		@Override
 		public float prefHeight(float width) {
-			return r(PageControls.TextButton.H) * 0.62F + d(8);
+			return Ds.H_SM + 2 * Ds.S12;
 		}
 
 		@Override
 		protected void layout() {
-			float at = x;
-			float bh = r(PageControls.TextButton.H) * 0.62F;
-			for (TextButton b : buttons) {
+			float at = x + Ds.S24;
+			for (DsButton b : buttons) {
 				float bw = b.prefWidth();
-				b.setBounds(at, y + d(8), bw, bh);
-				at += bw + d(12);
+				b.setBounds(at, y + Ds.S12, bw, Ds.H_SM);
+				at += bw + Ds.S8;
 			}
 		}
 	}

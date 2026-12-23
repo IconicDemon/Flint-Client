@@ -238,7 +238,7 @@ public final class Mc263MoreMods {
 			backupOnLeave = on && state.bool(Backups.ON_LEAVE);
 			boolean down = on && Mc263Features.gameplay() && Mc263Features.keyHeld(state.text(Backups.SAVE_KEY));
 			if (down && !backupKeyDown) {
-				backUp(mc, server, state, "Backed up ");
+				backUp(mc, server, state, "Backed up · ");
 			}
 			backupKeyDown = down;
 			long now = System.currentTimeMillis();
@@ -258,7 +258,7 @@ public final class Mc263MoreMods {
 			worldDir = null;
 			worldServer = null;
 			if (backupOnLeave && on) {
-				zipLater(mc, dir, name, state, "Backed up ");
+				zipLater(mc, dir, name, state, "Backed up · ");
 			}
 		}
 	}
@@ -298,7 +298,7 @@ public final class Mc263MoreMods {
 				Mc263NoticeToast.show(said + name);
 			} catch (IOException | RuntimeException e) {
 				FlintClient.LOGGER.warn("Flint: couldn't back up {}", name, e);
-				Mc263NoticeToast.show("Couldn't back up " + name);
+				Mc263NoticeToast.show("Couldn't back up · " + name);
 			} finally {
 				BACKING_UP.set(false);
 			}
@@ -534,6 +534,31 @@ public final class Mc263MoreMods {
 		pose.popPose();
 	}
 
+	/**
+	 * Before the totem animation is drawn where Minecraft draws it in view space, in perspective (1.21.10 and later): only its
+	 * offset (call {@link #popEnd} after when this returns true). Its size can't be set here: a pose scaled about the eye moves
+	 * the totem nearer as much as it shrinks it, so it looks the same; {@link #popScale} sizes it at Minecraft's own scale.
+	 */
+	public static boolean popOffset(PoseStack pose) {
+		if (!GUARD.on() || !Mods.on(TOTEM)) {
+			return false;
+		}
+		ModuleState s = Mods.state(TOTEM);
+		float x = s.decimal(Totem.POP_X);
+		float y = s.decimal(Totem.POP_Y);
+		if (x == 0 && y == 0) {
+			return false;
+		}
+		pose.pushPose();
+		pose.translate(x, y, 0);
+		return true;
+	}
+
+	/** The totem animation's size against Minecraft's (1: Minecraft's), applied where Minecraft sizes the item. */
+	public static float popScale() {
+		return GUARD.on() && Mods.on(TOTEM) ? Mods.state(TOTEM).decimal(Totem.POP_SCALE) : 1;
+	}
+
 	/** A held totem's size in first person (1: Minecraft's). */
 	public static float handScale(ItemStack stack) {
 		if (!GUARD.on() || !stack.is(Items.TOTEM_OF_UNDYING) || !Mods.on(TOTEM)) {
@@ -669,6 +694,10 @@ public final class Mc263MoreMods {
 	 * (Auto GG at a game's end, Auto Friend on a request, the oof on your kill).
 	 */
 	public static boolean hideIncoming(Component message) {
+		// e4mc's address line: Flint's Host screen shows it instead (any server, any mods).
+		if (E4mcChat.seen(message)) {
+			return true;
+		}
 		if (!GUARD.on() || !Mods.on(HYPIXEL) || !onHypixel()) {
 			return false;
 		}

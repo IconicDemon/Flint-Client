@@ -90,6 +90,39 @@ pub async fn profile_log_share(app: AppHandle, profile_id: String, folder: Strin
     Ok(json!({ "url": link_from(&answer)?, "shortened": shortened }))
 }
 
+/// The file name a saved copy is offered under: Flint and the profile in front, so it stands out in Downloads.
+fn saved_name(profile: &str, name: &str) -> String {
+    let profile: String = profile.chars().filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control()).collect();
+    let profile = profile.trim().trim_end_matches('.');
+    if profile.is_empty() { format!("Flint {name}") } else { format!("Flint {profile} {name}") }
+}
+
+/// Saves a copy of one of a profile's logs where the player picks (the system's save dialog), redacted exactly as a
+/// shared log is, for sending to support by hand: nothing leaves the computer. None when the player cancels.
+#[tauri::command]
+pub async fn profile_log_save(app: AppHandle, window: tauri::Window, profile_id: String, folder: String, name: String) -> CmdResult<Option<Value>> {
+    let (id, from, file) = (profile_id.clone(), folder.clone(), name.clone());
+    let (content, shortened, profile) = crate::data::blocking(&app, move |state| {
+        let profile = crate::data::find_profile(state, &id)?.name;
+        read_for_upload(state, &id, &from, &file).map(|(text, cut)| (text, cut, profile))
+    })
+    .await??;
+    let folder_hint = app.path().download_dir().ok();
+    let suggested = saved_name(&profile, &name);
+    let picked = tokio::task::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_title("Save a copy of the log").set_file_name(suggested).add_filter("Log", &["log", "txt"]).set_parent(&window);
+        if let Some(folder) = folder_hint {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog.save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    std::fs::write(&path, content.as_bytes()).map_err(|e| format!("Couldn't save the copy: {e}"))?;
+    Ok(Some(json!({ "path": path.display().to_string(), "shortened": shortened })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +149,13 @@ mod tests {
         assert_eq!(text.lines().count(), MAX_LINES);
         assert_eq!(text.lines().next(), Some("line 10"));
         assert!(prepare("short", &Redactor::new(None, None), true).1, "a file cut when read is shortened too");
+    }
+
+    #[test]
+    fn a_saved_copy_is_named_for_flint_and_the_profile() {
+        assert_eq!(saved_name("Daemon", "latest.log"), "Flint Daemon latest.log");
+        assert_eq!(saved_name("PvP: 1.8 / *best*", "latest.log"), "Flint PvP 1.8  best latest.log");
+        assert_eq!(saved_name("...", "crash.txt"), "Flint crash.txt");
     }
 
     #[test]

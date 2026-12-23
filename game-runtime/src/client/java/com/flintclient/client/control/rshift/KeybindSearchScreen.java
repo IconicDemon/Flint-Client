@@ -1,18 +1,18 @@
 package com.flintclient.client.control.rshift;
 
-import static com.flintclient.client.control.rshift.MenuStyle.r;
-
 import com.flintclient.client.control.platform.Mc263Tools;
-import com.flintclient.client.control.rshift.MenuStyle.Label;
-import com.flintclient.client.control.rshift.MenuStyle.Type;
 import com.flintclient.client.platform.KeyInput;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.FontFace;
-import com.flintclient.client.render.Palette;
+import com.flintclient.client.render.TextLine;
 import com.flintclient.client.ui.kit.KitScreen;
 import com.flintclient.client.ui.kit.Node;
-import com.flintclient.client.ui.kit.SearchField;
-import com.flintclient.client.ui.kit.TextField;
+import com.flintclient.client.ui.kit.ds.Ds;
+import com.flintclient.client.ui.kit.ds.DsKeyCap;
+import com.flintclient.client.ui.kit.ds.DsPaint;
+import com.flintclient.client.ui.kit.ds.DsScreen;
+import com.flintclient.client.ui.kit.ds.DsSearch;
+import com.flintclient.client.ui.kit.ds.DsTheme;
+import com.flintclient.client.ui.kit.ds.DsType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -24,41 +24,31 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Keybind Search: a small popup over the game to find any keybind by its name or its category (Minecraft's, Flint's, other
- * mods'), each listed with the key it's on. Enter (or a click) closes the popup and presses that keybind as a key would,
- * even one without a key of its own. Up and Down move through the results; Escape closes. In the menu's theme.
+ * Keybind Search (1.0.9, direction A, picture 78 · R12): a small panel over the game to find any keybind by its name or its
+ * category (Minecraft's, Flint's, other mods'), each listed with the key it's on. Enter (or a click) closes the panel and
+ * presses that keybind as a key would, even one without a key of its own. Up and Down move through the results; Escape or a
+ * click beside the panel closes it. The kit's look and motion; silent.
  */
-public final class KeybindSearchScreen extends KitScreen {
+public final class KeybindSearchScreen extends DsScreen {
+	/** The panel: 620 px wide at GUI scale 2 (the design picture). */
+	static final float PANEL_W = 310;
+	static final float PAD = Ds.S16;
+	static final float ROW_H = 26;
+	static final float HINT_H = 22;
+
 	private final int rows;
 	private final boolean onlyUnbound;
 	private @Nullable Panel panel;
 
 	public KeybindSearchScreen(int rows, boolean onlyUnbound) {
 		super("Keybind Search", 240, 140);
-		this.rows = rows;
+		this.rows = Math.max(1, rows);
 		this.onlyUnbound = onlyUnbound;
 	}
 
-	@Override
-	protected int computeUiScale(int windowW, int windowH) {
-		return MenuStyle.apply(windowW, windowH);
-	}
-
-	@Override
-	protected float tooltipScale() {
-		return MenuStyle.tooltipScale();
-	}
-
-	/** Dawn's tooltip: a #2C3033 panel with 8 corners, no edge, the title in white over grey lines. */
-	@Override
-	protected TooltipLook tooltipLook() {
-		return MenuStyle.tooltipLook();
-	}
-
-	/** One scale for every word on the screen, from the window (see {@link MenuStyle#pixelScale}). */
-	@Override
-	protected int minecraftFontScale() {
-		return MenuStyle.pixelScale();
+	/** QA captures: the panel as its key opens it (six rows, every keybind). */
+	public static void openPreview() {
+		com.flintclient.client.platform.MenuHost.show(new KeybindSearchScreen(6, false));
 	}
 
 	@Override
@@ -94,39 +84,36 @@ public final class KeybindSearchScreen extends KitScreen {
 	}
 
 	private final class Panel extends Node {
-		private static final float PANEL_W = 1280;
-		private static final float ROW_H = 84;
-		private static final float PAD = 28;
-		private final Label title = new Label(Type.SECTION_TITLE, "Keybind Search");
-		private final Label hint = new Label(Type.ROW_NOTE, "Enter uses it  ·  Esc closes");
-		private final Label empty = new Label(Type.ROW_LABEL, "No keybind matches");
-		private final Label[] names;
-		private final Label[] categories;
-		private final Label[] keys;
-		final SearchField search = add(new SearchField("Search keybinds", 48));
+		private final com.flintclient.client.ui.kit.WheelStep.Rows wheelRows = new com.flintclient.client.ui.kit.WheelStep.Rows();
+		private final TextLine hint = DsType.line(DsType.CAPTION, "Enter uses it  ·  Esc closes");
+		private final TextLine empty = DsType.line(DsType.BODY, "No keybind matches");
+		private final TextLine[] names;
+		private final TextLine[] categories;
+		private final TextLine[] keys;
+		final DsSearch search = add(new DsSearch("Search keybinds"));
 		private final List<Entry> all = new ArrayList<>();
 		private final List<Entry> shown = new ArrayList<>();
 		private int first;
 		private int highlighted;
-		private @Nullable FontFace searchFace;
 		private float px;
 		private float py;
+		private float pw;
 		private float ph;
 		private float listY;
 
 		Panel() {
-			names = new Label[rows];
-			categories = new Label[rows];
-			keys = new Label[rows];
+			names = new TextLine[rows];
+			categories = new TextLine[rows];
+			keys = new TextLine[rows];
 			for (int i = 0; i < rows; i++) {
-				names[i] = new Label(Type.ROW_LABEL, "");
-				categories[i] = new Label(Type.ROW_NOTE, "");
-				keys[i] = new Label(Type.VALUE, "");
+				names[i] = DsType.line(DsType.LABEL, "");
+				categories[i] = DsType.line(DsType.CAPTION, "");
+				keys[i] = DsType.line(DsType.CAPTION, "");
 			}
 			search.name("Search keybinds");
 			search.onChange(text -> refilter());
 			search.onSubmit(text -> use());
-			search.onEscape(KeybindSearchScreen.this::onClose);
+			search.onEscape(KeybindSearchScreen.this::closeRequested);
 			KeyMapping[] mappings = Minecraft.getInstance().options.keyMappings;
 			for (KeyMapping mapping : Arrays.asList(mappings)) {
 				if (onlyUnbound && !mapping.isUnbound()) {
@@ -199,17 +186,17 @@ public final class KeybindSearchScreen extends KitScreen {
 		}
 
 		private int slotAt(float mx, float my) {
-			if (mx < px + r(PAD) || mx > px + r(PANEL_W) - r(PAD) || my < listY) {
+			if (mx < px + Ds.S8 || mx > px + pw - Ds.S8 || my < listY) {
 				return -1;
 			}
-			int slot = (int) Math.floor((my - listY) / r(ROW_H));
+			int slot = (int) Math.floor((my - listY) / ROW_H);
 			return slot >= 0 && slot < rows && first + slot < shown.size() ? slot : -1;
 		}
 
 		@Override
 		public boolean mouseDown(float mx, float my, int button) {
-			if (!(mx >= px && mx < px + r(PANEL_W) && my >= py && my < py + ph)) {
-				onClose();
+			if (!(mx >= px && mx < px + pw && my >= py && my < py + ph)) {
+				closeRequested();
 				return true;
 			}
 			int slot = slotAt(mx, my);
@@ -222,73 +209,68 @@ public final class KeybindSearchScreen extends KitScreen {
 
 		@Override
 		public boolean scroll(float mx, float my, double amount) {
-			first = Math.clamp(first - (int) Math.signum(amount), 0, Math.max(0, shown.size() - rows));
+			first = Math.clamp(first + wheelRows.rows(amount, ROW_H, wheelNotch()), 0, Math.max(0, shown.size() - rows));
 			return true;
 		}
 
 		@Override
 		protected void layout() {
-			float pw = Math.min(r(PANEL_W), w - r(32));
-			ph = r(PAD) + r(40) + r(20) + r(58) + r(16) + rows * r(ROW_H) + r(16) + r(30) + r(PAD);
+			pw = Math.min(PANEL_W, w - 2 * Ds.S16);
+			ph = Ds.S16 + Ds.H_MD + Ds.S8 + rows * ROW_H + Ds.S8 + HINT_H;
 			px = x + (w - pw) / 2;
-			py = y + Math.max(r(16), (h - ph) * 0.38F);
-			float inner = px + r(PAD);
-			float top = py + r(PAD) + r(40) + r(20);
-			search.setBounds(inner, top, pw - 2 * r(PAD), r(58));
-			listY = top + r(58) + r(16);
-			FontFace face = Type.SEARCH.face();
-			if (face != searchFace) {
-				searchFace = face;
-				search.look(new TextField.Look(face, MenuStyle.SEARCH, MenuStyle.SEARCH_EDGE, MenuStyle.SEARCH_EDGE_HOVER, MenuStyle.SEARCH_FOCUS, r(15),
-					r(24), r(30), r(18), MenuStyle.SEARCH_TEXT, MenuStyle.SEARCH_HINT, MenuStyle.SEARCH_HINT));
-			}
+			py = y + Math.max(Ds.S16, (h - ph) * 0.38F);
+			search.setBounds(px + Ds.S8, py + Ds.S8, pw - 2 * Ds.S8, Ds.H_MD);
+			listY = py + Ds.S8 + Ds.H_MD + Ds.S8;
 		}
 
 		@Override
 		protected void paint(Canvas c) {
-			float pw = Math.min(r(PANEL_W), w - r(32));
-			// The page behind dims evenly, and the panel casts one soft shadow (no banded glow round it).
-			c.fill(c.px(x), c.px(y), c.px(x + w), c.px(y + h), Palette.withAlpha(0xFF000000, 0.45F));
-			MenuStyle.box(c, px, py + MenuStyle.d(4), pw, ph, MenuStyle.radius(), 0x40000000);
-			MenuStyle.block(c, px, py, pw, ph, MenuStyle.radius(), 0, 0);
-			MenuStyle.text(c, title, px + r(PAD), py + r(PAD) + r(20), MenuStyle.ROW_TEXT);
-			MenuStyle.text(c, hint, px + r(PAD), py + ph - r(PAD) - r(15), MenuStyle.LABEL);
-			float inner = px + r(PAD);
-			float right = px + pw - r(PAD);
+			DsPaint.elevation(c, px, py, pw, ph, Ds.rPanel(), 3);
+			DsPaint.surface(c, px, py, pw, ph, Ds.rPanel(), DsTheme.SURFACE_1, DsTheme.LINE);
+			float inner = px + Ds.S8;
+			float right = px + pw - Ds.S8;
 			KitScreen screen = screen();
 			int hover = screen != null ? slotAt(screen.mouseX(), screen.mouseY()) : -1;
 			if (shown.isEmpty()) {
-				MenuStyle.text(c, empty, inner + r(16), listY + r(ROW_H) / 2, MenuStyle.LABEL);
+				DsPaint.text(c, empty, inner + Ds.S8, listY + ROW_H / 2, right - inner - Ds.S8, DsTheme.TEXT_2);
 			}
 			for (int slot = 0; slot < rows && first + slot < shown.size(); slot++) {
 				int index = first + slot;
 				Entry entry = shown.get(index);
-				float top = listY + slot * r(ROW_H);
-				float cy = top + r(ROW_H) / 2;
-				if (slot == hover || index == highlighted) {
-					MenuStyle.box(c, inner, top + r(3), right - inner, r(ROW_H) - r(6), r(12), slot == hover ? MenuStyle.CHIP_HOVER : MenuStyle.CHIP);
-				}
-				if (index == highlighted) {
-					MenuStyle.box(c, inner, top + r(16), r(5), r(ROW_H) - r(32), r(2.5F), MenuStyle.ACCENT);
+				float top = listY + slot * ROW_H;
+				float cy = top + ROW_H / 2;
+				if (index == highlighted || slot == hover) {
+					DsPaint.surface(c, inner, top, right - inner, ROW_H, Ds.rControl(), index == highlighted ? DsTheme.SELECTED : DsTheme.HOVER, 0);
 				}
 				keys[slot].set(entry.key());
-				float keyW = keys[slot].width(c) + r(28);
-				float keyX = right - keyW - r(10);
-				MenuStyle.box(c, keyX, cy - r(22), keyW, r(44), r(9), entry.mapping().isUnbound() ? MenuStyle.CHIP : MenuStyle.PILL);
-				MenuStyle.centered(c, keys[slot], keyX + keyW / 2, cy, entry.mapping().isUnbound() ? MenuStyle.LABEL : MenuStyle.ROW_TEXT, keyW);
+				float keyX;
+				if (entry.mapping().isUnbound()) {
+					float kw = DsPaint.width(c, keys[slot]);
+					keyX = right - Ds.S8 - kw;
+					DsPaint.text(c, keys[slot], keyX, cy, kw + 1, DsTheme.TEXT_3);
+				} else {
+					float kw = Math.min(Math.max(DsKeyCap.HEIGHT, DsPaint.width(c, keys[slot]) + Ds.S12), (right - inner) * 0.4F);
+					keyX = right - Ds.S8 - kw;
+					DsKeyCap.paintCap(c, keys[slot], keyX, cy - DsKeyCap.HEIGHT / 2, kw, DsTheme.TEXT_2);
+				}
 				names[slot].set(entry.name());
 				categories[slot].set(entry.category());
-				float textX = inner + r(22);
-				float textW = Math.max(r(40), keyX - r(16) - textX);
-				MenuStyle.fitted(c, names[slot], textX, cy - r(11), MenuStyle.ROW_TEXT, textW);
-				MenuStyle.fitted(c, categories[slot], textX, cy + r(15), MenuStyle.LABEL, textW);
+				float textX = inner + Ds.S8;
+				float textW = Math.max(20, keyX - Ds.S8 - textX);
+				DsPaint.text(c, names[slot], textX, cy - 4.5F, textW, DsTheme.TEXT);
+				DsPaint.text(c, categories[slot], textX, cy + 5, textW, DsTheme.TEXT_3);
 			}
 			if (shown.size() > rows) {
-				float trackH = rows * r(ROW_H);
-				float thumbH = Math.max(r(30), trackH * rows / shown.size());
+				float trackH = rows * ROW_H;
+				float thumbH = Math.max(12, trackH * rows / shown.size());
 				float thumbY = listY + (trackH - thumbH) * first / Math.max(1, shown.size() - rows);
-				MenuStyle.box(c, right + r(8), thumbY, r(6), thumbH, r(3), MenuStyle.SCROLL_THUMB);
+				// The kit's one scroll bar, in the strip at the panel's right edge.
+				com.flintclient.client.ui.kit.ScrollView.paintThumb(c, px + pw - Ds.S4 - com.flintclient.client.ui.kit.ScrollView.BAR_SLOT, thumbY,
+					thumbH, false);
 			}
+			float hintTop = py + ph - HINT_H;
+			DsPaint.divider(c, px, hintTop, pw, DsTheme.LINE);
+			DsPaint.text(c, hint, px + Ds.S16, hintTop + HINT_H / 2, pw - 2 * Ds.S16, DsTheme.TEXT_3);
 		}
 	}
 }

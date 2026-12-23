@@ -39,6 +39,8 @@ public final class Mc263Watermark {
 
 	/** Called once {@code screen} has drawn (its tooltips come later, over everything). */
 	public static void draw(Screen screen, GuiGraphicsExtractor graphics) {
+		// Every screen just drawn: on the title screen, a step of readying the Right Shift menu out of sight (never throws).
+		com.flintclient.client.control.rshift.MenuRehearsal.screenDrawn(screen, Frame.of(graphics));
 		if (broken || !wanted(screen)) {
 			return;
 		}

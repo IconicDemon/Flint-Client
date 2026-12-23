@@ -143,7 +143,8 @@ class ModulesTest {
 	@Test
 	void cardNamesComeFromTheCatalog() {
 		for (Module m : modules.all()) {
-			assertNotNull(Catalog.get().modFor(m.id), m.id + " has a card");
+			// 1.0.9: a mod that moved onto a settings page (Cull Logs, Discord, Reconnect, Menu Blur, GUI Scale) is a row there instead.
+			assertTrue(Catalog.get().modFor(m.id) != null || Catalog.get().pageFor(m.id) != null, m.id + " has a card or a page row");
 			assertFalse(m.name.isEmpty());
 		}
 		assertEquals("Custom Crosshair", modules.crosshair.name, "the catalog's card name");
@@ -154,7 +155,10 @@ class ModulesTest {
 	void eachPictureIsItsCardsAndExists() {
 		for (Module m : modules.all()) {
 			Catalog.Mod card = Catalog.get().modFor(m.id);
-			assertNotNull(card, m.id + " has a card");
+			if (card == null) {
+				assertNotNull(Catalog.get().pageFor(m.id), m.id + " has a card or a page row");
+				continue;
+			}
 			assertEquals(card.key(), m.picture, m.id + "'s picture is its card's");
 			assertNotNull(ModulesTest.class.getResource("/assets/flintclient/textures/mods/" + m.picture + ".png"), m.picture + ".png ships");
 		}
@@ -179,17 +183,73 @@ class ModulesTest {
 				}
 			}
 		}
+		// 1.0.9: the mods that moved onto a settings page are switched from a row there.
+		for (Catalog.Page page : shown.pages()) {
+			for (Catalog.Section section : page.sections()) {
+				for (Catalog.Row row : section.rows()) {
+					if (row.toggle()) {
+						assertNotNull(modules.byId(row.module().id()), row.label() + " has a 1.8.9 backend");
+						assertTrue(listed.add(row.module().id()), row.module().id() + " is switched from one place");
+					}
+				}
+			}
+		}
 		Set<String> ids = new HashSet<String>();
 		for (Module m : modules.all()) {
 			ids.add(m.id);
 		}
-		assertEquals(ids, listed, "every 1.8.9 mod has its card, and no other mod is listed");
+		assertEquals(ids, listed, "every 1.8.9 mod has its card or page row, and no other mod is listed");
 		assertTrue(all.mods().size() > shown.mods().size(), "mods without a 1.8.9 backend are hidden");
+	}
+
+	/** 1.0.9's grid on 1.8.9: the same group cards, each with the members 1.8.9 runs; Screens and Totem have none, so 38 cards. */
+	@Test
+	void theGridOn189HasEveryGroupButScreensAndTotem() {
+		Catalog all = Catalog.get();
+		Catalog shown = all.on(new Engine189(modules));
+		Set<String> keys = new HashSet<String>();
+		Set<String> members = new HashSet<String>();
+		for (Catalog.Mod card : shown.cards()) {
+			keys.add(card.key());
+			assertFalse(card.members().isEmpty(), card.key() + " has a member here");
+			for (com.flintclient.client.control.model.ModuleDescriptor m : card.members()) {
+				assertNotNull(modules.byId(m.id()), card.key() + ": " + m.id() + " has a 1.8.9 backend");
+				assertTrue(members.add(m.id()), m.id() + " is in one card");
+			}
+			if (card.group()) {
+				assertEquals(card.members().size(), card.sections().stream().filter(s -> s.member() != null).map(s -> s.member()).distinct().count(),
+					card.key() + ": one switch per member");
+			}
+		}
+		assertFalse(keys.contains("screens"), "no 1.8.9 member");
+		assertFalse(keys.contains("totem"), "no totems in 1.8.9");
+		// Exactly the cards none of whose members 1.8.9 runs are hidden: Screens and Totem, and in a build without Recap or the
+		// fight tools (FlintFeatures), Capture and Fight Coach too.
+		Set<String> hidden = new HashSet<String>();
+		for (Catalog.Mod card : all.cards()) {
+			if (card.members().stream().noneMatch(m -> modules.byId(m.id()) != null)) {
+				hidden.add(card.key());
+			}
+		}
+		assertTrue(hidden.containsAll(Arrays.asList("screens", "totem")), hidden.toString());
+		assertEquals(all.cards().size() - hidden.size(), shown.cards().size(), keys.toString());
+		assertEquals(com.flintclient.client.FlintFeatures.RECAP, keys.contains("capture"), "Capture is Recap alone here");
+		// Every 1.8.9 mod is a member of a card or a row of a settings page.
+		for (Module m : modules.all()) {
+			assertTrue(members.contains(m.id) || shown.pageFor(m.id) != null, m.id + " is reachable");
+		}
 	}
 
 	@Test
 	void flintsOwnPageHasTheClientSettings189Honours() {
-		Catalog shown = Catalog.get().on(new Engine189(modules));
+		// As the game reads it on 1.8.9: with its engine set at start-up, so rows only 1.8.9 needs (Modern key handling) stay in.
+		Catalog.engine(new Engine189(modules));
+		Catalog shown;
+		try {
+			shown = Catalog.get();
+		} finally {
+			Catalog.engine(null);
+		}
 		Set<Object> rows = new HashSet<Object>();
 		for (Catalog.Page page : shown.pages()) {
 			for (Catalog.Section section : page.sections()) {
@@ -201,7 +261,8 @@ class ModulesTest {
 				}
 			}
 		}
-		assertTrue(rows.containsAll(Arrays.asList(GameOptions.MENU_KEY, GameOptions.MENU_SIZE, GameOptions.CLOCK_24H, GameOptions.MOD_KEYS)),
+		assertTrue(rows.containsAll(Arrays.asList(GameOptions.MENU_KEY, GameOptions.MENU_SIZE, GameOptions.CLOCK_24H, GameOptions.MOD_KEYS,
+			GameOptions.MODERN_KEYS, GameOptions.NO_HOTBAR_SCROLLING, GameOptions.NEXT_PROFILE_KEY)),
 			rows.toString());
 		// Each is kept in control-center.json, but the menu's key: Minecraft's binding, as on every line.
 		for (Setting<?> s : modules.general.settings()) {

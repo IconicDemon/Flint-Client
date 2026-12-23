@@ -30,6 +30,7 @@ class ThemeSyncTest {
 		assertEquals(MenuTheme.Look.MOSS, MenuTheme.Look.forLauncher("moss"));
 		assertEquals(MenuTheme.Look.BLOODSTONE, MenuTheme.Look.forLauncher("bloodstone"));
 		assertEquals(MenuTheme.Look.DUSK, MenuTheme.Look.forLauncher(" Dusk "));
+		assertEquals(MenuTheme.Look.RASPBERRY, MenuTheme.Look.forLauncher("raspberry"), "Raspberry (1.0.9)");
 		assertEquals(MenuTheme.Look.ICE_CREAM, MenuTheme.Look.forLauncher("frost"), "the app's older names read as it reads them");
 		assertNull(MenuTheme.Look.forLauncher("nebula"), "a newer app's theme leaves the look as it is");
 		assertNull(MenuTheme.Look.forLauncher(null));
@@ -54,34 +55,55 @@ class ThemeSyncTest {
 	}
 
 	@Test
-	void theAppsFontStaysTheAppsAndTheGameDrawsMinecrafts(@TempDir Path dir) throws Exception {
-		assertEquals(com.flintclient.client.render.UiFont.Family.MINECRAFT, ThemeSync.IN_GAME_FONT,
-				"every Flint screen in the game (Right Shift first) is in Minecraft's own font, whatever the app's font is");
+	void flintMenusDrawTheAppsCleanFaceAndTheAppsThemeStillReads(@TempDir Path dir) throws Exception {
+		assertEquals(com.flintclient.client.render.UiFont.Family.DEFAULT, ThemeSync.faceFor(MenuTheme.Font.DEFAULT), "Flint Default: Poppins");
+		assertEquals(com.flintclient.client.render.UiFont.Family.GROTESK, ThemeSync.faceFor(MenuTheme.Font.GROTESK), "Space Grotesk");
+		assertEquals(com.flintclient.client.render.UiFont.Family.DEFAULT, ThemeSync.faceFor(MenuTheme.Font.MINECRAFT),
+				"1.0.9: no pixel font in Flint's menus, even with the app's Minecraft font (the HUD keeps Minecraft's on its own)");
 		Path file = dir.resolve("flint-performance.json");
 		Files.writeString(file, "{\"ui\":{\"theme\":\"moss\",\"font\":\"default\"}}");
 		assertEquals("moss", ThemeSync.launchTheme(file), "the app's font in the config doesn't get in the theme's way");
+		assertEquals("default", ThemeSync.launchFont(file));
+	}
+
+	@Test
+	void theLaunchConfigNamesTheFont(@TempDir Path dir) throws Exception {
+		Path file = dir.resolve("flint-performance.json");
+		assertNull(ThemeSync.launchFont(file), "no file");
+		Files.writeString(file, "{not json");
+		assertNull(ThemeSync.launchFont(file), "unreadable");
+		Files.writeString(file, "{\"ui\":{\"theme\":\"moss\"}}");
+		assertNull(ThemeSync.launchFont(file), "an older app's config names no font");
+		Files.writeString(file, "{\"ui\":{\"theme\":\"moss\",\"font\":\"grotesk\"}}");
+		assertEquals("grotesk", ThemeSync.launchFont(file));
+		Files.writeString(file, "{\"ui\":{\"font\":7}}");
+		assertNull(ThemeSync.launchFont(file), "not text");
 	}
 
 	@Test
 	void theAccentFollowsTheLookEverywhere() {
 		assertTrue(Palette.ember());
 		ThemeSync.useLook(MenuTheme.Look.DUSK);
-		assertEquals(0xFF9276BA, Palette.ACCENT, "Dusk's accent, as the app's");
-		assertEquals(0xFFA287C7, Palette.ACCENT_HOVER);
-		assertEquals(0xFF7A619F, Palette.ACCENT_PRESS);
-		assertEquals(0xFFB9A3DC, Palette.ACCENT_TEXT);
+		assertEquals(0xFF9B7CC5, Palette.ACCENT, "Dusk's accent, as the app's");
+		assertEquals(0xFFA98BD2, Palette.ACCENT_HOVER);
+		assertEquals(0xFF8569AB, Palette.ACCENT_PRESS);
+		assertEquals(0xFFCDB5F1, Palette.ACCENT_TEXT);
 		assertEquals(Palette.ACCENT, Tokens.ACCENT, "the kit follows");
 		assertEquals(Palette.ACCENT, Tokens2.EMBER, "the deck follows");
 		assertEquals(Palette.ACCENT_TEXT, NoticeStyle.ACCENT, "notices follow");
 		assertEquals(Palette.withAlpha(Palette.ACCENT, 0.38F), Tokens.SELECTION);
-		assertEquals(0x339276BA, Palette.themed(0x33FF8139), "an orange of a screen's own takes the accent, at its alpha");
+		assertEquals(0x339B7CC5, Palette.themed(0x33FF8139), "an orange of a screen's own takes the accent, at its alpha");
 		ThemeSync.useLook(MenuTheme.Look.ICE_CREAM);
-		assertEquals(0xFFE07A93, Palette.ACCENT, "Ice Cream: strawberry");
-		assertEquals(0xFF2A211C, Palette.ACCENT_INK, "cocoa ink on the light accent");
+		assertEquals(0xFFBF4562, Palette.ACCENT, "Ice Cream: strawberry");
+		assertEquals(0xFFFFF4F5, Palette.ACCENT_INK, "light words on the deep strawberry");
 		assertTrue(Palette.light(), "Ice Cream is the light theme");
 		assertEquals(0xFF2A211C, NoticeStyle.TEXT, "notices turn light: cocoa text on cream");
 		ThemeSync.useLook(MenuTheme.Look.AURORA);
-		assertEquals(0xFF6B7FE3, Palette.ACCENT, "Blueberry (saved as aurora): its blueberry accent");
+		assertEquals(0xFF798AE6, Palette.ACCENT, "Blueberry (saved as aurora): its blueberry accent");
+		ThemeSync.useLook(MenuTheme.Look.RASPBERRY);
+		assertEquals(0xFFDC74A4, Palette.ACCENT, "Raspberry: its raspberry pink");
+		assertEquals(0xFF240D18, Palette.ACCENT_INK, "a deep berry ink on the pink");
+		assertTrue(!Palette.light());
 		assertTrue(!Palette.light());
 		assertEquals(0xFFFFFFFF, NoticeStyle.TEXT);
 		ThemeSync.useLook(MenuTheme.Look.FLINT);

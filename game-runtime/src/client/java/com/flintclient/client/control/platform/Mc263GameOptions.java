@@ -24,6 +24,7 @@ public final class Mc263GameOptions {
 	private static final HookGuard GUARD = new HookGuard("game options",
 		(path, error) -> FlintClient.LOGGER.warn("Flint: the {} hook failed; it's off for this session", path, error));
 	private static boolean leaveWas;
+	private static boolean nextProfileWas;
 
 	private Mc263GameOptions() {
 	}
@@ -48,6 +49,15 @@ public final class Mc263GameOptions {
 				leave(mc, null);
 			}
 			leaveWas = down;
+			// General › Profiles › Next profile (1.0.9).
+			boolean next = Mc263Features.gameplay() && Mc263Features.keyHeld(ControlState.settings().game(GameOptions.NEXT_PROFILE_KEY));
+			if (next && !nextProfileWas) {
+				String said = com.flintclient.client.control.rshift.ProfileCycle.next();
+				if (said != null) {
+					com.flintclient.client.compat.McCompat.hud().setOverlayMessage(Component.literal(said), false);
+				}
+			}
+			nextProfileWas = next;
 		} catch (RuntimeException | LinkageError e) {
 			GUARD.fail(e);
 		}
@@ -90,7 +100,8 @@ public final class Mc263GameOptions {
 		if (swapCap > 0) {
 			return Math.min(vanilla, swapCap);
 		}
-		if (!GUARD.on()) {
+		if (!GUARD.on() || DynamicFps.loaded()) {
+			// Dynamic FPS runs: Performance › In the background sets it, and Flint's own limiter steps aside (one owner).
 			return vanilla;
 		}
 		try {

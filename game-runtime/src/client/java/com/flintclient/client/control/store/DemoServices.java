@@ -12,9 +12,11 @@ import org.jspecify.annotations.Nullable;
  * Flint's servers as they answer the game, in memory, for QA only: with {@code -Dflintqa.services=demo} the presence and
  * rewards clients talk to this instead of the network, so the Daily Rewards screens can be tried and photographed before the
  * Backend is deployed. It follows the Backend's rewards rules (migration 20261104006700: 5, 5, 10, 15, 20, 25, 40, repeating
- * every 7 days; a missed day starts again at day 1; 24 hours between claims). {@code -Dflintqa.rewards.day=N} starts the streak at day N with today's reward waiting ({@code claimed}
- * adds {@code -Dflintqa.rewards.claimed=true}). {@code -Dflintqa.rewards.state=S} shows a state that isn't the rewards instead:
- * {@code signedout} (Mojang refuses the account), {@code offline} (nothing answers), {@code loading} (no answer ever comes),
+ * every 7 days; a missed day starts again at day 1) and its reward days (one claim per reward day, 4 PM to 4 PM Pacific as
+ * {@link RewardDay}, the streak alive through the day after the last claim). {@code -Dflintqa.rewards.day=N} starts the streak at
+ * day N with today's reward waiting ({@code claimed} adds {@code -Dflintqa.rewards.claimed=true}).
+ * {@code -Dflintqa.rewards.state=S} shows a state that isn't the rewards instead: {@code signedout} (Mojang refuses the account),
+ * {@code offline} (nothing answers), {@code loading} (no answer ever comes),
  * {@code paused} (rewards switched off), {@code store} (no Store sign-in yet) or {@code refuse} (a claim refused as this
  * network's daily limit). Never used without the property. Version-neutral.
  */
@@ -32,7 +34,15 @@ public final class DemoServices {
 		day = Integer.getInteger("flintqa.rewards.day", 3);
 		best = Math.max(day, 9);
 		boolean claimed = Boolean.getBoolean("flintqa.rewards.claimed");
-		lastClaim = day == 0 ? 0 : System.currentTimeMillis() - (claimed ? 3 * HOUR + 17 * 60_000L : 25 * HOUR);
+		long now = System.currentTimeMillis();
+		long today = RewardDay.start(RewardDay.at(now));
+		// Claimed: earlier this reward day, at most 3 h 17 min ago. Waiting: yesterday's reward day, an hour before it closed.
+		lastClaim = day == 0 ? 0 : claimed ? Math.max(today, now - 3 * HOUR - 17 * 60_000L) : today - HOUR;
+	}
+
+	/** The reward day of a moment (RewardDay, as days since 1970-01-01). */
+	private static long rewardDay(long millis) {
+		return RewardDay.at(millis).toEpochDay();
 	}
 
 	/** Whether this game runs against the demo (QA only). */
@@ -78,13 +88,13 @@ public final class DemoServices {
 
 	private JsonObject claim() {
 		long now = System.currentTimeMillis();
-		if (lastClaim > 0 && now < lastClaim + 24 * HOUR) {
+		if (lastClaim > 0 && rewardDay(lastClaim) == rewardDay(now)) {
 			JsonObject v = view(null);
 			v.addProperty("ok", false);
 			v.addProperty("error", "already_claimed");
 			return v;
 		}
-		day = lastClaim > 0 && now < lastClaim + 48 * HOUR ? day + 1 : 1;
+		day = lastClaim > 0 && rewardDay(lastClaim) >= rewardDay(now) - 1 ? day + 1 : 1;
 		best = Math.max(best, day);
 		lastClaim = now;
 		balance += amount(day);
@@ -96,8 +106,9 @@ public final class DemoServices {
 
 	private JsonObject view(@Nullable JsonObject claimed) {
 		long now = System.currentTimeMillis();
-		boolean alive = lastClaim > 0 && now < lastClaim + 48 * HOUR;
-		boolean can = lastClaim == 0 || now >= lastClaim + 24 * HOUR;
+		long today = rewardDay(now);
+		boolean alive = lastClaim > 0 && rewardDay(lastClaim) >= today - 1;
+		boolean can = lastClaim == 0 || rewardDay(lastClaim) < today;
 		int next = alive ? day + 1 : 1;
 		int focus = can ? next : Math.max(1, next - 1);
 		int first = (focus - 1) / 7 * 7 + 1;
@@ -110,11 +121,12 @@ public final class DemoServices {
 		v.addProperty("next_day", next);
 		v.addProperty("next_reward", amount(next));
 		if (!can) {
-			v.addProperty("next_claim_at", Instant.ofEpochMilli(lastClaim + 24 * HOUR).toString());
+			v.addProperty("next_claim_at", Instant.ofEpochMilli(RewardDay.end(java.time.LocalDate.ofEpochDay(today))).toString());
 		}
 		if (alive) {
-			v.addProperty("streak_ends_at", Instant.ofEpochMilli(lastClaim + 48 * HOUR).toString());
+			v.addProperty("streak_ends_at", Instant.ofEpochMilli(RewardDay.end(java.time.LocalDate.ofEpochDay(rewardDay(lastClaim) + 1))).toString());
 		}
+		v.addProperty("reward_date", java.time.LocalDate.ofEpochDay(today).toString());
 		v.addProperty("server_time", Instant.ofEpochMilli(now).toString());
 		v.addProperty("max_reward", 40);
 		if ("paused".equals(STATE)) {

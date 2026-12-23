@@ -1,0 +1,23 @@
+{
+  "_note": "Popular public Java servers on the Servers page, ranked there by live players. Versions from each server's own status answer (checked 2026-12-20): fits = the Minecraft versions it lets in (any range matching), prefers = the version its players mostly use (1.8.9 for classic PvP, otherwise the newest).",
+  "tags": ["PvP", "Practice", "Minigames", "Survival", "SMP", "Skyblock", "Prison", "RPG"],
+  "servers": [
+    { "id": "hypixel", "name": "Hypixel", "address": "mc.hypixel.net", "tags": ["Minigames", "PvP", "Skyblock"], "prefers": "1.8.9", "fits": [{ "min": "1.8.9" }], "blurb": "Bed Wars, SkyBlock, Duels and many more minigames." },
+    { "id": "minemen", "name": "Minemen Club", "address": "minemen.club", "tags": ["Practice", "PvP"], "prefers": "1.8.9", "fits": [{ "max": "1.8.9" }, { "min": "1.21.4" }], "blurb": "Competitive practice PvP with ranked ladders." },
+    { "id": "wynncraft", "name": "Wynncraft", "address": "play.wynncraft.com", "tags": ["RPG"], "prefers": "latest", "fits": [{ "min": "1.9" }], "blurb": "An MMORPG with quests, dungeons and classes." },
+    { "id": "cubecraft", "name": "CubeCraft", "address": "play.cubecraft.net", "tags": ["Minigames", "Skyblock"], "prefers": "latest", "fits": [{ "min": "1.20" }], "blurb": "EggWars, SkyWars and other minigames." },
+    { "id": "manacube", "name": "ManaCube", "address": "play.manacube.com", "tags": ["Survival", "Skyblock", "Prison"], "prefers": "latest", "blurb": "Survival, Skyblock, Prison and Parkour." },
+    { "id": "pikanetwork", "name": "PikaNetwork", "address": "play.pika-network.net", "tags": ["Minigames", "Practice", "Survival"], "prefers": "latest", "blurb": "Bed Wars, practice, survival and more." },
+    { "id": "purpleprison", "name": "Purple Prison", "address": "purpleprison.net", "tags": ["Prison"], "prefers": "latest", "blurb": "Prison: mine, rank up and trade." },
+    { "id": "blocksmc", "name": "BlocksMC", "address": "blocksmc.com", "tags": ["Minigames", "PvP"], "prefers": "1.8.9", "blurb": "Bed Wars and SkyWars for PvP players." },
+    { "id": "jartex", "name": "Jartex Network", "address": "jartexnetwork.com", "tags": ["Minigames", "Skyblock", "Survival"], "prefers": "latest", "blurb": "Minigames, Skyblock and Survival." },
+    { "id": "complex", "name": "Complex Gaming", "address": "hub.mc-complex.com", "tags": ["Survival", "SMP"], "prefers": "latest", "blurb": "Survival, Factions and SMP-style worlds." },
+    { "id": "lifesteal", "name": "Lifesteal Network", "address": "lifesteal.net", "tags": ["SMP", "PvP"], "prefers": "latest", "blurb": "Lifesteal SMP: win hearts, lose hearts." },
+    { "id": "opblocks", "name": "OPBlocks", "address": "opblocks.com", "tags": ["Skyblock", "Prison"], "prefers": "latest", "blurb": "Skyblock and Prison." },
+    { "id": "hoplite", "name": "Hoplite", "address": "hoplite.gg", "tags": ["PvP", "Minigames"], "prefers": "latest", "blurb": "Battle royale and other PvP modes." },
+    { "id": "minehut", "name": "Minehut", "address": "minehut.com", "tags": ["SMP", "Survival"], "prefers": "latest", "blurb": "Thousands of player-made servers in one place." },
+    { "id": "mccisland", "name": "MCC Island", "address": "play.mccisland.net", "tags": ["Minigames"], "prefers": "latest", "fits": [{ "min": "1.21.11" }], "blurb": "Fast party minigames by Noxcrew." },
+    { "id": "originrealms", "name": "Origin Realms", "address": "play.originrealms.com", "tags": ["Survival", "RPG"], "prefers": "latest", "blurb": "Survival with custom items, creatures and worlds." },
+    { "id": "pvpland", "name": "PvP Land", "address": "pvp.land", "tags": ["Practice", "PvP"], "prefers": "1.8.9", "blurb": "Practice PvP: duels, parties and events." }
+  ]
+}

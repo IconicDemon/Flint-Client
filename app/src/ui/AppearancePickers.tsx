@@ -1,17 +1,20 @@
+import { useEffect, useState, type CSSProperties } from "react";
 import { useT, type MessageKey } from "../lib/i18n";
-import { ACCENTS, FONTS, THEMES, type AccentId, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
+import { FONTS, THEMES, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
 import { Icon } from "./Icon";
+import { PixelText } from "./PixelText";
 
 /*
  * Theme, font and effects text in the interface language. lib/settings.tsx keeps the English originals. The stored theme ids
  * (ember, moss, bloodstone, dusk, aurora) are older names kept so saved settings still work; what the player reads is the
- * name below: Orange, Ice Cream, Mint, Cherry, Passion Fruit, Blueberry (the game names them the same).
+ * name below: Orange, Ice Cream, Mint, Cherry, Raspberry, Passion Fruit, Blueberry (the game names them the same).
  */
 export const THEME_NOTES: Record<ThemeId, MessageKey> = {
   ember: "appearance.themes.ember.note",
   icecream: "appearance.themes.icecream.note",
   moss: "appearance.themes.moss.note",
   bloodstone: "appearance.themes.bloodstone.note",
+  raspberry: "appearance.themes.raspberry.note",
   dusk: "appearance.themes.dusk.note",
   aurora: "appearance.themes.aurora.note",
 };
@@ -22,6 +25,7 @@ export const THEME_NAMES: Record<ThemeId, MessageKey> = {
   icecream: "appearance.themes.icecream.name",
   moss: "appearance.themes.moss.name",
   bloodstone: "appearance.themes.bloodstone.name",
+  raspberry: "appearance.themes.raspberry.name",
   dusk: "appearance.themes.dusk.name",
   aurora: "appearance.themes.aurora.name",
 };
@@ -29,7 +33,7 @@ export const THEME_NAMES: Record<ThemeId, MessageKey> = {
 export const FONT_TEXT: Record<FontId, { name: MessageKey; note: MessageKey }> = {
   default: { name: "appearance.fonts.default.name", note: "appearance.fonts.default.note" },
   minecraft: { name: "appearance.fonts.minecraft.name", note: "appearance.fonts.minecraft.note" },
-  sora: { name: "appearance.fonts.sora.name", note: "appearance.fonts.sora.note" },
+  grotesk: { name: "appearance.fonts.grotesk.name", note: "appearance.fonts.grotesk.note" },
 };
 
 export const EFFECT_TEXT: Record<EffectsLevel, { name: MessageKey; note: MessageKey }> = {
@@ -80,16 +84,23 @@ export function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (v:
   );
 }
 
-/** Each card sets one line in that option's own fonts. */
+/** Each card sets one short line in that option's own font, at one size, so the faces compare letter for letter. */
 export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: FontId) => void }) {
   const t = useT();
+  const dpr = useDevicePixelRatio();
   return (
-    <div className="pick-grid fonts" role="radiogroup" aria-label={t("ui.appearance.fonts")}>
+    // The device pixels per CSS pixel (display scale times the window's zoom): the pixel font's sizes are worked out from
+    // it, so each of its square dots is a whole number of screen pixels.
+    <div className="pick-grid fonts" role="radiogroup" aria-label={t("ui.appearance.fonts")} style={{ "--dpr": dpr } as CSSProperties}>
       {FONTS.map((f) => (
         <button key={f.id} type="button" role="radio" aria-checked={value === f.id} className={`pick-card font-card ${value === f.id ? "is-active" : ""}`} data-font-preview={f.id} onClick={() => onChange(f.id)}>
           <span className="font-specimen" aria-hidden>
-            <span className="font-aa">Aa</span>
-            <span className="font-line">{t("ui.appearance.fontSpecimen")}</span>
+            {f.id === "minecraft" ? (
+              // The pixel font drawn dot for dot (3 screen pixels a dot), so it has hard edges at every zoom.
+              <PixelText className="font-sample" text={t("ui.appearance.fontSpecimen")} scale={3} lineDots={10} />
+            ) : (
+              <span className="font-sample">{t("ui.appearance.fontSpecimen")}</span>
+            )}
           </span>
           <span className="pick-meta">
             <strong>{t(FONT_TEXT[f.id].name)}</strong>
@@ -102,35 +113,15 @@ export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: F
   );
 }
 
-const ACCENT_NAMES: Record<AccentId, MessageKey> = {
-  theme: "appearance.accents.theme",
-  amber: "appearance.accents.amber",
-  rose: "appearance.accents.rose",
-  mint: "appearance.accents.mint",
-  sky: "appearance.accents.sky",
-  violet: "appearance.accents.violet",
-};
-
-/** A row of round swatches: the theme's own accent first (drawn in the current theme's colour), then the curated ones. */
-export function AccentPicker({ value, onChange }: { value: AccentId; onChange: (v: AccentId) => void }) {
-  const t = useT();
-  return (
-    <div className="accent-pick" role="radiogroup" aria-label={t("settings.appearance.accent.title")}>
-      {ACCENTS.map((a) => (
-        <button
-          key={a.id}
-          type="button"
-          role="radio"
-          aria-checked={value === a.id}
-          aria-label={t(ACCENT_NAMES[a.id])}
-          title={t(ACCENT_NAMES[a.id])}
-          className={`accent-swatch ${a.swatch ? "" : "is-theme"} ${value === a.id ? "is-active" : ""}`}
-          style={a.swatch ? { background: a.swatch } : undefined}
-          onClick={() => onChange(a.id)}
-        >
-          {value === a.id && <Icon name="check" size={12} />}
-        </button>
-      ))}
-    </div>
-  );
+/** window.devicePixelRatio, kept current when the window's zoom or display scale changes. */
+function useDevicePixelRatio(): number {
+  const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const query = matchMedia(`(resolution: ${dpr}dppx)`);
+    const changed = () => setDpr(window.devicePixelRatio || 1);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, [dpr]);
+  return dpr;
 }
+

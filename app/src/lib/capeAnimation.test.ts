@@ -1,7 +1,7 @@
 // Run with `npm test` (Node's built-in test runner; no extra dependencies).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodesHalved, frameAt, framePlace, isPlayable, previewScale, textureSize, untilNextFrame, type CapeAnimation } from "./capeAnimation.ts";
+import { decodesHalved, drawnScale, frameAt, framePlace, isPlayable, playsSharp, previewScale, textureSize, untilNextFrame, type CapeAnimation, pixelsPerUnit, wantsSharpSet } from "./capeAnimation.ts";
 
 /** The Store's e2e "standard" cape (game-runtime qa/tools/mock-store.mjs): 10 frames of their own durations at 16 px. */
 const standard: CapeAnimation = {
@@ -71,6 +71,16 @@ test("previews draw a 64x32-per-unit texture of at most 1024x512, HD frames halv
   }
 });
 
+test("YOUR PLAYER plays an HD cape's full strips at 32 px per unit too (bug 8); other capes' sets are already full size", () => {
+  assert.equal(playsSharp(hd), true);
+  assert.equal(playsSharp(standard), false);
+  assert.equal(playsSharp({ scale: 8 }), false);
+  // The scale a set draws at, from its strips' width: halved HD strips 16, the sharp set's 32, a 16 px cape's 16.
+  assert.equal(drawnScale(hd, 352), 16);
+  assert.equal(drawnScale(hd, 704), 32);
+  assert.equal(drawnScale(standard, 352), 16);
+});
+
 test("only manifests the code can play are played", () => {
   assert.equal(isPlayable(standard), true);
   assert.equal(isPlayable(hd), true);
@@ -116,4 +126,21 @@ test("an HD cape plays the Store's 16 px copy on the stage, never a copy at 8, a
   assert.equal(stripType(bytes("RIFF", 100, 0, 0, 0, "WEBPVP8L")), "image/webp");
   assert.equal(stripType(bytes(0x89, "PNG", 13, 10, 26, 10, "IHDR")), "image/png");
   assert.equal(stripType(bytes("RIFF")), "image/png");
+});
+
+test("bug 8: a preview plays an HD cape's full set once its 16 px copy would be magnified past one device pixel per texel", () => {
+  // skinview3d's camera distance for a fov and zoom (SkinViewer.adjustCameraDistance).
+  const distance = (fov: number, zoom: number) => 4.5 + 16.5 / Math.tan((fov / 360) * Math.PI) / zoom;
+  // Home's character (fov 26, zoom 0.78), 560 CSS px tall: about 12.6 device px per texel at 1x, 15.8 at 1.25x, 25.2 at 2x.
+  const home = (deviceHeight: number) => pixelsPerUnit(deviceHeight, 26, distance(26, 0.78));
+  assert.ok(Math.abs(home(560) - 12.6) < 0.1, String(home(560)));
+  assert.equal(wantsSharpSet(home(560)), false, "1x: the 16 px copy is drawn at its own size or smaller");
+  assert.equal(wantsSharpSet(home(700)), false, "1.25x: still about one texel per device pixel");
+  assert.equal(wantsSharpSet(home(1120)), true, "2x (or a taller window): magnified, the full set plays");
+  // The Skins page (fov 30): its first zoom (0.62) draws a 600 px canvas at about 10.8; zoomed all the way in (1.3), 21.
+  const skins = (zoom: number) => pixelsPerUnit(600, 30, distance(30, zoom));
+  assert.equal(wantsSharpSet(skins(0.62)), false);
+  assert.equal(wantsSharpSet(skins(1.3)), true);
+  assert.equal(wantsSharpSet(16), false, "exactly one device pixel per texel");
+  assert.equal(pixelsPerUnit(0, 30, 50), 0, "no canvas yet");
 });

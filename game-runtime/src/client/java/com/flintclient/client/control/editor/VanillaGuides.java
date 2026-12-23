@@ -6,9 +6,7 @@ import com.flintclient.client.control.hud.VanillaAreas;
 import com.flintclient.client.control.hud.render.HudRenderer;
 import com.flintclient.client.platform.HudData;
 import com.flintclient.client.render.Canvas;
-import com.flintclient.client.render.Palette;
 import com.flintclient.client.render.TextLine;
-import com.flintclient.client.ui.kit.Type;
 
 /**
  * Where Minecraft draws its own HUD, for the editor: the hotbar and status bars always, the chat (from the chat
@@ -26,12 +24,10 @@ final class VanillaGuides {
 	static final int EFFECTS = 4;
 	static final int SCOREBOARD = 5;
 	static final int COUNT = 6;
-	private static final String[] NAMES = {"HOTBAR", "HEALTH & FOOD", "CHAT", "BOSS BAR", "EFFECTS", "SCOREBOARD"};
+	private static final String[] NAMES = {"Hotbar", "Health and food", "Chat", "Boss bar", "Effects", "Scoreboard"};
 	private static final String[] WARNINGS = {"Overlaps Minecraft's hotbar", "Overlaps Minecraft's health and food bars"};
 	private static final long REFRESH_NANOS = 1_000_000_000L;
-	/** Over the live game: faint white dashes, and the names in small tracked capitals at 40%. */
-	private static final int OUTLINE = 0x20FFFFFF;
-	private static final int LABEL = 0x66FFFFFF;
+	/** Over the live game: faint dashes and the names in the kit's caption, in the theme's text at 12% and 45%. */
 
 	private final float[] rects = new float[4 * COUNT];
 	private final boolean[] present = new boolean[COUNT];
@@ -42,7 +38,7 @@ final class VanillaGuides {
 
 	VanillaGuides() {
 		for (int i = 0; i < COUNT; i++) {
-			labels[i] = new TextLine(Type.OVERLINE, NAMES[i], Type.OVERLINE_TRACKING);
+			labels[i] = new TextLine(com.flintclient.client.ui.kit.ds.DsType.CAPTION, NAMES[i]);
 		}
 	}
 
@@ -124,11 +120,11 @@ final class VanillaGuides {
 			int y0 = Math.round(rects[4 * i + 1] * g);
 			int x1 = Math.round((rects[4 * i] + rects[4 * i + 2]) * g);
 			int y1 = Math.round((rects[4 * i + 1] + rects[4 * i + 3]) * g);
-			patterns.dashed(c, x0, y0, x1, y1, line, dash, gap, Palette.withAlpha(OUTLINE, (OUTLINE >>> 24) / 255F * alpha));
+			patterns.dashed(c, x0, y0, x1, y1, line, dash, gap, com.flintclient.client.ui.kit.ds.DsTheme.alpha(com.flintclient.client.ui.kit.ds.DsTheme.TEXT | 0xFF000000, 0.12F * alpha));
 			TextLine label = labels[i];
 			int pad = Math.round(2.0F * g);
 			int baseline = c.baselineFor(label, y0 + pad + Math.round(label.capHeightPx(g) / 2.0F) + 1);
-			c.text(label, x0 + pad, baseline, Palette.withAlpha(LABEL, (LABEL >>> 24) / 255F * alpha), Math.max(1, x1 - x0 - 2 * pad));
+			c.text(label, x0 + pad, baseline, com.flintclient.client.ui.kit.ds.DsTheme.alpha(com.flintclient.client.ui.kit.ds.DsTheme.TEXT | 0xFF000000, 0.45F * alpha), Math.max(1, x1 - x0 - 2 * pad));
 		}
 	}
 

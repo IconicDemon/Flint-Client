@@ -51,4 +51,11 @@ abstract class HeldEquipMixin {
 			offHandHeight = oOffHandHeight = 1;
 		}
 	}
+
+	/** View Model's Show map in boat: a held map stays up while you row (Minecraft lowers busy hands). */
+	@com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = "tick", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/player/LocalPlayer;isHandsBusy()Z"))
+	private boolean flint$mapInBoat(LocalPlayer player, com.llamalad7.mixinextras.injector.wrapoperation.Operation<Boolean> original) {
+		return Mc263ViewModel.handsBusy(original.call(player), player);
+	}
 }

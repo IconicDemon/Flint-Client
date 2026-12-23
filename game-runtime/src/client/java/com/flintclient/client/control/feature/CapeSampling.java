@@ -50,6 +50,48 @@ public final class CapeSampling {
 		return colours(argb, width, scale, ART_COLOURS + 1) > ART_COLOURS;
 	}
 
+	/**
+	 * Whether a still cape's texture ({@code width × height}, HD art when {@code smooth}) is uploaded {@link #doubled}: HD art at
+	 * 8 to 16 px per unit (a Dawn-size 1024 × 512 cape). Sampled linearly as it is, such a cape seen at about its own size or
+	 * larger (third person on a 1440p screen covers 16 to 30 screen pixels per unit) is spread over two screen pixels at every
+	 * edge: soft (bug 8, 1.0.9). Doubled texel for texel, its top level magnifies with edges a quarter as wide (crisp, and no
+	 * jagged steps as nearest gave a painted cape), while its next level is the picture itself, so it looks exactly as before
+	 * from further away. Animated capes are not doubled (their frames are written into the texture at their own size).
+	 */
+	public static boolean doubles(int width, int height, boolean smooth, boolean animated) {
+		return doubles(width, height, smooth, animated, CapeMagnification.AS_SAMPLED);
+	}
+
+	/**
+	 * {@link #doubles(int, int, boolean, boolean)} on a line whose cape textures are magnified as sampled ({@code asSampled}), or
+	 * always nearest by Minecraft (1.21.1, 1.19.x: {@link CapeMagnification}), where doubling would change nothing but take four
+	 * times the texture memory.
+	 */
+	static boolean doubles(int width, int height, boolean smooth, boolean animated, boolean asSampled) {
+		int scale = width / 64;
+		return asSampled && smooth && !animated && !QA_108_STILLS && width == scale * 64 && height == scale * 32 && scale >= 8 && scale <= 16;
+	}
+
+	/** QA's before/after ({@code -Dflint.qa.capes108=true}): still HD capes uploaded at their own size, as 1.0.8 did. */
+	private static final boolean QA_108_STILLS = Boolean.getBoolean("flint.qa.capes108");
+
+	/** {@code argb} ({@code width × height}) at twice the size, every pixel a 2 × 2 block of itself (nearest). Pure; any thread. */
+	public static int[] doubled(int[] argb, int width, int height) {
+		int w2 = width * 2;
+		int[] out = new int[w2 * height * 2];
+		for (int y = 0; y < height; y++) {
+			int row = y * width;
+			int at = y * 2 * w2;
+			for (int x = 0; x < width; x++) {
+				int p = argb[row + x];
+				out[at + x * 2] = p;
+				out[at + x * 2 + 1] = p;
+			}
+			System.arraycopy(out, at, out, at + w2, w2);
+		}
+		return out;
+	}
+
 	/** The smallest side of a model texture that can be HD art (a pixel-art model's texture is 16 to 128 pixels). */
 	static final int MODEL_MIN_SIDE = 256;
 

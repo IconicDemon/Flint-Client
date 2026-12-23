@@ -1,11 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { copyText } from "../../lib/clipboard";
 import { list, number } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
-import { canJoin, freshDiscordStats, freshStats, serverAddress, versionsText, type LinkKind, type Partner } from "../../lib/partners";
+import { canJoin, freshDiscordStats, freshStats, inviteOf, serverAddress, versionsText, type LinkKind, type Partner } from "../../lib/partners";
 import { useNow } from "../../lib/partnersFeed";
 import { Button, IconButton } from "../../ui/controls";
 import { Icon, type IconName } from "../../ui/Icon";
+import { ToastNotice, useToast, useToastHold } from "../../ui/overlays";
 import { FavoriteButton, KindChip, LabelPill, PartnerLogo, PartnerPicture, PrimaryButton, whenText, type PartnerActions } from "./partnerUi";
 
 const LINKS: { key: LinkKind; label: MessageKey; icon: IconName }[] = [
@@ -26,6 +28,8 @@ export function PartnerDrawer({ partner, section, actions, onClose }: { partner:
   const now = useNow();
   const panel = useRef<HTMLElement>(null);
   const statsRef = useRef<HTMLElement>(null);
+  // While it's open the title bar shows no toast; its own feedback shows in it (ToastNotice).
+  const host = useToastHold(true);
   const stats = freshStats(partner, now);
   const discord = freshDiscordStats(partner, now);
   const server = partner.server;
@@ -65,18 +69,15 @@ export function PartnerDrawer({ partner, section, actions, onClose }: { partner:
               {server && <span className="p-mono faint">{serverAddress(server)}</span>}
             </div>
           </header>
+          <ToastNotice host={host} />
           <div className="p-drawer-cta">
             <PrimaryButton partner={partner} actions={actions} size="md" />
             {partner.kind === "minecraft_server" && <FavoriteButton partner={partner} actions={actions} />}
             {server && (
-              <Button variant="ghost" size="sm" icon="copy" onClick={() => actions.run("copyAddress", partner)}>
-                {t("partners.drawer.copyAddress")}
-              </Button>
+              <CopyButton text={serverAddress(server)} label={t("partners.drawer.copyAddress")} />
             )}
             {partner.kind === "discord" && (
-              <Button variant="ghost" size="sm" icon="copy" onClick={() => actions.run("copyInvite", partner)}>
-                {t("partners.menu.copyInvite")}
-              </Button>
+              <CopyButton text={inviteOf(partner) ?? ""} label={t("partners.menu.copyInvite")} />
             )}
           </div>
           {partner.kind === "minecraft_server" && !canJoin(partner) && (
@@ -179,5 +180,33 @@ export function PartnerDrawer({ partner, section, actions, onClose }: { partner:
       </aside>
     </div>,
     document.body,
+  );
+}
+
+/** Copy in the drawer: the button itself says "Copied" for a moment (read out politely), instead of a toast. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const t = useT();
+  const toast = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={copied ? "is-copied" : ""}
+      aria-live="polite"
+      onClick={() =>
+        void copyText(text).then(
+          () => setCopied(true),
+          () => toast({ tone: "danger", title: t("partners.copyFailed") }),
+        )
+      }
+    >
+      {copied ? t("partners.drawer.copied") : label}
+    </Button>
   );
 }

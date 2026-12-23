@@ -4,6 +4,46 @@
   box-sizing: border-box;
 }
 
+/* Every scroller gets one thin bar in the theme's ink, with no arrow buttons, its thumb kept clear of rounded corners.
+   Only the -webkit- parts do that: the standard scrollbar-width and scrollbar-color (inherited!) switch them off in
+   Chromium and bring back the Windows arrows, so nothing sets those except "scrollbar-width: none" to hide a bar. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-track:vertical {
+  margin-block: 6px;
+}
+
+::-webkit-scrollbar-track:horizontal {
+  margin-inline: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  min-width: 32px;
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.14) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(var(--ink-rgb), 0.24);
+}
+
 html,
 body,
 #root {
@@ -96,24 +136,6 @@ a {
 
 .scroll {
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(var(--ink-rgb), 0.14) transparent;
-}
-
-.scroll::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.scroll::-webkit-scrollbar-thumb {
-  background: rgba(var(--ink-rgb), 0.12);
-  border-radius: 10px;
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
-
-.scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(var(--ink-rgb), 0.22);
 }
 
 .sr-only {
@@ -125,9 +147,12 @@ a {
   white-space: nowrap;
 }
 
+/* Paths, addresses and references: the interface font (monospace is for the log viewer and code only), figures that line
+   up, and a break anywhere so a long path wraps instead of running out of its box. */
 .mono {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .muted {

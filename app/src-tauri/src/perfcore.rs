@@ -358,9 +358,9 @@ pub fn runtime_config(profile: &Profile, tuning: &LaunchTuning, hardware: &Hardw
 }
 
 /// The launcher's themes (Settings › Appearance, `app/src/lib/settings.tsx` THEMES), as the in-game runtime names them too.
-pub const THEMES: [&str; 6] = ["ember", "icecream", "moss", "bloodstone", "dusk", "aurora"];
+pub const THEMES: [&str; 7] = ["ember", "icecream", "moss", "bloodstone", "raspberry", "dusk", "aurora"];
 /// The fonts the app and the game share (`app/src/lib/settings.tsx` FONTS). A pick in either place must be one of these.
-pub const FONTS: [&str; 3] = ["default", "minecraft", "sora"];
+pub const FONTS: [&str; 3] = ["default", "minecraft", "grotesk"];
 
 /// The theme the app's settings choose, as the app reads it (lib/settings.tsx THEME_ALIASES): one of [THEMES]; Obsidian,
 /// remade as Ice Cream, and the older names that read as it (`mono`, `slate`, `frost`) → Ice Cream; else Ember (the default).
@@ -372,8 +372,9 @@ pub fn ui_theme(settings: &Value) -> &'static str {
 }
 
 /// The font the app's settings choose (Settings › Appearance › Font, lib/settings.tsx FONTS), as the app reads it:
-/// `minecraft`, `sora` or `default` (Flint's own). A settings file from before fontVersion 2 named Minecraft's `pixel`.
-/// Gothic (1.0.5 to 1.0.7) was retired in 1.0.8 and reads as `default`, as the app reads it. The game keeps the value with
+/// `minecraft`, `grotesk` (Space Grotesk) or `default` (Flint's own). A settings file from before fontVersion 2 named
+/// Minecraft's `pixel`. Gothic (1.0.5 to 1.0.7, retired in 1.0.8) and Sora (1.0.8, replaced by Space Grotesk in 1.0.9) read
+/// as `default`, as the app reads them. The game keeps the value with
 /// its menu theme but draws its own screens in Minecraft's font whatever it is.
 pub fn ui_font(settings: &Value) -> &'static str {
     // A player who never picked a font keeps Flint's in-game look of 1.0.4 and earlier: Minecraft's font in the menus.
@@ -385,7 +386,7 @@ pub fn ui_font(settings: &Value) -> &'static str {
     if settings["fontVersion"].as_i64() == Some(2) {
         match font {
             "minecraft" => "minecraft",
-            "sora" => "sora",
+            "grotesk" => "grotesk",
             _ => "default",
         }
     } else if font == "pixel" {
@@ -1142,6 +1143,7 @@ mod tests {
         }
         assert_eq!(ui_theme(&json!({ "theme": "frost" })), "icecream", "older names, as the app reads them");
         assert_eq!(ui_theme(&json!({ "theme": "obsidian" })), "icecream", "Obsidian was remade as Ice Cream");
+        assert_eq!(ui_theme(&json!({ "theme": "raspberry" })), "raspberry", "Raspberry (1.0.9) goes to the game");
         assert_eq!(ui_theme(&json!({ "theme": "plaid" })), "ember");
         assert_eq!(ui_theme(&json!({})), "ember", "the default");
         let config = with_ui_theme(json!({ "schema": 1 }), &json!({ "theme": "dusk" }));
@@ -1157,14 +1159,15 @@ mod tests {
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "pixel" })), "minecraft", "the older name, as the app reads it");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "minecraft" })), "default", "before fontVersion 2 only pixel was Minecraft's");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "comic", "fontVersion": 2 })), "default");
-        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora", "fontVersion": 2 })), "sora", "the Sora setting reaches the game");
-        assert_eq!(ui_font(&json!({ "font": "sora", "fontVersion": 2 })), "minecraft", "Sora not picked yet keeps Minecraft's font");
-        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora" })), "default", "Sora is a fontVersion-2 setting only");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "grotesk", "fontVersion": 2 })), "grotesk", "the Space Grotesk setting reaches the game");
+        assert_eq!(ui_font(&json!({ "font": "grotesk", "fontVersion": 2 })), "minecraft", "Space Grotesk not picked yet keeps Minecraft's font");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "grotesk" })), "default", "Space Grotesk is a fontVersion-2 setting only");
+        assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora", "fontVersion": 2 })), "default", "Sora (retired in 1.0.9) falls back to Flint's own");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic", "fontVersion": 2 })), "default", "Gothic (retired in 1.0.8) falls back to Flint's own");
         let config = with_ui_theme(json!({}), &json!({ "theme": "moss", "font": "minecraft", "fontVersion": 2 }));
         assert_eq!(config["ui"], json!({ "theme": "moss", "font": "minecraft" }));
-        let sora = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "sora", "fontVersion": 2 }));
-        assert_eq!(sora["ui"], json!({ "theme": "dusk", "font": "sora" }));
+        let grotesk = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "grotesk", "fontVersion": 2 }));
+        assert_eq!(grotesk["ui"], json!({ "theme": "dusk", "font": "grotesk" }));
     }
 
     #[test]

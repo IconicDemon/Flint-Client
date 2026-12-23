@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 /*
- * No theme may have hard-to-read text: every theme's tokens (styles/tokens.css) are read and checked against WCAG AA.
- * Text and secondary text 4.5:1 on the page, a panel and a raised panel; hints (--text-3) 3:1 (large text and UI); the accent
- * as text 4.5:1 on the page and panels; the text on a primary fill 4.5:1 on its solid accent and on both ends of a gradient.
+ * No theme may have hard-to-read text: every theme's tokens (styles/tokens.css, as the app draws them) are read and checked
+ * against WCAG AA on the page and every panel a word sits on (surface-1 to surface-3): text and secondary text 4.5:1; hints
+ * (--text-3) 3:1 (large text and UI); the accent as text, danger, warning and success as words 4.5:1; the accent as a mark
+ * (--accent-mark: the selected ring) and the focus ring 3:1; the text on a primary fill 4.5:1 at rest and under the pointer.
  */
 
 const css = readFileSync(new URL("../styles/tokens.css", import.meta.url), "utf8");
@@ -76,8 +77,11 @@ for (const { id } of THEMES) {
     const panels: [string, RGB][] = [
       ["page", bg],
       ["panel", hex(token(id, "surface-1")!)],
+      ["surface-2", hex(token(id, "surface-2")!)],
       ["raised", hex(token(id, "surface-3")!)],
     ];
+    const mark = hex(token(id, "accent-mark")!);
+    const meanings: [string, RGB][] = (["danger", "warning", "success"] as const).map((m) => [m, channels(token(id, `${m}-rgb`)!)]);
     const accentText = hex(token(id, "accent-text")!);
     const failures: string[] = [];
     const need = (what: string, ratio: number, min: number) => {
@@ -88,15 +92,44 @@ for (const { id } of THEMES) {
       need(`secondary text on ${where}`, contrast(over(ink, alpha(id, "text-2"), surface), surface), 4.5);
       need(`hints on ${where}`, contrast(over(ink, alpha(id, "text-3"), surface), surface), 3);
       need(`accent text on ${where}`, contrast(accentText, surface), 4.5);
+      need(`the accent as a mark on ${where}`, contrast(mark, surface), 3);
+      for (const [meaning, colour] of meanings) need(`${meaning} text on ${where}`, contrast(colour, surface), 4.5);
     }
+    need("the focus ring on the page", contrast(accentText, bg), 3);
     const accentInk = hex(token(id, "accent-ink")!);
     for (const fill of fills(id)) need(`primary-button text on rgb(${fill})`, contrast(accentInk, fill), 4.5);
+    need("primary-button text under the pointer", contrast(accentInk, hex(token(id, "accent-hover")!)), 4.5);
+    assert.deepEqual(failures, []);
+  });
+}
+
+/*
+ * Review v4 P1-3: small words where they are really drawn, not on the token's own panel. Antialiased 11 to 13 px glyphs
+ * land lighter than their colour (measured: about 0.3:1 under), so these need 5:1 by the tokens to show 4.5:1 on screen.
+ * The sidebar counts and the rail's version are --text-2 on the panel and the rail; Home's cards on Ice Cream are the
+ * page colour at 0.93 over the scene (home.css), checked over a mid-grey scene; the top bar's Update chip on Ice Cream is
+ * ink on the accent fill, the primary-button check above.
+ */
+for (const { id } of THEMES) {
+  test(`${id}: small secondary words read at 4.5:1 as drawn`, () => {
+    const ink = channels(token(id, "ink-rgb")!);
+    const bg = channels(token(id, "bg-rgb")!);
+    const rail = token(id, "rail");
+    const failures: string[] = [];
+    const need = (what: string, ratio: number) => ratio < 5 && failures.push(`${what}: ${ratio.toFixed(2)}:1 < 5:1`);
+    const surface = hex(token(id, "surface-1")!);
+    need("sidebar counts on the panel", contrast(over(ink, alpha(id, "text-2"), surface), surface));
+    if (rail?.startsWith("#")) need("the version on the rail", contrast(over(ink, alpha(id, "text-2"), hex(rail)), hex(rail)));
+    if (id === "icecream") {
+      const glass = over(bg, 0.93, [150, 150, 150]);
+      need("Home card lines on glass", contrast(over(ink, alpha(id, "text-2"), glass), glass));
+    }
     assert.deepEqual(failures, []);
   });
 }
 
 test("the check itself", () => {
-  assert.equal(THEMES.length, 6, "Orange, Ice Cream, Mint, Cherry, Passion Fruit, Blueberry");
+  assert.equal(THEMES.length, 7, "Orange, Ice Cream, Mint, Cherry, Raspberry, Passion Fruit, Blueberry");
   assert.equal(contrast([0, 0, 0], [255, 255, 255]).toFixed(0), "21");
   assert.equal(contrast([119, 119, 119], [255, 255, 255]) >= 4.47, true);
 });

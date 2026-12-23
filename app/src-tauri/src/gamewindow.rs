@@ -15,13 +15,61 @@ use crate::core::*;
 use crate::data::load_settings;
 use serde_json::Value;
 use std::path::Path;
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-/// How long Flint waits for the game's window before leaving the windows as they are (Windows waits for it; elsewhere
-/// Flint steps aside at once).
-#[cfg(windows)]
-pub const WINDOW_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-const TRAY_ID: &str = "flint-game";
+/// How long Flint waits for the game's window at most while the game is still running (Windows waits for it; elsewhere
+/// Flint steps aside at once). A cold first start of a big modded profile (a new version's classes, a virus scan of new
+/// jars) can take well over a minute: a one-minute limit left Flint open for those starts. The wait also ends as soon as
+/// the game's process does.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const WINDOW_WAIT: Duration = Duration::from_secs(15 * 60);
+/// How long the game's window has to stay on screen before Flint steps aside: a window that only flashes up while the game
+/// starts doesn't count, and Flint steps aside well under a second after the game shows.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const SHOWN_SETTLE: Duration = Duration::from_millis(250);
+pub(crate) const TRAY_ID: &str = "flint-game";
+
+/// What the launch does next while it watches for the game's window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Watch {
+    /// Look again in a moment.
+    Wait,
+    /// The game's window is up: Flint steps aside now.
+    StepAside,
+    /// The game ended, or never showed a window in `WINDOW_WAIT`: Flint stays where it is (a crash message stays in sight).
+    GiveUp,
+}
+
+/// The decision, from how long the game's window has been on screen (`None`: not on screen now), whether the game's
+/// process still runs, and how long Flint has waited. Stepping aside never waits for the window to be placed (maximized,
+/// sized): that check takes 3 s at the least, and up to a minute while the game keeps resizing its window, which left
+/// Flint open beside the game (and on a second monitor) while the player was already in it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn watch(shown_for: Option<Duration>, running: bool, waited: Duration) -> Watch {
+    if !running {
+        return Watch::GiveUp;
+    }
+    match shown_for {
+        Some(shown) if shown >= SHOWN_SETTLE => Watch::StepAside,
+        _ if waited >= WINDOW_WAIT => Watch::GiveUp,
+        _ => Watch::Wait,
+    }
+}
+
+/// Whether Flint's window is out of the way as `on_start` asks (`minimized`, `visible`: as the window says now).
+pub fn aside_holds(on_start: OnStart, minimized: bool, visible: bool) -> bool {
+    match on_start {
+        OnStart::KeepOpen => true,
+        OnStart::Minimize => minimized || !visible,
+        OnStart::Tray => !visible,
+    }
+}
+
+/// How many times Flint asks its window to step aside before it leaves it (the request is carried out on the window's
+/// own thread a moment later; one lost while the window was busy, or undone by the system, is asked again).
+const ASIDE_TRIES: u32 = 3;
 
 /// Settings → General → "When the game starts".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,34 +115,148 @@ pub struct SteppedAside {
 
 /// Steps Flint aside as the game starts: on Windows once the game's window shows (placing it first as `place` says),
 /// elsewhere right away. Returns at once; the work happens on its own thread, which then keeps noting where the game's
-/// window is in `game_dir` until the game ends.
-pub fn on_game_started(app: &AppHandle, pid: Option<u32>, on_start: OnStart, place: Place, game_dir: &Path, done: impl FnOnce(SteppedAside) + Send + 'static) {
+/// window is in `game_dir` until the game ends. `ended` is set by the launch's exit handler (before it reads what `done`
+/// recorded) as soon as the game's process is gone: macOS and Linux stop asking Flint's window to step aside then.
+pub fn on_game_started(
+    app: &AppHandle,
+    pid: Option<u32>,
+    on_start: OnStart,
+    place: Place,
+    game_dir: &Path,
+    ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: impl FnOnce(SteppedAside) + Send + 'static,
+) {
     let app = app.clone();
     #[cfg(windows)]
     if let Some(pid) = pid {
         let game_dir = game_dir.to_path_buf();
         std::thread::spawn(move || {
             windows::physical_pixels();
-            let found = windows::wait_for_game_window(pid, WINDOW_WAIT);
-            if let Some(hwnd) = found {
-                windows::place(hwnd, place);
+            let game = windows::Process::open(pid);
+            // A game that never showed a window (it failed while loading) leaves Flint where it is.
+            let Some(hwnd) = windows::wait_until_shown(pid, &game) else {
+                done(SteppedAside::default());
+                return;
+            };
+            // The window is placed once at once (maximized, sized), Flint steps aside right after, and then the placement
+            // is checked until it holds. Stepping aside used to wait for those checks (3 s at the least, up to a minute
+            // while the game kept resizing its window), so Flint often stayed open beside the game.
+            let mut aside = Some(move || {
+                // Flint still has the focus (Play was just clicked): the game gets it first, so the minimize can't hand
+                // it to another window behind (a fullscreen game that loses its focus minimizes itself).
+                if on_start != OnStart::KeepOpen {
+                    windows::to_front_from_flint(hwnd);
+                }
+                let stepped = step_aside(&app, on_start);
+                done(stepped);
+                // The game ended just now (a crash right as it showed): its exit may have been handled before this step
+                // was recorded, so nothing would bring Flint back over the crash message. It comes back here instead.
+                if (stepped.minimized || stepped.hidden) && !game.running() {
+                    bring_back(&app);
+                }
+            });
+            windows::place(hwnd, place, || {
+                if let Some(aside) = aside.take() {
+                    aside();
+                }
+            });
+            if let Some(aside) = aside.take() {
+                aside();
             }
-            // A game that never showed a window (it failed while loading) leaves Flint where it is; so does one whose window
-            // closed again during the placement checks: its exit was already handled with nothing stepped aside,
-            // so minimizing or hiding Flint now would hide the crash message.
-            // A window only hidden for a moment (SDL3/Vulkan re-creating its swapchain as it starts) is still the game's, so
-            // this waits a few seconds for it rather than looking once; a crashed game has no window and Flint stays.
-            let open = found.is_some()
-                && (matches!(place, Place::Leave | Place::Fullscreen { .. } | Place::Sized { fullscreen: true, .. }) || windows::wait_for_game_window(pid, std::time::Duration::from_secs(5)).is_some());
-            done(if open { step_aside(&app, on_start) } else { SteppedAside::default() });
-            if found.is_some() {
-                windows::keep_noting(pid, &game_dir);
-            }
+            windows::keep_noting(pid, &game_dir);
         });
         return;
     }
     let _ = (pid, place, game_dir);
-    done(step_aside(&app, on_start));
+    use std::sync::atomic::Ordering;
+    // The game already ended (a first Play's late assets handed over just as it closed): Flint stays where it is.
+    if ended.load(Ordering::SeqCst) {
+        done(SteppedAside::default());
+        return;
+    }
+    // The first request and its record happen here, before the launch's exit handler can run (as before 1.0.9's thread):
+    // a game that fails at once (a bad Java option, no room for its heap) finds Flint recorded as stepped aside, so its
+    // crash message comes back into view. Only the checks and re-asks run on their own thread, and they stop as soon as
+    // the game has ended, bringing Flint back in case a re-ask landed after the exit handler's own bring_back.
+    let Some(first) = ask_aside(&app, on_start) else {
+        done(SteppedAside::default());
+        return;
+    };
+    done(first.stepped);
+    if !first.asked {
+        return;
+    }
+    std::thread::spawn(move || {
+        let Some(window) = app.get_webview_window("main") else { return };
+        for attempt in 0..ASIDE_TRIES {
+            std::thread::sleep(Duration::from_millis(150 + 150 * attempt as u64));
+            let holds = aside_holds(first.wanted, window.is_minimized().unwrap_or(false), window.is_visible().unwrap_or(true));
+            match reask(ended.load(Ordering::SeqCst), holds, attempt + 1 < ASIDE_TRIES) {
+                Reask::Done => return,
+                Reask::BringBack => {
+                    bring_back(&app);
+                    return;
+                }
+                Reask::AskAgain => {
+                    let _ = if first.wanted == OnStart::Tray { window.hide() } else { window.minimize() };
+                    // The game ended between the check and this request: undo it at once.
+                    if ended.load(Ordering::SeqCst) {
+                        bring_back(&app);
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// The first request to step aside, made at once (macOS and Linux): what it records, and how the window should end up.
+#[cfg_attr(windows, allow(dead_code))]
+struct FirstAside {
+    stepped: SteppedAside,
+    wanted: OnStart,
+    /// The window took the request (otherwise nothing is asked again).
+    asked: bool,
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn ask_aside(app: &AppHandle, on_start: OnStart) -> Option<FirstAside> {
+    let window = app.get_webview_window("main")?;
+    if on_start == OnStart::KeepOpen {
+        return None;
+    }
+    let tray = on_start == OnStart::Tray && show_tray(app);
+    let wanted = if tray { OnStart::Tray } else { OnStart::Minimize };
+    let asked = if tray { window.hide().is_ok() } else { window.minimize().is_ok() };
+    if !asked {
+        // The tray couldn't take it: minimized instead.
+        return Some(FirstAside { stepped: SteppedAside { minimized: tray && window.minimize().is_ok(), hidden: false }, wanted, asked });
+    }
+    Some(FirstAside { stepped: SteppedAside { minimized: !tray, hidden: tray }, wanted, asked })
+}
+
+/// What the macOS / Linux re-ask thread does after a check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))]
+enum Reask {
+    /// Flint is out of the way, or the tries are used up: nothing more to do.
+    Done,
+    /// The game ended meanwhile: no more requests, and Flint comes back over its message.
+    BringBack,
+    /// Still in view: ask again.
+    AskAgain,
+}
+
+/// The decision after a check: an ended game always wins (never minimize Flint over a crash message again).
+#[cfg_attr(windows, allow(dead_code))]
+fn reask(ended: bool, holds: bool, tries_left: bool) -> Reask {
+    if ended {
+        Reask::BringBack
+    } else if holds || !tries_left {
+        Reask::Done
+    } else {
+        Reask::AskAgain
+    }
 }
 
 /// After an Instant Swap or Restart now, the new game is the profile's: Flint notes where its window is from then on (the
@@ -105,7 +267,8 @@ pub fn follow_game(pid: Option<u32>, game_dir: &Path) {
         let game_dir = game_dir.to_path_buf();
         std::thread::spawn(move || {
             windows::physical_pixels();
-            if windows::wait_for_game_window(pid, WINDOW_WAIT).is_some() {
+            let game = windows::Process::open(pid);
+            if windows::wait_until_shown(pid, &game).is_some() {
                 windows::keep_noting(pid, &game_dir);
             }
         });
@@ -114,19 +277,31 @@ pub fn follow_game(pid: Option<u32>, game_dir: &Path) {
     let _ = (pid, game_dir);
 }
 
+/// Steps Flint's window aside as `on_start` asks, and checks that it did: the request is carried out on the window's own
+/// thread a moment later, so it is asked again (up to `ASIDE_TRIES` times) while the window still shows. Windows only: macOS
+/// and Linux make the first request at once and re-ask on a thread that stops when the game ends (`on_game_started`).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn step_aside(app: &AppHandle, on_start: OnStart) -> SteppedAside {
     let Some(window) = app.get_webview_window("main") else { return SteppedAside::default() };
-    match on_start {
-        OnStart::KeepOpen => SteppedAside::default(),
-        OnStart::Minimize => SteppedAside { minimized: window.minimize().is_ok(), hidden: false },
-        OnStart::Tray => {
-            if show_tray(app) && window.hide().is_ok() {
-                SteppedAside { minimized: false, hidden: true }
-            } else {
-                SteppedAside { minimized: window.minimize().is_ok(), hidden: false }
-            }
+    if on_start == OnStart::KeepOpen {
+        return SteppedAside::default();
+    }
+    let tray = on_start == OnStart::Tray && show_tray(app);
+    let wanted = if tray { OnStart::Tray } else { OnStart::Minimize };
+    let mut asked = false;
+    for attempt in 0..ASIDE_TRIES {
+        let ok = if tray { window.hide().is_ok() } else { window.minimize().is_ok() };
+        asked |= ok;
+        std::thread::sleep(Duration::from_millis(150 + 150 * attempt as u64));
+        if aside_holds(wanted, window.is_minimized().unwrap_or(false), window.is_visible().unwrap_or(true)) {
+            break;
         }
     }
+    if !asked {
+        // The tray couldn't take it: minimized instead.
+        return SteppedAside { minimized: tray && window.minimize().is_ok(), hidden: false };
+    }
+    SteppedAside { minimized: !tray, hidden: tray }
 }
 
 /// Flint's icon in the tray while it is hidden; a click brings Flint back.
@@ -135,7 +310,8 @@ fn show_tray(app: &AppHandle) -> bool {
     if app.tray_by_id(TRAY_ID).is_some() {
         return true;
     }
-    let Some(icon) = app.default_window_icon().cloned() else { return false };
+    // The app icon chosen in Settings, drawn at the tray's size (the program's own icon for the installed look).
+    let Some(icon) = crate::appicon::tray_image(app).or_else(|| app.default_window_icon().map(|icon| icon.clone().to_owned())) else { return false };
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .tooltip("Flint Client: Minecraft is running. Click to open Flint.")
@@ -474,17 +650,74 @@ mod windows {
         list
     }
 
-    /// Polls for the game's window until `limit`: every 50 ms (a window list costs well under a millisecond), so the
-    /// game is maximized within a frame or three of showing instead of a quarter second later.
-    pub fn wait_for_game_window(pid: u32, limit: Duration) -> Option<HWND> {
-        let start = Instant::now();
-        while start.elapsed() < limit {
-            if let Some(hwnd) = game_window(pid) {
-                return Some(hwnd);
-            }
-            std::thread::sleep(Duration::from_millis(50));
+    /// The game's process, to tell whether it still runs.
+    pub struct Process(windows_sys::Win32::Foundation::HANDLE);
+
+    // SAFETY: a process handle may be waited on from any thread.
+    unsafe impl Send for Process {}
+
+    impl Process {
+        pub fn open(pid: u32) -> Process {
+            // SAFETY: the handle is checked before use and closed on drop.
+            Process(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) })
         }
-        None
+
+        /// Whether the process still runs (a handle that couldn't be opened counts as running: the window decides then).
+        pub fn running(&self) -> bool {
+            // SAFETY: an open handle, only waited on.
+            self.0.is_null() || unsafe { WaitForSingleObject(self.0, 0) } == WAIT_TIMEOUT
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: opened in `open`, closed once.
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
+
+    /// Brings the game's window to the front, only while one of Flint's own windows is in front (never over another app
+    /// the player went to meanwhile).
+    pub fn to_front_from_flint(hwnd: HWND) {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+        // SAFETY: plain window queries; a handle that has since closed fails harmlessly.
+        unsafe {
+            let front = GetForegroundWindow();
+            if front.is_null() || front == hwnd {
+                return;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(front, &mut pid);
+            if pid == GetCurrentProcessId() {
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    /// Waits until the game's window has been on screen for `SHOWN_SETTLE` (see `super::watch`), while the game runs:
+    /// every 50 ms for the first half minute (a window list costs well under a millisecond, so the game is placed within
+    /// a few frames of showing), then every quarter second. `None`: the game ended, or never showed a window.
+    pub fn wait_until_shown(pid: u32, game: &Process) -> Option<HWND> {
+        let start = Instant::now();
+        let mut shown_since: Option<Instant> = None;
+        loop {
+            let found = game_window(pid);
+            match found {
+                Some(_) => {
+                    shown_since.get_or_insert_with(Instant::now);
+                }
+                None => shown_since = None,
+            }
+            match super::watch(shown_since.map(|since| since.elapsed()), game.running(), start.elapsed()) {
+                super::Watch::StepAside => return found,
+                super::Watch::GiveUp => return None,
+                super::Watch::Wait => {}
+            }
+            std::thread::sleep(Duration::from_millis(if start.elapsed() < Duration::from_secs(30) { 50 } else { 250 }));
+        }
     }
 
     fn rect_of(hwnd: HWND) -> Option<RECT> {
@@ -509,6 +742,23 @@ mod windows {
         // SAFETY: as above.
         let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
         (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rcMonitor)
+    }
+
+    /// Whether the game's window is fullscreen (exclusive, or Flint's borderless window, which can be a pixel wider): no
+    /// title bar, covering its whole monitor. 1.8.9 with Pylon (SDL) goes fullscreen as a maximized window without its
+    /// title bar: fullscreen too.
+    fn fullscreen_now(hwnd: HWND) -> bool {
+        // SAFETY: as above.
+        let captioned = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_CAPTION == WS_CAPTION;
+        if captioned {
+            return false;
+        }
+        // SAFETY: as above.
+        if unsafe { IsZoomed(hwnd) } != 0 {
+            return true;
+        }
+        let Some(rect) = rect_of(hwnd) else { return false };
+        monitor_of(hwnd).is_some_and(|m| rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom)
     }
 
     /// A rectangle (x, y, width, height) kept on the work area of the monitor it is on, or the nearest one.
@@ -601,16 +851,17 @@ mod windows {
         unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
-    /// Places the game's window as `place` says. Minecraft sizes its window once more while it starts on some versions, so
-    /// the placement is checked until it holds (unless the player minimized it meanwhile).
-    pub fn place(hwnd: HWND, place: Place) {
+    /// Places the game's window as `place` says, calling `placed` right after the first placement (or at once when there is
+    /// nothing to place). Minecraft sizes its window once more while it starts on some versions, so the placement is then
+    /// checked until it holds (unless the player minimized it meanwhile).
+    pub fn place(hwnd: HWND, place: Place, placed: impl FnOnce()) {
         let (target, maximize) = match place {
-            Place::Leave | Place::Fullscreen { .. } | Place::Sized { fullscreen: true, .. } => return,
+            Place::Leave | Place::Fullscreen { .. } | Place::Sized { fullscreen: true, .. } => return placed(),
             Place::Maximize { normal } => (normal.map(on_a_monitor), true),
             Place::Window { x, y, w, h } => (Some(on_a_monitor((x, y, w, h))), false),
             Place::Sized { w, h, at, .. } => match sized_rect(w, h, at) {
                 Some(rect) => (Some(rect), false),
-                None => return,
+                None => return placed(),
             },
         };
         let apply = || {
@@ -634,10 +885,16 @@ mod windows {
         let mut held_since: Option<Instant> = None;
         let mut retries = 0;
         apply();
+        placed();
         while start.elapsed() < LIMIT {
             std::thread::sleep(Duration::from_millis(250));
             // SAFETY: as above.
             if unsafe { IsWindowVisible(hwnd) } == 0 || unsafe { IsIconic(hwnd) } != 0 {
+                return;
+            }
+            // The player made it fullscreen meanwhile (F11, or Video Settings' Fullscreen Resolution): it is Minecraft's
+            // now, never sized or maximized again (that would pull an exclusive window off its mode).
+            if fullscreen_now(hwnd) {
                 return;
             }
             let zoomed = unsafe { IsZoomed(hwnd) } != 0;
@@ -690,14 +947,11 @@ mod windows {
         };
         // Fullscreen (exclusive, or Flint's borderless window, which can be a pixel wider): no title bar, covering its whole
         // monitor. Before maximized: a window maximized when it went fullscreen still says it is.
-        // SAFETY: as above.
-        let captioned = unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_CAPTION == WS_CAPTION;
-        // 1.8.9 with Pylon (SDL) goes fullscreen as a maximized window without its title bar: fullscreen too.
-        // SAFETY: as above.
-        let zoomed = unsafe { IsZoomed(hwnd) } != 0;
-        if !captioned && (zoomed || monitor_of(hwnd).is_some_and(|m| rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom)) {
+        if fullscreen_now(hwnd) {
             return Some(with_normal(Mode::Fullscreen));
         }
+        // SAFETY: as above.
+        let zoomed = unsafe { IsZoomed(hwnd) } != 0;
         if zoomed {
             return Some(with_normal(Mode::Maximized));
         }
@@ -756,6 +1010,18 @@ mod windows {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_ended_game_stops_the_re_asks_and_brings_flint_back() {
+        // Ended wins over everything: Flint is never minimized again over a crash message.
+        assert_eq!(reask(true, false, true), Reask::BringBack);
+        assert_eq!(reask(true, true, true), Reask::BringBack);
+        assert_eq!(reask(true, false, false), Reask::BringBack);
+        // Running: asked again while it doesn't hold and tries are left; done once it holds or the tries are used up.
+        assert_eq!(reask(false, false, true), Reask::AskAgain);
+        assert_eq!(reask(false, true, true), Reask::Done);
+        assert_eq!(reask(false, false, false), Reask::Done);
+    }
 
     #[test]
     fn minecraft_s_own_fullscreen_wins_over_maximized() {
@@ -857,6 +1123,36 @@ mod tests {
         assert!((MIN_W..=1280).contains(&w) && (MIN_H..=720).contains(&h), "the named inner size, or as much as fits: {w}x{h}");
         let (w, h) = opening_size(Place::Sized { w: 7680, h: 4320, at: (0, 0), fullscreen: true }).unwrap();
         assert!(w < 7680 && h < 4320, "never larger than the monitor: {w}x{h}");
+    }
+
+    #[test]
+    fn flint_steps_aside_as_soon_as_the_game_shows() {
+        let ms = Duration::from_millis;
+        // Java started, no window yet: wait, however long the start takes (a cold start of a big profile is over a minute).
+        assert_eq!(watch(None, true, ms(0)), Watch::Wait);
+        assert_eq!(watch(None, true, Duration::from_secs(90)), Watch::Wait, "a slow start still gets Flint out of the way");
+        // The window has just flashed up: not yet; once it has stayed a moment, at once (never after the placement checks).
+        assert_eq!(watch(Some(ms(0)), true, ms(14_000)), Watch::Wait);
+        assert_eq!(watch(Some(SHOWN_SETTLE - ms(1)), true, ms(14_000)), Watch::Wait);
+        assert_eq!(watch(Some(SHOWN_SETTLE), true, ms(14_000)), Watch::StepAside);
+        assert!(SHOWN_SETTLE < Duration::from_secs(1), "well under a second after the game shows");
+        // A window that shows after the longest wait still counts; with none by then, Flint stays.
+        assert_eq!(watch(Some(SHOWN_SETTLE), true, WINDOW_WAIT + ms(1)), Watch::StepAside);
+        assert_eq!(watch(None, true, WINDOW_WAIT), Watch::GiveUp);
+        // The game ended (a crash while loading): Flint stays where it is, over the crash message, window or not.
+        assert_eq!(watch(None, false, ms(3_000)), Watch::GiveUp);
+        assert_eq!(watch(Some(Duration::from_secs(2)), false, ms(3_000)), Watch::GiveUp);
+    }
+
+    #[test]
+    fn stepping_aside_is_checked_until_it_holds() {
+        assert!(aside_holds(OnStart::Minimize, true, true));
+        assert!(aside_holds(OnStart::Minimize, false, false), "hidden is out of the way too");
+        assert!(!aside_holds(OnStart::Minimize, false, true), "still on screen: asked again");
+        assert!(aside_holds(OnStart::Tray, false, false));
+        assert!(!aside_holds(OnStart::Tray, true, true), "the tray hides the window");
+        assert!(aside_holds(OnStart::KeepOpen, false, true), "left open as Settings asks");
+        const { assert!(ASIDE_TRIES >= 2, "a lost request is asked again") };
     }
 
     #[test]

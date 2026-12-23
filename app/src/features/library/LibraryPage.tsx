@@ -5,15 +5,16 @@ import { api, errorText, type Category, type InstalledItem, type LibraryHit, typ
 import { prefetchNext, rememberSource, sessionSource, SOURCE_NAME, SOURCES, unavailableOf, type ContentSource } from "../../lib/contentSource";
 import { ago, compact } from "../../lib/format";
 import { useT, type MessageKey } from "../../lib/i18n";
-import { libraryResults, LIBRARY_PAGE, resultsKey, searchParams } from "../../lib/libraryResults";
+import { CURSEFORGE_MAX_PAGE, libraryResults, resultsKey, searchParams } from "../../lib/libraryResults";
 import { dependentsOf, installedByProject, uninstallItems, withoutItems } from "../../lib/libraryUninstall";
 import { removableWhileRunning } from "../../lib/livePacks";
-import { useSettings } from "../../lib/settings";
+import { cleanDescription } from "../../lib/modDescription";
+import { LIBRARY_PER_PAGE, useSettings, type LibraryPerPage } from "../../lib/settings";
 import { useStoreSelect } from "../../lib/store";
 import { loaderLabel, versionMeta } from "../../lib/versions";
 import { Button, EmptyState, IconButton, Segmented } from "../../ui/controls";
 import { FlintMark } from "../../ui/FlintMark";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { Dropdown, Menu, Modal, Popover, useToast } from "../../ui/overlays";
 import type { Navigate } from "../shell/Shell";
 import { PartnersDirectory } from "../partners/PartnersDirectory";
@@ -24,13 +25,14 @@ const FlintAI = lazy(() => import("./FlintAI"));
 
 type Tab = LibraryKind | "partners";
 
-const TABS: { id: Tab; label: MessageKey; icon: IconName }[] = [
-  { id: "modpack", label: "library.tabs.modpacks", icon: "package" },
-  { id: "mod", label: "library.tabs.mods", icon: "extension" },
-  { id: "resourcepack", label: "library.tabs.resourcePacks", icon: "palette" },
-  { id: "datapack", label: "library.tabs.dataPacks", icon: "braces" },
-  { id: "shader", label: "library.tabs.shaders", icon: "sunset" },
-  { id: "partners", label: "library.tabs.partners", icon: "handshake" },
+/** Text-only tabs (no decorative icons). */
+const TABS: { id: Tab; label: MessageKey }[] = [
+  { id: "modpack", label: "library.tabs.modpacks" },
+  { id: "mod", label: "library.tabs.mods" },
+  { id: "resourcepack", label: "library.tabs.resourcePacks" },
+  { id: "datapack", label: "library.tabs.dataPacks" },
+  { id: "shader", label: "library.tabs.shaders" },
+  { id: "partners", label: "library.tabs.partners" },
 ];
 
 /** The search box's hint and the empty state's message, by kind. */
@@ -65,7 +67,6 @@ const SEARCH_DELAY = 220;
 /** The next page is fetched ahead once the player has stayed on a page this long (so paging and typing don't double requests). */
 const PREFETCH_AFTER = 700;
 
-const PAGE = LIBRARY_PAGE;
 /** The Library's content kinds, in tab order (Partnerships isn't one). */
 const KINDS: LibraryKind[] = ["modpack", "mod", "resourcepack", "datapack", "shader"];
 const ANY = "__any__";
@@ -81,7 +82,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   const store = useStoreSelect((s) => ({ profiles: s.profiles, selectedId: s.selectedId, selected: s.selected, contentRevision: s.contentRevision, touchContent: s.touchContent }));
   const toast = useToast();
   // Settings → General → Flint Assist: when off, the Library is plain search with no AI entry point.
-  const { flintAssist } = useSettings().settings;
+  const { settings: { flintAssist, libraryPerPage }, update: updateSettings } = useSettings();
   const initialProfile = target && store.profiles.some((p) => p.id === target.split(":")[0]) ? target.split(":")[0] : store.selectedId ?? ANY;
   const initialTab = (target?.split(":")[1] as Tab | undefined) ?? "mod";
   const [tab, setTab] = useState<Tab>(TABS.some((item) => item.id === initialTab) ? initialTab : "mod");
@@ -126,7 +127,9 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   const [categoryPick, setCategoryPick] = useState<{ tab: Tab; source: ContentSource; list: string[] }>({ tab, source, list: NONE });
   const categories = categoryPick.tab === tab && categoryPick.source === source ? categoryPick.list : NONE;
   const setCategories = (list: string[]) => setCategoryPick({ tab, source, list });
-  const filters = [debounced, sort, categories.join(","), tab, profileId, source].join("\n");
+  // Results per page, the player's choice; CurseForge returns at most 50.
+  const PAGE = source === "curseforge" ? Math.min(libraryPerPage, CURSEFORGE_MAX_PAGE) : libraryPerPage;
+  const filters = [debounced, sort, categories.join(","), tab, profileId, source, PAGE].join("\n");
   const [pageAt, setPageAt] = useState({ filters, page: 0 });
   const page = pageAt.filters === filters ? pageAt.page : 0;
   const setPage = (n: number) => setPageAt({ filters, page: n });
@@ -219,7 +222,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
   useEffect(() => {
     if (!kind) return;
     const id = ++request.current;
-    const paramsFor = (k: LibraryKind, offset: number, picked: string[]) => searchParams(k, profile, debounced, sort, offset, picked);
+    const paramsFor = (k: LibraryKind, offset: number, picked: string[]) => searchParams(k, profile, debounced, sort, offset, picked, PAGE);
     const keyOf = (p: LibrarySearchParams) => resultsKey(source, p);
     const params = paramsFor(kind, page * PAGE, categories);
     const key = keyOf(params);
@@ -269,7 +272,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
       window.clearTimeout(others);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on what the search uses, not the profile object, so a profile list reload doesn't search again
-  }, [kind, source, debounced, sort, page, categories, profile?.id, profile?.gameVersion, profile?.loader, retry]);
+  }, [kind, source, debounced, sort, page, PAGE, categories, profile?.id, profile?.gameVersion, profile?.loader, retry]);
 
   const kindTags = useMemo(() => {
     if (!kind) return [];
@@ -355,7 +358,6 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
             className={`lib-tab ${tab === item.id ? "is-active" : ""} ${item.id === "partners" ? "is-partner" : ""}`}
             onClick={() => setTab(item.id)}
           >
-            <Icon name={item.icon} size={16} />
             {t(item.label)}
           </button>
         ))}
@@ -402,6 +404,13 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
               options={SORTS.map((s) => ({ value: s.value, label: t(source === "curseforge" && s.curseforge ? s.curseforge : s.label) }))}
               className="lib-sort"
             />
+            <Dropdown
+              label={t("library.perPage.label")}
+              value={String(PAGE)}
+              onChange={(v) => updateSettings({ libraryPerPage: Number(v) as LibraryPerPage })}
+              options={LIBRARY_PER_PAGE.filter((n) => source !== "curseforge" || n <= CURSEFORGE_MAX_PAGE).map((n) => ({ value: String(n), label: t("library.perPage.option", { n }) }))}
+              className="lib-perpage"
+            />
             <Segmented
               label={t("library.view.label")}
               value={view}
@@ -430,8 +439,8 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
               </button>
             )}
             {results?.stale && <span className="lib-stale">{t("library.results.offline")}</span>}
-            {results?.staging && <span className="lib-stale">{t("library.results.staging")}</span>}
-            {results && !unavailable && <span className="lib-count">{t("library.results.count", { total: compact(results.total) })}</span>}
+            {import.meta.env.DEV && results?.staging && <span className="lib-stale">{t("library.results.staging")}</span>}
+            {results && !unavailable && <span className="lib-count">{t("library.results.count", { total: compact(results.total), count: results.total })}</span>}
           </div>
 
           <div className="lib-results" ref={listRef}>
@@ -456,7 +465,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
                 title={t(source === "curseforge" ? "library.curseforge.unreachable" : "library.results.unreachable")}
                 body={error}
                 action={
-                  <Button icon="refresh" onClick={tryAgain}>
+                  <Button onClick={tryAgain}>
                     {t("common.tryAgain")}
                   </Button>
                 }
@@ -480,14 +489,14 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
                 title={t("library.curseforge.unavailable")}
                 body={
                   unavailable === "busy"
-                    ? t("library.curseforge.busy", { seconds: results?.retryIn ?? 60 })
+                    ? t("library.curseforge.busy", { seconds: results?.retryIn ?? 60, count: results?.retryIn ?? 60 })
                     : unavailable === "offline"
                       ? t("library.curseforge.offline")
                       : t("library.curseforge.unavailableBody")
                 }
                 action={
                   <span className="lib-unavailable-actions">
-                    <Button icon="refresh" onClick={tryAgain} loading={loading}>
+                    <Button onClick={tryAgain} loading={loading}>
                       {t("common.tryAgain")}
                     </Button>
                     <Button variant="ghost" onClick={() => setSource("modrinth")}>
@@ -557,7 +566,7 @@ export default function LibraryPage({ navigate, target }: { navigate: Navigate; 
             <Button variant="ghost" onClick={() => setUninstall(null)}>
               {t("common.cancel")}
             </Button>
-            <Button variant="danger" icon="trash" onClick={() => uninstall && void confirmUninstall(uninstall)}>
+            <Button variant="danger" onClick={() => uninstall && void confirmUninstall(uninstall)}>
               {t("common.remove")}
             </Button>
           </>
@@ -732,10 +741,10 @@ function ResultCard({
           <ProjectIcon src={hit.iconUrl} title={hit.title} kind={hit.projectType} size={view === "grid" ? 48 : 52} />
           <span className="result-text">
             <strong>{hit.title}</strong>
-            <span className="faint">{t("library.card.by", { author: hit.author })}</span>
+            {hit.author && <span className="faint">{t("library.card.by", { author: hit.author })}</span>}
           </span>
         </span>
-        <span className="result-desc">{hit.description}</span>
+        <span className="result-desc">{cleanDescription(hit.description)}</span>
         <span className="result-meta">
           <span title={t("library.card.downloads")}>
             <Icon name="download" size={13} />
@@ -764,7 +773,7 @@ function ResultCard({
             {uninstall && <UninstallButton action={uninstall} />}
           </>
         ) : (
-          <Button size="sm" variant="secondary" icon="download" onClick={onInstall} disabled={!canInstall} title={canInstall ? undefined : t("library.card.needsProfile")}>
+          <Button size="sm" variant="secondary" className="result-install" onClick={onInstall} disabled={!canInstall} title={canInstall ? undefined : t("library.card.needsProfile")}>
             {t("library.card.install")}
           </Button>
         )}

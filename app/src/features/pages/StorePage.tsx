@@ -1,7 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import meritStar from "../../assets/brand/merit-star-23.png";
-import meritStar2x from "../../assets/brand/merit-star-46.png";
-import meritStar3x from "../../assets/brand/merit-star-69.png";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import wallpaper from "../../assets/wallpapers/26_3.jpg";
 import { api, errorText, type Account } from "../../lib/api";
 import { storeItemLink, storeLink } from "../../lib/storeLinks";
@@ -13,11 +10,9 @@ import { createEquipQueue, type EquipQueue, type Pick } from "../../lib/equipQue
 import { useT } from "../../lib/i18n";
 import { useSettings } from "../../lib/settings";
 import { useStore, useStoreSelect } from "../../lib/store";
-import { meritShown, storePhase, withEquipped, wornIn, type MeritShown } from "../../lib/storePage";
+import { meritShown, storePhase, withEquipped, wornIn } from "../../lib/storePage";
 import {
-  formatStoreMerit,
   isOlderView,
-  meritText,
   storeFeed,
   storeHost,
   updatedText,
@@ -35,7 +30,7 @@ import { CapeConflictDialog } from "../store/CapeConflictDialog";
 import { StoreActivityPanel, type Activity, type ActivityTab } from "../store/StoreActivity";
 import { StoreApproveDialog } from "../store/StoreApprove";
 import { SupportCreator } from "../store/SupportCreator";
-import { useItemCape } from "../store/storeCape";
+import { useItemCape, useSharpCape } from "../store/storeCape";
 import { useCommunity } from "../store/useCommunity";
 import type { Wearing } from "../store/wearing";
 import { createWheelSaver, wheelOf, type WheelEdit } from "../../lib/wardrobe";
@@ -51,7 +46,7 @@ import { Wardrobe } from "../wardrobe/Wardrobe";
  * is shown as out of date and nothing can be changed. The page's rules are in lib/storePage.ts; its parts in
  * features/store.
  */
-export default function StorePage({ navigate }: { navigate: Navigate }) {
+export default function StorePage({ navigate, onBack }: { navigate: Navigate; onBack?: () => void }) {
   const t = useT();
   const account = useStoreSelect((s) => s.activeAccount);
   const [info, setInfo] = useState<StoreInfo | null>(keptStoreInfo);
@@ -64,33 +59,58 @@ export default function StorePage({ navigate }: { navigate: Navigate }) {
   return (
     <div className="page-body store-page">
       {!account ? (
-        <>
-          <StoreHeader test={test} />
-          <StoreHero icon="user" title={t("store.noAccount.title")} body={t("store.noAccount.body")}>
-            <Button variant="primary" onClick={() => navigate("settings", "accounts")}>
-              {t("store.noAccount.manageAccounts")}
-            </Button>
+        <StoreFrame onBack={onBack} test={test}>
+          <StoreHero title={t("store.noAccount.title")} body={t("store.noAccount.body")} plain>
+            <SignInButton />
           </StoreHero>
-        </>
+        </StoreFrame>
       ) : account.offline ? (
-        <>
-          <StoreHeader test={test} />
+        <StoreFrame onBack={onBack} test={test}>
           <StoreHero icon="wifiOff" title={t("store.offlineAccount.title")} body={t("store.offlineAccount.body", { name: account.username })}>
             <Button variant="primary" onClick={() => navigate("settings", "accounts")}>
               {t("store.offlineAccount.switch")}
             </Button>
           </StoreHero>
-        </>
+        </StoreFrame>
       ) : account.qa ? (
-        <>
-          <StoreHeader test={test} />
+        <StoreFrame onBack={onBack} test={test}>
           <StoreHero icon="lock" title={t("store.testIdentity.title")} body={t("store.testIdentity.body")} />
-        </>
+        </StoreFrame>
       ) : (
         // A new account is a new page: nothing of the previous account's Store page carries over, not even for a frame.
-        <StoreAccount key={account.uuid} account={account} info={info} test={test} navigate={navigate} />
+        <StoreAccount key={account.uuid} account={account} info={info} test={test} navigate={navigate} onBack={onBack} />
       )}
     </div>
+  );
+}
+
+/**
+ * The page's frame while there is no wardrobe to show (no account, signed out, loading, a problem): the same sidebar
+ * (title and back arrow) and header as the wardrobe, so nothing jumps when it comes.
+ */
+// Signed out, offline or a test identity: no sidebar with nothing in it (audit SI2); Back sits beside the title.
+function StoreFrame({ onBack, test, actions, children }: { onBack?: () => void; test: boolean; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="cz is-frame">
+      <section className="cz-main">
+        <StoreHeader test={test} onBack={onBack}>
+          {actions}
+        </StoreHeader>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+/** The chip beside the title when Flint is connected to a test Store. */
+function TestChip() {
+  const t = useT();
+  return (
+    <Tooltip label={t("store.chip.testStoreTip")} side="bottom">
+      <span className="store-test-chip" tabIndex={0}>
+        {t("store.chip.testStore")}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -105,33 +125,53 @@ function useNow(ms: number): number {
 }
 
 /** The page's name, marked when Flint is connected to a test Store, and the actions on the right. */
-function StoreHeader({ test, children }: { test: boolean; children?: ReactNode }) {
+function StoreHeader({ test, onBack, children }: { test: boolean; onBack?: () => void; children?: ReactNode }) {
   const t = useT();
   return (
-    <header className="store-head">
-      <div className="store-head-text">
-        <div className="store-head-title">
+    <header className="cz-head">
+      {onBack && (
+        <button type="button" className="psb-back cz-head-back" aria-label={t("common.back")} title={t("common.back")} onClick={onBack}>
+          <Icon name="arrowLeft" size={18} />
+        </button>
+      )}
+      <div className="cz-head-text">
+        <div className="cz-head-title">
           <h1>{t("store.title")}</h1>
-          {test && (
-            <Tooltip label={t("store.chip.testStoreTip")} side="bottom">
-              <span className="store-test-chip" tabIndex={0}>
-                {t("store.chip.testStore")}
-              </span>
-            </Tooltip>
-          )}
+          {test && <TestChip />}
         </div>
-        <p className="muted">{t("store.subtitle")}</p>
+        <p>{t("store.subtitle")}</p>
       </div>
-      {children && <div className="store-head-actions">{children}</div>}
+      {children && <div className="cz-head-actions">{children}</div>}
     </header>
   );
 }
 
-const PERKS: { icon: IconName; label: "store.signIn.perkWear" | "store.signIn.perkMerit" | "store.signIn.perkApprove" }[] = [
-  { icon: "shirt", label: "store.signIn.perkWear" },
-  { icon: "star", label: "store.signIn.perkMerit" },
-  { icon: "link", label: "store.signIn.perkApprove" },
-];
+const PERKS: { label: "store.signIn.perkWear" | "store.signIn.perkMerit" | "store.signIn.perkApprove" }[] = [{ label: "store.signIn.perkWear" }, { label: "store.signIn.perkMerit" }, { label: "store.signIn.perkApprove" }];
+
+/** Signs in with Microsoft right here (the Friends page's way): the sign-in window, then this page for the new account. */
+function SignInButton() {
+  const t = useT();
+  const toast = useToast();
+  const reloadAccounts = useStoreSelect((s) => s.reloadAccounts);
+  const [busy, setBusy] = useState(false);
+  const signIn = async () => {
+    setBusy(true);
+    try {
+      const added = await api.signIn();
+      await reloadAccounts();
+      toast({ tone: "success", title: t("shell.account.signedInAs", { name: added.username }) });
+    } catch (e) {
+      toast({ tone: "danger", title: t("shell.account.signInFailed"), body: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="primary" loading={busy} onClick={() => void signIn()}>
+      {t("store.noAccount.signIn")}
+    </Button>
+  );
+}
 
 /** The page while there's nothing of the account's to show: what is going on, and the one thing to do about it. */
 function StoreHero({
@@ -141,6 +181,7 @@ function StoreHero({
   icon,
   note,
   perks = false,
+  plain = false,
 }: {
   title: string;
   body?: string;
@@ -148,23 +189,24 @@ function StoreHero({
   icon?: IconName;
   note?: ReactNode;
   perks?: boolean;
+  /** No mark over the title (owner rule 12-20: no icon in a well for decoration). */
+  plain?: boolean;
 }) {
   const t = useT();
   return (
     <section className={`store-hero ${icon === "alert" || icon === "wifiOff" || icon === "lock" ? "is-problem" : ""}`} aria-labelledby="store-hero-title">
       <div className="store-hero-content">
-        <span className="store-hero-mark" aria-hidden>
-          {icon ? <Icon name={icon} size={22} /> : <FlintMark size={26} />}
-        </span>
+        {!plain && (
+          <span className="store-hero-mark" aria-hidden>
+            {icon ? <Icon name={icon} size={22} /> : <FlintMark size={26} />}
+          </span>
+        )}
         <h2 id="store-hero-title">{title}</h2>
         {body && <p className="store-hero-body">{body}</p>}
         {perks && (
           <ul className="store-hero-perks">
             {PERKS.map((perk) => (
-              <li key={perk.label}>
-                <Icon name={perk.icon} size={15} />
-                {t(perk.label)}
-              </li>
+              <li key={perk.label}>{t(perk.label)}</li>
             ))}
           </ul>
         )}
@@ -192,7 +234,7 @@ const COLD_WAIT_MS = 1500;
 /** Whether the page opens on the account's own cosmetics (Wardrobe.tsx's first mode). */
 const opensOnOwned = (view: StoreView | null) => !!view?.inventory?.owned.some((o) => kindOf(o.kind));
 
-function StoreAccount({ account, info, test, navigate }: { account: Account; info: StoreInfo | null; test: boolean; navigate: Navigate }) {
+function StoreAccount({ account, info, test, navigate, onBack }: { account: Account; info: StoreInfo | null; test: boolean; navigate: Navigate; onBack?: () => void }) {
   const t = useT();
   const toast = useToast();
   const { motionOk } = useSettings();
@@ -240,6 +282,8 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   const [activityRun, setActivityRun] = useState(0);
   const [panel, setPanel] = useState<ActivityTab | null>(null);
   const [approving, setApproving] = useState(false);
+  const [supporting, setSupporting] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
   /** Profiles where a cape mod can hide the cape just put on (shown once per visit for the same mods in the same profiles). */
   const [capeConflicts, setCapeConflicts] = useState<CapeConflict[] | null>(null);
   const noticed = useRef(new Set<string>());
@@ -420,31 +464,32 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
   const wornFlint = wornItem?.asset ? wornItem : null;
   const wornCape = useItemCape(uuid, wornFlint, motionOk);
   const minecraftCape = skin?.capeUrl ?? null;
+  const agrees = wornFlint ? displayed.source === "flint" && displayed.cosmeticId === wornFlint.cosmeticId : displayed.source !== "flint";
+  // Bug 8 (1.0.9): YOUR PLAYER plays the worn HD cape's full set too, as it does a cape pointed at (its canvas always draws the
+  // cape past the 16 px copy's texels); the same set as useItemCape's for that item, decoded once.
+  const displayedSharp = useSharpCape(uuid, displayed, motionOk && agrees);
   const worn = useMemo<ShownCape<ImageBitmap>>(() => {
-    const agrees = wornFlint ? displayed.source === "flint" && displayed.cosmeticId === wornFlint.cosmeticId : displayed.source !== "flint";
-    if (agrees) return displayed;
+    if (agrees) return displayedSharp;
     if (wornFlint) return wornCape ?? displayed;
     return minecraftCape ? { source: "minecraft", url: minecraftCape } : NO_CAPE;
-  }, [displayed, wornFlint, wornCape, minecraftCape]);
+  }, [agrees, displayed, displayedSharp, wornFlint, wornCape, minecraftCape]);
   const merit = meritShown(view, activity.data ? { balance: activity.data.wallet.balance, at: activity.at ?? 0 } : null);
 
-  if (phase === "loading" || (holding && (phase === "ready" || phase === "offline"))) return <StoreSkeleton test={test} />;
+  if (phase === "loading" || (holding && (phase === "ready" || phase === "offline"))) return <StoreSkeleton test={test} onBack={onBack} />;
   if (phase === "error")
     return (
-      <>
-        <StoreHeader test={test} />
+      <StoreFrame onBack={onBack} test={test}>
         <StoreHero icon="alert" title={t("store.load.failed")} body={loadError ?? undefined}>
           <Button variant="primary" icon="refresh" onClick={() => void reload(true)}>
             {t("common.tryAgain")}
           </Button>
         </StoreHero>
-      </>
+      </StoreFrame>
     );
   if (phase === "locked" || phase === "signedOut") {
     const locked = phase === "locked";
     return (
-      <>
-        <StoreHeader test={test} />
+      <StoreFrame onBack={onBack} test={test}>
         <StoreHero
           icon={locked ? "lock" : undefined}
           perks={!locked}
@@ -479,29 +524,26 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
             {t("store.summary.openStore")}
           </Button>
         </StoreHero>
-      </>
+      </StoreFrame>
     );
   }
 
   const offline = phase !== "ready";
+  // One "⋯" beside the page title holds the less frequent actions, text only (owner checklist 12-20: the top bar keeps the
+  // bell, the account and Update; Merit history is the sidebar card's History).
   const menu: MenuItem[] = [
-    { label: t("store.approve.title"), icon: <Icon name="link" size={16} />, disabled: offline, onSelect: () => setApproving(true) },
-    { label: t("store.summary.refresh"), icon: <Icon name="refresh" size={16} />, onSelect: () => void refresh() },
+    { label: t("store.support.button"), onSelect: () => setSupporting(true) },
+    { label: t("store.activity.orders"), onSelect: () => setPanel("orders") },
+    { label: t("store.approve.title"), disabled: offline, onSelect: () => setApproving(true) },
     { type: "separator" },
-    { label: t("store.summary.signOut"), icon: <Icon name="logout" size={16} />, onSelect: () => void signOut() },
+    { label: t("store.summary.refresh"), onSelect: () => void refresh() },
+    { label: t("store.summary.signOut"), onSelect: () => void signOut() },
   ];
-  const header = (
-    <StoreHeader test={test}>
-      {merit.balance !== null && <MeritPill merit={merit} onOpen={() => setPanel("merit")} />}
-      <SupportCreator />
-      <Button variant="secondary" icon="history" onClick={() => setPanel("orders")}>
-        {t("store.activity.orders")}
-      </Button>
-      <Button variant="primary" iconRight="external" onClick={() => openStore()}>
-        {t("store.summary.openStore")}
-      </Button>
-      <MoreMenu items={menu} busy={busy === "refresh" || busy === "sign-out"} />
-    </StoreHeader>
+  const actions = (
+    <>
+      <MoreMenu anchor={moreRef} items={menu} busy={busy === "refresh" || busy === "sign-out"} />
+      <SupportCreator anchor={moreRef} open={supporting} onClose={() => setSupporting(false)} />
+    </>
   );
   const overlays = (
     <>
@@ -522,42 +564,39 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
 
   if (phase === "unreachable")
     return (
-      <>
-        {header}
+      <StoreFrame onBack={onBack} test={test} actions={actions}>
         <StoreHero icon="wifiOff" title={t("store.unreachable.title")} body={t("store.unreachable.body")}>
           <Button variant="primary" icon="refresh" loading={busy === "refresh"} onClick={() => void refresh()}>
             {t("common.tryAgain")}
           </Button>
         </StoreHero>
         {overlays}
-      </>
+      </StoreFrame>
     );
 
   const setEmotes = (edit: WheelEdit) => wheelSaver.current!(edit);
+  const notice = offline && (
+    <Callout
+      tone="warn"
+      icon="wifiOff"
+      title={t("store.offline.title")}
+      live
+      className="store-offline"
+      action={
+        <Button size="sm" icon="refresh" loading={busy === "refresh"} onClick={() => void refresh()}>
+          {t("common.tryAgain")}
+        </Button>
+      }
+    >
+      {t("store.offline.readOnly", { updated: updatedText(view?.fetchedAt, now) })}
+    </Callout>
+  );
 
   return (
     <>
-      {header}
-
-      {offline && (
-        <Callout
-          tone="warn"
-          icon="wifiOff"
-          title={t("store.offline.title")}
-          live
-          className="store-offline"
-          action={
-            <Button size="sm" icon="refresh" loading={busy === "refresh"} onClick={() => void refresh()}>
-              {t("common.tryAgain")}
-            </Button>
-          }
-        >
-          {t("store.offline.readOnly", { updated: updatedText(view?.fetchedAt, now) })}
-        </Callout>
-      )}
-
       {inventory ? (
         <Wardrobe
+          frame={{ onBack, actions, notice, titleChip: test ? <TestChip /> : undefined, balance: merit.balance, balanceStale: merit.stale }}
           account={account}
           skin={{ dataUrl: skin?.dataUrl ?? null, model: skin?.model ?? account.skinModel ?? "classic" }}
           inventory={inventory}
@@ -597,49 +636,22 @@ function StoreAccount({ account, info, test, navigate }: { account: Account; inf
           }
         />
       ) : (
-        <section className="store-items is-empty">
-          <EmptyState icon="bag" title={t("store.items.title")} body={t("store.items.notHeard")} />
-        </section>
+        <StoreFrame onBack={onBack} test={test} actions={actions}>
+          {notice}
+          <section className="store-items is-empty">
+            <EmptyState icon="bag" title={t("store.items.title")} body={t("store.items.notHeard")} />
+          </section>
+        </StoreFrame>
       )}
       {overlays}
     </>
   );
 }
 
-/** The Merit balance: the star and the amount, "Merits" in the language's order. Opens the Merit history. */
-function MeritPill({ merit, onOpen }: { merit: MeritShown; onOpen: () => void }) {
-  const t = useT();
-  const text = meritText(merit.balance);
-  const value = formatStoreMerit(merit.balance);
-  const at = text ? text.indexOf(value) : -1;
-  return (
-    <Tooltip label={t("store.merit.tooltip")} side="bottom">
-      <button
-        type="button"
-        className={`store-merit ${merit.stale ? "is-stale" : ""}`}
-        aria-label={text ? t("store.merit.balanceLabel", { amount: text }) : t("store.merit.balanceUnknown")}
-        onClick={onOpen}
-      >
-        <img className="merit-star" src={meritStar} srcSet={`${meritStar} 1x, ${meritStar2x} 2x, ${meritStar3x} 3x`} alt="" />
-        {text && at >= 0 ? (
-          <span className="store-merit-text">
-            {at > 0 && <span className="store-merit-unit">{text.slice(0, at)}</span>}
-            <span className="store-merit-value">{value}</span>
-            <span className="store-merit-unit">{text.slice(at + value.length)}</span>
-          </span>
-        ) : (
-          <span className="store-merit-unit">—</span>
-        )}
-      </button>
-    </Tooltip>
-  );
-}
-
 /** "⋯": the Store's less frequent actions. Shows a spinner while one of them is under way. */
-function MoreMenu({ items, busy }: { items: MenuItem[]; busy: boolean }) {
+function MoreMenu({ anchor, items, busy }: { anchor: RefObject<HTMLButtonElement | null>; items: MenuItem[]; busy: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
@@ -663,42 +675,43 @@ function MoreMenu({ items, busy }: { items: MenuItem[]; busy: boolean }) {
 }
 
 /** The signed-in page's shape while the first answer comes, so nothing moves when it does. */
-function StoreSkeleton({ test }: { test: boolean }) {
+function StoreSkeleton({ test, onBack }: { test: boolean; onBack?: () => void }) {
   return (
-    <div className="store-skeleton" aria-busy="true">
-      <StoreHeader test={test}>
-        <span className="sk" style={{ width: 118, height: 38, borderRadius: 999 }} />
-        <span className="sk" style={{ width: 104, height: 38, borderRadius: 8 }} />
-        <span className="sk" style={{ width: 168, height: 38, borderRadius: 8 }} />
-        <span className="sk" style={{ width: 38, height: 38, borderRadius: 8 }} />
-      </StoreHeader>
-      <div className="store-main" aria-hidden>
-        <div className="store-stage is-skeleton">
-          <span className="store-stage-ghost">
-            <span className="sk" />
-            <span className="sk" />
-          </span>
-          <span className="store-stage-floor" />
-        </div>
-        <div className="store-items">
-          <div className="store-items-bar">
-            <span className="sk" style={{ width: 340, maxWidth: "100%", height: 40, borderRadius: 12 }} />
-          </div>
-          <div className="store-grid">
-            {Array.from({ length: 8 }, (_, i) => (
-              <span key={i} className="store-tile is-skeleton">
-                <span className="store-tile-art">
-                  <span className="sk" />
-                </span>
-                <span className="store-tile-body">
-                  <span className="sk sk-line" style={{ width: "68%" }} />
-                  <span className="sk sk-line" style={{ width: "36%" }} />
-                </span>
+    <StoreFrame
+      onBack={onBack}
+      test={test}
+      actions={
+        <>
+          <span className="sk" style={{ width: 170, height: 38, borderRadius: 8 }} />
+          <span className="sk" style={{ width: 168, height: 38, borderRadius: 8 }} />
+          <span className="sk" style={{ width: 38, height: 38, borderRadius: 8 }} />
+        </>
+      }
+    >
+      <div className="cz-body store-skeleton" aria-busy="true">
+        <div className="cz-content" aria-hidden>
+          <div className="cz-sk-grid">
+            {Array.from({ length: 6 }, (_, i) => (
+              <span key={i} className="cz-sk-tile">
+                <span className="sk cz-sk-art" />
+                <span className="sk sk-line" style={{ width: "62%" }} />
+                <span className="sk sk-line" style={{ width: "38%" }} />
               </span>
             ))}
           </div>
         </div>
+        <aside className="cz-preview" aria-hidden>
+          <div className="cz-stage">
+            <span className="store-stage-ghost">
+              <span className="sk" />
+              <span className="sk" />
+            </span>
+          </div>
+          <span className="sk" style={{ height: 52, borderRadius: 8 }} />
+          <span className="sk sk-line" style={{ width: "40%" }} />
+          <span className="sk sk-line" style={{ width: "64%", height: 22 }} />
+        </aside>
       </div>
-    </div>
+    </StoreFrame>
   );
 }

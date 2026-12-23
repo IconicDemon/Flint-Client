@@ -191,7 +191,7 @@ class ControlSettingsTest {
 			 "motion": {"animations": false, "followMinecraftReducedMotion": 1},
 			 "accessibility": {"interfaceSize": "huge", "highContrast": true},
 			 "hud": [],
-			 "library": {"favorites": ["fps", 3, null, "fps", "ping"], "recents": ["a", "b", "c", "d", "e", ""]},
+			 "library": {"favorites": ["zoom", 3, null, "zoom", "hitbox"], "recents": ["a", "b", "c", "d", "e", ""]},
 			 "onboarding": {"hintShown": true},
 			 "activeLayout": "Not An Id!"}
 			""");
@@ -204,7 +204,7 @@ class ControlSettingsTest {
 		assertEquals(InterfaceSize.AUTO, settings.interfaceSize(), "unknown option: default");
 		assertTrue(settings.highContrast());
 		assertFalse(settings.showHudWithDebugScreen(), "wrong container: default");
-		assertEquals(List.of("fps", "ping"), settings.favorites(), "non-strings and repeats dropped");
+		assertEquals(List.of("zoom", "hitbox"), settings.favorites(), "non-strings and repeats dropped");
 		assertEquals(List.of("a", "b", "c", "d"), settings.recents(), "at most four");
 		assertTrue(settings.hintShown());
 		assertNull(settings.activeLayout(), "not a layout id");
@@ -215,7 +215,7 @@ class ControlSettingsTest {
 	void unknownKeysSurviveASave() throws IOException {
 		write("""
 			{"schema": 1, "sync": {"account": "invented"}, "sounds": {"enabled": true, "volume": 0.6, "pack": "soft"},
-			 "library": {"favorites": ["fps"], "sortBy": "name"}}
+			 "library": {"favorites": ["zoom"], "sortBy": "name"}}
 			""");
 		ControlSettings settings = settings();
 		settings.setSoundVolumePercent(80);
@@ -225,7 +225,7 @@ class ControlSettingsTest {
 		assertEquals("soft", json.getAsJsonObject("sounds").get("pack").getAsString());
 		assertEquals(0.8, json.getAsJsonObject("sounds").get("volume").getAsDouble(), 1e-6);
 		assertEquals("name", json.getAsJsonObject("library").get("sortBy").getAsString());
-		assertEquals("fps", json.getAsJsonObject("library").getAsJsonArray("favorites").get(0).getAsString());
+		assertEquals("zoom", json.getAsJsonObject("library").getAsJsonArray("favorites").get(0).getAsString());
 	}
 
 	@Test
@@ -243,13 +243,13 @@ class ControlSettingsTest {
 	@Test
 	void aFileCutShortKeepsEverySettingThatIsWhole() throws IOException {
 		String whole = "{\"schema\": 1, \"sounds\": {\"enabled\": false, \"volume\": 0.25}, \"accessibility\": {\"highContrast\": true}, "
-			+ "\"library\": {\"favorites\": [\"fps\", \"zoom\"]}, \"motion\": {\"animations\": false, \"transitionBlur\": 0.6";
+			+ "\"library\": {\"favorites\": [\"hitbox\", \"zoom\"]}, \"motion\": {\"animations\": false, \"transitionBlur\": 0.6";
 		write(whole);
 		ControlSettings settings = settings();
 		assertFalse(settings.soundsEnabled());
 		assertEquals(25, settings.soundVolumePercent());
 		assertTrue(settings.highContrast());
-		assertTrue(settings.isFavorite("fps") && settings.isFavorite("zoom"));
+		assertTrue(settings.isFavorite("hitbox") && settings.isFavorite("zoom"));
 		assertEquals("control-center.json was damaged. Flint saved a copy as control-center.damaged-20261015-101500.json and kept the "
 			+ "settings it could read.", settings.notice());
 		assertEquals("Flint's settings file was damaged · A copy was kept; every setting it could read is back", settings.damageToast());
@@ -414,6 +414,48 @@ class ControlSettingsTest {
 		assertTrue(old.save());
 		assertTrue(saved().getAsJsonObject("game").get("clock12hDefault").getAsBoolean());
 		assertTrue(settings().gameBool(GameOptions.CLOCK_24H), "chosen since: kept");
+	}
+
+	@Test
+	void flintLiveIsTheMenuBackgroundWithoutAPick() throws IOException {
+		// No file at all, and a file with game options but no menu background: Flint Live.
+		assertEquals(com.flintclient.client.control.model.MenuBackground.LIVE, settings().game(GameOptions.MENU_BACKGROUND));
+		write("{\"schema\": 1, \"game\": {\"inactiveFps\": 60, \"clock12hDefault\": true}}");
+		assertEquals(com.flintclient.client.control.model.MenuBackground.LIVE, settings().game(GameOptions.MENU_BACKGROUND));
+	}
+
+	@Test
+	void aWinterBackgroundSavedWhileItWasTheDefaultIsNotAPick() throws IOException {
+		write("{\"schema\": 1, \"game\": {\"menuBackground\": \"winter\", \"inactiveFps\": 60, \"clock12hDefault\": true}}");
+		ControlSettings old = settings();
+		assertEquals(com.flintclient.client.control.model.MenuBackground.LIVE, old.game(GameOptions.MENU_BACKGROUND),
+			"written as the old default, not chosen");
+		assertEquals(60, old.gameInt(GameOptions.INACTIVE_FPS), "the other options are kept");
+		// Saving (anything changed) writes Flint Live and the marker.
+		assertTrue(old.setGame(GameOptions.INACTIVE_FPS, 30));
+		assertTrue(old.save());
+		JsonObject game = saved().getAsJsonObject("game");
+		assertTrue(game.get("liveBackgroundDefault").getAsBoolean());
+		assertEquals("live", game.get("menuBackground").getAsString());
+	}
+
+	@Test
+	void aMenuBackgroundPickedIsKept() throws IOException {
+		// Classic was never a default: always the player's pick, marker or not.
+		write("{\"schema\": 1, \"game\": {\"menuBackground\": \"classic\"}}");
+		assertEquals(com.flintclient.client.control.model.MenuBackground.CLASSIC, settings().game(GameOptions.MENU_BACKGROUND));
+		// Winter picked since Flint Live became the default (the marker is there): kept.
+		write("{\"schema\": 1, \"game\": {\"menuBackground\": \"winter\", \"liveBackgroundDefault\": true}}");
+		assertEquals(com.flintclient.client.control.model.MenuBackground.WINTER, settings().game(GameOptions.MENU_BACKGROUND));
+		// Picking one now and saving keeps it on the next start.
+		write("{\"schema\": 1, \"game\": {\"menuBackground\": \"winter\"}}");
+		ControlSettings s = settings();
+		assertTrue(s.setGame(GameOptions.MENU_BACKGROUND, com.flintclient.client.control.model.MenuBackground.WINTER));
+		assertTrue(s.save());
+		assertEquals(com.flintclient.client.control.model.MenuBackground.WINTER, settings().game(GameOptions.MENU_BACKGROUND));
+		assertTrue(s.setGame(GameOptions.MENU_BACKGROUND, com.flintclient.client.control.model.MenuBackground.CLASSIC));
+		assertTrue(s.save());
+		assertEquals(com.flintclient.client.control.model.MenuBackground.CLASSIC, settings().game(GameOptions.MENU_BACKGROUND));
 	}
 
 	@Test

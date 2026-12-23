@@ -14,15 +14,15 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Fair play by server: the Flint mods a server's own rules don't allow (off there, as Lunar Client turns Freelook off on
- * Hypixel), and the limits Flint keeps on every multiplayer server (the maps show no entity radar and no cave layers, as Xaero's
+ * Fair play by server: the Flint mods a server's own rules don't allow (off there: Freelook on Hypixel, for
+ * one), and the limits Flint keeps on every multiplayer server (the maps show no entity radar and no cave layers, as Xaero's
  * Fair-Play minimap). The version layer reports where you are each tick ({@link #update}); {@link Mods#on} and the HUD read
  * the result. Pure Java, allocation-free except when a note is made.
  *
  * <p>Hypixel's Allowed Modifications (support.hypixel.net, article 6472550754962) name mini-maps, other players' health and
  * armor indicators, player distance, and changes of perspective that let you see around or over objects as not allowed:
  * Freelook, the Camera module's offsets and distance, the Minimap and the World Map, Health Indicators and Team Tracker are off
- * there, and Damage Indicator shows mobs only. Hoplite locks Freelook and the Minimap (Lunar Client does it there too).
+ * there, and Damage Indicator shows mobs only. Hoplite locks Freelook and the Minimap.
  */
 public final class ServerRules {
 	/**

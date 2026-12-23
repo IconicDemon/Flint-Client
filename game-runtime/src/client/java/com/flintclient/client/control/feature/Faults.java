@@ -3,6 +3,7 @@ package com.flintclient.client.control.feature;
 import com.flintclient.client.FlintLog;
 import com.flintclient.client.control.model.ModuleDescriptor;
 import com.flintclient.client.control.model.ModuleRegistry;
+import com.flintclient.client.render.NoticeCard;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,8 @@ import org.jspecify.annotations.Nullable;
  * card all treat it as off (the card says "Off after an error"), while the player's saved choice stays as it was;</li>
  * <li>a hook path that turned itself off ({@code platform.HookGuard}) and a Flint screen that closed after an error
  * ({@code platform.HostScreen}) are recorded too;</li>
- * <li>each leaves one short notice ("Zoom was turned off · error") that the engine shows as a toast
- * ({@link #takeNotice}, read once a tick).</li>
+ * <li>each leaves one short notice in plain words, what happened over why ("Zoom turned off" over "It ran into a problem",
+ * never "error") that the engine shows as a toast led by the warning sign ({@link #takeNotice}, read once a tick).</li>
  * </ul>
  * Each failure is logged once, with its stack trace. Checking {@link #off} is an array read (per-frame paths). Platform-free:
  * the same on every line, 1.8.9 included. Render thread, except {@link #records} (any thread).
@@ -78,7 +79,7 @@ public final class Faults {
 		ModuleDescriptor module = ModuleRegistry.all().get(index);
 		FlintLog.LOGGER.error("Flint turned off {} after an error while {}; it stays off for this session", module.name(), step, error);
 		record(new Record("module", module.name(), step, error));
-		notice(module.name() + " was turned off" + TAIL);
+		notice(module.name() + " turned off" + TAIL);
 		return true;
 	}
 
@@ -117,7 +118,8 @@ public final class Faults {
 	}
 
 	/**
-	 * The notice to show now, or null: several queued at once become one ("Flint turned off Zoom and 2 more after errors"),
+	 * The notice to show now, or null: several queued at once become one ("Zoom and 2 more turned off" over "They ran into a
+	 * problem"),
 	 * so a version Flint wasn't built for doesn't bury the screen in toasts.
 	 */
 	public static synchronized @Nullable String takeNotice() {
@@ -136,7 +138,10 @@ public final class Faults {
 			return first;
 		}
 		int cut = first.lastIndexOf(TAIL);
-		return (cut > 0 ? first.substring(0, cut) : first) + " and " + more + " more · errors";
+		String head = cut > 0 ? first.substring(0, cut) : first;
+		// "Zoom turned off" and two more: "Zoom and 2 more turned off" (what happened stays at the end, as in each notice).
+		String verb = head.endsWith(" turned off") ? " turned off" : head.endsWith(" closed") ? " closed" : "";
+		return head.substring(0, head.length() - verb.length()) + " and " + more + " more" + verb + " · " + NoticeCard.PROBLEMS;
 	}
 
 	/** Every failure caught so far this session (oldest first; at most the first 500), for the QA sweep and the log. */
@@ -200,8 +205,8 @@ public final class Faults {
 		}
 	}
 
-	/** The notices' grey second part (the toast draws what follows " · " in grey). */
-	private static final String TAIL = " · error";
+	/** The notices' muted line (the toast draws what follows " · " under the title, led by the warning sign). */
+	private static final String TAIL = " · " + NoticeCard.PROBLEM;
 
 	private static String capital(String s) {
 		return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);

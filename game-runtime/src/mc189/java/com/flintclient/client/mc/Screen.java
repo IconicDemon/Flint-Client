@@ -361,7 +361,7 @@ public abstract class Screen extends net.minecraft.client.gui.screen.Screen {
 		lastY = ey;
 		int wheel = Mouse.getEventDWheel();
 		if (wheel != 0) {
-			mouseScrolled(x, y, 0, Math.signum(wheel));
+			mouseScrolled(x, y, 0, com.flintclient.client.ui.kit.WheelStep.fromLwjgl2(wheel));
 		}
 	}
 

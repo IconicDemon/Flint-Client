@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type LoaderVersions, type Profile } from "../../lib/api";
 import { TILE_NAMES, tileColor } from "../../lib/color";
 import { GLYPH_GROUPS } from "../../lib/glyphs";
+import { flintInGame, profileWantsFlint } from "../../lib/flintInGame";
 import { useT, type MessageKey } from "../../lib/i18n";
+import { useSettings } from "../../lib/settings";
 import { useStoreSelect } from "../../lib/store";
 import { versionMeta } from "../../lib/versions";
 import { Badge, Button, Segmented, Spinner, TextField } from "../../ui/controls";
@@ -89,6 +91,8 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
   const [loaders, setLoaders] = useState<LoaderVersions | null>(null);
   const [loaderError, setLoaderError] = useState<string | null>(null);
   const [loader, setLoader] = useState<string | null>(null);
+  // "Flint in game" for this profile (runtime.rs profile_wants), applied on Save like the rest.
+  const [flint, setFlint] = useState(true);
   const fabricId = profile?.loader === "fabric" ? profile.id : null;
   useEffect(() => {
     setLoaders(null);
@@ -112,6 +116,7 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
   useEffect(() => {
     if (!profile) return;
     setName(profile.name);
+    setFlint(profileWantsFlint(profile));
     const icon = profile.icon;
     if (icon?.kind === "item") {
       setMode("minecraft");
@@ -200,6 +205,11 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
       } else if (mode === "version" && live.icon) {
         await api.setProfileIcon(live.id, null);
       }
+      if (live.loader === "fabric" && flint !== profileWantsFlint(live)) {
+        const switched = await api.setProfileFlintInGame(live.id, flint);
+        // The game is running or starting: its mods folder is brought in line at the next Play.
+        if (switched.nextLaunch) toast({ tone: "neutral", title: t("workspace.edit.flintNextLaunch") });
+      }
       if (loader && loaders && loader !== loaders.current) {
         const switched = await api.setLoader(live.id, loader);
         if (switched.nextLaunch) toast({ tone: "neutral", title: t("workspace.edit.loaderNextLaunch", { version: switched.version }) });
@@ -262,6 +272,9 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
             onKeyDown={(e) => e.key === "Enter" && void save()}
           />
         </div>
+
+        {/* Right under the name, so it is found without scrolling past the icon picker (1366x768, 854x480). */}
+        {live.loader === "fabric" && <FlintInGamePicker on={flint} onChange={setFlint} />}
 
         <section className="ep-section" aria-label={t("workspace.edit.icon")}>
           <div className="ep-section-head">
@@ -396,9 +409,39 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
           )}
         </section>
 
-        {live.loader === "fabric" && <LoaderPicker loaders={loaders} error={loaderError} chosen={loader} onChoose={setLoader} />}
+        {live.loader === "fabric" && <LoaderPicker loaders={loaders} flint={flint} error={loaderError} chosen={loader} onChoose={setLoader} />}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Edit profile → Flint in game: On (Flint's menu, cosmetics and mods go into the game at Play, as always) or Launcher only
+ * (runtime.rs: nothing of Flint's goes in, a copy an earlier Play put there is taken out, the player's own mods stay; Flint
+ * still starts the game). For a profile built around the player's own mods. One line says what the choice does, or that
+ * Settings has Flint's menu off for every profile.
+ */
+function FlintInGamePicker({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const t = useT();
+  const { settings } = useSettings();
+  const state = flintInGame({ loader: "fabric", flintInGame: on }, settings.inGameMenu !== false);
+  const note: MessageKey = state === "allOff" ? "workspace.edit.flintAllOff" : on ? "workspace.edit.flintOnNote" : "workspace.edit.flintOffNote";
+  return (
+    <section className="ep-section ep-flint" aria-label={t("workspace.edit.flint")}>
+      <div className="ep-section-head">
+        <strong>{t("workspace.edit.flint")}</strong>
+        <Segmented<"on" | "off">
+          label={t("workspace.edit.flint")}
+          value={on ? "on" : "off"}
+          onChange={(v) => onChange(v === "on")}
+          options={[
+            { value: "on", label: t("workspace.edit.flintOn") },
+            { value: "off", label: t("workspace.edit.flintOff") },
+          ]}
+        />
+      </div>
+      <p className="ep-note">{t(note)}</p>
+    </section>
   );
 }
 
@@ -407,10 +450,24 @@ export function EditProfile({ profile, onClose }: { profile: Profile | null; onC
  * installation" lists them. Versions that Flint's runtime or a mod can't run on are left out (one line says how many and
  * why); the profile's own version shows even then, with the reason. The recommended one is marked.
  */
-function LoaderPicker({ loaders, error, chosen, onChoose }: { loaders: LoaderVersions | null; error: string | null; chosen: string | null; onChoose: (v: string) => void }) {
+function LoaderPicker({
+  loaders,
+  flint,
+  error,
+  chosen,
+  onChoose,
+}: {
+  loaders: LoaderVersions | null;
+  /** "Flint in game" as chosen in the dialog (before Save): Launcher only lists what only the profile's own mods allow. */
+  flint: boolean;
+  error: string | null;
+  chosen: string | null;
+  onChoose: (v: string) => void;
+}) {
   const t = useT();
-  const shown = loaders ? loaders.versions.filter((v) => v.allowed || v.current) : [];
-  const hidden = loaders ? loaders.versions.filter((v) => !v.allowed && !v.current) : [];
+  const all = loaders ? ((flint ? loaders.versionsFlintOn : loaders.versionsFlintOff) ?? loaders.versions) : [];
+  const shown = all.filter((v) => v.allowed || v.current);
+  const hidden = all.filter((v) => !v.allowed && !v.current);
   const why = hidden.find((v) => v.reason)?.reason;
   return (
     <section className="ep-section ep-loader" aria-label={t("workspace.edit.loader")}>

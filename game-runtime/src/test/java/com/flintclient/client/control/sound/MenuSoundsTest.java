@@ -3,6 +3,7 @@ package com.flintclient.client.control.sound;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -27,13 +28,24 @@ class MenuSoundsTest {
 	void eachSoundHasItsOwnEvent() {
 		assertEquals("ui.open", MenuSound.OPEN.event());
 		assertEquals("ui.close", MenuSound.CLOSE.event());
-		assertEquals("ui.click", MenuSound.CLICK.event());
-		assertEquals("ui.tick", MenuSound.TICK.event());
-		assertEquals(4, MenuSound.values().length, "only these few actions sound");
-		assertTrue(MenuSound.OPEN.openOrClose());
-		assertTrue(MenuSound.CLOSE.openOrClose());
-		assertFalse(MenuSound.CLICK.openOrClose());
-		assertFalse(MenuSound.TICK.openOrClose());
+		assertEquals("ui.page", MenuSound.PAGE.event());
+		assertEquals("ui.confirm", MenuSound.CONFIRM.event());
+		assertEquals("ui.error", MenuSound.ERROR.event());
+		assertEquals("ui.notify", MenuSound.NOTIFY.event());
+		assertEquals(6, MenuSound.values().length, "only these few moments sound (sliders are silent: no tick)");
+		for (MenuSound sound : MenuSound.values()) {
+			assertEquals(sound == MenuSound.OPEN || sound == MenuSound.CLOSE, sound.openOrClose(), sound.event());
+		}
+	}
+
+	/** An outcome outranks a friend card, which outranks the menu opening or closing, then a page. */
+	@Test
+	void ranksPutOutcomesFirst() {
+		assertTrue(MenuSound.ERROR.rank() > MenuSound.CONFIRM.rank());
+		assertTrue(MenuSound.CONFIRM.rank() > MenuSound.NOTIFY.rank());
+		assertTrue(MenuSound.NOTIFY.rank() > MenuSound.OPEN.rank());
+		assertEquals(MenuSound.OPEN.rank(), MenuSound.CLOSE.rank());
+		assertTrue(MenuSound.OPEN.rank() > MenuSound.PAGE.rank());
 	}
 
 	@Test
@@ -79,54 +91,81 @@ class MenuSoundsTest {
 
 	/** The menu open already (the HUD page): moving to the window, a Flint window or back is moving to another page. */
 	@Test
-	void movingWithinTheMenuClicksInsteadOfOpeningOrClosing() {
+	void movingWithinTheMenuIsAPageChange() {
 		assertEquals(MenuSound.OPEN, MenuSounds.openCue(false), "over the game, the title or the pause menu");
-		assertEquals(MenuSound.CLICK, MenuSounds.openCue(true), "from the HUD page or the window");
+		assertEquals(MenuSound.PAGE, MenuSounds.openCue(true), "from the HUD page or the window");
 		assertEquals(MenuSound.CLOSE, MenuSounds.closeCue(false), "to the game, the title or the pause menu");
-		assertEquals(MenuSound.CLICK, MenuSounds.closeCue(true), "back to the HUD page or the window");
+		assertEquals(MenuSound.PAGE, MenuSounds.closeCue(true), "back to the HUD page or the window");
 	}
 
 	@Test
 	void aCloseTurnedRoundAnswersItsOwnSound() {
 		assertEquals(MenuSound.OPEN, MenuSounds.reopenCue(MenuSound.CLOSE));
-		assertEquals(MenuSound.CLICK, MenuSounds.reopenCue(MenuSound.CLICK));
+		assertEquals(MenuSound.PAGE, MenuSounds.reopenCue(MenuSound.PAGE));
 	}
 
 	@Test
-	void sliderTicksAtMostEvery70Ms() {
-		assertTrue(MenuSounds.allowed(MenuSound.TICK, true, true, 1.0F, 1_000));
-		assertFalse(MenuSounds.allowed(MenuSound.TICK, true, true, 1.0F, 1_000 + MenuSounds.TICK_GAP_MILLIS - 1));
-		assertTrue(MenuSounds.allowed(MenuSound.TICK, true, true, 1.0F, 1_000 + MenuSounds.TICK_GAP_MILLIS));
-		assertEquals(70, MenuSounds.TICK_GAP_MILLIS);
+	void onePageChangeSoundsOnce() {
+		assertTrue(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 5_000));
+		assertFalse(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 5_000 + MenuSounds.PAGE_GAP_MILLIS - 1), "the same action");
+		assertFalse(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 5_000 + MenuSounds.TOGETHER_MILLIS - 1), "still one moment");
+		assertTrue(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 5_000 + MenuSounds.TOGETHER_MILLIS), "the next action");
 	}
 
 	@Test
-	void oneActionClicksOnce() {
-		assertTrue(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 5_000));
-		assertFalse(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 5_000 + MenuSounds.CLICK_GAP_MILLIS - 1), "the same action");
-		assertTrue(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 5_000 + MenuSounds.CLICK_GAP_MILLIS), "the next action");
-	}
-
-	@Test
-	void thePageTheMenuOpensOnDoesNotClick() {
+	void thePageTheMenuOpensOnIsSilent() {
 		assertTrue(MenuSounds.allowed(MenuSound.OPEN, true, true, 1.0F, 9_000));
-		assertFalse(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 9_000 + SoundGate.QUIET_MILLIS - 1));
-		assertTrue(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 9_000 + SoundGate.QUIET_MILLIS));
+		assertFalse(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 9_000 + SoundGate.QUIET_MILLIS - 1));
+		assertTrue(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 9_000 + SoundGate.QUIET_MILLIS));
+	}
+
+	/** Never two sounds in one frame, whatever they are: the first is the one heard. */
+	@Test
+	void neverTwoSoundsInOneFrame() {
+		for (MenuSound first : MenuSound.values()) {
+			for (MenuSound second : MenuSound.values()) {
+				MenuSounds.reset();
+				assertTrue(MenuSounds.allowed(first, true, true, 1.0F, 20_000), first.event());
+				assertFalse(MenuSounds.allowed(second, true, true, 1.0F, 20_000), second.event() + " in the same frame as " + first.event());
+				assertFalse(MenuSounds.allowed(second, true, true, 1.0F, 20_000 + MenuSounds.FRAME_MILLIS - 1),
+					second.event() + " the frame after " + first.event());
+			}
+		}
+	}
+
+	/** A purchase right after a page change is heard; nothing that follows closely covers it but an error. */
+	@Test
+	void anOutcomeIsNeverCovered() {
+		assertTrue(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 1_000));
+		assertTrue(MenuSounds.allowed(MenuSound.CONFIRM, true, true, 1.0F, 1_050), "confirm outranks the page");
+		assertFalse(MenuSounds.allowed(MenuSound.PAGE, true, true, 1.0F, 1_100), "a page under the confirm");
+		assertFalse(MenuSounds.allowed(MenuSound.CLOSE, true, true, 1.0F, 1_140), "the menu closing on the purchase");
+		assertFalse(MenuSounds.allowed(MenuSound.NOTIFY, true, true, 1.0F, 1_150), "a friend card under the confirm");
+		assertTrue(MenuSounds.allowed(MenuSound.ERROR, true, true, 1.0F, 1_160), "an error outranks it");
 	}
 
 	@Test
-	void ticksAndClicksDoNotHoldEachOtherBack() {
-		assertTrue(MenuSounds.allowed(MenuSound.CLICK, true, true, 1.0F, 1_000));
-		assertTrue(MenuSounds.allowed(MenuSound.TICK, true, true, 1.0F, 1_001));
-		assertTrue(MenuSounds.allowed(MenuSound.CLOSE, true, true, 1.0F, 1_002));
+	void aBurstOfFriendCardsSoundsOnce() {
+		assertTrue(MenuSounds.allowed(MenuSound.NOTIFY, true, true, 1.0F, 1_000));
+		assertFalse(MenuSounds.allowed(MenuSound.NOTIFY, true, true, 1.0F, 1_000 + MenuSounds.NOTIFY_GAP_MILLIS - 1));
+		assertTrue(MenuSounds.allowed(MenuSound.NOTIFY, true, true, 1.0F, 1_000 + MenuSounds.NOTIFY_GAP_MILLIS));
 	}
 
-	/** Every line ships the same four files under the same sound events (1.8.9 from its own sounds.json). */
+	@Test
+	void outcomesAreNotThrottledBeyondOneAtATime() {
+		assertTrue(MenuSounds.allowed(MenuSound.CONFIRM, true, true, 1.0F, 1_000));
+		assertTrue(MenuSounds.allowed(MenuSound.CONFIRM, true, true, 1.0F, 1_000 + MenuSounds.TOGETHER_MILLIS), "the next purchase");
+		assertTrue(MenuSounds.allowed(MenuSound.ERROR, true, true, 1.0F, 2_000));
+		assertTrue(MenuSounds.allowed(MenuSound.ERROR, true, true, 1.0F, 2_000 + MenuSounds.TOGETHER_MILLIS));
+	}
+
+	/** Every line ships the same six files under the same sound events (1.8.9 from its own sounds.json); no click, no tick. */
 	@Test
 	void everySoundShipsWithItsEvent() throws IOException {
 		JsonObject shared = json(getClass().getResourceAsStream("/assets/flintclient/sounds.json"));
 		Path legacy = List.of(Path.of("legacy189"), Path.of("../legacy189")).stream()
 			.map(p -> p.resolve("src/main/resources/assets/flintclient/sounds.json")).filter(Files::isRegularFile).findFirst().orElse(null);
+		JsonObject old = legacy == null ? null : json(Files.newInputStream(legacy));
 		for (MenuSound sound : MenuSound.values()) {
 			String file = "flintclient:ui/" + sound.event().substring("ui.".length());
 			assertEquals(file, shared.getAsJsonObject(sound.event()).getAsJsonArray("sounds").get(0).getAsString(), sound.event());
@@ -135,9 +174,17 @@ class MenuSoundsTest {
 				byte[] head = ogg.readNBytes(4);
 				assertEquals("OggS", new String(head, StandardCharsets.US_ASCII), file + " is Ogg");
 			}
-			if (legacy != null) {
-				JsonObject old = json(Files.newInputStream(legacy));
+			if (old != null) {
 				assertEquals(file, old.getAsJsonObject(sound.event()).getAsJsonArray("sounds").get(0).getAsString(), "1.8.9 " + sound.event());
+			}
+		}
+		for (String file : List.of("click", "tick")) {
+			assertNull(getClass().getResource("/assets/flintclient/sounds/ui/" + file + ".ogg"), file + ".ogg no longer ships");
+		}
+		for (String gone : List.of("ui.click", "ui.tick")) {
+			assertNull(shared.get(gone), gone + ": no sound on every button or slider step");
+			if (old != null) {
+				assertNull(old.get(gone), "1.8.9 " + gone);
 			}
 		}
 	}

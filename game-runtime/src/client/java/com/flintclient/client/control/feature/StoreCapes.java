@@ -115,10 +115,22 @@ public final class StoreCapes<T> {
 	/** 256 MiB of RGBA (GPU memory): thirty-two 2048×1024 HD capes, or thousands of 64×32 ones. */
 	static final long MAX_TEXELS = 64L * 1024 * 1024;
 	/**
-	 * Every animated cape's frames together (the Java heap): 256 MiB with the game's usual 4 GiB heap (an eighth of a smaller
-	 * heap), never below what one cape may take ({@link CapeFrames#MAX_BYTES}): four HD capes played at full size.
+	 * QA's before/after for bug 8 (1.0.9, capes blurry again): {@code -Dflint.qa.capes108=true} keeps one cape's frames within
+	 * 1.0.8's 96 MiB (an HD animation of 66 frames or more worn at 16 px per unit) and makes HD capes' sampler without the
+	 * level-of-detail bias on Vulkan, as 1.0.8 did.
 	 */
-	static final long MAX_FRAME_BYTES = Math.max(CapeFrames.MAX_BYTES, Math.min(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8));
+	public static final boolean QA_108 = Boolean.getBoolean("flint.qa.capes108");
+	/**
+	 * Every animated cape's frames together (the Java heap): 256 MiB with the game's usual 4 GiB heap (an eighth of a smaller
+	 * heap), never below 96 MiB ({@link CapeFrames#MAX_BYTES_108}).
+	 */
+	static final long MAX_FRAME_BYTES = Math.max(CapeFrames.MAX_BYTES_108, Math.min(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8));
+	/**
+	 * What one cape's frames may take: {@link CapeFrames#MAX_BYTES} (the longest HD animation at its own 32 px per unit) within
+	 * {@link #MAX_FRAME_BYTES}, so your own HD cape plays at full resolution whatever its length on the usual heap, and is
+	 * halved only where the heap is small (as every long one was before 1.0.9).
+	 */
+	static final long MAX_CAPE_FRAME_BYTES = QA_108 ? CapeFrames.MAX_BYTES_108 : Math.min(CapeFrames.MAX_BYTES, MAX_FRAME_BYTES);
 	/** An animation not drawn for this long isn't advanced (its texture keeps the frame it had). */
 	static final long DRAWN_MILLIS = 1000;
 	static final int MAX_PLAYERS = 400;
@@ -340,7 +352,10 @@ public final class StoreCapes<T> {
 		}
 
 		long texels() {
-			return (long) asset.width() * asset.height();
+			long texels = (long) asset.width() * asset.height();
+			// A still HD cape of 8 to 16 px per unit may be uploaded doubled (CapeSampling.doubles): counted at that size.
+			int scale = asset.width() / 64;
+			return asset.animation() == null && CapeMagnification.AS_SAMPLED && scale >= 8 && scale <= 16 ? texels * 4 : texels;
 		}
 
 		/** Whether its frames are asked for (loading, loaded or playing). */
@@ -463,12 +478,12 @@ public final class StoreCapes<T> {
 	 * {@code loader}: where assets are read, downloaded and decoded ({@link #loaderThread()} in the game).
 	 */
 	public StoreCapes(StoreCosmeticsClient client, @Nullable AssetCache cache, Textures<T> textures, Executor loader) {
-		this(client, cache, textures, loader, MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		this(client, cache, textures, loader, MAX_FRAME_BYTES, MAX_CAPE_FRAME_BYTES);
 	}
 
 	/** With a cache in {@code cacheDir} (null: none), in {@link AssetCache}'s layout (tests). */
 	StoreCapes(StoreCosmeticsClient client, @Nullable Path cacheDir, Textures<T> textures, Executor loader) {
-		this(client, cacheDir == null ? null : new AssetCache(cacheDir), textures, loader, MAX_FRAME_BYTES, CapeFrames.MAX_BYTES);
+		this(client, cacheDir == null ? null : new AssetCache(cacheDir), textures, loader, MAX_FRAME_BYTES, MAX_CAPE_FRAME_BYTES);
 	}
 
 	/** With other frame budgets: all animations together, and one (tests). */
@@ -934,6 +949,7 @@ public final class StoreCapes<T> {
 			// The Cosmetics window's preview isn't drawn any more: its frames and texture go.
 			dropSharp();
 		}
+		steadyIdle(false);
 		takeChoices(now);
 		// What the loader finished is taken every tick (not only at the next update): a cape, and an animation's frames, show
 		// the tick they are ready.
@@ -960,6 +976,10 @@ public final class StoreCapes<T> {
 					if (l.smooth) {
 						image = new CapePng.Image(image.width(), image.height(), CapeSampling.bleed(image.argb(), image.width(), image.height(), 0xFF000000));
 					}
+				}
+				if (prepared == null && CapeSampling.doubles(image.width(), image.height(), l.smooth, l.animation != null)) {
+					// A pick's still HD picture, doubled as the loader doubles a download's (CapeSampling.doubles).
+					image = new CapePng.Image(image.width() * 2, image.height() * 2, CapeSampling.doubled(image.argb(), image.width(), image.height()));
 				}
 				l.texture = prepared != null ? textures.uploadPrepared("store-capes/" + l.key, image.width(), image.height(), prepared, l.smooth)
 					: textures.upload("store-capes/" + l.key, image.width(), image.height(), image.argb(), l.smooth);
@@ -1014,6 +1034,7 @@ public final class StoreCapes<T> {
 	/** Forgets everything and releases every texture (Store capes off, or another Store). Game thread. */
 	public void clear() {
 		dropSharp();
+		steadyIdle(true);
 		Map<UUID, Shown<T>> none = Map.of();
 		visible = none;
 		visibleDirty = false;
@@ -1997,6 +2018,181 @@ public final class StoreCapes<T> {
 		return texture;
 	}
 
+	// ---------- the Store's featured hero: a cape shown whole ----------
+
+	/** Hero previews kept at once (each banner's cape, as its poster and as its frames): a banner change never waits. */
+	private static final int STEADY_KEPT = 6;
+	@SuppressWarnings("unchecked")
+	private final @Nullable Sharp<T>[] steady = (Sharp<T>[]) new Sharp<?>[STEADY_KEPT];
+	private final long[] steadyUsed = new long[STEADY_KEPT];
+
+	/**
+	 * The Store's featured hero: {@link #preview} that never shows an animation part-loaded. Null until the cape can be shown
+	 * whole. Drawn smaller than its art, it is the art made at the size it is shown ({@link Sharp}: area-averaged on the
+	 * preview's worker, no mipmaps), the poster's until every frame is decoded, then the frames', each the wall clock's
+	 * ({@link CapeAnimation#frameAt}: none skipped, no drift). Drawn at its art's size or larger, it is the worn texture (its
+	 * full-size level, nearest), advanced only once every frame is in. Several are kept (every banner's), so a banner change
+	 * shows the next one at once. {@code draw} false: only made ready (a banner not shown yet; its frame isn't written). Game
+	 * thread; allocation-free once made.
+	 */
+	public @Nullable T steadyPreview(String sha256, CapePng.Image poster, @Nullable CapeAnimation animation, long epochMillis, float unitPixels,
+		boolean draw) {
+		Loaded<T> l = local(sha256, poster, animation, now);
+		if (l == null) {
+			return null;
+		}
+		if (l.state == READY || !readyFrames.isEmpty() || !results.isEmpty() || !frameResults.isEmpty()) {
+			upload(1);
+		}
+		T texture = l.texture;
+		if (texture == null || assets.get(l.key) != l) {
+			return null;
+		}
+		if (l.animation != null && (l.frames == FRAMES_NONE || l.frames == FRAMES_WAITING)) {
+			wantFrames(l, now);
+		}
+		boolean whole = l.animation == null || l.frames == FRAMES_PLAYING && l.complete;
+		int[][] framesNow = l.pixels;
+		boolean fromFrames = l.animation != null && whole && framesNow != null;
+		int sourceScale = fromFrames ? l.keptScale : poster.width() / 64;
+		boolean shaped = sourceScale > 0 && (fromFrames || poster.height() == sourceScale * 32 && poster.width() == sourceScale * 64);
+		int count = fromFrames ? framesNow.length : 1;
+		int scale = Math.max(1, (int) Math.ceil(unitPixels - 0.05F));
+		while (scale > 1 && CapeFrames.bytes(count, scale) > PREVIEW_BYTES) {
+			scale--;
+		}
+		if (sharpOff || WORN_PREVIEW || !shaped || unitPixels <= 0 || scale >= sourceScale) {
+			// At its art's size or larger: the worn texture's full-size level is exactly that (nearest, pixel-sharp). It
+			// keeps the poster until every frame is in.
+			if (draw && l.animation != null && whole) {
+				l.drawnAt = epochMillis;
+				frameMillis = epochMillis;
+				play(l, epochMillis);
+			}
+			return texture;
+		}
+		Sharp<T> s = steadyFind(l, fromFrames, scale, sourceScale, fromFrames && !l.cpuReleased ? framesNow : null, poster);
+		Sharp<T> shown = s == null || s.failed ? null : steadyTextured(s);
+		if (shown != null && fromFrames) {
+			// The frames are up: the poster's stand-in goes.
+			steadyDrop(l, false);
+		} else if (shown == null && fromFrames) {
+			// The frames are being made (or couldn't be): the poster stands in (made first if it isn't).
+			int posterScale = poster.width() / 64;
+			if (posterScale > scale && poster.width() == posterScale * 64 && poster.height() == posterScale * 32) {
+				Sharp<T> still = steadyFind(l, false, scale, posterScale, null, poster);
+				shown = still == null || still.failed ? null : steadyTextured(still);
+			}
+		}
+		if (shown == null) {
+			return null;
+		}
+		if (draw) {
+			int[][] frames = shown.frames;
+			T into = shown.texture;
+			if (frames == null || into == null) {
+				return null;
+			}
+			int f = shown.fromFrames && l.animation != null ? l.animation.frameAt(epochMillis) : 0;
+			if (f < 0 || f >= frames.length) {
+				f = 0;
+			}
+			if (f != shown.shown) {
+				try {
+					textures.writePreview(into, frames[f], CapeAnimation.ATLAS_WIDTH * shown.scale, CapeAnimation.ATLAS_HEIGHT * shown.scale);
+				} catch (RuntimeException e) {
+					FlintLog.LOGGER.warn("Flint Store capes: the hero's frame couldn't be written", e);
+					shown.failed = true;
+					return null;
+				}
+				shown.shown = f;
+			}
+		}
+		return shown.texture;
+	}
+
+	/**
+	 * The kept hero preview of {@code l} ({@code fromFrames}, at {@code scale}), marked used; else a new one started on the
+	 * preview's worker (the least recently used one goes). Game thread.
+	 */
+	private @Nullable Sharp<T> steadyFind(Loaded<T> l, boolean fromFrames, int scale, int sourceScale, int @Nullable [][] source,
+		CapePng.Image poster) {
+		long at = System.nanoTime();
+		int free = -1;
+		int lru = -1;
+		for (int i = 0; i < STEADY_KEPT; i++) {
+			Sharp<T> s = steady[i];
+			if (s != null && s.loaded == l && s.fromFrames == fromFrames && s.scale == scale) {
+				steadyUsed[i] = at;
+				return s;
+			}
+			if (s == null) {
+				if (free < 0) {
+					free = i;
+				}
+			} else if (lru < 0 || steadyUsed[i] < steadyUsed[lru]) {
+				lru = i;
+			}
+		}
+		if (sourceScale <= 0) {
+			return null;
+		}
+		int oldest = free >= 0 ? free : lru;
+		steadyRelease(oldest);
+		Sharp<T> s = new Sharp<>(l, fromFrames, sourceScale, scale);
+		steady[oldest] = s;
+		steadyUsed[oldest] = at;
+		startSharp(s, source, poster);
+		return s;
+	}
+
+	/** {@code s} with its texture made once its frames are (null meanwhile). Game thread. */
+	private @Nullable Sharp<T> steadyTextured(Sharp<T> s) {
+		if (s.texture == null && s.frames != null && !s.failed) {
+			try {
+				s.texture = textures.uploadPreview("store-capes/hero-" + ++sharpSerial, 64 * s.scale, 32 * s.scale);
+			} catch (RuntimeException e) {
+				FlintLog.LOGGER.warn("Flint Store capes: the hero's texture couldn't be made", e);
+			}
+			if (s.texture == null) {
+				s.failed = true;
+			}
+		}
+		return s.texture != null ? s : null;
+	}
+
+	/** Lets go of {@code l}'s kept hero preview made from its poster ({@code fromFrames} false) or its frames. */
+	private void steadyDrop(Loaded<T> l, boolean fromFrames) {
+		for (int i = 0; i < STEADY_KEPT; i++) {
+			Sharp<T> s = steady[i];
+			if (s != null && s.loaded == l && s.fromFrames == fromFrames) {
+				steadyRelease(i);
+			}
+		}
+	}
+
+	private void steadyRelease(int i) {
+		Sharp<T> s = steady[i];
+		if (s != null) {
+			s.cancelled.set(true);
+			if (s.texture != null) {
+				textures.release(s.texture);
+				s.texture = null;
+			}
+			steady[i] = null;
+		}
+	}
+
+	/** The hero previews not drawn or made ready for {@link #PREVIEW_IDLE_NANOS} go (all of them when {@code all}). */
+	private void steadyIdle(boolean all) {
+		long at = System.nanoTime();
+		for (int i = 0; i < STEADY_KEPT; i++) {
+			if (steady[i] != null && (all || at - steadyUsed[i] > PREVIEW_IDLE_NANOS)) {
+				steadyRelease(i);
+			}
+		}
+	}
+
 	/** Makes {@code s}'s frames on the preview's worker: each frame (or the poster's cape) area-averaged to its scale. */
 	private void startSharp(Sharp<T> s, int @Nullable [][] source, CapePng.Image poster) {
 		Executor worker = sharpWorker;
@@ -2143,6 +2339,10 @@ public final class StoreCapes<T> {
 			boolean smooth = CapeSampling.smooth(fitted.argb(), fitted.width(), fitted.height());
 			if (smooth) {
 				fitted = new CapePng.Image(fitted.width(), fitted.height(), CapeSampling.bleed(fitted.argb(), fitted.width(), fitted.height(), 0xFF000000));
+			}
+			// A still HD cape of 8 to 16 px per unit: uploaded doubled texel for texel, crisp up close (CapeSampling.doubles).
+			if (CapeSampling.doubles(fitted.width(), fitted.height(), smooth, asset.animation() != null)) {
+				fitted = new CapePng.Image(fitted.width() * 2, fitted.height() * 2, CapeSampling.doubled(fitted.argb(), fitted.width(), fitted.height()));
 			}
 			// Off the game's thread: the texture's own layout and mipmap levels, and whether it has elytra art.
 			int[] prepared = textures.prepareStill(fitted.argb(), fitted.width(), fitted.height());

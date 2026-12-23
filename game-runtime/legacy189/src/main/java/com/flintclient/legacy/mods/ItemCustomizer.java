@@ -60,11 +60,12 @@ public final class ItemCustomizer extends Module {
 
 	public ItemCustomizer() {
 		super(ViewModel.ID, "itemcustomizer");
-		// Its page is the shared panel: every setting is read straight from the module's state.
+		// Its page is the shared panel: every setting is read straight from the module's state, except what 1.8.9 lacks (shields,
+		// Riptide, and hands lowered in a boat), which the page shows as unavailable.
 		for (SettingSection section : descriptor.sections()) {
-			if (!section.title().equals("Mod")) {
+			if (!section.title().equals("Mod") && !section.title().equals("Shield")) {
 				for (SettingDescriptor<?> s : section.settings()) {
-					reads(s);
+					if (s != ViewModel.MAP_IN_BOAT) reads(s);
 				}
 			}
 		}

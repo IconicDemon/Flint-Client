@@ -138,10 +138,6 @@ public final class ParityReasons {
 		if (fair != null) {
 			return fair;
 		}
-		if (setting == VisualMods.MenuBlur.INVENTORIES && com.flintclient.client.compat.McCompat.OFFHAND) {
-			// Newer Minecraft blurs every screen with its own Menu Background Blur, which this mod sets.
-			return "Minecraft 1.8.9 only: newer versions blur every screen alike";
-		}
 		if (setting == LookMods.MobOverlay.ALWAYS) {
 			// The outline is Minecraft's glow, seen through walls: only ever on the mob you look at.
 			return module.option(LookMods.MobOverlay.MODE) == 0 ? "Outlines show on the mob you look at only" : null;

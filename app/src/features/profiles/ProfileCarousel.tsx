@@ -10,12 +10,19 @@ import { STATE_LABEL } from "./ProfilesPage";
 
 /** Card width before the container or window height asks for something smaller. */
 const BASE_CARD_WIDTH = 310;
-/** Vertical space the page keeps for its header, the dots and the action row below the cards. */
-const RESERVED_HEIGHT = 390;
+/** Vertical space the page keeps for its header, the dots, the action row and the "Played" note around the cards
+ * (measured at 940 × 560, a two-line header: about 325 px, plus a little air). */
+const RESERVED_HEIGHT = 350;
 /** Room above and below the cards for the selection and focus rings. */
 const STAGE_PAD = 14;
 
-const cardWidthFor = (viewportHeight: number) => Math.max(200, Math.min(BASE_CARD_WIDTH, Math.round((viewportHeight - RESERVED_HEIGHT) / CARD_RATIO)));
+/** Never narrower than this (wide enough for a neighbour each side, lib/carousel MIN_CARD_WIDTH): a short window (560 to
+ * 600 px) crops the cards shorter instead of narrowing them (review v4, P1-4). */
+const MIN_CARD_WIDTH = 200;
+
+const cardWidthFor = (viewportHeight: number) => Math.max(MIN_CARD_WIDTH, Math.min(BASE_CARD_WIDTH, Math.round((viewportHeight - RESERVED_HEIGHT) / CARD_RATIO)));
+/** The tallest card the window leaves room for, above the dots, the actions and the "Played" note. */
+const cardHeightFor = (viewportHeight: number) => viewportHeight - RESERVED_HEIGHT;
 
 /**
  * Profiles as a row of portrait cards around a focused, centred one. Focus is only a preview:
@@ -53,7 +60,7 @@ export function ProfileCarousel({
   const [width, setWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   const count = profiles.length;
-  const layout = useMemo(() => computeLayout(count, focusIndex, width, cardWidthFor(viewportHeight)), [count, focusIndex, width, viewportHeight]);
+  const layout = useMemo(() => computeLayout(count, focusIndex, width, cardWidthFor(viewportHeight), cardHeightFor(viewportHeight)), [count, focusIndex, width, viewportHeight]);
   const focus = layout.focus;
 
   // Measured before paint so the first frame is already laid out. A resize changes card sizes at
@@ -263,19 +270,22 @@ export function ProfileCarousel({
                     <strong className="pc-name" title={p.name}>
                       {p.name}
                     </strong>
+                    {/* Two parts: one line when it fits ("Minecraft 26.2 · Fabric 0.20.1"), two on a small card, never a line
+                        that starts with the dot. */}
                     <span className="pc-meta">
-                      Minecraft {p.gameVersion} · {loader}
+                      <span className="pc-meta-v">Minecraft {p.gameVersion}</span> <span className="pc-meta-l">{loader}</span>
                     </span>
                     <span className={`state-pill state-${blocked ? "error" : s.state}`}>
                       {isBusy(s) && <Spinner size={10} />}
                       {status}
                     </span>
                   </span>
-                  {/* What a click on the centred card does: select it, or open it once it's selected. */}
-                  {isFocus && !blocked && (
-                    <span className={`pc-cta ${isSelected ? "is-open" : ""}`} aria-hidden>
-                      {t(isSelected ? "profiles.action.open" : "profiles.action.select")}
-                      <Icon name={isSelected ? "chevronRight" : "check"} size={13} />
+                  {/* What a click on the centred card does: select it. Once it's selected, "Open profile" under the deck says
+                      the rest (no second Open on the card, audit P2-26). */}
+                  {isFocus && !blocked && !isSelected && (
+                    <span className="pc-cta" aria-hidden>
+                      {t("profiles.action.select")}
+                      <Icon name="check" size={13} />
                     </span>
                   )}
                 </span>

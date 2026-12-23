@@ -31,6 +31,10 @@ abstract class MouseHandlerMixin {
 	private void flint$buttonState(long handle, int button, int action, int modifiers, CallbackInfo callback) {
 		if (handle != 0L && handle == minecraft.getWindow().getWindow()) {
 			MouseButtons.event(button, action == 1);
+			if (action == 1) {
+				// A click after Right Shift ends its answer window (feature.MenuKeyYield).
+				ControlCenter.inputDown(false, button);
+			}
 		}
 	}
 

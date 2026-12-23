@@ -4,11 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.flintclient.client.control.feature.DailyRewards;
+import com.flintclient.client.control.store.RewardsClient;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RewardsPageTest {
 	@Test
-	void everyRefusalHasAShorterLineForNarrowWindows() {
+	void everyRefusalHasAShorterLineForTheButton() {
 		for (String code : new String[] {"ip_daily_limit", "daily_cap_reached", "disabled", "store_account_required", "something_new"}) {
 			String full = RewardsPage.refusalText(code);
 			String brief = RewardsPage.refusalShort(code);
@@ -18,58 +21,66 @@ class RewardsPageTest {
 	}
 
 	@Test
-	void theClaimButtonsInkReadsOnTheAccent() {
-		int was = MenuStyle.ACCENT;
-		try {
-			// Flint's orange (as the Store's buttons): dark ink.
-			MenuStyle.ACCENT = 0xFFF97316;
-			assertTrue(luminance(RewardsPage.onAccent()) < 0.1F, "dark ink on Flint's orange");
-			// Bloodstone's deep crimson: the theme's light text.
-			MenuStyle.ACCENT = 0xFFAC383E;
-			assertEquals(MenuStyle.TEXT, RewardsPage.onAccent());
-		} finally {
-			MenuStyle.ACCENT = was;
-		}
+	void theStreakAndTheBestReadAsDaysInSentenceCase() {
+		assertEquals("Start your streak", RewardsPage.streakHeadline(0));
+		assertEquals("1-day streak", RewardsPage.streakHeadline(1));
+		assertEquals("12-day streak", RewardsPage.streakHeadline(12));
+		assertEquals("Best 9 days", RewardsPage.bestText(9));
+		assertEquals("Best 1 day", RewardsPage.bestText(1));
+		assertEquals("Best 0 days", RewardsPage.bestText(-1));
 	}
 
 	@Test
-	void theWaitFillsOverTheDayBetweenClaims() {
-		assertEquals(0F, RewardsPage.waitProgress(86_400_000L));
-		assertEquals(0.5F, RewardsPage.waitProgress(43_200_000L), 1e-4F);
-		assertEquals(1F, RewardsPage.waitProgress(0));
-		// A longer wait than a day (a clock ahead) or a late answer stays in the line.
-		assertEquals(0F, RewardsPage.waitProgress(90_000_000L));
-		assertEquals(1F, RewardsPage.waitProgress(-5_000));
+	void theDaysAreNamedTodayTomorrowOrByNumber() {
+		assertEquals("Today", RewardsPage.dayLabel(3, 3, true));
+		assertEquals("Tomorrow", RewardsPage.dayLabel(3, 3, false));
+		assertEquals("Day 4", RewardsPage.dayLabel(4, 3, true));
+		assertEquals("Day 1", RewardsPage.dayLabel(1, 3, false));
+		assertEquals("Day 2", RewardsPage.dayLabel(9, 10, true), "day 9 is the second day of the second week");
 	}
 
 	@Test
-	void theStreakAndTheBestReadAsDays() {
-		assertEquals("No streak yet", RewardsPage.streakText(0));
-		assertEquals("Streak: 1 day", RewardsPage.streakText(1));
-		assertEquals("Streak: 3 days", RewardsPage.streakText(3));
-		assertEquals("Best: 9 days", RewardsPage.bestText(9));
-		assertEquals("Best: 1 day", RewardsPage.bestText(1));
+	void theWeekRunsOneToSevenThenStartsAgain() {
+		assertEquals(1, RewardsPage.weekDay(1));
+		assertEquals(7, RewardsPage.weekDay(7));
+		assertEquals(1, RewardsPage.weekDay(8), "day 8 starts a new week");
+		assertEquals(7, RewardsPage.weekDay(14));
 	}
 
 	@Test
-	void theCountdownShowsHoursMinutesAndSeconds() {
-		assertEquals("19:57:05", RewardsPage.countdown(((19 * 60 + 57) * 60 + 5) * 1000L + 400));
-		assertEquals("0:00:00", RewardsPage.countdown(-2_000));
-		assertEquals("24:00:00", RewardsPage.countdown(86_400_000L));
+	void theFooterAndTheButtonSayItInWords() {
+		assertEquals("Claim 15 Merits", RewardsPage.claimLabel(15));
+		assertEquals("Merit", RewardsPage.merits(1));
+		assertEquals("Merits", RewardsPage.merits(1250));
+		assertEquals("Next reward in 21 hr 14 min", RewardsPage.waitText(((21 * 60 + 14) * 60 + 8) * 1000L));
+		assertEquals("Next reward in 3 hr", RewardsPage.waitText(3 * 3600_000L + 30_000));
+		assertEquals("Next reward in 45 min", RewardsPage.waitText(45 * 60_000L + 59_000));
+		assertEquals("Next reward in 1 min", RewardsPage.waitText(20_000));
+		assertEquals("New rewards every day at 4:00 PM.", RewardsPage.resetsText("4:00 PM"));
 	}
 
 	@Test
-	void theLineBetweenTheDaysFillsOneStretchPerDayClaimed() {
-		// Three days claimed: the stretches 1-2 and 2-3 full, 3-4 empty.
-		assertEquals(1F, RewardsPage.linkFill(3, 0));
-		assertEquals(1F, RewardsPage.linkFill(3, 1));
-		assertEquals(0F, RewardsPage.linkFill(3, 2));
-		// Day 4 being claimed: 3-4 half way.
-		assertEquals(0.5F, RewardsPage.linkFill(3.5F, 2), 1e-4F);
-		assertEquals(0F, RewardsPage.linkFill(0, 0));
+	void aStreakIsLostOnlyWhenOneWasThereAndTodayWaits() {
+		assertTrue(RewardsPage.streakLost(0, 7, true));
+		assertFalse(RewardsPage.streakLost(0, 0, true), "never had one: a first streak, not a lost one");
+		assertFalse(RewardsPage.streakLost(2, 7, true));
+		assertFalse(RewardsPage.streakLost(0, 7, false));
 	}
 
-	private static float luminance(int argb) {
-		return (0.2126F * ((argb >> 16) & 0xFF) + 0.7152F * ((argb >> 8) & 0xFF) + 0.0722F * (argb & 0xFF)) / 255.0F;
+	@Test
+	void todaysClaimIsTheSessionsOrTheStreakDaysReward() {
+		RewardsClient.Rewards data = new RewardsClient.Rewards(120, 2, 7, false, 3, 10, -1, -1, 0, 50,
+			List.of(new RewardsClient.Day(1, 5), new RewardsClient.Day(2, 5), new RewardsClient.Day(3, 10)), 0, 0);
+		assertEquals(5, RewardsPage.claimedToday(data, 0));
+		assertEquals(25, RewardsPage.claimedToday(data, 25));
+	}
+
+	@Test
+	void retryIsOfferedWhereAskingAgainCanHelp() {
+		assertTrue(RewardsPage.retryable(DailyRewards.State.OFFLINE));
+		assertTrue(RewardsPage.retryable(DailyRewards.State.PAUSED));
+		assertTrue(RewardsPage.retryable(DailyRewards.State.STORE_ACCOUNT));
+		assertFalse(RewardsPage.retryable(DailyRewards.State.NO_ACCOUNT));
+		assertFalse(RewardsPage.retryable(DailyRewards.State.UNAVAILABLE));
 	}
 }

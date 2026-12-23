@@ -405,7 +405,7 @@ final class EffectsView extends ModuleView {
 			nameColumn = Math.max(nameColumn, nameWidth(p, i));
 			timeColumn = Math.max(timeColumn, side == EMBED ? 0 : timeWidth(p, i, tickrate));
 		}
-		// Feather's look: the name above the time beside an 18-unit icon (Minecraft's own effect sprite size).
+		// The two-line look: the name above the time beside an 18-unit icon (Minecraft's own effect sprite size).
 		stacked = twoLines && beside() && nameColumn > 0 && timeColumn > 0;
 		iconPx = !showIcons ? 0 : stacked ? s.px(framed ? 14 : 18) : Math.max(6, s.px(framed || side == EMBED ? 13 : 9));
 		if (horizontal) {
@@ -580,7 +580,7 @@ final class EffectsView extends ModuleView {
 	}
 
 	/**
-	 * Feather's two lines: the icon at its side, the name above the time in a column beside it, left-aligned when the
+	 * The two lines: the icon at its side, the name above the time in a column beside it, left-aligned when the
 	 * text is on the right and right-aligned when it is on the left.
 	 */
 	private void drawStacked(HudPen p, int i, int x, int top, int entryW, int rowH, int nameColumn, float tickrate) {

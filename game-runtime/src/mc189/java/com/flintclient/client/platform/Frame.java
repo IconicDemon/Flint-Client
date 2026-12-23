@@ -28,6 +28,17 @@ public final class Frame {
 	 * and blur are skipped; the transforms are this frame's own arithmetic, as always.
 	 */
 	private static boolean silent;
+	/**
+	 * How far the layer being drawn has faded in (0..1: an opening or closing screen, a Home card coming in), from the canvas
+	 * ({@code render.Canvas#pushLayer}). What the game draws itself (items, faces, the player) can't take an alpha on every
+	 * line, so it waits until its layer is all there ({@link #revealed()}) instead of showing at full over a layer still clear.
+	 */
+	private static float reveal = 1.0F;
+	/**
+	 * A layer at least this far in counts as all there: 90 %, so items and the player arrive while a page is still settling
+	 * instead of popping in after it (review 12-22; 1.8.9's item and entity drawing takes no alpha).
+	 */
+	private static final float REVEALED = 0.9F;
 	private static final float SOLID_RADIUS = 8;
 
 	private final float[] saved = new float[6 * 32];
@@ -83,6 +94,21 @@ public final class Frame {
 	/** Whether nothing reaches the screen now (a rehearsal, {@link #silent(boolean)}). */
 	public static boolean silent() {
 		return silent;
+	}
+
+	/** Sets how far the layer being drawn has faded in ({@link #reveal}); 1 outside any fading layer. Render thread. */
+	public static void reveal(float amount) {
+		reveal = amount;
+	}
+
+	/** How far the layer being drawn has faded in (0..1); 1 outside any fading layer. */
+	public static float reveal() {
+		return reveal;
+	}
+
+	/** Whether the layer being drawn is all there: the game's own pictures (items, faces, the player) draw only then. */
+	public static boolean revealed() {
+		return reveal >= REVEALED;
 	}
 
 	/** The frame Flint's screens draw into (one shared object). */
@@ -340,6 +366,12 @@ public final class Frame {
 		scale(k);
 	}
 
+	/** Turns what follows by {@code radians} about the pixel point ({@code cx}, {@code cy}) until {@link #pop} (negative: anticlockwise). */
+	public void pushRotate(float radians, float cx, float cy) {
+		save();
+		rotate(radians, cx, cy);
+	}
+
 	/** Turns what follows by {@code quarterTurns} quarter turns clockwise about ({@code cx}, {@code cy}), which becomes the origin, until {@link #pop}. */
 	public void pushTurn(float cx, float cy, int quarterTurns) {
 		save();
@@ -554,6 +586,13 @@ public final class Frame {
 		runSlots[runCount++] = slot;
 	}
 
+	/** Draws what is pending now, before the drawing goes elsewhere ({@link PictureFade}: a picture's own target). */
+	void drawPending() {
+		if (!silent) {
+			flush();
+		}
+	}
+
 	/** Draws every pending batch now, in order. */
 	private void flush() {
 		runPendingBlur();
@@ -635,6 +674,31 @@ public final class Frame {
 		for (int i = 0; i < n; i++) {
 			int k = i * 6;
 			blit(texture, (int) cols[k], y, cols[k + 2], cols[k + 3], (int) cols[k + 1], h, (int) cols[k + 4], (int) cols[k + 5], texW, texH, argb);
+		}
+	}
+
+	/**
+	 * {@code n} quads of {@code texture}, each with its own four corners (top left, bottom left, bottom right, top right) at
+	 * {@code xy} (pairs) and texture coordinates {@code uv} (0..1), tinted {@code argb}: Flint Live's turning title view, one
+	 * batch with the rest of the frame's drawing.
+	 */
+	public void quads(Texture texture, float[] xy, float[] uv, int n, int argb) {
+		if (silent || n <= 0) {
+			return;
+		}
+		float minX = Float.MAX_VALUE;
+		float minY = Float.MAX_VALUE;
+		float maxX = -Float.MAX_VALUE;
+		float maxY = -Float.MAX_VALUE;
+		for (int i = 0; i < n * 4; i++) {
+			minX = Math.min(minX, xy[2 * i]);
+			minY = Math.min(minY, xy[2 * i + 1]);
+			maxX = Math.max(maxX, xy[2 * i]);
+			maxY = Math.max(maxY, xy[2 * i + 1]);
+		}
+		BufferBuilder b = use(texture.glId, minX, minY, maxX, maxY);
+		for (int i = 0; i < n * 4; i++) {
+			vertex(b, xy[2 * i], xy[2 * i + 1], uv[2 * i], uv[2 * i + 1], argb);
 		}
 	}
 
@@ -808,6 +872,19 @@ public final class Frame {
 	 * frame; false when this frame was blurred already or the blur is off. It runs just before the next drawing (so a clip
 	 * asked for right after, {@link #clipBlur}, keeps it to the window's rectangles: the frosted panel over the live game).
 	 */
+	/** How much of the menu blur's strength applies now (0..1), as on the modern lines (see {@link #blurShare(float)}). */
+	private static float blurShare = 1.0F;
+
+	/** Sets how much of the menu blur's strength applies (a Flint screen fading in or out); 1 is put back when it goes. */
+	public static void blurShare(float share) {
+		blurShare = Math.max(0.0F, Math.min(1.0F, share));
+	}
+
+	/** The menu blur's strength share now (1 unless a screen is fading). */
+	public static float blurShare() {
+		return blurShare;
+	}
+
 	public boolean blurBehind() {
 		if (silent) {
 			// What it would say, with nothing blurred: a rehearsal's backdrop picks its colours as the real opening does.

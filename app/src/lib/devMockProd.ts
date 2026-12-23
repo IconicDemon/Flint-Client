@@ -18,6 +18,8 @@ export type ProdItem = {
   name: string;
   asset: { id: string; version: number; width: number; height: number; animation: CapeAnimation | null; model?: unknown; hasTexture?: boolean };
   prod: ProdArt;
+  /** The catalog's own prices, creator and facts, as `store_shop` lists them (`?store=prodshop`). */
+  listing: Record<string, unknown>;
 };
 
 type Json = Record<string, any>;
@@ -77,6 +79,24 @@ export async function loadProd(base: string): Promise<ProdItem[]> {
               },
             }
           : {}),
+      },
+      listing: {
+        description: it.description ?? null,
+        creator: it.creator ? { handle: it.creator.handle, displayName: it.creator.display_name ?? it.creator.handle, avatarUrl: it.creator.avatar_url ?? null } : null,
+        releasedAt: it.released_at ?? null,
+        priceCoins: it.price_coins ?? null,
+        directPriceMinor: it.direct_price_minor ?? null,
+        directCurrency: it.direct_currency ?? null,
+        listPriceCoins: it.list_price_coins ?? null,
+        listDirectPriceMinor: it.list_direct_price_minor ?? null,
+        markdownPercent: it.markdown_percent ?? 0,
+        animated: !!it.animated,
+        hd: !!it.hd,
+        limitedEdition: !!it.limited_edition,
+        seasonal: !!it.seasonal,
+        seasonLabel: it.season_label ?? null,
+        tags: it.tags ?? [],
+        collections: [],
       },
       prod: {
         poster: a.url ?? null,

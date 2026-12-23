@@ -7,14 +7,14 @@ const page = (total: number, unavailable?: string) => ({ hits: [], total, offset
 const profile = { gameVersion: "26.3", loader: "fabric" };
 
 test("a profile narrows every kind but modpacks, which are Fabric packs", () => {
-  assert.deepEqual(searchParams("mod", profile, "", "relevance", 0, []), { kind: "mod", query: "", index: "relevance", offset: 0, limit: 24, gameVersion: "26.3", loader: "fabric", categories: [] });
+  assert.deepEqual(searchParams("mod", profile, "", "relevance", 0, []), { kind: "mod", query: "", index: "relevance", offset: 0, limit: 20, gameVersion: "26.3", loader: "fabric", categories: [] });
   const pack = searchParams("modpack", profile, "x", "downloads", 24, ["a"]);
   assert.equal(pack.gameVersion, null);
   assert.equal(pack.loader, "fabric");
   assert.equal(searchParams("shader", null, "", "relevance", 0, []).loader, null);
 });
 
-test("the key tells sites, tabs, searches, pages and profiles apart", () => {
+test("the key tells sites, tabs, searches, pages, page sizes and profiles apart", () => {
   const p = searchParams("mod", profile, "", "relevance", 0, []);
   const keys = new Set([
     resultsKey("modrinth", p),
@@ -24,8 +24,9 @@ test("the key tells sites, tabs, searches, pages and profiles apart", () => {
     resultsKey("modrinth", { ...p, offset: 24 }),
     resultsKey("modrinth", { ...p, gameVersion: "1.8.9" }),
     resultsKey("modrinth", { ...p, categories: ["optimization"] }),
+    resultsKey("modrinth", { ...p, limit: 50 }),
   ]);
-  assert.equal(keys.size, 7);
+  assert.equal(keys.size, 8);
 });
 
 test("the cache keeps the most recently used pages and never a site's 'can't answer now'", () => {

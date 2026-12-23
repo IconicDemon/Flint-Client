@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isDesktop } from "../../lib/api";
-import { tooManyDropped, videoPlan, type LoopSize, type LoopSource } from "../../lib/season";
+import { gameLoading, gameWindowUp, tooManyDropped, videoPlan, type LoopSize, type LoopSource } from "../../lib/season";
 import { useStoreSelect } from "../../lib/store";
 
 export type { LoopSize, LoopSource };
@@ -62,8 +62,8 @@ export function usePageVisible() {
   return shown && !minimised;
 }
 
-/** A game is running: nothing behind it should spend the GPU. */
-export const useGameRunning = () => useStoreSelect((s) => Object.values(s.states).some((p) => p.state === "running"));
+/** A game's window is up: nothing behind it should spend the GPU (see gameWindowUp: Minecraft still loading doesn't count). */
+export const useGameRunning = () => useStoreSelect((s) => gameWindowUp(s.states));
 
 /**
  * WebKitGTK (Linux) won't play a <video> from a custom scheme, so there Flint serves the loops from a private 127.0.0.1
@@ -120,6 +120,7 @@ export function LoopWallpaper({
 }) {
   const platform = useStoreSelect((s) => s.info.platform);
   const gameRunning = useGameRunning();
+  const loading = useStoreSelect((s) => gameLoading(s.states));
   const visible = usePageVisible();
   const [size, setSize] = useState<LoopSize>(
     () => videoPlan(platform, window.innerWidth, window.devicePixelRatio || 1, lowEndMachine(), window.innerHeight, navigator.hardwareConcurrency || 8).size,
@@ -223,10 +224,11 @@ export function LoopWallpaper({
     };
   }, [size, stepDown, playable, platform]);
 
-  // Lag guard: dropped frames over ~5 s once it has warmed up (2 s), then every 30 s, while it plays.
+  // Lag guard: dropped frames over ~5 s once it has warmed up (2 s), then every 30 s, while it plays; not while a game loads
+  // (its start-up takes the CPU for those seconds, which says nothing about the machine).
   useEffect(() => {
     const v = video.current;
-    if (!v || !ready || !shouldPlay || typeof v.getVideoPlaybackQuality !== "function") return;
+    if (!v || !ready || !shouldPlay || loading || typeof v.getVideoPlaybackQuality !== "function") return;
     let last = v.getVideoPlaybackQuality();
     let timer = 0;
     const sample = (next: number) => {
@@ -245,7 +247,7 @@ export function LoopWallpaper({
       sample(5000);
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [ready, shouldPlay, stepDown]);
+  }, [ready, shouldPlay, loading, stepDown]);
 
   // While 1080p plays its first seconds, any main-thread task over 50 ms steps it down to 720p at once.
   useEffect(() => {

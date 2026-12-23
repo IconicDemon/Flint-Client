@@ -11,6 +11,7 @@ import com.flintclient.client.control.store.AssetCache;
 import com.flintclient.client.control.store.StoreCosmeticsClient;
 import com.flintclient.client.control.store.StoreEndpoint;
 import com.flintclient.client.control.store.StoreHandoff;
+import com.flintclient.client.control.store.StoreStart;
 import com.flintclient.client.platform.Texture;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -48,7 +49,7 @@ import org.jspecify.annotations.Nullable;
  * an elytra texture of Minecraft's stays, and with the option off only Minecraft's capes are drawn. A player Flint doesn't
  * know as wearing one keeps exactly the skin Minecraft gave.
  *
- * <p>Cape mods (the Capes mod's OptiFine, LabyMod and MinecraftCapes capes, among others): Flint decides after them
+ * <p>Cape mods (the Capes mod's OptiFine, MinecraftCapes and other capes, among others): Flint decides after them
  * ({@code PlayerInfoMixin} wraps the whole skin lookup). A Store cape's wearer gets the Store cape, with Minecraft's elytra
  * texture rather than a cape mod's, so that mod's cape shows nowhere on them; anyone else keeps the skin as the mods made it, and
  * the mod's cape is back the moment the Store cape is taken off. One cape at a time.
@@ -183,19 +184,27 @@ public final class Mc263StoreCapes {
 		}
 	};
 
-	private static StoreCapes<Texture> service() {
+	/** The capes service, or null while its first set-up still runs on its worker ({@link StoreStart}). */
+	private static @Nullable StoreCapes<Texture> service() {
 		StoreCapes<Texture> service = capes;
 		if (service == null) {
 			StoreHandoff h = handoff;
+			Path cache = Minecraft.getInstance().gameDirectory.toPath().resolve("flint").resolve("cache").resolve("cosmetics");
+			AssetCache files;
 			if (h == null) {
-				h = new StoreHandoff(FabricLoader.getInstance().getGameDir());
-				h.poll();
+				// The handoff read, the asset cache and the HTTP client are made on a worker (they stalled the title screen).
+				StoreStart.Parts parts = StoreStart.first(FabricLoader.getInstance().getGameDir(), cache);
+				if (parts == null) {
+					return null;
+				}
+				h = parts.handoff();
 				equipRevision = h.equipRevision();
 				handoff = h;
+				files = parts.files();
+			} else {
+				files = AssetCache.forGame(h.assetCacheDir(), cache);
 			}
 			StoreEndpoint endpoint = h.endpoint();
-			Path cache = Minecraft.getInstance().gameDirectory.toPath().resolve("flint").resolve("cache").resolve("cosmetics");
-			AssetCache files = AssetCache.forGame(h.assetCacheDir(), cache);
 			service = new StoreCapes<>(new StoreCosmeticsClient(endpoint, StoreCosmeticsClient.http()), files, TEXTURES,
 				StoreCapes.loaderThread());
 			FlintClient.LOGGER.info("Flint Store capes: using {}", endpoint);
@@ -212,6 +221,9 @@ public final class Mc263StoreCapes {
 		}
 		try {
 			StoreCapes<Texture> service = service();
+			if (service == null) {
+				return;
+			}
 			service.upload(UPLOADS);
 			++ticks;
 			boolean soon = service.refreshing() || ticks % HANDOFF_EVERY == 0 && handoffChanged();
