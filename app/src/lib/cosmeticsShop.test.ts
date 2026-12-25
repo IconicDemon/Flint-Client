@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balanceAfter, buyOutcome, creatorLink, dailyStrip, giftItemLink, gridColumns, isNew, newIdempotencyKey, notOwned, priceLine, shopList, shownCollections } from "./cosmeticsShop.ts";
+import { balanceAfter, buyOutcome, creatorLink, dailyStrip, giftItemLink, gridColumns, isNew, newIdempotencyKey, notOwned, ownedListed, priceLine, shopList, shownCollections } from "./cosmeticsShop.ts";
 import type { StoreItem } from "./storeSync.ts";
 
 const NOW = Date.parse("2026-11-14T18:00:00Z");
@@ -34,6 +34,16 @@ test("a sale strikes the list prices and shows the markdown", () => {
 test("kind lists show only what isn't owned, once", () => {
   const a = item(1), b = item(2), c = item(3);
   assert.deepEqual(notOwned([a, b, b, c], [b]).map((i) => i.slug), ["item-1", "item-3"]);
+});
+
+test("a Store kind keeps what the account owns of it, once, after what is for sale", () => {
+  // The owner's 1.9.1 report: the only pet and wings for sale were owned, and the Store showed only Capes.
+  const cape = item(1), pet = item(2, { kind: "pet" }), wings = item(3, { kind: "wings" }), unlisted = item(4, { kind: "pet" });
+  const listed = [cape, pet, pet, wings];
+  const owned = [pet, wings, unlisted];
+  assert.deepEqual(ownedListed(listed, owned).map((i) => i.slug), ["item-2", "item-3"]);
+  const all = [...notOwned(listed, owned), ...ownedListed(listed, owned)];
+  assert.deepEqual([...new Set(all.map((i) => i.kind))], ["cape", "pet", "wings"]);
 });
 
 test("collections, search and sorts", () => {

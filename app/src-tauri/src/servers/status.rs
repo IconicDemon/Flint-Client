@@ -94,7 +94,7 @@ pub async fn status(host: &str, port: u16, port_given: bool, fresh: bool) -> Sta
     let answer = match tokio::time::timeout(TIMEOUT, modern(host, port, &connect_host, connect_port)).await {
         Ok(Ok(status)) => status,
         Ok(Err(Problem::Unreachable(why))) => offline(why),
-        Ok(Err(Problem::Protocol(_))) => match tokio::time::timeout(TIMEOUT, legacy(&connect_host, connect_port)).await {
+        Ok(Err(Problem::Protocol)) => match tokio::time::timeout(TIMEOUT, legacy(&connect_host, connect_port)).await {
             Ok(Ok(status)) => status,
             _ => offline("The server answered in a way Flint doesn't understand.".into()),
         },
@@ -113,26 +113,26 @@ enum Problem {
     /// No connection: the server is down or the address is wrong.
     Unreachable(String),
     /// Connected, but the answer wasn't a status answer.
-    Protocol(String),
+    Protocol,
 }
 
 async fn read_packet(stream: &mut TcpStream) -> Result<(i32, Vec<u8>), Problem> {
     let mut header = Vec::with_capacity(5);
     let len = loop {
         let mut b = [0u8; 1];
-        stream.read_exact(&mut b).await.map_err(|e| Problem::Protocol(e.to_string()))?;
+        stream.read_exact(&mut b).await.map_err(|_| Problem::Protocol)?;
         header.push(b[0]);
         if let Some((len, _)) = read_varint(&header) {
             break len;
         }
         if header.len() >= 5 {
-            return Err(Problem::Protocol("bad length".into()));
+            return Err(Problem::Protocol);
         }
     };
-    let len = usize::try_from(len).ok().filter(|l| *l > 0 && *l <= MAX_PACKET).ok_or(Problem::Protocol("bad length".into()))?;
+    let len = usize::try_from(len).ok().filter(|l| *l > 0 && *l <= MAX_PACKET).ok_or(Problem::Protocol)?;
     let mut data = vec![0u8; len];
-    stream.read_exact(&mut data).await.map_err(|e| Problem::Protocol(e.to_string()))?;
-    let (id, used) = read_varint(&data).ok_or(Problem::Protocol("bad id".into()))?;
+    stream.read_exact(&mut data).await.map_err(|_| Problem::Protocol)?;
+    let (id, used) = read_varint(&data).ok_or(Problem::Protocol)?;
     Ok((id, data[used..].to_vec()))
 }
 
@@ -144,17 +144,17 @@ async fn modern(host: &str, port: u16, connect_host: &str, connect_port: u16) ->
     let asked = Instant::now();
     let mut hello = handshake(host, port);
     hello.extend(packet(0x00, &[]));
-    stream.write_all(&hello).await.map_err(|e| Problem::Protocol(e.to_string()))?;
+    stream.write_all(&hello).await.map_err(|_| Problem::Protocol)?;
     let (id, body) = read_packet(&mut stream).await?;
     let status_ms = asked.elapsed().as_millis() as u32;
     if id != 0x00 {
-        return Err(Problem::Protocol("not a status answer".into()));
+        return Err(Problem::Protocol);
     }
-    let (len, used) = read_varint(&body).ok_or(Problem::Protocol("bad status".into()))?;
-    let text = usize::try_from(len).ok().and_then(|len| body.get(used..used + len)).ok_or(Problem::Protocol("bad status".into()))?;
-    let json: Value = serde_json::from_slice(text).map_err(|_| Problem::Protocol("unreadable status".into()))?;
+    let (len, used) = read_varint(&body).ok_or(Problem::Protocol)?;
+    let text = usize::try_from(len).ok().and_then(|len| body.get(used..used + len)).ok_or(Problem::Protocol)?;
+    let json: Value = serde_json::from_slice(text).map_err(|_| Problem::Protocol)?;
     if !json.is_object() {
-        return Err(Problem::Protocol("unreadable status".into()));
+        return Err(Problem::Protocol);
     }
 
     // Latency from the ping/pong; a server that closes after the status (some proxies do) is timed by its status answer.
@@ -231,20 +231,20 @@ pub fn favicon(raw: &str) -> Option<String> {
 async fn legacy(host: &str, port: u16) -> Result<Status, Problem> {
     let mut stream = TcpStream::connect((host, port)).await.map_err(|e| Problem::Unreachable(unreachable_text(&e)))?;
     let asked = Instant::now();
-    stream.write_all(&legacy_request(host, port)).await.map_err(|e| Problem::Protocol(e.to_string()))?;
+    stream.write_all(&legacy_request(host, port)).await.map_err(|_| Problem::Protocol)?;
     let mut head = [0u8; 3];
-    stream.read_exact(&mut head).await.map_err(|e| Problem::Protocol(e.to_string()))?;
+    stream.read_exact(&mut head).await.map_err(|_| Problem::Protocol)?;
     if head[0] != 0xff {
-        return Err(Problem::Protocol("not a legacy answer".into()));
+        return Err(Problem::Protocol);
     }
     let chars = u16::from_be_bytes([head[1], head[2]]) as usize;
     if chars == 0 || chars > 4096 {
-        return Err(Problem::Protocol("bad legacy answer".into()));
+        return Err(Problem::Protocol);
     }
     let mut body = vec![0u8; chars * 2];
-    stream.read_exact(&mut body).await.map_err(|e| Problem::Protocol(e.to_string()))?;
+    stream.read_exact(&mut body).await.map_err(|_| Problem::Protocol)?;
     let ping_ms = asked.elapsed().as_millis() as u32;
-    parse_legacy(&body, ping_ms).ok_or(Problem::Protocol("bad legacy answer".into()))
+    parse_legacy(&body, ping_ms).ok_or(Problem::Protocol)
 }
 
 pub fn legacy_request(host: &str, port: u16) -> Vec<u8> {
@@ -264,7 +264,7 @@ pub fn legacy_request(host: &str, port: u16) -> Vec<u8> {
 
 /// The text of a legacy kick answer (UTF-16 big-endian).
 pub fn parse_legacy(body: &[u8], ping_ms: u32) -> Option<Status> {
-    let units: Vec<u16> = body.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = body.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
     let text = String::from_utf16_lossy(&units);
     let num = |s: &str| s.trim().parse::<i64>().ok().filter(|n| (0..=10_000_000).contains(n));
     let (version, motd_text, online, max) = if let Some(rest) = text.strip_prefix("§1\0") {

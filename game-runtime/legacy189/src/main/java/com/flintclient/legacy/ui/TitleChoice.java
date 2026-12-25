@@ -29,7 +29,7 @@ public final class TitleChoice {
 			}
 			try {
 				Screen chosen = FlintTitleScreen.titleFor(new com.flintclient.client.mc.TitleScreen());
-				return chosen instanceof FlintTitleScreen ? chosen : screen;
+				return chosen instanceof FlintTitleScreen || chosen instanceof com.flintclient.client.ui.screen.FlintTitleScreenOld ? chosen : screen;
 			} catch (RuntimeException | LinkageError e) {
 				if (!warned) {
 					warned = true;
@@ -42,7 +42,7 @@ public final class TitleChoice {
 		if (screen != null && screen.getClass() == net.minecraft.client.gui.screen.menu.GameMenuScreen.class) {
 			return (Screen) com.flintclient.client.platform.PauseHost.swap(screen);
 		}
-		if (screen instanceof FlintTitleScreen && (FlintTitleScreen.vanillaChosen() || !FlintTitleScreen.fits() || com.flintclient.client.mc.Screen.titleBroken())) {
+		if ((screen instanceof FlintTitleScreen || screen instanceof com.flintclient.client.ui.screen.FlintTitleScreenOld) && (FlintTitleScreen.vanillaChosen() || !FlintTitleScreen.fits() || com.flintclient.client.mc.Screen.titleBroken())) {
 			return new TitleScreen();
 		}
 		return screen;

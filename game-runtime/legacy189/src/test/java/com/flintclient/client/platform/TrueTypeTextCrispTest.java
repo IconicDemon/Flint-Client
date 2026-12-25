@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  */
 class TrueTypeTextCrispTest {
 	private static final String TEXT = "The colours of every Flint menu, as in the app. Copyright Mojang AB. Do not distribute!";
-	private static final String[] FILES = {"poppins-regular.ttf", "poppins-medium.ttf", "poppins-semibold.ttf", "spacegrotesk-medium.ttf",
+	private static final String[] FILES = {"poppins-regular.ttf", "poppins-medium.ttf", "poppins-semibold.ttf", "spacegrotesk-medium.ttf", "sora-medium.ttf",
 		"inter-semibold.ttf"};
 
 	private static Font face(String file, float px) throws Exception {
@@ -73,6 +73,19 @@ class TrueTypeTextCrispTest {
 					assertEquals(design.getMaxX(), fitted.getMaxX(), 1.0E-9, what);
 					assertTrue(fitted.getHeight() >= Math.min(1.0, design.getHeight()) - 1.0E-9, what + " lost its height");
 				}
+			}
+		}
+	}
+
+	/** The faces of the New UI fit exactly as before Sora came back: their overshoot stays inside the usual tolerance. */
+	@Test
+	void theNewFacesKeepTheUsualTolerance() throws Exception {
+		// Only the files above: the bundled Space Grotesk weights all carry one font name, which Java takes for one font.
+		for (String file : new String[] {"poppins-regular.ttf", "poppins-medium.ttf", "poppins-semibold.ttf", "poppins-bold.ttf",
+			"spacegrotesk-medium.ttf"}) {
+			for (int px = 5; px <= 36; px++) {
+				double usual = Math.max(0.3, px * 0.018);
+				assertEquals(usual, VerticalFit.tolerance(VerticalFit.zones(face(file, px)), px), 1.0E-9, file + " " + px);
 			}
 		}
 	}

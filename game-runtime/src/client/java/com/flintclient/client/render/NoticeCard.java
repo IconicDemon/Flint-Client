@@ -568,6 +568,11 @@ public final class NoticeCard {
 			rowsH += DsType.lineHeight(row.first().face());
 		}
 		int h = c.px(heightFor(rowsH, compact));
+		if (com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.TOASTS)) {
+			// The Old toasts (1.0.8's look) on the same rows, size and slot as the New: one column, words never cut.
+			paintOld(c, laid, x, y, w, h, rowsH, compact);
+			return h;
+		}
 		int base = c.px(height(compact));
 		int r = Math.min(c.px(compact ? Ds.rControl() : Ds.rCard()), base / 2);
 		int hair = Math.max(1, c.px(0.5F));
@@ -601,6 +606,193 @@ public final class NoticeCard {
 			ry += lh;
 		}
 		return h;
+	}
+
+	/** The 1.0.8 card's corner radius, the face's most height and the friend's dot's colours (Old toasts). */
+	static final float OLD_RADIUS = 5;
+	static final float OLD_FACE = 18;
+	/** The 1.0.8 menu hint's capsule, in units: its height, the keycap's, the inset around the keycap, the keycap's padding. */
+	static final float OLD_HINT_H = 15;
+	static final float OLD_KEY_H = 11;
+	static final float OLD_INSET = 2;
+	static final float OLD_KEY_PAD = 3;
+	static final float OLD_GAP = 4;
+	static final float OLD_END = 6;
+
+	/**
+	 * The Old toasts (1.9.1 "New vs Old", {@code LookChoice.Part.TOASTS}): 1.0.8's look on 1.0.9's card. A friend's news, a
+	 * notice and Recap's clip: 1.0.8's solid card in the Flint theme ({@link NoticeStyle#CARD_FILL}, a hairline
+	 * {@link NoticeStyle#CARD_EDGE}, 5-unit corners), the friend's face with its hat at the left, the name in white over a grey
+	 * line, the answer key on 1.0.8's accent keycap. The menu hint: 1.0.8's small capsule, the key on the accent keycap and "Flint
+	 * menu" beside it. Every 1.0.9 fix stays: the same rows and size as the New card (words wrap, never cut; one column; at most
+	 * two at once; drawn at the toast scale from the window, readable at every GUI scale), the face centred on whole multiples of
+	 * its 8 skin pixels with 1.0.8's dot inside its corner, the key written out ("Right Shift"), neutral signs, no tinted tiles; a
+	 * one-row notice is 1.0.8's pill (accent line, mark, words).
+	 */
+	private void paintOld(Canvas c, Row[] laid, int x, int y, int w, int h, float rowsH, boolean compact) {
+		int hair = Math.max(1, c.px(0.5F));
+		if (hint) {
+			paintOldHint(c, x, y, w, h);
+			return;
+		}
+		int pad = c.px(compact ? COMPACT_PAD : PAD);
+		// The text starts where the New card's does (every toast of a stack in line), so the lead fits the space before it.
+		int tx = x + pad + leadPx(c.unitScale(), compact) + c.px(compact ? COMPACT_TEXT_GAP : TEXT_GAP);
+		if (lead == Lead.MARK && laid.length == 1) {
+			// 1.0.8's notice: a see-through pill, a thin accent line and Flint's mark before the words (one row: the pill's round
+			// ends never reach a word).
+			c.roundRect(x, y, w, h, h / 2, NoticeStyle.FILL);
+			int accentW = Math.max(1, c.px(1));
+			int accentH = Math.max(2, Math.round(h * 0.5F));
+			int ax = x + Math.max(c.px(4), h / 3);
+			c.roundRect(ax, y + (h - accentH) / 2, accentW, accentH, accentW / 2, NoticeStyle.ACCENT);
+			int markH = Math.max(2, Math.min(Math.round(h * 0.56F), tx - ax - accentW - c.px(6)));
+			c.mark(ax + accentW + c.px(3), y + (h - markH) / 2, markH, 1.0F);
+			Row row = laid[0];
+			int room = Math.max(0, x + w - Math.max(pad, h / 3) - tx);
+			int cy = y + h / 2;
+			int fw = Math.min(c.width(row.first()), room);
+			c.text(row.first(), tx, c.baselineFor(row.first(), cy), NoticeStyle.TEXT, room);
+			if (row.second() != null && room - fw > 0) {
+				c.text(row.second(), tx + fw, c.baselineFor(row.second(), cy), NoticeStyle.TEXT, room - fw);
+			}
+			return;
+		}
+		int r = Math.min(c.px(OLD_RADIUS), h / 2);
+		// 1.0.8's solid card: a soft shadow along its foot, a hairline edge.
+		c.roundRect(x, y + hair, w, h + hair, r, NoticeStyle.CARD_SHADOW);
+		c.panel(x, y, w, h, r, hair, NoticeStyle.CARD_EDGE, NoticeStyle.CARD_FILL);
+		int lx = x + pad;
+		int most = Math.max(8, Math.min(tx - lx - c.px(3), h - 2 * Math.max(1, c.px(3))));
+		int face = Math.max(8, Math.min(most, c.px(OLD_FACE)) / 8 * 8);
+		int ly = y + (h - face) / 2;
+		paintOldLead(c, lx, ly, face);
+		int roomPx = Math.max(0, x + w - pad - tx);
+		int ry = y + (h - c.px(rowsH)) / 2;
+		for (Row row : laid) {
+			int lh = c.px(DsType.lineHeight(row.first().face()));
+			int cy = ry + lh / 2;
+			int ink = row.muted() ? NoticeStyle.SECONDARY : NoticeStyle.TEXT;
+			int textRoom = roomPx;
+			if (row.chip() != null) {
+				textRoom = Math.max(0, roomPx - oldKeycap(c, row.chip(), x + w - pad, cy, hair) - c.px(CHIP_GAP));
+			}
+			if (!row.first().text().isEmpty()) {
+				int fw = Math.min(c.width(row.first()), textRoom);
+				c.text(row.first(), tx, c.baselineFor(row.first(), cy), ink, textRoom);
+				if (row.second() != null && textRoom - fw > 0) {
+					c.text(row.second(), tx + fw, c.baselineFor(row.second(), cy), ink, textRoom - fw);
+				}
+			}
+			ry += lh;
+		}
+	}
+
+	/** The Old card's lead in its {@code size}-pixel square: the face (or initial), the mark, or a sign in 1.0.8's colours. */
+	private void paintOldLead(Canvas c, int lx, int ly, int size) {
+		int glyph = Math.max(6, Math.round(size * 0.72F / 2) * 2);
+		int gx = lx + (size - glyph) / 2;
+		int gy = ly + (size - glyph) / 2;
+		switch (lead) {
+			case FACE -> {
+				String uuid = notice.friend();
+				if (uuid != null && !uuid.isBlank()) {
+					Faces.of(c.frame(), uuid, lx, ly, size);
+				} else {
+					c.roundRect(lx, ly, size, size, Math.max(1, size / 6), NoticeStyle.ACCENT);
+					if (initial == null) {
+						String name = notice.name();
+						initial = new TextLine(DsType.STRONG, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT));
+					}
+					c.text(initial, lx + (size - c.width(initial)) / 2, c.baselineFor(initial, ly + size / 2), Palette.ACCENT_INK);
+				}
+				// 1.0.8's dot in the news's colour (blue a request, green accepted or online, the accent a message), ringed in the
+				// card's colour, inside the face's corner (1.0.8 hung it off the edge), round and even at every scale.
+				int dot = dotPx(size);
+				int ring = Math.max(1, c.px(1));
+				int dx = lx + size - dot;
+				int dy = ly + size - dot;
+				c.roundRect(dx - ring, dy - ring, dot + 2 * ring, dot + 2 * ring, (dot + 2 * ring) / 2, NoticeStyle.CARD_SOLID);
+				c.roundRect(dx, dy, dot, dot, dot / 2, oldDot(notice.kind()));
+			}
+			case MARK -> c.mark(lx + (size - MaskAtlas.markWidth(glyph)) / 2, gy, glyph, 1.0F);
+			// Signs in the text colours (1.0.9's owner rules kept: a neutral warning sign, no tinted tiles).
+			case WARNING -> c.icon(Icon.WARNING, gx, gy, glyph, NoticeStyle.TEXT);
+			case CLIP -> c.icon(Icon.RECAP, gx, gy, glyph, NoticeStyle.SECONDARY);
+			case CLIP_OFF -> c.icon(Icon.RECAP, gx, gy, glyph, NoticeStyle.fade(NoticeStyle.SECONDARY, 0.6F));
+		}
+	}
+
+	/** 1.0.8's dot colours: blue a friend request, green accepted or online; a message the theme's accent. */
+	static final int OLD_REQUEST = 0xFF4FA3FF;
+	static final int OLD_ONLINE = 0xFF3DD68C;
+
+	static int oldDot(Notice.Kind kind) {
+		return switch (kind) {
+			case REQUEST -> OLD_REQUEST;
+			case ACCEPTED, ONLINE -> OLD_ONLINE;
+			default -> NoticeStyle.ACCENT;
+		};
+	}
+
+	/**
+	 * 1.0.8's keycap: the key's name on the theme's accent with a darker lip along its bottom, its right edge at {@code right},
+	 * centred on {@code cy}, the same size as the New chip (the rows were laid out for it). Returns its width in pixels.
+	 */
+	private static int oldKeycap(Canvas c, TextLine key, int right, int cy, int hair) {
+		int kw = c.width(key) + 2 * c.px(CHIP_PAD);
+		int kh = c.px(DsType.lineHeight(DsType.CAPTION) - 1);
+		int kx = right - kw;
+		int ky = cy - kh / 2 - hair / 2;
+		int kr = Math.max(1, c.px(2));
+		int lip = Math.max(1, c.px(1));
+		c.roundRect(kx, ky, kw, kh, kr, Palette.ACCENT_PRESS);
+		c.roundRect(kx, ky, kw, kh - lip, kr, Palette.ACCENT);
+		c.text(key, kx + c.px(CHIP_PAD), c.baselineFor(key, ky + (kh - lip) / 2), Palette.ACCENT_INK, kw - 2 * c.px(CHIP_PAD));
+		return kw;
+	}
+
+	/** The Old menu hint's lines, made the first time it is drawn: the key in full and "Flint menu". */
+	private @Nullable TextLine oldKey;
+	private @Nullable TextLine oldLabel;
+
+	/**
+	 * 1.0.8's menu hint: a small see-through capsule at the top right of the toast's slot, the player's key on the accent keycap
+	 * ("Right Shift", written out as 1.0.9 does) and "Flint menu" beside it; with no key bound, "Open Flint from the pause menu".
+	 * At most the card's width (the label is left out before the keycap is cut).
+	 */
+	private void paintOldHint(Canvas c, int x, int y, int w, int h) {
+		if (oldLabel == null) {
+			oldLabel = new TextLine(DsType.CAPTION, chip == null ? "Open Flint from the pause menu" : "Flint menu");
+			oldKey = chip == null ? null : new TextLine(DsType.CAPTION, chip);
+		}
+		int ch = c.px(OLD_HINT_H);
+		int inset = c.px(OLD_INSET);
+		int keyPad = c.px(OLD_KEY_PAD);
+		int keyW = oldKey != null ? c.width(oldKey) + 2 * keyPad : 0;
+		int labelW = c.width(oldLabel);
+		int full = (oldKey != null ? inset + keyW + c.px(OLD_GAP) : c.px(OLD_END)) + labelW + c.px(OLD_END);
+		boolean withLabel = full <= w || oldKey == null;
+		int cw = Math.min(w, withLabel ? full : keyW + 2 * inset);
+		int cx = x + w - cw;
+		int cy = y + (h - ch) / 2;
+		int keyR = c.px(2);
+		c.roundRect(cx, cy, cw, ch, keyR + inset, NoticeStyle.FILL);
+		int after = cx + c.px(OLD_END);
+		if (oldKey != null) {
+			int kx = cx + inset;
+			int kh = c.px(OLD_KEY_H);
+			int ky = cy + (ch - kh) / 2;
+			int kw = Math.min(keyW, cw - 2 * inset);
+			int lip = Math.max(1, c.px(1));
+			c.roundRect(kx, ky, kw, kh, keyR, Palette.ACCENT_PRESS);
+			c.roundRect(kx, ky, kw, kh - lip, keyR, Palette.ACCENT);
+			c.text(oldKey, kx + keyPad, c.baselineFor(oldKey, ky + (kh - lip) / 2), Palette.ACCENT_INK, kw - 2 * keyPad);
+			after = kx + kw + c.px(OLD_GAP);
+		}
+		if (withLabel) {
+			c.text(oldLabel, after, c.baselineFor(oldLabel, cy + ch / 2), NoticeStyle.TEXT, Math.max(0, cx + cw - after));
+		}
 	}
 
 	/** The card's see-through surface: the theme's raised surface at {@link #GLASS_DARK} (or {@link #GLASS_LIGHT} on a light theme). */

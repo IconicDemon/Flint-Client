@@ -25,6 +25,7 @@ import { DOWNLOAD_LIMITS } from "../../lib/storage";
 import { CleanupButton, InUseNote, StorageOverviewCard } from "./StorageSettings";
 import { BackupsList, CopyDetailsButton, EnvironmentCard, ErrorHistory, ExportDiagnosticsButton, FolderButtons, MachineStartupButton, useHasBackups, useMachineStartupEntry } from "./TroubleshootingSettings";
 import { AppIconPicker } from "./AppIconPicker";
+import { LookSettings } from "./LookSettings";
 import { useNotificationRows, usePrivacyRows } from "./SettingsPrivacy";
 import { GameLogsDialog } from "../profiles/GameLogsDialog";
 import { RELEASE_NOTES } from "../../data/releaseNotes";
@@ -96,6 +97,8 @@ export type RowDef = {
   group?: MessageKey;
   /** A quiet line beside the run's heading, from its first row ("Saved to your Flint account"). */
   note?: MessageKey;
+  /** The row draws itself, title and all (Flint look's header and panel); title and desc stay for search. */
+  own?: boolean;
 };
 
 /** A section's rows cut where `group` changes: each run is its own card, under a small heading when it has one. */
@@ -330,16 +333,22 @@ export default function SettingsPage({ initialSection, onBack }: { initialSectio
                         </h3>
                       )}
                       <div className="settings-rows">
-                        {run.rows.map((r) => (
-                          <div key={r.title} className={`settings-row ${r.block ? "is-block" : ""}`}>
-                            <div className="settings-row-text">
-                              {!(r.untitled && !searching) && <strong>{r.title}</strong>}
-                              {r.desc && <span className="muted">{r.desc}</span>}
-                              {r.status}
+                        {run.rows.map((r) =>
+                          r.own ? (
+                            <div key={r.title} className="settings-row is-own">
+                              {r.render()}
                             </div>
-                            <div className="settings-row-control">{r.render()}</div>
-                          </div>
-                        ))}
+                          ) : (
+                            <div key={r.title} className={`settings-row ${r.block ? "is-block" : ""}`}>
+                              <div className="settings-row-text">
+                                {!(r.untitled && !searching) && <strong>{r.title}</strong>}
+                                {r.desc && <span className="muted">{r.desc}</span>}
+                                {r.status}
+                              </div>
+                              <div className="settings-row-control">{r.render()}</div>
+                            </div>
+                          ),
+                        )}
                       </div>
                     </div>
                   ))}
@@ -663,6 +672,15 @@ function useRows(): RowDef[] {
             {t("settings.folder.open")}
           </Button>
         ),
+      },
+      {
+        // New UI or Old UI, part by part (1.9.1): first on the page, as the look everything else here sits in.
+        section: "appearance",
+        title: t("settings.appearance.look.title"),
+        desc: t("settings.appearance.look.desc"),
+        keywords: "settings.appearance.look.keywords",
+        own: true,
+        render: () => <LookSettings />,
       },
       {
         section: "appearance",

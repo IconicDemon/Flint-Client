@@ -48,6 +48,8 @@ public final class FlintCredits {
 			new Entry("Inter", "SIL Open Font License 1.1", "The Inter Project Authors", "OFL-Inter.txt"),
 			new Entry("Outfit", "SIL Open Font License 1.1", "The Outfit Project Authors", "OFL-Outfit.txt"),
 			new Entry("Space Grotesk", "SIL Open Font License 1.1", "The Space Grotesk Project Authors", "OFL-SpaceGrotesk.txt"),
+			// The Old UI's menu font (1.9.1 New vs Old: the 1.0.8 face).
+			new Entry("Sora", "SIL Open Font License 1.1", "The Sora Project Authors", "OFL-Sora.txt"),
 			new Entry("Font Awesome Free 6.5.2", "SIL Open Font License 1.1", "Fonticons, Inc.", "OFL-1.1-FontAwesome-Free-6.5.2.txt"),
 			new Entry("Lucide", "ISC License", "Lucide Icons and Contributors", "ISC-Lucide.txt"),
 			// The chat's colour emoji (render/EmojiAtlas).

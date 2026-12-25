@@ -23,17 +23,26 @@ final class VerticalFit {
 	private static final Map<Font, float[]> ZONES = new HashMap<>();
 	/** How flat a line or a curve's tangent must be to be an edge, in pixels. */
 	private static final double FLAT = 0.02;
+	/** The alignment heights at the start of {@link #zones} (the overshoot follows them). */
+	static final int HEIGHTS = 5;
+	/** Room past a face's own overshoot (its outline's curve tops sit a little past the 'o' measured). */
+	static final double OVERSHOOT_MARGIN = 0.05;
 
 	private VerticalFit() {
 	}
 
-	/** The face's alignment heights, y down from the baseline: baseline, x-height, cap height, ascender, descender. */
+	/**
+	 * The face's alignment heights, y down from the baseline: baseline, x-height, cap height, ascender, descender; then (not a
+	 * height) how far its round letters overshoot the x-height, in pixels ({@link #overshoot}).
+	 */
 	static synchronized float[] zones(Font font) {
 		float[] known = ZONES.get(font);
 		if (known != null) {
 			return known;
 		}
-		float[] zones = {0, top(font, 'x', true), top(font, 'H', true), top(font, 'd', true), top(font, 'p', false)};
+		float xHeight = top(font, 'x', true);
+		float[] zones = {0, xHeight, top(font, 'H', true), top(font, 'd', true), top(font, 'p', false),
+			font.canDisplay('o') ? Math.max(0, xHeight - top(font, 'o', true)) : 0};
 		ZONES.put(font, zones);
 		return zones;
 	}
@@ -151,12 +160,14 @@ final class VerticalFit {
 	 */
 	static double[] snap(double[] edges, float[] zones, float px) {
 		int n = edges.length;
-		double tolerance = Math.max(0.3, px * 0.018);
+		double tolerance = tolerance(zones, px);
+		int heights = Math.min(HEIGHTS, zones.length);
 		double[] snapped = new double[n];
 		boolean[] fixed = new boolean[n];
 		for (int i = 0; i < n; i++) {
 			snapped[i] = Math.round(edges[i]);
-			for (float zone : zones) {
+			for (int z = 0; z < heights; z++) {
+				float zone = zones[z];
 				if (Math.abs(edges[i] - zone) <= tolerance) {
 					snapped[i] = Math.round(zone);
 					fixed[i] = true;
@@ -204,6 +215,21 @@ final class VerticalFit {
 			}
 		}
 		return snapped;
+	}
+
+	/**
+	 * How near an alignment height an edge is that height's: the usual overshoot of round letters (0.3 px, 1.8 % of the size),
+	 * or a face's own when it overshoots further (Sora, the Old UI's face, whose round letters rose a row above the x-height
+	 * at some sizes). Poppins and Space Grotesk stay within the usual one (VerticalFitTest), so their fitting is unchanged.
+	 */
+	static double tolerance(float[] zones, float px) {
+		double usual = Math.max(0.3, px * 0.018);
+		return zones.length > HEIGHTS ? Math.max(usual, overshoot(zones) + OVERSHOOT_MARGIN) : usual;
+	}
+
+	/** How far the face's round letters overshoot its x-height, in pixels (0 for zones without it). */
+	static double overshoot(float[] zones) {
+		return zones.length > HEIGHTS ? zones[HEIGHTS] : 0;
 	}
 
 	/** The least distance two fitted edges keep: a row once they are half a pixel apart, else their own. */

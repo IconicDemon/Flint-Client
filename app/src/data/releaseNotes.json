@@ -1,5 +1,29 @@
 [
   {
+    "version": "1.9.1",
+    "date": "2026-12-23",
+    "page_url": "https://flintclient.com/releases/1.9.1/",
+    "image": {
+      "url": "https://flintclient.com/releases/covers/1.9.1.webp",
+      "width": 1920,
+      "height": 1080,
+      "alt": "Flint Client 1.9.1 update."
+    },
+    "title": "New vs Old",
+    "summary": "1.9.1 lets you choose, part by part, between Flint’s new look and the one before it: pick New UI or Old UI in Settings, Appearance. It also fixes a Store that showed only capes, Wardrobe cosmetics that stood still, capes that didn’t equip on click, and slow daily reward claims.",
+    "points": [
+      "Flint look: choose New UI or Old UI for each part in Settings, Appearance, then restart to apply.",
+      "Old Right Shift menu: the earlier menu with its buttons, icons and Library, opening today’s Cosmetics, Store, HUD editor and Friends.",
+      "Title background: Flint Live, the earlier Flint wallpapers, or the winter background until the event ends.",
+      "Old title screen, pause menu, Sora font, logo and notifications, with every fix since then kept.",
+      "The Store shows every kind of cosmetic it sells, including the ones you already own.",
+      "Cosmetics animate in the Wardrobe preview, and a cape equips the moment you click it.",
+      "Daily rewards claim instantly.",
+      "Smoother camera with a frame cap: mouse input is read the moment it arrives, and F11 starts as Minecraft’s own fullscreen on 1.21, 1.19 and 1.8.9.",
+      "Library: Restart now closes Minecraft and opens it again with your new mods, as before.","Clearer wording for Show I’m on Flint."
+    ]
+  },
+  {
     "version": "1.0.9",
     "date": "2026-12-22",
     "page_url": "https://flintclient.com/releases/1.0.9/",
@@ -69,7 +93,7 @@
         "points": [
           "Invite friends to your world from the pause screen. They get a toast and join from the app.",
           "When a direct connection isn't possible, hosting goes through a free relay, set up once.",
-          "Hosting over the internet isn't available yet on 1.8.9, 26.4 and 26.4.1 (one build serves both 26.4 versions). Flint says so plainly."
+          "Hosting over the internet isn't available on 1.8.9, 26.4 and 26.4.1 (one build serves both 26.4 versions). Flint says so plainly."
         ]
       },
       {
@@ -98,7 +122,7 @@
           "A new Raspberry theme, and the theme picker shows all seven themes in one place.",
           "The Right Shift menu is less crowded, and has a Glass option for frosted panels.",
           "New interface sounds, played only when the menu opens and when you click a mod. Sliders are silent.",
-          "Flint Live: a calm lakeside scene as a menu background (Appearance > Menu background)."
+          "Flint Live: a calm lakeside scene as a menu background (Appearance, Menu background)."
         ]
       },
       {

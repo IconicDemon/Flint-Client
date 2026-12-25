@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import type { Account, SavedSkin } from "../../lib/api";
 import { NO_CAPE, type ShownCape } from "../../lib/capeSource";
 import { FLINT_DISCORD_INVITE, cardAction, cardState, discordUnlock, rewardItem, type RewardCard } from "../../lib/community";
-import { COLLECTIONS, SHOP_SORTS, grouped, notOwned, priceLine, shopList, shownCollections, type Collection, type ShopSort } from "../../lib/cosmeticsShop";
+import { COLLECTIONS, SHOP_SORTS, grouped, notOwned, ownedListed, priceLine, shopList, shownCollections, type Collection, type ShopSort } from "../../lib/cosmeticsShop";
 import { KIND_CATEGORIES, SLOT_LABELS, STORE_SLOTS, categoryById, categoryOf, kindOf, slotOf, type CategoryId, type KindCategoryId, type StoreSlot } from "../../lib/cosmeticTypes";
 import { shortDate } from "../../lib/format";
 import { currentLocale, useT } from "../../lib/i18n";
@@ -214,6 +214,10 @@ export function Wardrobe(props: Props) {
   const owned = useMemo(() => new Map(inventory.owned.map((o) => [o.cosmeticId, o])), [inventory.owned]);
   const ownedIds = useMemo(() => new Set(owned.keys()), [owned]);
   const forSale = useMemo(() => notOwned([...cards.filter((c) => !c.item).map((c) => rewardItem(c.reward)), ...shop], inventory.owned), [cards, shop, inventory.owned]);
+  // 1.9.1 (owner): what the account owns of the Store's listing stays in the Store, after what is for sale, so a kind never
+  // disappears from the Store's categories once its items are bought or earned (the Wardrobe still lists only what is owned).
+  const ownedInStore = useMemo(() => ownedListed([...cards.map((c) => rewardItem(c.reward)), ...shop], inventory.owned), [cards, shop, inventory.owned]);
+  const inStore = useMemo(() => [...forSale, ...ownedInStore], [forSale, ownedInStore]);
   const balance = inventory.balance ?? wallet?.balance ?? null;
   const partners = !!creators?.available;
 
@@ -273,7 +277,11 @@ export function Wardrobe(props: Props) {
     return slots;
   }, [owned, inventory.equipped, stageItem, selection, mode]);
   const wornCapeItem = owned.get(inventory.equipped.cape ?? "") ?? null;
-  const itemCape = useItemCape(uuid, shown.cape, motion);
+  /** A worn item that hides the cape in game (the Store's hides_cape: Demon Wing), if any. */
+  const capeHider = STORE_SLOTS.filter((s) => s !== "cape").map((s) => owned.get(inventory.equipped[s] ?? "")).find((i) => i?.asset?.model?.hidesCape) ?? null;
+  // Its frames are always made ready (one cape): the stage plays them unless paused, and under reduced motion it starts
+  // paused on frame 0 with Play to start them (1.9.1: Play there used to leave an animated cape still).
+  const itemCape = useItemCape(uuid, shown.cape, true);
   const noCape = (mode === "cosmetics" && selection?.kind === "nocape") || (!shown.cape && !!wornCapeItem);
   const cape: ShownCape<ImageBitmap> = shown.cape ? (itemCape ?? wornCape) : noCape ? NO_CAPE : wornCape;
   // A cape put on or taken off fades in on the player (180 ms, opacity only): the stage restarts one of two equal
@@ -287,7 +295,14 @@ export function Wardrobe(props: Props) {
     lastCape.current = capeId;
     setCapeSwap((n) => (n === 0 ? 1 : 0));
   }, [capeId]);
-  const modelItems = useMemo(() => STORE_SLOTS.filter((s) => s !== "cape").map((s) => shown[s]), [shown]);
+  // 1.9.1 (owner: "clicking on the capes, it is not equipping, or if it does, it is not showing"): wings the Store marks as
+  // hiding the cape (Demon Wing) hid every cape picked on the stage. Looking at capes, the stage shows the cape without
+  // them, and the panel says what hides it in game with a way to take it off.
+  const capeFocus = !!shown.cape && (stageItem ? categoryOf(stageItem) === "capes" : mode === "cosmetics" && cosTab === "capes");
+  const modelItems = useMemo(
+    () => STORE_SLOTS.filter((s) => s !== "cape").map((s) => (capeFocus && shown[s]?.asset?.model?.hidesCape ? null : shown[s])),
+    [shown, capeFocus],
+  );
   const models = useLoadoutModels(uuid, modelItems);
   // An emote looked at plays on the player, looped while it is shown (the game's pose, lib/emotePose.ts).
   const emote = useEmoteClip(uuid, stageItem);
@@ -331,6 +346,18 @@ export function Wardrobe(props: Props) {
     const slot = slotOf(item);
     if (!slot) return;
     onWear(slot, isEquipped(inventory, item) ? null : item.cosmeticId);
+  };
+
+  /**
+   * A click on an owned tile (1.9.1, owner: "clicking on the capes, it is not equipping"): the preview shows it and it is put
+   * on at once (shown worn while the Store saves it; a refusal brings the previous one back with the reason). Clicking what
+   * is already worn only shows it: taking it off is the panel's Unequip, or No cape. An emote only shows (the wheel places it).
+   */
+  const pickOwned = (item: StoreItem) => {
+    setSelection({ kind: "item", item });
+    const slot = slotOf(item);
+    if (readOnly || !slot || !owned.has(item.cosmeticId) || isEquipped(inventory, item)) return;
+    onWear(slot, item.cosmeticId);
   };
 
   /** "Save outfit": what is worn now, under the next free name (Outfits renames and wears them). */
@@ -410,7 +437,7 @@ export function Wardrobe(props: Props) {
               selectedKey={selectedKey}
               render={(cell) =>
                 "nocape" in cell ? (
-                  <NoCapeTile skin={skin.dataUrl} slim={skin.model === "slim"} selected={selection?.kind === "nocape"} worn={!capeOn} pending={!!pending && pending.slot === "cape" && !pending.cosmeticId} onSelect={() => setSelection({ kind: "nocape" })} onWear={() => !readOnly && capeOn && onWear("cape", null)} />
+                  <NoCapeTile skin={skin.dataUrl} slim={skin.model === "slim"} selected={selection?.kind === "nocape"} worn={!capeOn} pending={!!pending && pending.slot === "cape" && !pending.cosmeticId} onSelect={() => (setSelection({ kind: "nocape" }), !readOnly && capeOn && onWear("cape", null))} onWear={() => !readOnly && capeOn && onWear("cape", null)} />
                 ) : (
                   <CosmeticTile
                     uuid={uuid}
@@ -421,8 +448,8 @@ export function Wardrobe(props: Props) {
                     pending={!!pending && pending.cosmeticId === cell.cosmeticId}
                     motion={motion}
                     readOnly={readOnly}
-                    onSelect={(it) => setSelection({ kind: "item", item: it })}
-                    onAction={toggle}
+                    onSelect={pickOwned}
+                    onAction={pickOwned}
                   />
                 )
               }
@@ -437,7 +464,10 @@ export function Wardrobe(props: Props) {
 
   // ---------- STORE ----------
   const storeKind = storeTab !== "home" && storeTab !== "partners" ? storeTab : null;
-  const kindList = useMemo(() => (storeKind ? shopList(forSale, { category: storeKind, query, collection, sort }) : []), [forSale, storeKind, query, sort, collection]);
+  const kindList = useMemo(
+    () => (storeKind ? [...shopList(forSale, { category: storeKind, query, collection, sort }), ...shopList(ownedInStore, { category: storeKind, query, collection, sort })] : []),
+    [forSale, ownedInStore, storeKind, query, sort, collection],
+  );
   const tiles = (items: StoreItem[], label: string) =>
     items.length ? (
       <VirtualGrid
@@ -452,7 +482,7 @@ export function Wardrobe(props: Props) {
     ) : (
       <EmptyState compact icon="search" title={query.trim() ? t("store.inventory.noMatch", { query: query.trim() }) : t("cosm.store.empty", { kind: label })} />
     );
-  const kindCollections = storeKind ? collectionOptions(forSale.filter((i) => categoryOf(i) === storeKind)) : [];
+  const kindCollections = storeKind ? collectionOptions(inStore.filter((i) => categoryOf(i) === storeKind)) : [];
   const sortSelect = <Dropdown label={t("store.inventory.sort.label")} value={sort} onChange={setSort} className="fc-select" options={SHOP_SORTS.map((s) => ({ value: s.value, label: t(s.label) }))} />;
 
   // The Store's own picks (store_home `featured`), else the newest items for sale: the section says which it is.
@@ -726,6 +756,7 @@ export function Wardrobe(props: Props) {
         onSkinApplied={props.onSkinApplied}
         library={library}
         capeOn={capeOn}
+        capeHider={capeHider}
         canSaveOutfit={STORE_SLOTS.some((s) => inventory.equipped[s]) && outfits.length < MAX_OUTFITS}
         onSaveOutfit={saveOutfit}
         onClear={() => setSelection(null)}
@@ -776,7 +807,7 @@ export function Wardrobe(props: Props) {
         ? t("cosm.head.featured")
         : storeTab === "partners"
           ? t("cosm.head.partners")
-          : t("cosm.head.forSale", { count: forSale.filter((i) => categoryOf(i) === storeTab).length });
+          : t("cosm.head.forSale", { count: inStore.filter((i) => categoryOf(i) === storeTab).length });
 
   const groups =
     mode === "cosmetics"
@@ -790,7 +821,7 @@ export function Wardrobe(props: Props) {
             { id: "home", label: t("cosm.home.featured") },
             { id: "partners", label: t("cosm.partners.title"), count: creators?.available ? creators.creators.length : undefined },
           ];
-          const cats = KIND_CATEGORIES.map((id) => ({ id, label: t(categoryById(id).label), count: forSale.filter((i) => categoryOf(i) === id).length })).filter((c) => c.count > 0 || c.id === storeTab);
+          const cats = KIND_CATEGORIES.map((id) => ({ id, label: t(categoryById(id).label), count: inStore.filter((i) => categoryOf(i) === id).length })).filter((c) => c.count > 0 || c.id === storeTab);
           // One category needs no "Categories" header: it sits under Browse.
           return cats.length > 1
             ? [
@@ -1089,6 +1120,7 @@ function LoadoutInfo({
   onSetEmotes,
   library,
   capeOn,
+  capeHider,
   canSaveOutfit,
   onSaveOutfit,
   onClear,
@@ -1109,6 +1141,8 @@ function LoadoutInfo({
   onSetEmotes: (edit: WheelEdit) => Promise<void>;
   library: ReturnType<typeof useSkinLibrary>;
   capeOn: boolean;
+  /** A worn item that hides the cape in game, said under a cape with a way to take it off. */
+  capeHider: StoreItem | null;
   canSaveOutfit: boolean;
   onSaveOutfit: () => void;
   onClear: () => void;
@@ -1227,6 +1261,16 @@ function LoadoutInfo({
           <p className="cz-info-note">{t("wardrobe.more.note")}</p>
         )}
         {item.asset?.model?.hidesCape && <p className="cz-info-note">{t("wardrobe.hidesCape")}</p>}
+        {kind === "cape" && capeHider && slotOf(capeHider) && (
+          <p className="cz-info-note cz-cape-hidden" role="note">
+            <span>
+              {t("wardrobe.capeHiddenBy", { name: shownName(capeHider) })}{" "}
+              <button type="button" className="cz-text-link" disabled={readOnly || (!!pending && pending.slot === slotOf(capeHider))} onClick={() => onWear(slotOf(capeHider)!, null)}>
+                {t("wardrobe.takeOff", { name: shownName(capeHider) })}
+              </button>
+            </span>
+          </p>
+        )}
         {kind === "emote" && <p className="cz-info-note">{t("wardrobe.emotes.inGame")}</p>}
       </div>
     );

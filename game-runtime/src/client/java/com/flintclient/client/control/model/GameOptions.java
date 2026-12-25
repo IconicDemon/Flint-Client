@@ -69,7 +69,7 @@ public final class GameOptions {
 		: new BoolSetting("borderlessFullscreen", "Borderless fullscreen",
 			"Fullscreen (F11) as a borderless window at your screen's own resolution: smooth Discord or OBS screen sharing and instant "
 				+ "Alt+Tab. Exclusive fullscreen only when you pick another Fullscreen Resolution in Video Settings (keep it at Current). "
-				+ "Off: exclusive fullscreen", true);
+				+ "Off: exclusive fullscreen", borderlessByDefault());
 
 	/**
 	 * Quick loading screen: Mojang's loading screen (start-up, pack and language changes) fades out in 0.15 s once loading is
@@ -158,7 +158,7 @@ public final class GameOptions {
 		"The Flint mark before the name of a player on Flint, on nametags and in the player list", true);
 	/** Whether Flint's servers are told you are on Flint (control/feature/FlintPresence), so other Flint players see your mark. */
 	public static final BoolSetting SHARE_PRESENCE = new BoolSetting("sharePresence", "Show I'm on Flint",
-		"Other Flint players see your Flint mark while you play. Off, Flint's servers aren't told", true);
+		"Other Flint players see your Flint mark while you play. Off, nobody sees it (Flint still checks your account for daily rewards)", true);
 
 	/**
 	 * Capes players equipped in the Flint Store (control/feature/StoreCapes), on you and on other Flint players. Off: only
@@ -282,6 +282,25 @@ public final class GameOptions {
 	}
 
 	private GameOptions() {
+	}
+
+	/**
+	 * Borderless out of the box only on 26.x, where Minecraft's own fullscreen already behaves so. On 1.21.x, 1.19.x and 1.8.9 F11
+	 * starts as vanilla's exclusive fullscreen, the smoothest frame delivery (owner, 12-23); players who screen-share turn
+	 * Borderless on. A saved choice always wins; an unknown version keeps borderless.
+	 */
+	static boolean borderlessByDefault() {
+		try {
+			return net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("minecraft")
+				.map(mc -> borderlessByDefault(mc.getMetadata().getVersion().getFriendlyString()))
+				.orElse(true);
+		} catch (RuntimeException | LinkageError e) {
+			return true;
+		}
+	}
+
+	static boolean borderlessByDefault(String minecraftVersion) {
+		return minecraftVersion == null || !(minecraftVersion.startsWith("1.") || minecraftVersion.startsWith("b") || minecraftVersion.startsWith("a"));
 	}
 
 	private static boolean macOs() {

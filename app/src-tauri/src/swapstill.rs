@@ -9,6 +9,10 @@
 //! from the launcher itself (the `flint-still` scheme) that is built hidden and shows itself only once it has decoded the
 //! frame (it then asks for `shown`). Either way nothing shows when there is no frame: the old game's window still holds it.
 
+// The standby game and the still frame are unused since 1.9.1 (Restart now closes the game and starts it again as a normal
+// launch); kept only until they are deleted in the next version.
+#![allow(dead_code)]
+
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;

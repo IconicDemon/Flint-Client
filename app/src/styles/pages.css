@@ -440,6 +440,176 @@
   width: 260px;
 }
 
+/* Settings → Appearance → Flint look (1.9.1): New UI or Old UI, part by part. The header is the row (same height, padding
+   and text as every other row); the arrow opens the parts under it, inside the same card. */
+.settings-row.is-own {
+  display: block;
+  padding: 0;
+}
+
+.look-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 64px;
+  padding: 12px 12px 12px 20px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.look-head:hover {
+  background: var(--hover);
+}
+
+.look.is-open .look-head {
+  border-radius: var(--r-md) var(--r-md) 0 0;
+}
+
+.look-head-end {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+}
+
+.look-sum {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.look-sum.is-old {
+  color: var(--accent-text);
+}
+
+.look-wait {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--t-micro) var(--ease);
+}
+
+.look-wait:hover {
+  background: rgba(var(--accent-rgb), 0.2);
+}
+
+.look-wait:focus-visible,
+.look-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.look-toggle {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  color: var(--text-3);
+  transition: color var(--t-micro) var(--ease);
+}
+
+.look-head:hover .look-toggle {
+  color: var(--text);
+}
+
+.look-chev {
+  transition: transform var(--t-fast) var(--ease-out);
+}
+
+.look.is-open .look-chev {
+  transform: rotate(180deg);
+}
+
+.look-panel {
+  border-top: 1px solid var(--line);
+  animation: fade-in var(--t-fast) var(--ease-out);
+}
+
+.look-parts {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.look-part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 10px 20px 10px 36px;
+}
+
+/* The choice keeps its size and one line; a long description wraps beside it instead. */
+.look-part > .segmented {
+  flex: none;
+}
+
+.look-part .segmented button {
+  white-space: nowrap;
+}
+
+.look-part-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.look-part-text strong {
+  color: var(--fg);
+  font-weight: 500;
+  font-size: var(--fs-sm);
+}
+
+.look-part-text .muted {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.look-side {
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.look-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px 14px 28px;
+  border-top: 1px solid var(--line);
+}
+
+.look-all,
+.look-save {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.look-prompt-body {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.look-prompt-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
 /* Settings → Language: one card per language, two to a line where they fit. */
 .lang-picker {
   display: flex;

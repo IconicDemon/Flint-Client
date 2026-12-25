@@ -24,20 +24,24 @@ package com.flintclient.client.render;
  * app's third font; the same roles, weight for weight, {@link #fileFor}) and {@link Family#MINECRAFT} (Minecraft's pixel font,
  * which takes the {@link PixelFace} road). In 1.0.9 the game follows the app's choice between the two clean faces
  * ({@code control.ThemeSync}, {@link #forLauncher}); the app's Minecraft choice keeps Flint's menus in the clean default face,
- * as the owner ruled no pixel font in Flint's menus (the HUD keeps Minecraft's on its own). Sora (1.0.8) and Gothic (1.0.5 to
- * 1.0.7) were retired; a saved one reads as the default.
+ * as the owner ruled no pixel font in Flint's menus (the HUD keeps Minecraft's on its own). Gothic (1.0.5 to 1.0.7) was retired
+ * and a saved Sora reads as the default; Sora (1.0.8) comes back as {@link Family#SORA} when the player picks the Old UI's font
+ * (1.9.1 New vs Old, {@link #withLook}).
  */
 public final class UiFont {
 	/** The faces Flint can draw in. */
 	public enum Family {
 		DEFAULT,
 		MINECRAFT,
-		GROTESK
+		GROTESK,
+		/** Sora, the Old UI's menu face (1.9.1 New vs Old: {@code ui.look.font = old}); the same roles, weight for weight. */
+		SORA
 	}
 
 	/** The bundled files of {@link Family#DEFAULT}'s faces start with this; {@link Family#GROTESK} has one of each weight. */
 	private static final String DEFAULT_STEM = "poppins-";
 	private static final String GROTESK_STEM = "spacegrotesk-";
+	private static final String SORA_STEM = "sora-";
 
 	private static volatile Family family = Family.DEFAULT;
 	/** Bumped at each change, for layouts measured in the font before it. */
@@ -78,10 +82,20 @@ public final class UiFont {
 	 * The face the game draws Flint's menus in for the Flint app's font id ({@code ui.font} in the launch config, or the game
 	 * link's answer): {@code grotesk} is Space Grotesk; {@code default}, {@code minecraft} (no pixel font in Flint's menus in
 	 * 1.0.9, and an app whose player never picked a font sends it), the retired {@code sora} and {@code gothic}, an unknown or
-	 * missing id are Flint's default face. Pure.
+	 * missing id are Flint's default face. Pure. With the Old UI's font ({@code ui.look.font = old}) that default
+	 * face is Sora instead of Poppins ({@link #withLook}).
 	 */
 	public static Family forLauncher(@org.jspecify.annotations.Nullable String id) {
 		return id != null && "grotesk".equals(id.trim().toLowerCase(java.util.Locale.ROOT)) ? Family.GROTESK : Family.DEFAULT;
+	}
+
+	/**
+	 * {@code face} (the app's pick, {@link #forLauncher} or {@code ThemeSync.faceFor}) under the player's New / Old pick for
+	 * the menus' font: with the Old UI ({@code oldFont}) Flint's default face is Sora, the 1.0.8 face; a face the player picked in
+	 * the app (Space Grotesk, or Minecraft's font where a caller uses it) stays theirs. The New UI changes nothing. Pure.
+	 */
+	public static Family withLook(Family face, boolean oldFont) {
+		return oldFont && face == Family.DEFAULT ? Family.SORA : face;
 	}
 
 	/**
@@ -95,15 +109,26 @@ public final class UiFont {
 
 	/** {@link #fileFor(String)} in {@code face}. Pure. */
 	static String fileFor(String file, Family face) {
-		return face == Family.GROTESK && file.startsWith(DEFAULT_STEM) ? GROTESK_STEM + file.substring(DEFAULT_STEM.length()) : file;
+		if (!file.startsWith(DEFAULT_STEM)) {
+			return file;
+		}
+		if (face == Family.GROTESK) {
+			return GROTESK_STEM + file.substring(DEFAULT_STEM.length());
+		}
+		return face == Family.SORA ? SORA_STEM + file.substring(DEFAULT_STEM.length()) : file;
 	}
 
 	/**
-	 * A number that differs between the clean faces (0 for the default, 1 for Space Grotesk), for caches keyed by a face's
+	 * A number that differs between the clean faces (0 for the default, 1 for Space Grotesk, 2 for Sora), for caches keyed by a face's
 	 * scale that must not hand back text laid out in the other one ({@code TextLine}).
 	 */
 	public static int faceKey() {
-		return family == Family.GROTESK ? 1 : 0;
+		return faceKey(family);
+	}
+
+	/** {@link #faceKey()} for {@code face}. Pure. */
+	static int faceKey(Family face) {
+		return face == Family.GROTESK ? 1 : face == Family.SORA ? 2 : 0;
 	}
 
 	/**

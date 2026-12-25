@@ -61,6 +61,19 @@ public final class MenuBlend {
 		}
 	}
 
+	/** The Old UI's menu ({@link FlintTitleScreenOld}) picked Vanilla: Minecraft's title screen is shown at once, without a blend. */
+	static void toVanillaPlain() {
+		finish();
+		MenuToggle.slideTo(true);
+		FlintTitleScreen.remember(true);
+		openingVanilla = true;
+		try {
+			Minecraft.getInstance().gui.setScreen(new TitleScreen());
+		} finally {
+			openingVanilla = false;
+		}
+	}
+
 	/** True while the menu switch opens Minecraft's title screen from Flint's menu. */
 	private static boolean openingVanilla;
 
@@ -103,7 +116,7 @@ public final class MenuBlend {
 	 * it blends in): it keeps Minecraft's own panorama, never the menu background (owner 12-21).
 	 */
 	public static boolean vanillaTitle(Object screen) {
-		return screen instanceof TitleScreen && !(screen instanceof FlintTitleScreen);
+		return screen instanceof TitleScreen && !(screen instanceof FlintTitleScreen) && !(screen instanceof FlintTitleScreenOld);
 	}
 
 	/** True while a menu is being drawn as the one left behind. */

@@ -73,7 +73,7 @@ fn logged_servers(dir: &Path) -> Vec<(String, u16, u64)> {
             (meta.len() <= LOG_MAX).then(|| (when, e.path()))
         })
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut out: Vec<(String, u16, u64)> = Vec::new();
     for (when, path) in files.into_iter().take(LOG_FILES) {
         let gz = path.extension().is_some_and(|e| e == "gz");
@@ -93,7 +93,7 @@ fn logged_servers(dir: &Path) -> Vec<(String, u16, u64)> {
             out.push((host, port, when.saturating_sub(count - 1 - i as u64)));
         }
     }
-    out.sort_by(|a, b| b.2.cmp(&a.2));
+    out.sort_by_key(|a| std::cmp::Reverse(a.2));
     let mut seen = std::collections::HashSet::new();
     out.retain(|(host, port, _)| seen.insert(address(host, *port)));
     out

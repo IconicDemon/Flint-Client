@@ -19,7 +19,8 @@ abstract class FramePacingMixin {
 	private static void flint$evenPacing(int fps, CallbackInfo ci) {
 		if (VisualPolish.pacing()) {
 			// The events that came in while it waited are handed over now, as Minecraft's own wait does (FramePacer).
-			FramePacer.limit(fps, org.lwjgl.glfw.GLFW::glfwPollEvents);
+			// The coarse wait is Minecraft's own glfwWaitEventsTimeout, so input is handled as it arrives, not after the wait.
+			FramePacer.limit(fps, org.lwjgl.glfw.GLFW::glfwPollEvents, nanos -> org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout(nanos / 1e9));
 			ci.cancel();
 		}
 	}

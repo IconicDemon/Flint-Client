@@ -251,6 +251,7 @@ pub fn gate(active: Option<(&str, bool)>, playing: &str) -> Gate {
 
 /// The snapshot as a game playing as `playing` sees it, with the chat `chat` if it has one open. A snapshot still for
 /// another account (Flint switched a moment ago and hasn't synced yet) shows as connecting, never that account's friends.
+#[cfg(test)]
 pub fn view(snapshot: &Snapshot, playing: &str, chat: Option<&str>) -> GameFriends {
     let lasts: HashMap<String, Message> = snapshot.conversations.iter().filter_map(|(k, c)| c.messages.last().map(|m| (k.clone(), m.clone()))).collect();
     view_with(snapshot, playing, chat, &lasts)

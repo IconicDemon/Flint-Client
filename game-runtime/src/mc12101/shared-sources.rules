@@ -20,9 +20,9 @@ s-in ui/widget/*.java super\.onPress\(\w+\) => super.onPress()
 # …and their calls on the screens and widgets they extend, in 1.21.1's form.
 s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.keyPressed\((\w+)\) => super.keyPressed($1.key(), $1.scancode(), $1.modifiers())
 s-in {ui/screen/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.charTyped\((\w+)\) => super.charTyped((char) $1.codepoint(), $1.modifiers())
-s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseClicked\((\w+|MenuScale\.toMenu\(\w+\)), \w+\) => super.mouseClicked(($1).x(), ($1).y(), ($1).button())
-s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseReleased\((\w+|MenuScale\.toMenu\(\w+\))\) => super.mouseReleased(($1).x(), ($1).y(), ($1).button())
-s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseDragged\((\w+|MenuScale\.toMenu\(\w+\)), ((?:MenuScale\.toMenu\()?\w+\)?), ((?:MenuScale\.toMenu\()?\w+\)?)\) => super.mouseDragged(($1).x(), ($1).y(), ($1).button(), $2, $3)
+s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseClicked\((\w+|MenuScale(?:Old)?\.toMenu\(\w+\)), \w+\) => super.mouseClicked(($1).x(), ($1).y(), ($1).button())
+s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseReleased\((\w+|MenuScale(?:Old)?\.toMenu\(\w+\))\) => super.mouseReleased(($1).x(), ($1).y(), ($1).button())
+s-in {ui/screen/*.java,ui/widget/*.java,control/keys/KeyBindsSearchScreen.java,control/platform/TierSearchScreen.java,control/platform/WorldMapScreen.java} super\.mouseDragged\((\w+|MenuScale(?:Old)?\.toMenu\(\w+\)), ((?:MenuScale(?:Old)?\.toMenu\()?\w+\)?), ((?:MenuScale(?:Old)?\.toMenu\()?\w+\)?)\) => super.mouseDragged(($1).x(), ($1).y(), ($1).button(), $2, $3)
 
 # ---------- GUI drawing (compat/GraphicsBridge): the 2D pose, pipelines, colours, fonts, textures ----------
 s-in ** \b(graphics|g|guiGraphics|graphics\(\))\.pose\(\) => $1.pose2d()
@@ -557,3 +557,10 @@ s mc\.disconnectWithSavingScreen\(\) => mc.disconnect(new net.minecraft.client.g
 s mc\.disconnectWithProgressScreen\(\) => mc.disconnect()
 # A tinted face (a scroll view's edge fade, a fading card): 1.21.1's PlayerFaceRenderer has no colour, so the shader colour tints it.
 s-in platform/Faces.java PlayerFaceRenderer\.draw\(frame\.graphics\(\), skin, x, y, size, argb\) => com.flintclient.client.compat.McCompat.drawFace(frame.graphics(), skin.texture(), x, y, size, true, false, argb)
+
+# ---------- 1.9.1 Old UI: the 1.0.8 main menu (FlintTitleScreenOld), as FlintTitleScreen above ----------
+file ui/screen/FlintTitleScreenOld.java
+s storeClose\.keyPressed\(event\) => com.flintclient.client.compat.input.Events.keyPressed(storeClose, event)
+s storeVisit\.keyPressed\(event\) => com.flintclient.client.compat.input.Events.keyPressed(storeVisit, event)
+s storeClose\.mouseClicked\(event, doubleClick\) => com.flintclient.client.compat.input.Events.mouseClicked(storeClose, event, doubleClick)
+s storeVisit\.mouseClicked\(event, doubleClick\) => com.flintclient.client.compat.input.Events.mouseClicked(storeVisit, event, doubleClick)

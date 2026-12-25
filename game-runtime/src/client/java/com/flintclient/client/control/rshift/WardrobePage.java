@@ -1828,11 +1828,14 @@ final class WardrobePage extends Node {
 		return resolve(item).owned() || cat != null && cat.owned().contains(item.id());
 	}
 
-	/** How many of {@code k} the Store lists. */
+	/**
+	 * How many of {@code k} the Store lists, owned or not: a kind the account owns everything of is still one of the Store's
+	 * kinds (1.9.1, owner: the Store showed only Capes once the only pet and wings for sale were owned).
+	 */
 	private int storeCount(Category k) {
 		int n = 0;
 		for (Item i : storeItems()) {
-			if (CosmeticKinds.categoryOf(i.kind()) == k && !ownsItem(i)) {
+			if (CosmeticKinds.categoryOf(i.kind()) == k) {
 				n++;
 			}
 		}
@@ -2249,18 +2252,21 @@ final class WardrobePage extends Node {
 				}
 			}
 		} else if (store && category.main()) {
+			// A kind lists everything the Store has of it: what is for sale first, then what the account owns (its card says
+			// Owned, its page Equip), so a kind never disappears from the Store once it is bought or earned.
 			List<Item> kind = new ArrayList<>();
+			List<Item> mine = new ArrayList<>();
+			java.util.Set<String> seen = new java.util.HashSet<>();
 			for (Item i : storeItems()) {
 				if (CosmeticKinds.categoryOf(i.kind()) == category && (query.isEmpty() || i.name().toLowerCase(Locale.ROOT).contains(query))
-					&& (inCollection == null || inCollection.contains(i.id()))) {
-					if (ownsItem(i)) {
-						ownedHidden++;
-					} else {
-						kind.add(resolve(i));
-					}
+					&& (inCollection == null || inCollection.contains(i.id())) && seen.add(i.id())) {
+					(ownsItem(i) ? mine : kind).add(resolve(i));
 				}
 			}
 			for (Item item : storeSorted(kind)) {
+				entries.add(Entry.of(item, locale));
+			}
+			for (Item item : storeSorted(mine)) {
 				entries.add(Entry.of(item, locale));
 			}
 		} else if (category.main()) {

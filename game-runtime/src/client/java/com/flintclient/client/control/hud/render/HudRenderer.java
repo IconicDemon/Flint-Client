@@ -257,7 +257,7 @@ public final class HudRenderer {
 		pass++;
 		// The HUD editor draws the mods itself; the Right Shift menu covers the HUD (Home's Your HUD card shows it in miniature),
 		// so its mods never show through beside the menu's own words (Glass off leaves the world under the page clear).
-		if (HostScreen.current() instanceof HudPageScreen || HostScreen.current() instanceof com.flintclient.client.control.rshift.FlintMenu) {
+		if (com.flintclient.client.control.rshift.RightShiftMenu.isHudPage(HostScreen.current()) || HostScreen.current() instanceof com.flintclient.client.control.rshift.FlintMenu) {
 			return;
 		}
 		// Minecraft's pause menu with Flint's parts: the mods step aside, so no blurred ghost box sits round the switch.
@@ -321,9 +321,15 @@ public final class HudRenderer {
 					// module's pieces, not every piece of the HUD so far (with many modules on, that check cost a quarter of
 					// the frame). Modules don't overlap one another's drawing order in a way this changes.
 					frame.nextLayer();
+					// Under the Old Right Shift window's panel a mod is left out: nothing shows through its glass (beside it, the live
+					// preview still shows). A sample goes by where it was drawn last.
 					if (PLACED[i]) {
-						paintPlaced(c, HUD_PEN.on(c, HUD_STYLES[i]), HUD_VIEWS[i], state, null, i, true, true);
-					} else if (preview) {
+						if (!com.flintclient.client.control.rshift.RightShiftMenu.underOldPanel(PLACE[4 * i], PLACE[4 * i + 1], PLACE[4 * i + 2],
+							PLACE[4 * i + 3], c.guiScaleExact())) {
+							paintPlaced(c, HUD_PEN.on(c, HUD_STYLES[i]), HUD_VIEWS[i], state, null, i, true, true);
+						}
+					} else if (preview && !(RECT_FRAME[i] != 0 && com.flintclient.client.control.rshift.RightShiftMenu.underOldPanel(RECTS[4 * i],
+						RECTS[4 * i + 1], RECTS[4 * i + 2], RECTS[4 * i + 3], c.guiScaleExact()))) {
 						drawSampleOnHud(c, state, i, screenW, screenH, guiScale, now);
 					}
 				} catch (RuntimeException e) {

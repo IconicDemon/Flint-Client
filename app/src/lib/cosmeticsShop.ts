@@ -104,6 +104,16 @@ export function shopList(items: readonly StoreItem[], o: { category: CategoryId 
   return out.map((item, at) => ({ item, at })).sort((a, b) => sorts[o.sort](a.item, b.item) || a.at - b.at).map((x) => x.item);
 }
 
+/**
+ * What the account owns of what the Store lists, once each, in the Store's order: a Store kind page lists these after what is
+ * for sale (their tiles say Owned, their page Equip), so a kind never leaves the Store once it is bought or earned (1.9.1).
+ */
+export function ownedListed(listed: readonly StoreItem[], owned: readonly StoreItem[]): StoreItem[] {
+  const mine = new Set(owned.map((o) => o.cosmeticId));
+  const seen = new Set<string>();
+  return listed.filter((i) => mine.has(i.cosmeticId) && !seen.has(i.cosmeticId) && (seen.add(i.cosmeticId), true));
+}
+
 /** What the account doesn't own, once each (the catalog and the community rewards may both list an item). */
 export function notOwned(listed: readonly StoreItem[], owned: readonly StoreItem[]): StoreItem[] {
   const seen = new Set(owned.map((o) => o.cosmeticId));

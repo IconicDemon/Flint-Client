@@ -147,7 +147,7 @@ skip mixin/ncr/NcrServerboundChatPacketMixin.java
 skip mixin/ncr/NcrServerboundCommandSignedMixin.java
 
 # ConnectScreen.startConnecting has no Quick Play flag or transfer on 1.19.2 (Reconnect, the title screen's server slots).
-s-in {control/platform/Mc263Reconnect.java,ui/screen/FlintTitleScreen.java} (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)
+s-in {control/platform/Mc263Reconnect.java,ui/screen/FlintTitleScreen.java,ui/screen/FlintTitleScreenOld.java} (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)
 
 # ---------- GUI mixins 1.19.2 has no use for (the gui group: java/ has 1.19.2's own of the rest) ----------
 # 1.19.2's F3 switch is options.renderDebug, not a field of the overlay (compat/DebugEntries reads it).
@@ -289,7 +289,7 @@ s \bstack\.is\(Items\.PIGLIN_HEAD\) => false
 s \bstack\.is\(net\.minecraft\.tags\.ItemTags\.ARMOR_ENCHANTABLE\) => (stack.getItem() instanceof net.minecraft.world.item.ArmorItem)
 
 # ---------- Java 17: Java 21's sequenced-collection methods on lists (compat/J17; a Deque has its own) ----------
-s-in {ui/kit/KitScreen.java,ui/kit/Dialog.java,ui/widget/NewsCard.java,ui/FlintTooltip.java,control/store/ControlSettings.java,control/feature/ChatStack.java,control/platform/Mc263ChatHeads.java,control/platform/Mc263ChatScreen.java,control/platform/EntityIcons.java,control/platform/Mc263OriginalHud.java} \b([\w.]+(?:\(\))?)\.(getFirst|getLast|removeFirst|removeLast)\(\) => com.flintclient.client.compat.J17.$2($1)
+s-in {ui/kit/KitScreen.java,ui/kit/Dialog.java,ui/widget/NewsCard.java,ui/widget/NewsCardOld.java,ui/FlintTooltip.java,control/store/ControlSettings.java,control/feature/ChatStack.java,control/platform/Mc263ChatHeads.java,control/platform/Mc263ChatScreen.java,control/platform/EntityIcons.java,control/platform/Mc263OriginalHud.java} \b([\w.]+(?:\(\))?)\.(getFirst|getLast|removeFirst|removeLast)\(\) => com.flintclient.client.compat.J17.$2($1)
 s-in control/feature/ChatStack.java \b(\w+)\.addFirst\( => com.flintclient.client.compat.J17.addFirst($1,
 
 # ---------- sounds: 1.19.2's sound events are made with a constructor and its SoundEvents are events, not holders ----------
@@ -663,3 +663,14 @@ s mc\.createWorldOpenFlows\(\)\.openWorld\(target\.id\(\), \(\) -> mc\.gui\.setS
 s !server\.isRealm\(\) => !mc.isConnectedToRealms()
 s data\.getIconBytes\(\) => com.flintclient.client.compat.McCompat.iconBytes(data)
 s (ConnectScreen\.startConnecting\([^;]*?), false, null\) => $1)
+
+# ---------- 1.9.1 Old UI: the 1.0.8 main menu (FlintTitleScreenOld), as FlintTitleScreen above ----------
+file ui/screen/FlintTitleScreenOld.java
+# 1.19.2 keeps a server's icon as base64 text (1.20 as bytes), read as an image from a stream.
+s data\.getIconBytes\(\) => com.flintclient.client.compat.McCompat.iconBytes(data)
+s NativeImage\.read\(bytes\) => NativeImage.read(new java.io.ByteArrayInputStream(bytes))
+# 1.19.2's screens have no added() (1.19.4 brought it, run before the first init after Gui.setScreen): here the first init
+# after the menu is shown runs it (removed() ends the showing; a resize builds the menu anew without showing it again).
+s \t@Override\n\tpublic void added\(\) \{ => \t/** Whether added() has run for this showing (1.19.2 has no added()). */\n\tprivate boolean flint\$shown;\n\n\tprivate void added() {
+s (\t@Override\n\tprotected void init\(\) \{\n) => $1\t\tif (!flint\$shown) {\n\t\t\tflint\$shown = true;\n\t\t\tadded();\n\t\t}\n
+s (\t@Override\n\tpublic void removed\(\) \{\n) => $1\t\tflint\$shown = false;\n

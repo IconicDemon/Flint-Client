@@ -37,6 +37,8 @@ skip render/FontPreload.java
 include ui/kit/**
 include ui/Motion.java
 include ui/FlintFrame.java
+# The Old UI's title background: 1.0.8's per-launch wallpaper (the Flint app picks it).
+include ui/MenuWallpaper.java
 # The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
 include season/**
 # The live menu background: a CPU-drawn Minecraft scene (pure JDK), shown through the platform Texture.

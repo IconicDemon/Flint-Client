@@ -266,6 +266,8 @@ processResources {
 		include "poppins-*.ttf"
 		// The font setting's third face (Space Grotesk), weight for weight with Poppins (render/UiFont.fileFor).
 		include "spacegrotesk-*.ttf"
+		// The Old UI's menu face (Sora, 1.9.1 New vs Old), weight for weight with Poppins too.
+		include "sora-*.ttf"
 		include "outfit-bold.ttf"
 		include "inter-semibold.ttf"
 		into "assets/flintclient/font"

@@ -147,3 +147,8 @@ s original\.call\(state, item, stack, arm => original.call(state, item, arm
 file mixin/feature/EquipmentOverlayMixin.java
 # Armor hurt color: 1.21.10 keeps RenderType and its factories in renderer/ (1.21.11 moved them to renderer/rendertype/).
 s client/renderer/rendertype/ => client/renderer/
+
+# ---------- 1.9.1 Old UI: the 1.0.8 main menu (FlintTitleScreenOld), as FlintTitleScreen above ----------
+file ui/screen/FlintTitleScreenOld.java
+s public void resize\(int width, int height\) \{ => public void resize(net.minecraft.client.Minecraft minecraft, int width, int height) {
+s super\.resize\(width, height\); => super.resize(minecraft, width, height);

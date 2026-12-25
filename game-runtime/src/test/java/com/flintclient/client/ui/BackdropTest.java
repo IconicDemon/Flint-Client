@@ -3,7 +3,6 @@ package com.flintclient.client.ui;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
@@ -54,9 +53,8 @@ class BackdropTest {
 	}
 
 	@Test
-	void theOldPerLaunchWallpapersAreGone() {
-		// The rotating pool of menu wallpapers (one picked per launch) is removed: Flint Live is the menu background, and only
-		// the Classic pick draws the one menu artwork. Nothing reads config/flint/menu-wallpaper.png any more.
-		assertThrows(ClassNotFoundException.class, () -> Class.forName("com.flintclient.client.ui.MenuWallpaper"));
+	void theOldUiWallpaperIsBack() throws ClassNotFoundException {
+		// 1.9.1: the Old UI title background brings 1.0.8's per-launch wallpaper back (MenuWallpaper), only when picked.
+		Class.forName("com.flintclient.client.ui.MenuWallpaper");
 	}
 }

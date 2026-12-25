@@ -33,7 +33,13 @@ public class DsTopBar extends Node {
 	static final float MIN_PAD = 3;
 
 	private final DsTabs tabs;
-	private final TextLine wordmark = new TextLine(DsType.TITLE, "Flint");
+	/** The wordmark beside the mark: the logo the player picked ({@code render.FlintLogo}), New "Flint" or Old "FLINT". */
+	private final TextLine wordmarkNew = new TextLine(DsType.TITLE, "Flint");
+	private final TextLine wordmarkOld = new TextLine(com.flintclient.client.render.ScaledFont.exact(com.flintclient.client.render.FlintFonts.UI_BLACK, 11.5F), "FLINT");
+
+	private TextLine wordmark() {
+		return com.flintclient.client.render.FlintLogo.old() ? wordmarkOld : wordmarkNew;
+	}
 	private final Node right = new Node();
 	private @Nullable DsIconButton close;
 	private boolean showMark = true;
@@ -199,7 +205,7 @@ public class DsTopBar extends Node {
 
 	private float wordmarkWidth() {
 		Canvas c = measure();
-		return markUnits() + Ds.S8 + c.width(wordmark) / c.unitScale();
+		return markUnits() + Ds.S8 + c.width(wordmark()) / c.unitScale();
 	}
 
 	@Override
@@ -232,7 +238,7 @@ public class DsTopBar extends Node {
 			int mw = com.flintclient.client.render.MaskAtlas.markWidth(mh);
 			c.mark(c.px(innerX() + SIDE + mu / 2) - mw / 2, c.px(cy) - mh / 2, mh, 1.0F, false);
 			if (wordmarkFits) {
-				DsPaint.text(c, wordmark, innerX() + SIDE + mu + Ds.S8, cy, 200, DsTheme.TEXT);
+				DsPaint.text(c, wordmark(), innerX() + SIDE + mu + Ds.S8, cy, 200, DsTheme.TEXT);
 			}
 		}
 	}

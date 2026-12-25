@@ -218,13 +218,25 @@ public final class FlintTitleScreen extends TitleScreenBase {
 		}
 		Class<?> type = screen.getClass();
 		if (minecraftsTitle(type)) {
-			return fits() && !vanillaChosen() ? new FlintTitleScreen() : screen;
+			return fits() && !vanillaChosen() ? flintMenu() : screen;
 		}
-		if (type == FlintTitleScreen.class && (vanillaChosen() || !fits())) {
+		if ((type == FlintTitleScreen.class || type == FlintTitleScreenOld.class) && (vanillaChosen() || !fits())) {
 			return new TitleScreen();
 		}
 		// Minecraft's pause menu becomes Flint's pause screen while the player keeps it (platform.PauseHost).
 		return (Screen) com.flintclient.client.platform.PauseHost.swap(screen);
+	}
+
+	/**
+	 * Flint's main menu in the look the player picked for this launch (1.9.1 New vs Old, {@code ui.look.title}): the 1.0.9 menu
+	 * (New UI, the default) or the 1.0.8 one ({@link FlintTitleScreenOld}, Old UI), which falls back to the New UI's menu should it
+	 * not fit this Minecraft.
+	 */
+	static Screen flintMenu() {
+		// The Old UI's menu is only checked (UiFit) and built when it is picked.
+		boolean old = com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.TITLE);
+		return TitleLook.showsOld(old, old && FlintTitleScreenOld.fits())
+			? new FlintTitleScreenOld() : new FlintTitleScreen();
 	}
 
 	/**
@@ -272,7 +284,7 @@ public final class FlintTitleScreen extends TitleScreenBase {
 	public static int toastInset() {
 		try {
 			Screen shown = net.minecraft.client.Minecraft.getInstance().gui.screen();
-			return shown instanceof FlintTitleScreen menu ? menu.toastTop : 0;
+			return shown instanceof FlintTitleScreen menu ? menu.toastTop : shown instanceof FlintTitleScreenOld ? FlintTitleScreenOld.toastInset() : 0;
 		} catch (RuntimeException | LinkageError e) {
 			return 0;
 		}

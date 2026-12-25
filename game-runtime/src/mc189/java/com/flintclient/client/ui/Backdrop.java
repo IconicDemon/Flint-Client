@@ -50,19 +50,19 @@ public final class Backdrop {
 		// As on every line: the main menu shows the picture as it is in every theme; a light theme washes only a page whose text
 		// is drawn straight on it.
 		if (veil <= MENU) {
-			paintArtwork(c, widthGui, heightGui, veil, shade());
+			paintArtwork(c, widthGui, heightGui, veil, 0.0F, shade());
 		} else if (Palette.light()) {
 			float wash = Math.min(0.85F, veil + 0.55F);
-			paintArtwork(c, widthGui, heightGui, wash, Palette.BACKGROUND_TOP);
+			paintArtwork(c, widthGui, heightGui, wash, wash, Palette.BACKGROUND_TOP);
 		} else {
-			paintArtwork(c, widthGui, heightGui, veil, Palette.BACKGROUND_TOP);
+			paintArtwork(c, widthGui, heightGui, veil, veil, Palette.BACKGROUND_TOP);
 		}
 	}
 
 	/** The artwork behind a window ({@link #windowVeil}): the picture in view, the window's panels carrying its text. */
 	public static void paintBehindWindow(Canvas c, int widthGui, int heightGui) {
 		float veil = windowVeil(Palette.light());
-		paintArtwork(c, widthGui, heightGui, veil, shade());
+		paintArtwork(c, widthGui, heightGui, veil, veil, shade());
 	}
 
 	/** The veil over the artwork behind a window: dimmed a little in the dark in every theme (as on every line). Pure. */
@@ -83,21 +83,25 @@ public final class Backdrop {
 		return muted ? 0xD9E6E2DC : 0xFFF7F4EF;
 	}
 
-	/** The menu background under a veil of {@code colour} at {@code veil}. */
-	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, int colour) {
-		paintArtworkLayer(c, widthGui, heightGui, veil, colour);
+	/**
+	 * The menu background under a veil of {@code colour} at {@code veil} (the Old UI's wallpaper, when this launch has one, at
+	 * {@code wallpaperVeil}: none on the main menu, as in 1.0.8).
+	 */
+	private static void paintArtwork(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
+		paintArtworkLayer(c, widthGui, heightGui, veil, wallpaperVeil, colour);
 		com.flintclient.client.backdrop.LiveBackdrop.paintFading(c, c.px(widthGui + 1), c.px(heightGui + 1));
 		// The whole background (the season's snow and fireworks too) stays under the screen: a screen that draws its backdrop in
 		// its own pass would otherwise share a layer with its rows and buttons, where 26.x orders fills after pictures.
 		c.frame().nextLayer();
 	}
 
-	private static void paintArtworkLayer(Canvas c, int widthGui, int heightGui, float veil, int colour) {
+	private static void paintArtworkLayer(Canvas c, int widthGui, int heightGui, float veil, float wallpaperVeil, int colour) {
 		// One unit past each edge, as on every line (a screen's size in units is the window's rounded down).
 		int w = c.px(widthGui + 1);
 		int h = c.px(heightGui + 1);
 		// Appearance > Menu background: Flint Live (its still from disk until the scene is built), the season, or the classic
-		// artwork. There is no other picture: the old per-launch wallpapers are gone.
+		// artwork. The Old UI's title background (ui.look background "old") reads as Classic (LiveBackdrop.pick) and shows 1.0.8's
+		// per-launch wallpaper (MenuWallpaper) in place of the artwork.
 		com.flintclient.client.control.model.MenuBackground pick = com.flintclient.client.backdrop.LiveBackdrop.pick();
 		if (pick == com.flintclient.client.control.model.MenuBackground.LIVE) {
 			if (!com.flintclient.client.backdrop.LiveBackdrop.paint(c, w, h, veil, colour)) {
@@ -109,8 +113,13 @@ public final class Backdrop {
 			com.flintclient.client.backdrop.LiveBackdrop.rest();
 		}
 		// Winter picked (until January 1): the season's turning Village is the only background (the artwork waits).
-		if (pick == com.flintclient.client.control.model.MenuBackground.WINTER
+		// Winter picked, or the Old UI's background while a season is on (as 1.0.8; its wallpaper after January 1).
+		if ((pick == com.flintclient.client.control.model.MenuBackground.WINTER || com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.BACKGROUND))
 			&& com.flintclient.client.season.SeasonScene.paintBackdrop(c, w, h, veil, colour)) {
+			return;
+		}
+		// The Old UI's wallpaper for this launch (1.0.8's look), when there is one; the artwork otherwise.
+		if (MenuWallpaper.paint(c, w, h, wallpaperVeil, colour)) {
 			return;
 		}
 		Texture texture = artwork();

@@ -485,6 +485,11 @@ public final class ControlCenter {
 		if (!BetaFeatures.RIGHT_SHIFT_CUSTOMIZATION) {
 			return;
 		}
+		// The Old Right Shift menu (1.0.8) opens on its HUD page over a world, as 1.0.8 did; EDIT FLINT MODS opens its window.
+		if (parent == null && com.flintclient.client.control.rshift.RightShiftMenu.old() && GameState.inWorld() && HudEditor.available()) {
+			requestHudEditor();
+			return;
+		}
 		openWindow(parent);
 	}
 
@@ -499,10 +504,11 @@ public final class ControlCenter {
 		}
 		try {
 			Minecraft minecraft = Minecraft.getInstance();
-			if (minecraft.gui.screen() instanceof com.flintclient.client.control.rshift.FlintMenu) {
+			if (com.flintclient.client.control.rshift.RightShiftMenu.isWindow(minecraft.gui.screen())) {
 				return;
 			}
-			minecraft.gui.setScreen(new com.flintclient.client.control.rshift.FlintMenu(parent));
+			// The Right Shift menu the player picked: the Flint menu (New UI) or the 1.0.8 window (Old UI).
+			minecraft.gui.setScreen((Screen) com.flintclient.client.control.rshift.RightShiftMenu.window(parent));
 		} catch (RuntimeException | LinkageError e) {
 			OPEN.fail(e);
 		}
@@ -527,8 +533,10 @@ public final class ControlCenter {
 		}
 		try {
 			Minecraft minecraft = Minecraft.getInstance();
-			if (!(minecraft.gui.screen() instanceof HudPageScreen)) {
-				minecraft.gui.setScreen(new HudPageScreen(null));
+			if (!com.flintclient.client.control.rshift.RightShiftMenu.isHudPage(minecraft.gui.screen())) {
+				// The Old Right Shift menu's HUD page (1.0.8: logo, EDIT FLINT MODS, HUDS, shortcuts) or the 1.0.9 HUD editor.
+				minecraft.gui.setScreen(com.flintclient.client.control.rshift.RightShiftMenu.old()
+					? (Screen) com.flintclient.client.control.rshift.RightShiftMenu.overGame(true) : new HudPageScreen(null));
 			}
 		} catch (RuntimeException | LinkageError e) {
 			OPEN.fail(e);

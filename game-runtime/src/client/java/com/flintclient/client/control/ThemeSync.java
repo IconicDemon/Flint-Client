@@ -74,6 +74,7 @@ public final class ThemeSync {
 	static void init(Path configDir) {
 		try {
 			Path file = configDir.resolve(CONFIG_FILE);
+			LookChoice.init(file);
 			String theme = launchTheme(file);
 			if (theme != null) {
 				launcherTheme = theme;
@@ -239,7 +240,8 @@ public final class ThemeSync {
 	 */
 	private static void apply() {
 		MenuTheme theme = ControlState.settings().menuTheme();
-		UiFont.setFamily(faceFor(theme.font()));
+		// The Old UI's font (ui.look.font = old) makes the default face Sora; the app's own pick stays on top (UiFont.withLook).
+		UiFont.setFamily(UiFont.withLook(faceFor(theme.font()), LookChoice.isOld(LookChoice.Part.FONT)));
 		MenuTheme.Look look = theme.look();
 		if (look == applied) {
 			return;

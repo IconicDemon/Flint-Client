@@ -90,15 +90,24 @@ public final class FlintFriendsScreen extends DsScreen implements FriendsPage.Ho
 				to.accept(index, parent);
 				return;
 			}
+			// The Right Shift menu the player picked (RightShiftMenu): the Flint menu's tab, or the 1.0.8 HUD page and window.
 			switch (index) {
+				// Today's HUD editor in both looks (the Old menu's HUDS button opens it too).
 				case 2 -> MenuHost.show(new HudPageScreen(parent));
 				case 4 -> FlintScreens.openCosmetics(parent);
 				case 5 -> FlintScreens.openStore(parent);
 				default -> {
+					if (index == 0 && parent instanceof ClassicHudScreen) {
+						// Home in the Old menu: the 1.0.8 HUD page this was opened from.
+						MenuHost.show(parent);
+						return;
+					}
 					if (index == 1) {
 						ModMenuScreen.showMods();
+					} else if (index == 3) {
+						FlintMenu.nextSettings(null);
 					}
-					MenuHost.show(new ModMenuScreen(parent));
+					MenuHost.show(RightShiftMenu.window(parent));
 				}
 			}
 		} catch (RuntimeException | LinkageError e) {

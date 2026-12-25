@@ -340,7 +340,7 @@ public final class FlintQa implements ClientModInitializer {
 		String op = c[0];
 		if (op.equals("wait-title")) {
 			// Minecraft's title screen, or Flint's main menu in its place.
-			if (screen instanceof TitleScreen || screen != null && screen.getClass().getSimpleName().equals("FlintTitleScreen")) {
+			if (screen instanceof TitleScreen || screen != null && screen.getClass().getSimpleName().startsWith("FlintTitleScreen")) {
 				pass("title screen " + name(screen) + " uptimeMs=" + java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() + " cpuMs=" + ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1000000 + " threadCpuMs=" + java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() / 1000000);
 				return true;
 			}

@@ -48,8 +48,8 @@ public final class ScaledFont implements FontFace {
 	private final float capHeight;
 	private final FlintFonts.Coverage coverage;
 	private final FontRef[] perScale = new FontRef[FlintFonts.MAX_SCALE + 1];
-	/** The same in the font setting's other face (Space Grotesk for Poppins), when it is chosen. */
-	private final FontRef[] perScaleShown = new FontRef[FlintFonts.MAX_SCALE + 1];
+	/** The same in the font setting's other faces (Space Grotesk or Sora for Poppins, by {@link UiFont#faceKey}), when chosen. */
+	private final FontRef[][] perScaleShown = new FontRef[3][FlintFonts.MAX_SCALE + 1];
 
 	private ScaledFont(String file, int hundredths, float capHeight, FlintFonts.Coverage coverage) {
 		this.file = file;
@@ -199,7 +199,7 @@ public final class ScaledFont implements FontFace {
 		int s = Math.clamp(scale, 1, FlintFonts.MAX_SCALE);
 		String shown = UiFont.fileFor(file);
 		boolean own = shown.equals(file);
-		FontRef[] cache = own ? perScale : perScaleShown;
+		FontRef[] cache = own ? perScale : perScaleShown[Math.clamp(UiFont.faceKey(), 0, 2)];
 		FontRef font = cache[s];
 		if (font == null) {
 			font = FontRef.bundled(name(own ? stem : stemOf(shown), hundredths, s), shown, size, s);

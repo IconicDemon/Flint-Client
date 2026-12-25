@@ -1,6 +1,7 @@
 package com.flintclient.client.perf;
 
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.LongConsumer;
 
 /**
  * An even frame cap for the Minecraft lines whose own cap waits in {@code glfwWaitEventsTimeout} (1.21.11 and older): that wait
@@ -42,13 +43,24 @@ public final class FramePacer {
 	 * top of the game loop): the same input reaches the same frame as without Flint.
 	 */
 	public static void limit(int fps, Runnable pollEvents) {
-		if (waitFor(fps) && pollEvents != null) {
+		limit(fps, pollEvents, null);
+	}
+
+	/**
+	 * As {@link #limit(int, Runnable)}, with the coarse part of the wait spent in {@code waitEvents} (nanoseconds) instead of a
+	 * plain park: on the GLFW lines {@code glfwWaitEventsTimeout}, as Minecraft's own wait, so a mouse move or key that comes in
+	 * while the frame waits is handled the moment it arrives (QA 12-23, 1.21.11 at a 140 cap: with a park a posted mouse move waited
+	 * for the post-wait poll, 2.08 ms median / 5.61 ms p90, against Minecraft's 0.14 / 0.92 ms). The wait still ends at the frame's
+	 * even deadline (an event wakes it early and it waits again for the rest), then spins the last part and polls once, as before.
+	 */
+	public static void limit(int fps, Runnable pollEvents, LongConsumer waitEvents) {
+		if (waitFor(fps, waitEvents) && pollEvents != null) {
 			pollEvents.run();
 		}
 	}
 
 	/** The wait itself: true when it waited (the frame came early), false when there was nothing to wait for. */
-	private static boolean waitFor(int fps) {
+	private static boolean waitFor(int fps, LongConsumer waitEvents) {
 		long now = System.nanoTime();
 		if (fps <= 0) {
 			deadline = now;
@@ -70,7 +82,11 @@ public final class FramePacer {
 			if (remaining > overshoot + SPIN_MARGIN_NS) {
 				long asked = remaining - overshoot - SPIN_MARGIN_NS;
 				long start = System.nanoTime();
-				LockSupport.parkNanos(asked);
+				if (waitEvents != null) {
+					waitEvents.accept(asked);
+				} else {
+					LockSupport.parkNanos(asked);
+				}
 				long late = System.nanoTime() - start - asked;
 				if (late > 0 && late < MAX_LEARNED_OVERSHOOT_NS) {
 					overshoot = Math.min(MAX_OVERSHOOT_NS, (long) (0.1 * late + 0.9 * overshoot));

@@ -462,6 +462,11 @@ export function createStoreMock(params: URLSearchParams, accountName: (uuid: str
             const { listing, prod, ...rest } = p;
             shop.push({ ...rest, ...listing, test: false, gift: false, grantedAt: null, art: { hue: 0, prod } } as Item);
           }
+          // As the real `store_shop` (shop.rs for_launcher): the Store lists everything, what the account owns too.
+          for (const p of items.filter((x) => !PROD_SHOP.includes(x.name))) {
+            const { listing, prod, ...rest } = p;
+            shop.push({ ...rest, ...listing, test: false, gift: false, grantedAt: null, art: { hue: 0, prod } } as Item);
+          }
           items = items.filter((x) => !PROD_SHOP.includes(x.name));
         }
         items.forEach(({ listing: _l, ...p }, i) => owned.push({ ...p, test: false, gift: false, grantedAt: new Date(at - i * 3 * 3_600_000).toISOString(), art: { hue: 0, prod: p.prod } }));

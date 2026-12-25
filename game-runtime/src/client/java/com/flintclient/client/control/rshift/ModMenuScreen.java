@@ -624,7 +624,9 @@ public final class ModMenuScreen extends KitScreen {
 			return;
 		}
 		if (hostClosesOnEscape()) {
-			closeToGame = true;
+			// Opened from the Old Right Shift menu's HUD page, Escape goes back to it (as Close does, and as Escape does in every
+			// screen its buttons open); elsewhere it leaves Flint's menu altogether.
+			closeToGame = !(parent instanceof ClassicHudScreen);
 			closeRequested();
 		}
 	}

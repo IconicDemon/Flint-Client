@@ -16,6 +16,13 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Game thread: {@link #update} picks up answers (they arrive on request threads) and asks again when due. A claim's
  * success bumps {@link #claims}, so a view can play its moment once. Pure Java.
+ *
+ * <p>1.9.1 (owner: "it takes so much time to click on those buttons"): a click shows the claim at once (the Merits counting
+ * up, the day checked, Claim gone) while the request travels, and the server's answer then replaces that prediction; a
+ * refusal or no answer puts the rewards back as they were and says why. A click while the account's proof is being renewed
+ * (it expired, or Flint's servers asked for a new one) is kept and sent the moment the proof is back, instead of being
+ * dropped (it used to do nothing, so players clicked again and again); an "expired" answer to the claim renews the proof and
+ * sends the claim once more by itself.
  */
 public final class DailyRewards {
 	static final long REFRESH_MILLIS = 5 * 60_000L;
@@ -25,6 +32,14 @@ public final class DailyRewards {
 	public static final long COUNT_MILLIS = 600;
 	/** A claim refused for a reason the server didn't say lasts all day: not offered again for this long. */
 	static final long REFUSED_MILLIS = 10 * 60_000L;
+	/** A claim kept while the proof is renewed is given up after this long (the rewards go back, "Couldn't reach Flint"). */
+	static final long CLAIM_WAIT_MILLIS = 15_000L;
+	/** A claim that got no answer: "Couldn't reach Flint" shows this long before Claim is offered again. */
+	static final long NO_ANSWER_MILLIS = 4_000L;
+	/** The refusal code for a claim that got no answer (the views' words for it: RewardsPage). */
+	public static final String NO_ANSWER = "no_answer";
+	/** Times a claim is sent at most for one click (the second after an expired proof was renewed). */
+	static final int CLAIM_TRIES = 2;
 
 	/** What can be shown. */
 	public enum State {
@@ -75,6 +90,13 @@ public final class DailyRewards {
 	 * still offers that day's reward (asked before the claim landed) never brings Claim back.
 	 */
 	private java.time.@Nullable LocalDate claimedOn;
+	/** The rewards as the server last said, while {@link #rewards} shows a claim predicted at the click (null otherwise). */
+	private RewardsClient.@Nullable Rewards confirmed;
+	/** A click waiting for the account's proof (it is being renewed): sent as soon as the token is back. */
+	private boolean wantClaim;
+	private long wantSince;
+	/** Times this click's claim was sent. */
+	private int claimTries;
 	// ---------- answers, from the request threads ----------
 	private volatile @Nullable Reply statusAnswer;
 	private volatile @Nullable Reply claimAnswer;
@@ -108,6 +130,10 @@ public final class DailyRewards {
 			return;
 		}
 		take(now);
+		if (wantClaim && !claiming && (now - wantSince >= CLAIM_WAIT_MILLIS || presence.proof() == FlintPresence.Proof.REFUSED)) {
+			// The proof didn't come back in time: the click is given up, said so, and can be made again.
+			unclaim(now, NO_ANSWER);
+		}
 		FlintPresence.Account account = presence.account();
 		String token = presence.token();
 		if (account == null || token == null) {
@@ -120,11 +146,16 @@ public final class DailyRewards {
 			refusal = null;
 			refusedUntil = Long.MIN_VALUE;
 			claimedOn = null;
+			confirmed = null;
+			wantClaim = false;
 			nextAsk = now;
+		}
+		if (wantClaim && !claiming) {
+			sendClaim(now);
 		}
 		boolean due = now - nextAsk >= 0 || rewards != null && !rewards.canClaim() && rewards.nextClaimAt() >= 0
 			&& serverNow(now) >= rewards.nextClaimAt() && now - lastAsk >= 5_000;
-		if (!asking && !claiming && due) {
+		if (!asking && !claiming && !wantClaim && confirmed == null && due) {
 			asking = true;
 			lastAsk = now;
 			nextAsk = now + REFRESH_MILLIS;
@@ -152,15 +183,82 @@ public final class DailyRewards {
 			claimDemo(now);
 			return;
 		}
-		FlintPresence.Account account = presence.account();
-		String token = presence.token();
-		if (claiming || account == null || token == null || !claimable(now)) {
+		RewardsClient.Rewards was = rewards;
+		if (claiming || wantClaim || confirmed != null || presence.account() == null || was == null || !claimable(now)) {
 			return;
 		}
+		// Shown at once: the Merits count up, today's day is checked, Claim goes; the server's answer replaces it.
+		confirmed = was;
+		balanceBefore = was.balance();
+		claimedDay = was.nextDay();
+		claimedReward = was.nextReward();
+		claimedAt = now;
+		claims++;
+		rewards = predicted(was, serverNow(now));
+		claimTries = 0;
+		wantSince = now;
+		sendClaim(now);
+	}
+
+	/** Sends the claim now, or keeps it until the account's proof is back. */
+	private void sendClaim(long now) {
+		FlintPresence.Account account = presence.account();
+		String token = presence.token();
+		if (account == null || token == null) {
+			if (!wantClaim) {
+				wantClaim = true;
+				wantSince = now;
+			}
+			return;
+		}
+		wantClaim = false;
 		claiming = true;
-		balanceBefore = rewards == null ? 0 : rewards.balance();
+		claimTries++;
 		UUID asked = account.id();
 		client.claim(asked, token).thenAccept(a -> claimAnswer = new Reply(asked, a, 0));
+	}
+
+	/**
+	 * The rewards as a claim of {@code r}'s waiting reward at server time {@code server} leaves them: the Merits added, the
+	 * streak a day longer, the next day's reward (the week's track, the week starting again after day 7) at the next reset
+	 * (4:00 PM Pacific). Shown until the server's answer comes. Pure.
+	 */
+	static RewardsClient.Rewards predicted(RewardsClient.Rewards r, long server) {
+		int day = r.nextDay();
+		int next = day + 1;
+		int nextReward = -1;
+		for (RewardsClient.Day each : r.track()) {
+			if (each.day() == next) {
+				nextReward = each.reward();
+			}
+		}
+		if (nextReward < 0) {
+			nextReward = r.track().isEmpty() ? r.nextReward() : r.track().get(Math.floorMod(next - 1, r.track().size())).reward();
+		}
+		return new RewardsClient.Rewards(r.balance() + r.nextReward(), day, Math.max(r.best(), day), false, next, nextReward,
+			com.flintclient.client.control.store.RewardDay.nextReset(r.rewardDate(), server), -1, r.serverTime(), r.maxReward(),
+			r.track(), day, r.nextReward(), r.unavailable(), r.rewardDate());
+	}
+
+	/**
+	 * The claim shown at the click didn't happen: the rewards go back to the server's, the count up stops, the error cue
+	 * plays, and {@code why} (a server refusal, or {@link #NO_ANSWER}) is shown until it can have changed.
+	 */
+	private void unclaim(long now, @Nullable String why) {
+		if (confirmed != null) {
+			rewards = confirmed;
+		}
+		confirmed = null;
+		wantClaim = false;
+		claimedAt = 0;
+		claimedDay = 0;
+		claimedReward = 0;
+		claimFailures++;
+		if (why != null) {
+			refusal = why;
+			refusedUntil = NO_ANSWER.equals(why) ? serverNow(now) + NO_ANSWER_MILLIS
+				: refusedUntil(why, rewards == null ? null : rewards.rewardDate(), serverNow(now));
+		}
 	}
 
 	private void take(long now) {
@@ -172,7 +270,8 @@ public final class DailyRewards {
 			statusAnswer = null;
 			asking = false;
 			// Asked before a claim was answered, or still offering a reward day already claimed: older than what is shown, dropped.
-			if (sr.account().equals(playing) && sr.claimAnswers() == claimAnswers && !offersClaimed(sr.answer(), now)) {
+			if (sr.account().equals(playing) && sr.claimAnswers() == claimAnswers && confirmed == null && !wantClaim && !claiming
+				&& !offersClaimed(sr.answer(), now)) {
 				accept(sr.answer(), now);
 			}
 		}
@@ -185,29 +284,36 @@ public final class DailyRewards {
 				return;
 			}
 			RewardsClient.Answer c = cr.answer();
-			boolean was = rewards != null && rewards.canClaim();
 			if (c.refusal() != null) {
-				// The server answered and said no (this network's daily limit, today's total, rewards switched off…): the button
-				// isn't offered again until that can have changed, the reason is shown, and the rewards are read again now.
-				refusal = c.refusal();
-				refusedUntil = refusedUntil(refusal, rewards == null ? null : rewards.rewardDate(), serverNow(now));
-				claimFailures++;
+				// The server answered and said no (this network's daily limit, today's total, rewards switched off…): the rewards
+				// go back, the button isn't offered again until that can have changed, the reason is shown, and the rewards are
+				// read again now.
+				unclaim(now, c.refusal());
 				nextAsk = now;
 				return;
 			}
+			if (c.status() == PresenceClient.Status.EXPIRED && claimTries < CLAIM_TRIES) {
+				// The proof expired on the way: renewed now, and this click's claim goes again the moment it is back.
+				presence.tokenExpired();
+				wantClaim = true;
+				wantSince = now;
+				return;
+			}
+			RewardsClient.Rewards predicted = rewards;
 			accept(c, now);
 			if (c.status() == PresenceClient.Status.OK && c.rewards() != null) {
-				// Claimed now, or already claimed today (no Merits twice): this reward day is done either way.
+				// Claimed now, or already claimed today (no Merits twice): this reward day is done either way. The server's
+				// rewards replace the prediction; the count up shown at the click goes on to the server's total.
+				confirmed = null;
 				claimedOn = dayOf(c.rewards(), now);
-			}
-			if (c.rewards() != null && c.rewards().claimedReward() > 0) {
-				claimedDay = c.rewards().claimedDay();
-				claimedReward = c.rewards().claimedReward();
-				claimedAt = now;
-				claims++;
-			} else if (c.status() != PresenceClient.Status.OK && was) {
-				// Not claimed (no answer): the button comes back and the rewards are read again soon.
-				claimFailures++;
+				if (c.rewards().claimedReward() > 0) {
+					claimedDay = c.rewards().claimedDay();
+					claimedReward = c.rewards().claimedReward();
+				}
+			} else if (predicted != null && confirmed != null) {
+				// Not claimed (no answer): the rewards go back, "Couldn't reach Flint" shows a moment, and the rewards are read
+				// again soon (a claim the server took after all comes back with them).
+				unclaim(now, NO_ANSWER);
 				nextAsk = now + RETRY_MILLIS;
 			}
 		}
@@ -325,8 +431,12 @@ public final class DailyRewards {
 		return Math.max(0, r.nextClaimAt() - serverNow(now));
 	}
 
+	/**
+	 * Whether a claim is on its way with nothing shown for it yet. A click shows its claim at once ({@link #claim}), so views
+	 * never wait on a spinner for the network: false whenever the prediction is shown.
+	 */
 	public boolean claiming() {
-		return claiming;
+		return (claiming || wantClaim) && confirmed == null;
 	}
 
 	/** How many claims came back without Merits (refused, or no answer) this session: a view plays its error cue when this changes. */

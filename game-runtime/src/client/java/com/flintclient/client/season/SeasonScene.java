@@ -73,7 +73,8 @@ public final class SeasonScene {
 	 */
 	public static void start() {
 		try {
-			if (Season.on() && com.flintclient.client.backdrop.LiveBackdrop.pick() == com.flintclient.client.control.model.MenuBackground.WINTER) {
+			if (Season.on() && (com.flintclient.client.backdrop.LiveBackdrop.pick() == com.flintclient.client.control.model.MenuBackground.WINTER
+				|| com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.BACKGROUND))) {
 				want(setFor(Season.current()));
 			} else {
 				waitedFirst = true;

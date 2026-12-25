@@ -351,7 +351,7 @@ impl Inner {
                 group.unread = group.unread.saturating_add(1);
                 if !group.muted {
                     let name = message.from_name.clone().or_else(|| group.members.iter().find(|m| Some(&m.uuid) == message.from.as_ref()).map(|m| m.name.clone())).unwrap_or_default();
-                    events.push(SocialEvent::GroupMessage { group: group.id.clone(), title: group.name.clone(), name, message: message.clone() });
+                    events.push(SocialEvent::GroupMessage { group: group.id.clone(), title: group.name.clone(), name, message: Box::new(message.clone()) });
                 }
             }
         }
@@ -643,6 +643,7 @@ impl Social {
     }
 
     /// One group, as kept.
+    #[cfg(test)]
     pub fn group(&self, id: &str) -> Option<Group> {
         let id = canonical(id)?;
         let inner = self.inner.lock().unwrap();
@@ -768,7 +769,7 @@ impl Social {
                 }
                 if news && !group.muted {
                     let name = message.from_name.clone().unwrap_or_default();
-                    events.push(SocialEvent::GroupMessage { group: group.id.clone(), title: group.name.clone(), name, message });
+                    events.push(SocialEvent::GroupMessage { group: group.id.clone(), title: group.name.clone(), name, message: Box::new(message) });
                 }
             }
         }

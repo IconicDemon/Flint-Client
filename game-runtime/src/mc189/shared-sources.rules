@@ -27,6 +27,9 @@ include files/**
 include control/ControlState.java
 # The player's theme from the Flint app (and back), which the palette's accent follows.
 include control/ThemeSync.java
+# 1.9.1 New vs Old: the look picks ThemeSync reads (platform-free).
+include control/LookChoice.java
+include control/PauseLook.java
 
 # The mod model: descriptors, settings, registry, migrations.
 include control/model/**
@@ -56,6 +59,8 @@ include ui/Motion.java
 include ui/FlintFrame.java
 # The one way in to the in-game Store and Cosmetics (the pause screen, Right Shift, the main menu).
 include ui/FlintScreens.java
+# The Old UI's title background: 1.0.8's per-launch wallpaper (the Flint app picks it).
+include ui/MenuWallpaper.java
 # Switch world / Switch server over the pause menu (platform-free; the lists and the switch are platform/WorldSwitch, 1.8.9's own).
 include ui/screen/WorldSwitchScreen.java
 # The season (winter, Christmas, New Year): its clock, the turning Village, the snow, the lights and the fireworks.
@@ -152,6 +157,11 @@ word LoggerFactory LogManager
 adapt ui/screen/FlintTitleScreen.java
 adapt ui/screen/MenuLayout.java
 adapt ui/screen/MenuGeometry.java
+# 1.9.1 Old UI: the 1.0.8 main menu, beside the 1.0.9 one (TitleLook picks).
+include ui/screen/TitleLook.java
+adapt ui/screen/FlintTitleScreenOld.java
+adapt ui/screen/MenuLayoutOld.java
+adapt ui/screen/MenuGeometryOld.java
 # The menu switch's one curve (Flint <-> Vanilla, both MenuBlend copies): platform-free.
 include ui/screen/MenuSwitchCurve.java
 adapt ui/screen/TitleTooltip.java
@@ -170,6 +180,7 @@ include ui/screen/ScreenshotSources.java
 adapt ui/widget/*.java
 skip ui/widget/SpriteButton.java
 adapt ui/MenuScale.java
+adapt ui/MenuScaleOld.java
 adapt ui/FlintTooltip.java
 adapt ui/UiFit.java
 adapt module/account/AccountSwitcher.java
@@ -182,12 +193,12 @@ adapt module/screenshots/*.java
 adapt config/FlintConfig.java
 include util/FlintCredits.java
 # Newer Minecraft's types, imported or written out, become the stand-ins of the same simple name.
-s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,ui/FlintTooltip.java,module/account/AccountSwitcher.java,module/screenshots/*.java} (?m)^import (?:net\.minecraft|com\.mojang)(?:\.\w+)*\.(\w+); => import com.flintclient.client.mc.$1;
-s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,module/account/AccountSwitcher.java} \b(?:net\.minecraft|com\.mojang)(?:\.[a-z][a-z0-9_]*)+\.(?=[A-Z]) => com.flintclient.client.mc.
+s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,ui/MenuScaleOld.java,ui/FlintTooltip.java,module/account/AccountSwitcher.java,module/screenshots/*.java} (?m)^import (?:net\.minecraft|com\.mojang)(?:\.\w+)*\.(\w+); => import com.flintclient.client.mc.$1;
+s-in {ui/screen/*.java,ui/widget/*.java,ui/MenuScale.java,ui/MenuScaleOld.java,module/account/AccountSwitcher.java} \b(?:net\.minecraft|com\.mojang)(?:\.[a-z][a-z0-9_]*)+\.(?=[A-Z]) => com.flintclient.client.mc.
 # fastutil isn't in 1.8.9: the screenshot list's int map is a plain map.
 s-in module/screenshots/Thumbnails.java import it\.unimi\.dsi\.fastutil\.ints\.Int2ObjectOpenHashMap; => import com.flintclient.client.mc.Int2ObjectOpenHashMap;
 # 1.8.9's Screen.init() is public (newer Minecraft's is protected).
-s-in {ui/screen/FlintTitleScreen.java,ui/screen/FlintPageScreen.java,ui/screen/MenuSizesScreen.java} protected (final )?void init\(\) \{ => public $1void init() {
+s-in {ui/screen/FlintTitleScreen.java,ui/screen/FlintTitleScreenOld.java,ui/screen/FlintPageScreen.java,ui/screen/MenuSizesScreen.java} protected (final )?void init\(\) \{ => public $1void init() {
 # Utilities: 1.8.9 has no accessibility settings.
 file ui/screen/UtilitiesScreen.java
 s import com\.flintclient\.client\.mc\.AccessibilityOptionsScreen;\n =>

@@ -174,6 +174,11 @@ public final class LiveBackdrop {
 			default:
 				break;
 		}
+		// The Old UI's title background (1.0.8's wallpapers): Flint Live is never built and Minecraft's own menus keep their own
+		// background, as in 1.0.8; Flint's screens draw the wallpaper where Classic draws the artwork (Backdrop).
+		if (com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.BACKGROUND)) {
+			return MenuBackground.CLASSIC;
+		}
 		try {
 			// Winter after January 1 reads as Flint Live (the option is gone then).
 			return GameOptions.MENU_BACKGROUND.offeredOr(ControlState.settings().game(GameOptions.MENU_BACKGROUND));

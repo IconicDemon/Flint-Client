@@ -285,9 +285,22 @@ fn sync_profile(state: &AppState, profile: &Profile, jar: Option<&[u8]>, tuning:
     let config = jar.map(|_| {
         let config = crate::perfcore::runtime_config(profile, tuning, crate::perfcore::hardware(), crate::perfcore::frame_stats_log_requested());
         let settings = crate::data::load_settings(state);
-        // The old per-launch menu wallpapers are gone (Flint Live is the menu background): their copies are removed.
-        crate::wallpaper::remove_old(&state.paths.root, &game_dir);
-        crate::perfcore::with_ui_theme(config, &settings)
+        let mut config = crate::perfcore::with_ui_theme(config, &settings);
+        if config["ui"]["look"]["background"] == "old" {
+            // The Old UI title background (1.9.1): this launch's 1.0.8 menu wallpaper, already in the game folder when the game
+            // starts; an animated one only while Settings allows motion (not Minimal effects, animations on).
+            let animate = settings["effects"].as_str() != Some("minimal") && settings["animations"].as_bool() != Some(false);
+            if let Some(picked) = crate::wallpaper::prepare(&state.paths.root, &game_dir, animate) {
+                config["ui"]["wallpaper"] = picked.name.into();
+                if let Some(fps) = picked.fps {
+                    config["ui"]["wallpaperFps"] = fps.into();
+                }
+            }
+        } else {
+            // New UI (Flint Live) or Winter: what an Old UI launch, or a version before 1.0.9, left is removed.
+            crate::wallpaper::remove_old(&state.paths.root, &game_dir);
+        }
+        config
     });
     crate::perfcore::sync_runtime_config(&game_dir, config.as_ref())
 }

@@ -1,4 +1,4 @@
-// Browser-only development stand-in: the REAL production catalog's capes and pets, owned by the mock account
+// Browser-only development stand-in: the REAL production catalog's capes, pets and wings, owned by the mock account
 // (`?demo&store=prod&prodart=http://localhost:5899`, with scripts/prod-art-proxy.mjs running), so the previews can be
 // checked against every real animated cape. Read-only public catalog and art; never bundled into production builds.
 import type { CapeAnimation } from "./capeAnimation";
@@ -50,7 +50,7 @@ export async function loadProd(base: string): Promise<ProdItem[]> {
   const out: ProdItem[] = [];
   for (const it of raw) {
     const a = it.asset;
-    if (!a || !it.cosmetic_id || (it.kind !== "cape" && it.kind !== "pet")) continue;
+    if (!a || !it.cosmetic_id || (it.kind !== "cape" && it.kind !== "pet" && it.kind !== "wings")) continue;
     if (out.some((o) => o.cosmeticId === it.cosmetic_id)) continue;
     const m = a.model;
     out.push({

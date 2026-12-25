@@ -348,7 +348,8 @@ public final class FlintPauseScreen extends KitScreen {
 				MenuHost.openWindow(FlintPauseScreen.this);
 			})));
 			if (MenuHost.libraryOffered()) {
-				icons.add(add(new IconTile(Glyph.BOOK_OPEN, "Library", () -> open(new FlintLibraryScreen(FlintPauseScreen.this)))));
+				// The Old UI pause opens the Old UI Library (the 1.0.8 look, ClassicLibraryScreen); Esc returns here.
+				icons.add(add(new IconTile(Glyph.BOOK_OPEN, "Library", () -> open(new ClassicLibraryScreen(FlintPauseScreen.this)))));
 			}
 			icons.add(add(new IconTile(Glyph.COMMENTS, "Social", () -> open(FlintFriendsScreen.friends(FlintPauseScreen.this)))));
 			icons.add(add(new IconTile(Glyph.SERVER, "Server List", () -> open(PauseHost.serverList(FlintPauseScreen.this)))));
@@ -364,6 +365,11 @@ public final class FlintPauseScreen extends KitScreen {
 			// Host with friends: the player's own world opened to friends over the internet (single player only).
 			if (!server && hostable()) {
 				chips.add(add(new SmallChip("Host with friends", () -> open(new FlintHostScreen(FlintPauseScreen.this))).live(FlintPauseScreen::hostWords)));
+			}
+			// Switch world / Switch server (1.0.9's picker, kept on the Old UI's pause screen): where there is another to go to.
+			String switchWords = worldSwitchWords();
+			if (switchWords != null) {
+				chips.add(add(new SmallChip(switchWords, () -> com.flintclient.client.platform.WorldSwitch.open(FlintPauseScreen.this))));
 			}
 			// Newer Minecraft keeps Open to LAN (and the world's rules) behind World Options.
 			if (usable(PauseHost.WORLD) && !usable(PauseHost.LAN)) {
@@ -725,6 +731,15 @@ public final class FlintPauseScreen extends KitScreen {
 			return com.flintclient.client.platform.WorldHost.canHost();
 		} catch (RuntimeException | LinkageError e) {
 			return false;
+		}
+	}
+
+	/** "Switch world" / "Switch server" (the picker's own words), or null where there is nowhere else to go. */
+	private static @Nullable String worldSwitchWords() {
+		try {
+			return com.flintclient.client.platform.WorldSwitch.label();
+		} catch (RuntimeException | LinkageError e) {
+			return null;
 		}
 	}
 

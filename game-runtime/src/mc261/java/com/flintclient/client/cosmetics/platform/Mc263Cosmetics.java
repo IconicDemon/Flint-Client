@@ -524,7 +524,7 @@ public final class Mc263Cosmetics {
 	public static void preview(AvatarRenderState state) {
 		ModelCosmetics<Texture> s = service;
 		CosmeticsState cs = (CosmeticsState) state;
-		if (s == null || !GUARD.on() || cs.flint$worn() != null || !com.flintclient.client.control.feature.CosmeticPreview.drawingPreview()) {
+		if (s == null || !GUARD.on() || cs.flint$worn() != null && cs.flint$worn() != PREVIEW_WORN || !com.flintclient.client.control.feature.CosmeticPreview.drawingPreview()) {
 			return;
 		}
 		try {

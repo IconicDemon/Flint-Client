@@ -4,6 +4,7 @@ import { isLanguageSetting, type LanguageSetting } from "./i18n";
 import { sound } from "./sound";
 import { DOWNLOAD_LIMITS, limitSetting } from "./storage";
 import { appIconFrom, DEFAULT_APP_ICON, MATCH_THEME, splitAppIcon, type AppIconId } from "../ui/appIcons";
+import { DEFAULT_LOOK, fontFace, normalizeLook, type Look } from "./look";
 
 /** Library: the results-per-page choices. */
 export const LIBRARY_PER_PAGE = [10, 20, 50, 100] as const;
@@ -144,6 +145,11 @@ export type Settings = {
   friendsSounds: boolean;
   /** Settings → Appearance → App icon: the window, taskbar and (Windows) shortcut icon (src-tauri/src/appicon.rs). */
   appIcon: AppIconId;
+  /**
+   * Settings → Appearance → Flint look (1.9.1): New UI or Old UI for each part. Saved only by that row's Save changes, and
+   * used from the next start: the game reads it at each launch (perfcore::ui_look), the app's font at its own start.
+   */
+  look: Look;
   fontVersion: 2;
   /** The player picked a font themselves (1.0.5): only then does the game follow it; before, Flint's in-game menus keep Minecraft's font. */
   fontChosen?: boolean;
@@ -187,8 +193,16 @@ export const DEFAULT_SETTINGS: Settings = {
   friendsNotifyRequests: true,
   friendsSounds: true,
   appIcon: DEFAULT_APP_ICON,
+  look: DEFAULT_LOOK,
   fontVersion: 2,
 };
+
+/**
+ * The look Flint started with (set once, from the settings read at start): a saved change waits for the restart, so the app
+ * keeps drawing in this one, and Settings shows "Restart to apply" while the saved look differs from it.
+ */
+let startLook: Look | null = null;
+export const lookAtStart = (): Look => startLook ?? DEFAULT_LOOK;
 
 type Ctx = {
   settings: Settings;
@@ -204,11 +218,14 @@ const SettingsContext = createContext<Ctx | null>(null);
 const prefersReduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 export function applyAppearance(s: Settings, systemReduced: boolean) {
+  // The first call (main.tsx, before the first paint) fixes the starting look, so the font never flips after start-up.
+  startLook ??= normalizeLook(s.look);
   const root = document.documentElement;
   const motion = !s.animations || s.effects === "minimal" || systemReduced ? "reduced" : "full";
   const apply = () => {
     root.dataset.theme = s.theme;
-    root.dataset.font = s.font;
+    // The Font setting in the face the starting look gives it (Old UI: Sora in Space Grotesk's place).
+    root.dataset.font = fontFace(s.font, lookAtStart());
     root.dataset.motion = motion;
     root.dataset.effects = s.effects;
   };
@@ -223,6 +240,7 @@ export function applyAppearance(s: Settings, systemReduced: boolean) {
 }
 
 export function SettingsProvider({ initial, children }: { initial: Settings; children: ReactNode }) {
+  startLook ??= normalizeLook(initial.look);
   const [settings, setSettings] = useState(initial);
   const [systemReduced, setSystemReduced] = useState(prefersReduced);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -342,6 +360,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   // Retired in 1.0.9: the assistant's reasoning effort, which nothing read.
   delete (s as Record<string, unknown>).aiEffort;
   s.appIcon = appIconFrom(s.appIcon);
+  s.look = normalizeLook(raw.look);
   s.profilesView = s.profilesView === "grid" ? "grid" : "deck";
   s.maxDownloads = limitSetting(raw.maxDownloads, DOWNLOAD_LIMITS.maxDownloads);
   s.maxInstalls = limitSetting(raw.maxInstalls, DOWNLOAD_LIMITS.maxInstalls);

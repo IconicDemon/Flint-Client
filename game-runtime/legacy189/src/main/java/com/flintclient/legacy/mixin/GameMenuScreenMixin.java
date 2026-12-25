@@ -52,12 +52,26 @@ public abstract class GameMenuScreenMixin extends Screen implements PauseStripHo
 	@Unique
 	private int flint$seen = -1;
 
+	/**
+	 * The Old UI's pause menu ({@code control.PauseLook}, the 1.0.8 look) with Minecraft's own menu chosen over Flint's pause
+	 * screen: a "Flint Pause Screen" button at the top right to go back.
+	 */
+	@Unique
+	private static final int FLINT_PAUSE = 31_102_012;
+
 	@Inject(method = "init", at = @At("TAIL"))
 	private void flint$addStrip(CallbackInfo ci) {
 		flint$strip = null;
 		flint$seen = -1;
 		if (com.flintclient.client.platform.PauseHost.probing() || ((Object) this).getClass() != GameMenuScreen.class
 			|| buttons.isEmpty()) {
+			return;
+		}
+		boolean old = com.flintclient.client.control.PauseLook.old();
+		if (com.flintclient.client.control.PauseLook.vanillaSwitch(old)) {
+			buttons.add(new ButtonWidget(FLINT_PAUSE, width - 6 - 110, 6, 110, 20, "Flint Pause Screen"));
+		}
+		if (!com.flintclient.client.control.PauseLook.strip(old)) {
 			return;
 		}
 		try {
@@ -136,6 +150,13 @@ public abstract class GameMenuScreenMixin extends Screen implements PauseStripHo
 
 	@Inject(method = "buttonClicked", at = @At("HEAD"), cancellable = true)
 	private void flint$confirmLeave(ButtonWidget button, CallbackInfo ci) {
+		if (button.id == FLINT_PAUSE) {
+			// Old UI: back to Flint's pause screen, remembered (the menu shown next goes through PauseHost.swap).
+			ci.cancel();
+			com.flintclient.client.platform.PauseHost.remember(false);
+			Minecraft.getInstance().openScreen(new GameMenuScreen());
+			return;
+		}
 		if (button.id != DISCONNECT || flint$confirmed || !flint$asks()) {
 			return;
 		}

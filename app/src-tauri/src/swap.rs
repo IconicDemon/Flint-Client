@@ -4,13 +4,13 @@
 //!
 //! 1. The player presses Restart now ([`restart`]): the launcher checks the profile would start with its new mod set (else
 //!    the player keeps playing and hears why), and the game's next [`status`] says `ready` (`sequential`).
-//! 2. The game shows "Restarting Minecraft…", writes that frame for the still window (`swapstill.rs`), saves its options,
-//!    saves and leaves its world or server, and hands over where it was, its window and GUI scale ([`go`]); then it quits.
-//! 3. Once it has ended, the mods taken out are deleted, and the launcher starts the profile again
-//!    ([`crate::game::launch_standby`]): its window hidden, at normal priority, it reads the old game's options, joins the
-//!    same world or server, takes the old window's place and shape and only then shows itself. The still covers the gap:
-//!    never a desktop, a black window or a loading screen.
-//! 4. The new game is the profile's running game.
+//! 2. The game saves its options, saves and leaves its world or server, tells the launcher ([`go`]) and quits.
+//! 3. Once it has ended, the mods taken out are deleted, and the launcher starts the profile again as a normal launch
+//!    ([`crate::game::relaunch`]), in front, as 1.0.8 did (owner, 1.9.1): no still frame, no hidden game behind.
+
+// The standby game and the still frame are unused since 1.9.1 (Restart now closes the game and starts it again as a normal
+// launch); kept only until they are deleted in the next version.
+#![allow(dead_code)]
 
 use crate::core::*;
 use serde_json::{json, Value};
@@ -266,12 +266,8 @@ pub async fn go(app: &AppHandle, profile: &str, handover: Value) -> CmdResult<Va
         })
         .ok_or("not ready")??;
     all.changed.notify_waiters();
-    // The old game's last frame ("Restarting Minecraft…") stays on screen, where its window was, until the new game is in
-    // front. The old game is about to end, so it waits for the still to be up.
-    if let Some(window) = all.with(profile, |s| s.handover.as_ref().map(|h| h["window"].clone())).flatten().filter(|w| w["frame"] == true) {
-        let shown = crate::swapstill::show(app, &app.state::<AppState>().paths.profile_dir(profile), &window);
-        let _ = tokio::time::timeout(Duration::from_millis(1500), shown).await;
-    }
+    // 1.0.8's Restart now (owner, 1.9.1): the game closes for real, then the profile starts again as a normal launch, in
+    // front. No still of the old frame and no hidden game loading behind it.
     let (app, profile) = (app.clone(), profile.to_owned());
     tauri::async_runtime::spawn(async move {
         // The old game quits now; once it has ended its locked jars can go and the profile starts again.
@@ -284,14 +280,13 @@ pub async fn go(app: &AppHandle, profile: &str, handover: Value) -> CmdResult<Va
         if swaps(&app).with(&profile, |s| s.generation == generation && s.phase == Phase::Go) != Some(true) {
             return;
         }
-        if let Err(reason) = crate::game::launch_standby(&app, &state, &profile, generation).await {
-            eprintln!("[flint] restart: the new game couldn't start after the old one ended: {reason}");
-            swaps(&app).drop_swap(&profile, generation);
-            crate::swapstill::close(&app);
-            crate::game::emit_ready(&app, &state, &profile);
-            return;
+        // The swap stays "handing over" until the new launch is under way, so the old game's end never reads as the
+        // profile stopping (the launcher stays where it is); a failed start is said by the launch itself, on Home.
+        let started = crate::game::relaunch(&app, &state, &profile).await;
+        swaps(&app).drop_swap(&profile, generation);
+        if let Err(reason) = started {
+            eprintln!("[flint] restart: the game couldn't start again after it closed: {reason}");
         }
-        crate::game::took_over(&app, &state, &profile, generation);
     });
     Ok(json!({ "sequential": true }))
 }

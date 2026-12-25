@@ -58,12 +58,23 @@ public final class PauseHost {
 	}
 
 	/**
-	 * The screen to show in place of {@code screen}: always {@code screen} itself. Since 1.0.9 Minecraft 1.8.9's own pause menu
-	 * stays Minecraft's (its buttons, order, layout and sounds), with Flint's strip of actions added to it
-	 * ({@code ui.widget.PauseStrip}, through {@code legacy.mixin.GameMenuScreenMixin}); Flint's pause screen is no longer shown.
+	 * The screen to show in place of {@code screen}. New UI (1.0.9, the default): always {@code screen} itself, Minecraft 1.8.9's
+	 * own pause menu (its buttons, order, layout and sounds) with Flint's strip of actions added to it ({@code ui.widget.PauseStrip},
+	 * through {@code legacy.mixin.GameMenuScreenMixin}). Old UI ({@code control.PauseLook}, the 1.0.8 look): 1.8.9's pause menu
+	 * becomes Flint's pause screen while the player keeps it; anything else is shown as it is.
 	 */
 	public static @Nullable Object swap(@Nullable Object screen) {
-		return screen;
+		if (!com.flintclient.client.control.PauseLook.flintScreen(com.flintclient.client.control.PauseLook.old(),
+			screen != null && screen.getClass() == GameMenuScreen.class, vanillaChosen(), failed)) {
+			return screen;
+		}
+		try {
+			prepare(screen);
+			return new com.flintclient.client.control.rshift.FlintPauseScreen(screen);
+		} catch (RuntimeException | LinkageError e) {
+			fail(e);
+			return screen;
+		}
 	}
 
 	public static void fail(Throwable error) {
@@ -74,9 +85,17 @@ public final class PauseHost {
 		}
 	}
 
-	/** 1.8.9's pause menu to ready Flint's pause screen over: always null since 1.0.9 (Minecraft's stays, see {@link #swap}). */
+	/**
+	 * 1.8.9's pause menu laid out out of sight for Flint's pause screen to be readied over: null with the New UI (Minecraft's stays,
+	 * see {@link #swap}) and while the player keeps Minecraft's.
+	 */
 	public static @Nullable Object rehearsalVanilla(boolean prepared) {
-		return null;
+		if (!com.flintclient.client.control.PauseLook.flintScreen(com.flintclient.client.control.PauseLook.old(), true,
+			vanillaChosen(), failed)) {
+			return null;
+		}
+		GameMenuScreen pause = new GameMenuScreen();
+		return prepared ? rehearsalPrepare(pause) : pause;
 	}
 
 	/** {@link #prepare} for a menu from {@link #rehearsalVanilla}. */
@@ -93,7 +112,7 @@ public final class PauseHost {
 		return new GameMenuScreen();
 	}
 
-	/** Opens the pause menu as Esc in a world does (Minecraft's, with Flint's strip); for the QA tours. */
+	/** Opens the pause menu as Esc in a world does (the one this launch shows, see {@link #swap}); for the QA tours. */
 	public static void openPauseMenu() {
 		Minecraft.getInstance().openScreen(new GameMenuScreen());
 	}
@@ -258,6 +277,6 @@ public final class PauseHost {
 	 * ({@code ui.widget.PauseStrip#hidesHud}), so no blurred ghost box sits round the switch. For the shared HUD.
 	 */
 	public static boolean hidesHud() {
-		return com.flintclient.client.ui.widget.PauseStrip.hidesHud();
+		return !com.flintclient.client.control.PauseLook.old() && com.flintclient.client.ui.widget.PauseStrip.hidesHud();
 	}
 }

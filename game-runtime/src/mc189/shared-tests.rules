@@ -1,6 +1,8 @@
 # Minecraft 1.8.9: the shared unit tests of the platform-free sources (shared-sources.rules), run by legacy189's test task on
 # Java 21 against 1.8.9's libraries and Flint's relocated Gson.
 include control/model/**
+# The pause menu's New UI / Old UI choice (1.9.1).
+include control/PauseLookTest.java
 include control/store/**
 # The menus' sounds: what plays when, and the files and sound events 1.8.9 ships (its own sounds.json).
 include control/sound/**
@@ -16,6 +18,8 @@ include control/rshift/MenuMathTest.java
 include control/rshift/MenuCloseTest.java
 # The menu switch's curve: the two menus' words are never both readable.
 include ui/screen/MenuSwitchCurveTest.java
+# 1.9.1 New vs Old: the title look picks the menu.
+include ui/screen/TitleLookTest.java
 # Home's Performance graph: the readings across the whole graph (control/rshift/PerfGraph, pure).
 include control/rshift/PerfGraphTest.java
 # The crosshair card's preset grid: whole rows that fill the column (fit review 12-22, round 3).

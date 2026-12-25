@@ -56,7 +56,7 @@ const SOURCE_ICON: Record<NonNullable<ItemSource>, { icon: IconName; label: "war
 /**
  * One wardrobe tile: the item big and crisp (a cape at whole pixels per texel, never smoothed up), small neutral tags in
  * the art's corner, then the name and ONE state line (Equipped in green, Updating, the price or lock, else who made it).
- * A click tries it on in the preview, whose panel has Equip; a double click equips or takes it off at once.
+ * A click shows it in the preview and puts an owned item on at once (1.9.1); its panel has Unequip.
  */
 export const CosmeticTile = memo(function CosmeticTile({
   uuid,
@@ -78,7 +78,7 @@ export const CosmeticTile = memo(function CosmeticTile({
   motion: boolean;
   readOnly: boolean;
   onSelect: (item: StoreItem) => void;
-  /** Owned: equip/unequip; not owned: open the item's page. */
+  /** A double click: the same as a click for an owned item (never a quick put-on-then-take-off); not owned: its page. */
   onAction: (item: StoreItem) => void;
 }) {
   const t = useT();
@@ -116,7 +116,7 @@ export const CosmeticTile = memo(function CosmeticTile({
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
-      {/* A click tries it on in the preview (its panel has Equip); a double click equips or takes it off at once. */}
+      {/* A click shows it in the preview and puts an owned item on (the Wardrobe's onSelect); a double click does the same. */}
       <button
         type="button"
         className="fc-tile-hit cz-tile-hit"

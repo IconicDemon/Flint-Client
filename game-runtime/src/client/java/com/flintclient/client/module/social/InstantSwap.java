@@ -427,7 +427,13 @@ public final class InstantSwap {
 			return;
 		}
 		switch (status.state()) {
-			case "ready" -> capture(e, status.sequential());
+			// 1.0.8 Restart now (owner, 1.9.1): no still frame and no hidden game behind; this game saves, leaves and closes,
+			// then the launcher starts the profile again in front.
+			case "ready" -> {
+				pending = false;
+				captured = false;
+				handOver(e, true);
+			}
 			case "failed" -> {
 				pending = false;
 				e.notice("Minecraft couldn't restart · " + (status.reason() == null ? "it didn't start" : firstLine(status.reason())));
@@ -481,7 +487,8 @@ public final class InstantSwap {
 		pending = false;
 		handingOver = true;
 		handedAt = System.currentTimeMillis();
-		frozen = true;
+		// Drawn as normal while it saves and leaves (Minecraft's own Saving world screen), then the window closes.
+		frozen = false;
 		leftWorld = e.world();
 		leftServer = leftWorld == null ? e.server() : null;
 		JsonObject window = e.window();

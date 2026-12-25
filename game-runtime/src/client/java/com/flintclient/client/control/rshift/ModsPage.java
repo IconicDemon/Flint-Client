@@ -739,9 +739,9 @@ final class ModsPage extends Node {
 	 */
 	static void drawModIcon(Canvas c, Catalog.Mod mod, float centerX, float centerY, float maxW, float maxH, int ink) {
 		int hPx = Math.max(1, c.px(maxH));
-		// Armor and Totem are the game's own items (their tiles' pictures), here too.
-		if (ModIcons.drawItem(c, mod, centerX, centerY, ItemArt.fitPx(hPx, hPx))
-			|| ItemArt.drawTexture(c, ItemArt.of(mod.key()), centerX, centerY, 16 * ItemArt.nearestScale(16, ItemArt.fitPx(hPx, hPx)))) {
+		// Armor and Totem are the game's own items (their tiles' pictures), here too; the Old Right Shift menu keeps 1.0.8's icons.
+		if (!RightShiftMenu.old() && ModIcons.drawItem(c, mod, centerX, centerY, ItemArt.fitPx(hPx, hPx))
+			|| !RightShiftMenu.old() && ItemArt.drawTexture(c, ItemArt.of(mod.key()), centerX, centerY, 16 * ItemArt.nearestScale(16, ItemArt.fitPx(hPx, hPx)))) {
 			return;
 		}
 		if (com.flintclient.client.render.ModIcons.draw(c, mod.key(), c.px(centerX), c.px(centerY), Math.max(hPx, c.px(maxW)), hPx, ink)) {

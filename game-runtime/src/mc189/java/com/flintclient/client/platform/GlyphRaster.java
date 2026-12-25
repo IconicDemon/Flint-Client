@@ -57,9 +57,20 @@ public final class GlyphRaster {
 		if (box.width <= 0 || box.height <= 0) {
 			return argb;
 		}
+		// A glyph wider (or taller) than its em (comments, store: 640 units on a 512 em) is drawn a little smaller so it fits
+		// its square whole, centred, instead of having its sides cut off.
+		boolean fitted = box.width > size || box.height > size;
+		if (fitted) {
+			f = base.deriveFont(size * Math.min(size / (float) box.width, size / (float) box.height));
+			gv = f.createGlyphVector(frc, new String(Character.toChars(codepoint)));
+			box = gv.getPixelBounds(frc, 0, 0);
+			if (box.width <= 0 || box.height <= 0) {
+				return argb;
+			}
+		}
 		// The glyph's box centred across the em, its top as far below the em's top as the box's top is above the baseline.
 		int left = (size - box.width) / 2;
-		int top = Math.round(ASCENT * size) + box.y;
+		int top = fitted ? (size - box.height) / 2 : Math.round(ASCENT * size) + box.y;
 		BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = image.createGraphics();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);

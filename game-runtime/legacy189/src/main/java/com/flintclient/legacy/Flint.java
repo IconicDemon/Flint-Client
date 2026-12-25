@@ -365,8 +365,8 @@ public final class Flint {
 				// Flint's menu opens at the very end of the tick (onTickEnd), before the frame, so no later than before.
 				com.flintclient.client.control.feature.MenuKeyYield.defer();
 			} else if (mc.screen == null && mc.world != null) {
-				// The Flint menu (1.0.9), as on every line: Home, with the HUD editor a tab away.
-				mc.openScreen(new com.flintclient.client.control.rshift.FlintMenu(null));
+				// The Right Shift menu the player picked (RightShiftMenu: the 1.0.9 Flint menu, or the 1.0.8 HUD page).
+				mc.openScreen((net.minecraft.client.gui.screen.Screen) com.flintclient.client.control.rshift.RightShiftMenu.overGame(com.flintclient.client.control.editor.HudEditor.available()));
 			}
 		}
 		int code = menuKey.getKeyCode();
@@ -384,7 +384,8 @@ public final class Flint {
 		}
 		try {
 			if (mc.screen == null && mc.world != null) {
-				mc.openScreen(new com.flintclient.client.control.rshift.FlintMenu(null));
+				// The Right Shift menu the player picked (RightShiftMenu: the 1.0.9 Flint menu, or the 1.0.8 HUD page).
+				mc.openScreen((net.minecraft.client.gui.screen.Screen) com.flintclient.client.control.rshift.RightShiftMenu.overGame(com.flintclient.client.control.editor.HudEditor.available()));
 			}
 		} catch (RuntimeException | LinkageError e) {
 			LOG.warn("Flint: couldn't open the Flint menu", e);

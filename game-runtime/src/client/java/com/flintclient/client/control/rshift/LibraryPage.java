@@ -973,7 +973,7 @@ final class LibraryPage extends Node {
 		if (restartingCard != null || com.flintclient.client.module.social.InstantSwap.restarting()) {
 			return;
 		}
-		restartingCard = new DsDialog("Restarting Minecraft…", "Minecraft opens again right where you are, with your new mods.") {
+		restartingCard = new DsDialog("Restarting Minecraft…", "Minecraft closes and opens again with your new mods.") {
 			@Override
 			public boolean modalEscape() {
 				// Escape doesn't take it away while the restart goes on.

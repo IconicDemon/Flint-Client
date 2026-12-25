@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useT, type MessageKey } from "../lib/i18n";
-import { FONTS, THEMES, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
+import { FONTS, lookAtStart, THEMES, type EffectsLevel, type FontId, type ThemeId } from "../lib/settings";
+import { fontFace } from "../lib/look";
 import { Icon } from "./Icon";
 import { PixelText } from "./PixelText";
 
@@ -35,6 +36,9 @@ export const FONT_TEXT: Record<FontId, { name: MessageKey; note: MessageKey }> =
   minecraft: { name: "appearance.fonts.minecraft.name", note: "appearance.fonts.minecraft.note" },
   grotesk: { name: "appearance.fonts.grotesk.name", note: "appearance.fonts.grotesk.note" },
 };
+
+/** The third font as the Old UI Font part shows it (Settings → Appearance → Flint look): Sora, 1.0.8's, in Space Grotesk's place. */
+const SORA_TEXT: { name: MessageKey; note: MessageKey } = { name: "appearance.fonts.sora.name", note: "appearance.fonts.sora.note" };
 
 export const EFFECT_TEXT: Record<EffectsLevel, { name: MessageKey; note: MessageKey }> = {
   full: { name: "appearance.effects.full.name", note: "appearance.effects.full.note" },
@@ -84,16 +88,20 @@ export function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (v:
   );
 }
 
-/** Each card sets one short line in that option's own font, at one size, so the faces compare letter for letter. */
+/**
+ * Each card sets one short line in that option's own font, at one size, so the faces compare letter for letter. With the Old
+ * UI Font part (as Flint started), the third card is Sora, in its own letters: the face that choice gives the app and game.
+ */
 export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: FontId) => void }) {
   const t = useT();
+  const look = lookAtStart();
   const dpr = useDevicePixelRatio();
   return (
     // The device pixels per CSS pixel (display scale times the window's zoom): the pixel font's sizes are worked out from
     // it, so each of its square dots is a whole number of screen pixels.
     <div className="pick-grid fonts" role="radiogroup" aria-label={t("ui.appearance.fonts")} style={{ "--dpr": dpr } as CSSProperties}>
       {FONTS.map((f) => (
-        <button key={f.id} type="button" role="radio" aria-checked={value === f.id} className={`pick-card font-card ${value === f.id ? "is-active" : ""}`} data-font-preview={f.id} onClick={() => onChange(f.id)}>
+        <button key={f.id} type="button" role="radio" aria-checked={value === f.id} className={`pick-card font-card ${value === f.id ? "is-active" : ""}`} data-font-preview={fontFace(f.id, look)} onClick={() => onChange(f.id)}>
           <span className="font-specimen" aria-hidden>
             {f.id === "minecraft" ? (
               // The pixel font drawn dot for dot (3 screen pixels a dot), so it has hard edges at every zoom.
@@ -103,8 +111,8 @@ export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: F
             )}
           </span>
           <span className="pick-meta">
-            <strong>{t(FONT_TEXT[f.id].name)}</strong>
-            <span className="pick-note">{t(FONT_TEXT[f.id].note)}</span>
+            <strong>{t(fontText(f.id, look.font === "old").name)}</strong>
+            <span className="pick-note">{t(fontText(f.id, look.font === "old").note)}</span>
           </span>
           <Check active={value === f.id} />
         </button>
@@ -112,6 +120,8 @@ export function FontPicker({ value, onChange }: { value: FontId; onChange: (v: F
     </div>
   );
 }
+
+const fontText = (id: FontId, oldFont: boolean) => (id === "grotesk" && oldFont ? SORA_TEXT : FONT_TEXT[id]);
 
 /** window.devicePixelRatio, kept current when the window's zoom or display scale changes. */
 function useDevicePixelRatio(): number {

@@ -2,6 +2,7 @@ package com.flintclient.client.ui.screen;
 
 import com.flintclient.client.FlintClient;
 import com.flintclient.client.compat.ScreenBase;
+import com.flintclient.client.compat.TitleScreenBase;
 import com.flintclient.client.control.ControlState;
 import com.flintclient.client.control.model.GameOptions;
 import com.flintclient.client.control.model.IntSetting;
@@ -64,7 +65,7 @@ public final class MenuSizesScreen extends ScreenBase {
 
 	private final Screen parent;
 	/** The main menu drawn behind the page (the one Utilities was opened from), or null: then the page's own backdrop. */
-	private final @Nullable FlintTitleScreen menu;
+	private final @Nullable TitleScreenBase menu;
 	private final TextLine heading;
 	private final TextLine note;
 	private final List<Row> rows = new ArrayList<>();
@@ -98,7 +99,7 @@ public final class MenuSizesScreen extends ScreenBase {
 		}
 	}
 
-	public MenuSizesScreen(Screen parent, @Nullable FlintTitleScreen menu) {
+	public MenuSizesScreen(Screen parent, @Nullable TitleScreenBase menu) {
 		super(Component.translatable("flintclient.menuSizes.title"));
 		this.parent = parent;
 		this.menu = menu;
@@ -243,13 +244,34 @@ public final class MenuSizesScreen extends ScreenBase {
 		}
 	}
 
+	/** The menu behind (the 1.0.9 menu, or the Old UI's 1.0.8 menu FlintTitleScreenOld) laid out for new sizes. */
+	private static void sizesChangedOn(TitleScreenBase menu) {
+		if (menu instanceof FlintTitleScreen flint) {
+			flint.sizesChanged();
+		} else if (menu instanceof FlintTitleScreenOld old) {
+			old.sizesChanged();
+		}
+	}
+
+	/** Where {@code part} sits on the menu behind, in either look (the Old UI's parts have the same names). */
+	private static MenuGeometry.@Nullable Box boundsOn(TitleScreenBase menu, Part part) {
+		if (menu instanceof FlintTitleScreen flint) {
+			return flint.partBounds(part);
+		}
+		if (menu instanceof FlintTitleScreenOld old) {
+			MenuGeometryOld.Box b = old.partBounds(MenuGeometryOld.Part.valueOf(part.name()));
+			return b == null ? null : new MenuGeometry.Box(b.x(), b.y(), b.w(), b.h(), b.scale(), b.shown());
+		}
+		return null;
+	}
+
 	/** The menu behind, laid out again for the sizes (and the window) as they are now. */
 	private void relayMenu() {
 		if (menu == null) {
 			return;
 		}
 		try {
-			menu.sizesChanged();
+			sizesChangedOn(menu);
 		} catch (RuntimeException | LinkageError e) {
 			FlintClient.LOGGER.warn("Flint: couldn't lay the main menu out for its new sizes", e);
 		}
@@ -349,14 +371,15 @@ public final class MenuSizesScreen extends ScreenBase {
 		if (outline <= 0.0F || outlined == null) {
 			return;
 		}
-		MenuGeometry.Box box = menu.partBounds(outlined);
+		MenuGeometry.Box box = boundsOn(menu, outlined);
 		if (box == null) {
 			return;
 		}
 		float t = Motion.smooth(outline);
 		int pad = c.px(2.5F);
 		// The menu is laid out in its own units (MenuLayout.pixels): its boxes in screen pixels.
-		float k = MenuLayout.pixels();
+		// The Old UI menu is laid out at 1.0.8's scale (MenuScaleOld).
+		float k = menu instanceof FlintTitleScreenOld ? com.flintclient.client.ui.MenuScaleOld.pixels() : MenuLayout.pixels();
 		int x = Math.round(box.x() * k) - pad;
 		int y = Math.round(box.y() * k) - pad;
 		int w = Math.round(box.w() * k) + 2 * pad;

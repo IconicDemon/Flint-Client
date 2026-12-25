@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IdleAnimation, SkinViewer, type PlayerObject } from "skinview3d";
-import { Box3, Group, type Euler, type Object3D, type Vector3 } from "three";
+import { Box3, Group, Vector3, type BufferAttribute, type Euler, type Object3D } from "three";
 import { poseAt, type BedrockAnimation } from "../../lib/bedrockAnimation";
 import { EmotePose, emoteWeight, PARTS, previewSeconds, restPose, STRIDE, type EmoteClip } from "../../lib/emotePose";
 import { EmoteRig } from "../../lib/emoteRig";
@@ -35,17 +35,27 @@ type Floater = {
   holder: Group;
   seat: Seat;
   /** The item's idle animation on its bones, with their rest pose; null without one. */
-  anim: { clip: BedrockAnimation; bones: { group: Object3D; rotation: Euler; position: Vector3; scale: Vector3 }[] } | null;
+  anim: Rig | null;
 };
 
-/** Sits the pet on the shoulder, in its idle pose at `now` (its rest pose while the stage rests). */
-function seatPet(p: Floater, now: number, moving: boolean) {
-  const { seat } = p;
-  p.holder.position.set(seat.position[0], seat.position[1], seat.position[2]);
-  p.holder.scale.setScalar(seat.scale);
-  if (!p.anim) return;
-  const pose = moving ? poseAt(p.anim.clip, now) : null;
-  for (const b of p.anim.bones) {
+/** A worn model's idle animation (its Bedrock animation file) on its bones, with their rest pose. */
+type Rig = { clip: BedrockAnimation; bones: { group: Object3D; rotation: Euler; position: Vector3; scale: Vector3 }[] };
+
+/** The bones of `roots` that `clip` moves, with their rest pose; null when it moves none of them. */
+function rigOf(clip: BedrockAnimation | null | undefined, roots: Object3D[]): Rig | null {
+  if (!clip) return null;
+  const bones: Rig["bones"] = [];
+  for (const root of roots)
+    root.traverse((o) => {
+      if (o.name && clip.bones.has(o.name)) bones.push({ group: o, rotation: o.rotation.clone(), position: o.position.clone(), scale: o.scale.clone() });
+    });
+  return bones.length ? { clip, bones } : null;
+}
+
+/** Poses a rig at `now` (its rest pose while the stage rests). */
+function poseRig(rig: Rig, now: number, moving: boolean) {
+  const pose = moving ? poseAt(rig.clip, now) : null;
+  for (const b of rig.bones) {
     const at = pose?.get(b.group.name);
     // Bedrock adds the animation's angles to the bone's own (degrees; y and z turn the other way in three).
     const r = at?.rotation ?? [0, 0, 0];
@@ -55,6 +65,14 @@ function seatPet(p: Floater, now: number, moving: boolean) {
     const k = at?.scale ?? [1, 1, 1];
     b.group.scale.set(b.scale.x * k[0], b.scale.y * k[1], b.scale.z * k[2]);
   }
+}
+
+/** Sits the pet on the shoulder, in its idle pose at `now` (its rest pose while the stage rests). */
+function seatPet(p: Floater, now: number, moving: boolean) {
+  const { seat } = p;
+  p.holder.position.set(seat.position[0], seat.position[1], seat.position[2]);
+  p.holder.scale.setScalar(seat.scale);
+  if (p.anim) poseRig(p.anim, now, moving);
 }
 const DEG = Math.PI / 180;
 
@@ -69,6 +87,62 @@ function fitZoom(aspect: number, width: number): number {
 }
 
 const TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+
+/** World units left clear on each side of the widest worn model (its tip never touches the stage's edge). */
+const REACH_MARGIN = 2;
+
+/**
+ * The width a zoomable stage must fit (fitZoom's `width`): `base`, or wider where worn models reach farther from the
+ * player's turning axis than it allows. `reach` is the farthest any worn model gets from that axis through its whole
+ * animation (world units; 0: none measured), so the whole model stays on the stage at every angle the player turns to and
+ * all through a flap. The camera's perspective is counted: a wing tip turned toward the camera shows wider than it is.
+ */
+export function fitWidth(aspect: number, base: number, reach: number): number {
+  if (!(reach > 0)) return base;
+  let width = base;
+  for (let k = 0; k < 4; k++) {
+    const distance = 4.5 + 16.5 / TAN / fitZoom(aspect, width);
+    let half = 0;
+    for (let a = 0; a <= 48; a++) {
+      const turn = (a / 48) * Math.PI;
+      const shown = (reach * Math.sin(turn) * distance) / Math.max(1, distance - reach * Math.cos(turn));
+      if (shown > half) half = shown;
+    }
+    width = Math.max(base, 2 * (half + REACH_MARGIN));
+  }
+  return width;
+}
+
+/**
+ * How far `roots` (worn models on the player) reach from the player's turning axis through their animations (`rigs`,
+ * sampled over each clip; their rest pose alone without one), in world units. Leaves the rigs at rest; the render loop
+ * poses them again on its next frame.
+ */
+function reachOf(wrapper: Object3D, roots: Object3D[], rigs: Rig[]): number {
+  if (!roots.length) return 0;
+  const v = new Vector3();
+  const axis = new Vector3();
+  let reach = 0;
+  const steps = rigs.length ? 48 : 1;
+  for (let i = 0; i < steps; i++) {
+    for (const r of rigs) poseRig(r, (r.clip.length * 1000 * i) / steps, true);
+    wrapper.updateWorldMatrix(true, true);
+    wrapper.getWorldPosition(axis);
+    for (const root of roots)
+      root.traverse((o) => {
+        const mesh = o as Object3D & { isMesh?: boolean; geometry?: { attributes?: { position?: BufferAttribute } } };
+        const pos = mesh.isMesh ? mesh.geometry?.attributes?.position : undefined;
+        if (!pos) return;
+        for (let j = 0; j < pos.count; j++) {
+          v.fromBufferAttribute(pos, j).applyMatrix4(o.matrixWorld);
+          const d = Math.hypot(v.x - axis.x, v.z - axis.z);
+          if (d > reach) reach = d;
+        }
+      });
+  }
+  for (const r of rigs) poseRig(r, Date.now(), false);
+  return Number.isFinite(reach) ? reach : 0;
+}
 /** The frame a zoomable stage fits: the player (32 units) fills about 75% of the stage height. */
 const FIT_HEIGHT = 43;
 
@@ -106,7 +180,7 @@ export type PreviewModel = {
   gloves?: boolean;
   /** A pet: seated on top of the player's right shoulder (lib/petSeat.ts). */
   pet?: boolean;
-  /** A pet's own idle animation (its Bedrock animation file), played in place; null without one. */
+  /** The item's own idle animation (its Bedrock animation file): a pet's in place, wings' flap; null without one. */
   animation?: BedrockAnimation | null;
 };
 const NO_MODELS: PreviewModel[] = [];
@@ -201,6 +275,8 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   capeOn.current = cape.source !== "none";
   /** Pets standing beside the player: they hop gently with the idle motion (and rest with it). */
   const floaters = useRef<Floater[]>([]);
+  /** Worn models' own idle animations (wings flapping, a hat's moving parts), posed with the stage's motion. */
+  const rigs = useRef<Rig[]>([]);
   /** The player's offset from the stage's turning axis, so it and its pet turn around their middle (0 without one). */
   const pairShift = useRef(0);
   const emoteState = useRef<EmoteState>({ clip: null, clockMs: 0, playing: true });
@@ -227,6 +303,8 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   // The width the stage must fit turned three-quarters: the player, with worn models (a pet rides the shoulder, inside the
   // silhouette, so it needs no extra width).
   const wide = models.length > 0 ? 44 : 34;
+  /** How far the worn models reach from the turning axis through their animations (reachOf): very wide wings widen the fit. */
+  const [reach, setReach] = useState(0);
   /** Width over height of the stage: a tall, narrow stage zooms out so wide cosmetics (wings, auras) still fit. */
   const [aspect, setAspect] = useState(1);
   /** The floor shadow under the feet (floorAt). */
@@ -327,6 +405,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
       player.position.x = pairShift.current;
       // A pet on the shoulder, in its own idle pose while the stage moves.
       for (const p of floaters.current) seatPet(p, Date.now(), amp > 0);
+      for (const r of rigs.current) poseRig(r, Date.now(), amp > 0);
       // The cape on the wall clock's frame for this very render (no upload: its strips are textures already).
       driver.prepare();
       viewer.render();
@@ -493,10 +572,10 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.zoom = zoomable ? fitZoom(aspect, wide) * zoom : zoom;
+    viewer.zoom = zoomable ? fitZoom(aspect, fitWidth(aspect, wide, reach)) * zoom : zoom;
     setFloor(floorAt(viewer.zoom, aspect, zoomable ? LIFT : 0));
     stage.current.wake();
-  }, [zoom, aspect, zoomable, wide, failed]);
+  }, [zoom, aspect, zoomable, wide, reach, failed]);
 
   // The 3D cosmetics: built on the player's parts, their texture strips stepped on the wall clock while playing.
   useEffect(() => {
@@ -507,6 +586,9 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     const timers: { id: number }[] = [];
     const free: Group[] = [];
     const pets: Floater[] = [];
+    const rigged: Rig[] = [];
+    /** The worn (not pet) models' roots: how far they reach decides the stage's fit. */
+    const worn: Object3D[] = [];
     const slimArms = model === "slim";
     for (const m of models) {
       const texture = m.image ? modelTexture(m.image, m.frames) : null;
@@ -527,12 +609,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         pet.group.position.set(...seat.offset);
         player.skin.add(holder);
         free.push(holder);
-        const bones: NonNullable<Floater["anim"]>["bones"] = [];
-        if (m.animation)
-          pet.group.traverse((o) => {
-            if (o.name && m.animation!.bones.has(o.name)) bones.push({ group: o, rotation: o.rotation.clone(), position: o.position.clone(), scale: o.scale.clone() });
-          });
-        const floater: Floater = { holder, seat, anim: m.animation && bones.length ? { clip: m.animation, bones } : null };
+        const floater: Floater = { holder, seat, anim: rigOf(m.animation, [pet.group]) };
         seatPet(floater, Date.now(), false);
         pets.push(floater);
         model = pet.built;
@@ -540,7 +617,13 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         model = buildModel(m.geometry, texture, m.anchor, m.mirror);
         for (const root of model.roots) {
           partFor(player, root.anchor).add(root.group);
+          worn.push(root.group);
           if (slimArms) fitSlimArm(root.group, root.anchor, !!m.gloves);
+        }
+        const rig = rigOf(m.animation, model.roots.map((r) => r.group));
+        if (rig) {
+          poseRig(rig, Date.now(), false);
+          rigged.push(rig);
         }
       }
       built.push(model);
@@ -570,6 +653,15 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
     // The player stays centred: the pet sits on its shoulder, inside the silhouette.
     pairShift.current = 0;
     floaters.current = [...floaters.current, ...pets];
+    rigs.current = [...rigs.current, ...rigged];
+    // The fit: wide enough for the farthest any worn model reaches through its animation (a flapping wing's tip).
+    let measured = 0;
+    try {
+      measured = reachOf(viewer.playerWrapper, worn, rigged);
+    } catch {
+      measured = 0;
+    }
+    setReach(measured);
     stage.current.wake();
     return () => {
       timers.forEach((timer) => window.clearTimeout(timer.id));
@@ -578,6 +670,7 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
         b.dispose();
       });
       floaters.current = floaters.current.filter((p) => !pets.includes(p));
+      rigs.current = rigs.current.filter((r) => !rigged.includes(r));
       free.forEach((g) => g.removeFromParent());
       pairShift.current = 0;
       player.cape.visible = capeOn.current;
@@ -588,9 +681,11 @@ export const StorePreview = memo(function StorePreview({ skin, model, cape, moti
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.animation = motion ? new IdleAnimation() : null;
+    // The idle motion (and with it a pet's and wings' own animation): on with motion, and also once the player presses Play
+    // under reduced motion (1.9.1: Play used to move nothing there). Pause rests it through `wanted`, never mid-pose.
+    if (motion || playing) viewer.animation ??= new IdleAnimation();
     stage.current.wake();
-  }, [motion, failed]);
+  }, [motion, playing, failed]);
 
   // The docked bar fits any language: its natural width first, then tighter padding ("is-snug"), then two rows of equal
   // halves ("is-tight": Back | Front over Turn | Pause). Never a label cut at either end.

@@ -470,8 +470,10 @@ pub struct Files {
     /// The player's Downloads folder (a game's "Save").
     pub downloads: Option<PathBuf>,
     /// Shows a saved file in the system's file manager.
-    pub reveal: Option<Arc<dyn Fn(&Path) + Send + Sync>>,
+    pub reveal: Option<Reveal>,
 }
+
+type Reveal = Arc<dyn Fn(&Path) + Send + Sync>;
 
 type UploadOut = Arc<dyn Fn(&UploadView) + Send + Sync>;
 
@@ -852,6 +854,7 @@ impl Social {
     }
 
     /// Sends every queued file now (tests; the app's task runs [`run_uploads`]).
+    #[cfg(test)]
     pub async fn send_queued(&self, mc: &dyn Minecraft) -> Vec<Result<Message, Fail>> {
         let mut out = Vec::new();
         while let Some(job) = self.next_upload() {
@@ -1026,7 +1029,7 @@ pub fn write_unique(bytes: &[u8], folder: &Path, name: &str) -> Result<PathBuf, 
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(mut file) => {
                 use std::io::Write;
-                if file.write_all(&bytes).is_err() {
+                if file.write_all(bytes).is_err() {
                     drop(file);
                     let _ = std::fs::remove_file(&candidate);
                     return Err(Fail::Refused("unreadable".into()));

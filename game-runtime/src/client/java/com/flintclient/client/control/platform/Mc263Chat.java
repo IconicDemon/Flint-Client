@@ -196,7 +196,7 @@ public final class Mc263Chat {
 	 * under the Right Shift HUD page, whose buttons and tiles sit where chat runs on a small window.
 	 */
 	public static boolean hideOnHud() {
-		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen) {
+		if (com.flintclient.client.control.rshift.RightShiftMenu.isHudPage(com.flintclient.client.platform.HostScreen.current())) {
 			return true;
 		}
 		return hidden && !peeking && !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen);

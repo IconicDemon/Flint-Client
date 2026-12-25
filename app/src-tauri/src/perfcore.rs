@@ -396,11 +396,32 @@ pub fn ui_font(settings: &Value) -> &'static str {
     }
 }
 
+/// New UI or Old UI per part (1.9.1 "New vs Old"): the app's `look` setting, each part "new" or "old", for the game's
+/// `ui.look`. A part missing, or set to anything else, is "new". Keys: LOOK_PARTS.
+pub fn ui_look(settings: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for part in LOOK_PARTS {
+        let pick = settings.get("look").and_then(|l| l.get(part)).and_then(Value::as_str);
+        // The title background has a third choice while the winter event runs: the winter background (the game drops it
+        // back to Flint Live once the event is over).
+        let value = match pick {
+            Some("old") => "old",
+            Some("winter") if *part == "background" => "winter",
+            _ => "new",
+        };
+        out.insert((*part).into(), json!(value));
+    }
+    Value::Object(out)
+}
+
+/// The parts of Flint that can go back to the Old UI, as the app's `look` setting and the game's `ui.look` name them.
+pub const LOOK_PARTS: &[&str] = &["rshift", "title", "background", "pause", "font", "logo", "toasts", "cosmetics"];
+
 /// The player's theme and font for the in-game runtime's config (`ui.theme`, `ui.font`): the game draws Flint's menus in
 /// them from the first frame.
 pub fn with_ui_theme(mut config: Value, settings: &Value) -> Value {
     if let Some(fields) = config.as_object_mut() {
-        fields.insert("ui".into(), json!({ "theme": ui_theme(settings), "font": ui_font(settings) }));
+        fields.insert("ui".into(), json!({ "theme": ui_theme(settings), "font": ui_font(settings), "look": ui_look(settings) }));
     }
     config
 }
@@ -1147,7 +1168,7 @@ mod tests {
         assert_eq!(ui_theme(&json!({ "theme": "plaid" })), "ember");
         assert_eq!(ui_theme(&json!({})), "ember", "the default");
         let config = with_ui_theme(json!({ "schema": 1 }), &json!({ "theme": "dusk" }));
-        assert_eq!(config, json!({ "schema": 1, "ui": { "theme": "dusk", "font": "minecraft" } }), "no font picked: Minecraft's, as before 1.0.5");
+        assert_eq!(config, json!({ "schema": 1, "ui": { "theme": "dusk", "font": "minecraft", "look": looks(&[]) } }), "no font picked: Minecraft's, as before 1.0.5");
     }
 
     #[test]
@@ -1165,9 +1186,53 @@ mod tests {
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "sora", "fontVersion": 2 })), "default", "Sora (retired in 1.0.9) falls back to Flint's own");
         assert_eq!(ui_font(&json!({ "fontChosen": true, "font": "gothic", "fontVersion": 2 })), "default", "Gothic (retired in 1.0.8) falls back to Flint's own");
         let config = with_ui_theme(json!({}), &json!({ "theme": "moss", "font": "minecraft", "fontVersion": 2 }));
-        assert_eq!(config["ui"], json!({ "theme": "moss", "font": "minecraft" }));
+        assert_eq!((&config["ui"]["theme"], &config["ui"]["font"]), (&json!("moss"), &json!("minecraft")));
         let grotesk = with_ui_theme(json!({}), &json!({ "fontChosen": true, "theme": "dusk", "font": "grotesk", "fontVersion": 2 }));
-        assert_eq!(grotesk["ui"], json!({ "theme": "dusk", "font": "grotesk" }));
+        assert_eq!((&grotesk["ui"]["theme"], &grotesk["ui"]["font"]), (&json!("dusk"), &json!("grotesk")));
+    }
+
+    /// The game's `ui.look`: every part in LOOK_PARTS "new", except those given.
+    fn looks(picks: &[(&str, &str)]) -> Value {
+        let mut out = serde_json::Map::new();
+        for part in LOOK_PARTS {
+            let value = picks.iter().find(|(p, _)| p == part).map_or("new", |(_, v)| *v);
+            out.insert((*part).into(), json!(value));
+        }
+        Value::Object(out)
+    }
+
+    #[test]
+    fn the_players_look_picks_go_to_the_game() {
+        assert_eq!(ui_look(&json!({})), looks(&[]), "never picked: the New UI everywhere");
+        let picked = json!({ "look": { "rshift": "old", "pause": "old", "title": "sideways" } });
+        assert_eq!(ui_look(&picked), looks(&[("rshift", "old"), ("pause", "old")]), "anything but old is the New UI");
+        let winter = json!({ "look": { "background": "winter", "title": "winter" } });
+        assert_eq!(ui_look(&winter), looks(&[("background", "winter")]), "winter is a background choice only");
+        let config = with_ui_theme(json!({}), &json!({ "theme": "moss", "look": { "background": "old" } }));
+        assert_eq!(config["ui"]["look"], looks(&[("background", "old")]));
+    }
+
+    #[test]
+    fn the_players_look_goes_to_the_game_part_by_part() {
+        let all_new = json!({ "rshift": "new", "title": "new", "background": "new", "pause": "new", "font": "new", "logo": "new", "toasts": "new", "cosmetics": "new" });
+        assert_eq!(ui_look(&json!({})), all_new, "never picked: the New UI everywhere");
+        assert_eq!(ui_look(&json!({ "look": "old" })), all_new, "a look that is not an object is the New UI");
+        assert_eq!(ui_look(&json!({ "look": null })), all_new);
+        assert_eq!(
+            ui_look(&json!({ "look": { "rshift": "old", "title": "OLD", "background": true, "pause": "new", "font": "old", "hud": "old" } })),
+            json!({ "rshift": "old", "title": "new", "background": "new", "pause": "new", "font": "old", "logo": "new", "toasts": "new", "cosmetics": "new" }),
+            "only an exact \"old\" is the Old UI; unknown parts are not passed on"
+        );
+        let all_old = json!({ "look": { "rshift": "old", "title": "old", "background": "old", "pause": "old", "font": "old", "logo": "old", "toasts": "old", "cosmetics": "old" } });
+        assert_eq!(ui_look(&all_old), all_old["look"]);
+        assert_eq!(ui_look(&json!({ "look": { "background": "winter" } }))["background"], "winter", "the winter title background");
+        assert_eq!(ui_look(&json!({ "look": { "rshift": "winter", "pause": "winter" } })), all_new, "winter is the title background's choice only");
+        assert_eq!(LOOK_PARTS, &["rshift", "title", "background", "pause", "font", "logo", "toasts", "cosmetics"], "the game's LookChoice.Part keys; the app's lib/look.ts lists all but cosmetics (New UI only)");
+        // The launch config carries it beside the theme and font, as the game's LookChoice.parse reads it.
+        let config = with_ui_theme(json!({ "schema": 1 }), &json!({ "theme": "moss", "look": { "pause": "old" } }));
+        assert_eq!(config["ui"]["look"]["pause"], "old");
+        assert_eq!(config["ui"]["look"]["rshift"], "new");
+        assert_eq!(config["ui"]["theme"], "moss");
     }
 
     #[test]

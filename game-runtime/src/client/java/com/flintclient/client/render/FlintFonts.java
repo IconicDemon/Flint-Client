@@ -74,7 +74,8 @@ public enum FlintFonts implements FontFace {
 
 	/**
 	 * Render thread (the per-scale names are cached unsynchronised). In the font setting's face ({@link UiFont#fileFor}): under
-	 * Space Grotesk the same role and weight in that file, named apart ({@code <role>_g<scale>}).
+	 * Space Grotesk (or Sora, the Old UI's face) the same role and weight in that file, named apart ({@code <role>_g<scale>},
+	 * {@code <role>_s<scale>}).
 	 */
 	@Override
 	public FontRef forScale(int guiScale) {
@@ -83,7 +84,9 @@ public enum FlintFonts implements FontFace {
 		if (shown.equals(file)) {
 			return perScale.computeIfAbsent(scale, s -> FontRef.bundled(id + "_" + s, file, size, s));
 		}
-		return perScale.computeIfAbsent(MAX_SCALE + scale, k -> FontRef.bundled(id + "_g" + scale, shown, size, scale));
+		int face = UiFont.faceKey();
+		String tag = face == 2 ? "_s" : "_g";
+		return perScale.computeIfAbsent(MAX_SCALE * face + scale, k -> FontRef.bundled(id + tag + scale, shown, size, scale));
 	}
 
 	@Override

@@ -64,12 +64,29 @@ public final class PauseHost {
 	}
 
 	/**
-	 * The screen to show in place of {@code screen} (from {@code Gui.setScreen}): always {@code screen} itself. Since 1.0.9
-	 * Minecraft's own pause menu stays Minecraft's on every line (its buttons, order, layout and sounds), with Flint's strip of
-	 * actions added to it ({@code ui.widget.PauseStrip}); Flint's own pause screen is no longer shown in its place.
+	 * The screen to show in place of {@code screen} (from {@code Gui.setScreen}). New UI (1.0.9, the default): always
+	 * {@code screen} itself, Minecraft's own pause menu on every line (its buttons, order, layout and sounds) with Flint's strip of
+	 * actions added to it ({@code ui.widget.PauseStrip}). Old UI ({@code control.PauseLook}, the 1.0.8 look): Minecraft's own
+	 * pause menu (the class itself, with its buttons: not the F3 + Esc pause without a menu) becomes Flint's pause screen, which
+	 * presses that one's buttons, while the player keeps Flint's; anything else is shown as it is.
 	 */
 	public static @Nullable Object swap(@Nullable Object screen) {
-		return screen;
+		if (!com.flintclient.client.control.PauseLook.flintScreen(com.flintclient.client.control.PauseLook.old(),
+			screen != null && screen.getClass() == PauseScreen.class, vanillaChosen(), failed)) {
+			return screen;
+		}
+		PauseScreen pause = (PauseScreen) screen;
+		try {
+			// The pause without a menu (F3 + Esc) has no buttons: it stays Minecraft's.
+			prepare(pause);
+			if (find(pause, BACK) == null) {
+				return screen;
+			}
+			return new com.flintclient.client.control.rshift.FlintPauseScreen(pause);
+		} catch (RuntimeException | LinkageError e) {
+			fail(e);
+			return screen;
+		}
 	}
 
 	private static boolean failed;
@@ -85,11 +102,16 @@ public final class PauseHost {
 
 	/**
 	 * Minecraft's pause menu laid out out of sight for Flint's pause screen to be readied over ({@code control.rshift.MenuRehearsal}):
-	 * always null since 1.0.9, as Flint's pause screen is never shown (Minecraft's stays, see {@link #swap}) and nothing is readied
-	 * for it.
+	 * null with the New UI (Flint's pause screen is never shown then: Minecraft's stays, see {@link #swap}) and while the player
+	 * keeps Minecraft's. Render thread.
 	 */
 	public static @Nullable Object rehearsalVanilla(boolean prepared) {
-		return null;
+		if (!com.flintclient.client.control.PauseLook.flintScreen(com.flintclient.client.control.PauseLook.old(), true,
+			vanillaChosen(), failed)) {
+			return null;
+		}
+		PauseScreen pause = new PauseScreen(true);
+		return prepared ? rehearsalPrepare(pause) : pause;
 	}
 
 	/** {@link #prepare} for a menu from {@link #rehearsalVanilla}: itself, or null when it has no buttons to press. */
@@ -100,6 +122,10 @@ public final class PauseHost {
 
 	/** Loads Minecraft's pause menu class off the render thread, ahead of the first pause. */
 	public static void warmUp() {
+		if (com.flintclient.client.control.PauseLook.old()) {
+			// Flint's pause screen (Old UI) looks up once, off the render thread, what its first opening would: Replay Mod's library.
+			jgui();
+		}
 		// Loaded (not initialised) here rather than on the render thread at the first pause.
 		try {
 			Class.forName(PauseScreen.class.getName(), false, PauseHost.class.getClassLoader());
@@ -375,6 +401,6 @@ public final class PauseHost {
 	 * ({@code ui.widget.PauseStrip#hidesHud}), so no blurred ghost box sits round the switch. For the shared HUD.
 	 */
 	public static boolean hidesHud() {
-		return com.flintclient.client.ui.widget.PauseStrip.hidesHud();
+		return !com.flintclient.client.control.PauseLook.old() && com.flintclient.client.ui.widget.PauseStrip.hidesHud();
 	}
 }

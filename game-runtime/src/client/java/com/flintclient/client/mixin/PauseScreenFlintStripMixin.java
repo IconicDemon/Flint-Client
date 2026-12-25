@@ -44,7 +44,9 @@ abstract class PauseScreenFlintStripMixin extends Screen {
 	private void flint$addStrip(CallbackInfo callback) {
 		flint$strip = null;
 		flint$seen = -1;
-		if (PauseHost.probing() || ((Object) this).getClass() != PauseScreen.class || !flint$hasButtons()) {
+		// The Old UI's pause menu (control.PauseLook) has no strip: Flint's own pause screen, or the switch back to it.
+		if (!com.flintclient.client.control.PauseLook.strip(com.flintclient.client.control.PauseLook.old())
+			|| PauseHost.probing() || ((Object) this).getClass() != PauseScreen.class || !flint$hasButtons()) {
 			return;
 		}
 		try {

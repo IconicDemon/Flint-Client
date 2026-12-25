@@ -30,6 +30,10 @@ public final class VanillaTitleExtras {
 
 	/** The parts for {@code screen} (Minecraft's title screen, laid out at {@code guiWidth} GUI units wide), placed. */
 	public static List<MenuScaled> build(Screen screen, int guiWidth) {
+		// 1.9.1 Old UI: the 1.0.8 switch (and its cards), matching the 1.0.8 menu it switches to.
+		if (com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.TITLE)) {
+			return VanillaTitleExtrasOld.build(screen, guiWidth);
+		}
 		Minecraft minecraft = Minecraft.getInstance();
 		BooleanSupplier drawn = () -> !MenuBlend.coveringVanilla() && !MenuBlend.drawingGhost();
 		List<MenuScaled> parts = new ArrayList<>();
@@ -62,6 +66,10 @@ public final class VanillaTitleExtras {
 	 * of its size on 1.8.9, beside the switch). Without this it would wait for the next Flint screen and flash there.
 	 */
 	public static void paintTooltip(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+		if (com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.TITLE)) {
+			VanillaTitleExtrasOld.paintTooltip(graphics);
+			return;
+		}
 		float px = MenuLayout.pixels();
 		com.flintclient.client.ui.FlintFrame.begin(graphics);
 		try {

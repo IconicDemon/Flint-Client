@@ -1938,6 +1938,28 @@ button.fc-byline:hover .fc-byline-name {
   line-height: 1.5;
 }
 
+/* A cape under wings that hide it in game: the reason, then the one way to show it (1.9.1). */
+.cz-cape-hidden {
+  display: block;
+}
+
+.cz-text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.cz-text-link:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
 .cz-info-name {
   display: flex;
   align-items: center;

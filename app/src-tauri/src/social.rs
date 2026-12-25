@@ -377,7 +377,7 @@ pub enum SocialEvent {
     Message { name: String, message: Message },
     Online { uuid: String, name: String, status: String },
     /// A message in a group (not muted) from someone else: `group` its id, `title` its name, `name` the sender's.
-    GroupMessage { group: String, title: String, name: String, message: groups::GroupMessage },
+    GroupMessage { group: String, title: String, name: String, message: Box<groups::GroupMessage> },
     /// A friend the player invited joined (`state` joined), played (progress), counts (counted) or can't (not_counted);
     /// `count` and `tiers`: where the player stands now, when the server said.
     Invite { uuid: String, name: String, state: String, count: Option<u32>, tiers: Vec<groups::InviteStep> },

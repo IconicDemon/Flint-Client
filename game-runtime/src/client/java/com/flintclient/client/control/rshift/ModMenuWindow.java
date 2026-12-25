@@ -354,6 +354,8 @@ final class ModMenuWindow extends Node implements Host {
 			// blurred title artwork too.
 			MenuStyle.glass(c, winX, winY, winW, winH, MenuStyle.radius(), MenuStyle.seeThrough());
 			if (screen.live()) {
+				// The HUD leaves out the mods under the panel (RightShiftMenu.underOldPanel), so none shows through the glass.
+				RightShiftMenu.oldPanel(c.px(winX), c.px(winY), c.px(winX + winW), c.px(winY + winH));
 				outlineCovered(c);
 			}
 		} else {

@@ -2682,6 +2682,13 @@ pub async fn launch_joining(app: &AppHandle, state: &AppState, id: &str, join: &
     }
 }
 
+/// Starts the profile again after the in-game Library's Restart now (swap.rs), once the old game has ended: a normal
+/// launch, in front, with the mods as they are now. A failure shows on Home like any other start that failed.
+pub async fn relaunch(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<()> {
+    let result = launch(app, state, id, None).await;
+    result.map(|_| ()).map_err(|e| settle(app, state, id, e))
+}
+
 /// What a launch joins as the game starts.
 pub enum Joining<'a> {
     /// A partner server the player confirmed: added to the profile's server list first (partners/play.rs).
@@ -3258,266 +3265,6 @@ fn flint_game_properties(state: &AppState) -> Vec<String> {
     args
 }
 
-/// Starts the game again after Restart now (swap.rs), once the old one has ended: the same Minecraft, account and settings,
-/// with the mods as they are now (any still waiting to be removed left out), its window hidden by Flint's runtime until it
-/// is back where the player was (`FLINT_SWAP_STANDBY`), at normal priority, logging to its own files. Its end before it
-/// takes over is a failed restart, with the reason; after, it is the profile's game.
-pub async fn launch_standby(app: &AppHandle, state: &AppState, id: &str, generation: u64) -> CmdResult<()> {
-    let profile = find_profile(state, id)?;
-    let account = active_account(state).ok_or("Connect a Minecraft account to play.")?;
-    crate::auth::check_offline_play(state, &account)?;
-    let game_dir = state.paths.profile_dir(id);
-    // What Fabric would refuse to start with is said now, and the player keeps the game they have.
-    crate::content::launch_preflight(state, id)?;
-    crate::content::dependency_check(state, id)?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    let installed = install_inner_as(app, state, &profile, &cancel, false, None, true).await?;
-    // Its own log files, named for this game alone: the running game has latest.log open, and a running game that was a
-    // standby itself still writes its own (a shared name was rolled over under it, its tail turned into NULs).
-    let tag = format!("{generation}-{}", random_hex(2));
-    let installed = Installed { logging_arg: standby_logging(&installed, &game_dir, &tag), ..installed };
-    let tuning = launch_tuning(state, &profile).await?;
-    let (token, demo) = if account.is_offline() {
-        ("0".to_owned(), account.qa && !qa_full_game(state))
-    } else {
-        (crate::auth::minecraft_token_explicit(app, state, &account.uuid).await?, false)
-    };
-    let extra = parse_extra_jvm_args(load_settings(state)["jvmArgs"].as_str().unwrap_or_default())?;
-    let java_major = crate::jvmcache::java_major(&installed.java);
-    let separator = if cfg!(windows) { ";" } else { ":" };
-    let mut seen = HashSet::new();
-    let mut classpath: Vec<String> =
-        installed.libraries.iter().filter(|l| l.native_extract.is_none() && seen.insert(l.path.clone())).map(|l| l.path.display().to_string()).collect();
-    classpath.push(installed.client_jar.display().to_string());
-    // Launch attestation (integrity.rs): the Instant Swap standby game is a genuine Flint launch, so it carries it too.
-    let attest = crate::integrity::prepare(&game_dir, id, &profile.game_version);
-    for path in &attest.classpath {
-        classpath.push(path.display().to_string());
-    }
-    let version = &installed.version;
-    let modern = version.get("arguments").is_some();
-    let version_name = installed.fabric.as_ref().and_then(|f| f["id"].as_str()).unwrap_or(&profile.game_version).to_owned();
-    let vars: HashMap<&str, String> = HashMap::from([
-        ("auth_player_name", account.username.clone()),
-        ("version_name", version_name),
-        ("game_directory", game_dir.display().to_string()),
-        ("assets_root", state.paths.game().join("assets").display().to_string()),
-        ("game_assets", state.paths.game().join("assets").display().to_string()),
-        ("assets_index_name", version["assetIndex"]["id"].as_str().unwrap_or_default().to_owned()),
-        ("auth_uuid", account.uuid.clone()),
-        ("auth_access_token", token.clone()),
-        ("auth_session", format!("token:{token}:{}", account.uuid)),
-        ("clientid", MICROSOFT_CLIENT_ID.to_owned()),
-        ("auth_xuid", "0".to_owned()),
-        ("user_type", if modern { "msa" } else { "mojang" }.to_owned()),
-        ("user_properties", "{}".to_owned()),
-        ("version_type", "release".to_owned()),
-        ("natives_directory", installed.natives_dir.display().to_string()),
-        ("launcher_name", "flint".to_owned()),
-        ("launcher_version", env!("CARGO_PKG_VERSION").to_owned()),
-        ("classpath", classpath.join(separator)),
-        ("classpath_separator", separator.to_owned()),
-        ("library_directory", state.paths.game().join("libraries").display().to_string()),
-    ]);
-    let (cleaner, _) = crate::perfcore::cleaner_for_launch(
-        crate::perfcore::chosen_cleaner(&load_settings(state)),
-        &profile.game_version,
-        java_major.map(u64::from),
-        tuning.heap_max_mb,
-    );
-    let mut args = jvm_args_with(
-        &installed,
-        crate::perfcore::policy_for_java(tuning.policy, java_major.map(u64::from)),
-        tuning.heap_max_mb,
-        &extra,
-        &vars,
-        cleaner,
-        java_major.map(u64::from),
-    );
-    drop_discord_detection(&mut args, &extra, crate::discord::settings_from(&load_settings(state)).0);
-    args.extend(error_file_arg(&game_dir, &extra));
-    args.extend(dock_name_arg(&profile.game_version, &extra, cfg!(target_os = "macos")));
-    let java_flags = crate::perfcore::modern_java_args(java_major.map(u64::from), &args);
-    args.extend(java_flags);
-    // The same Flint properties as a normal launch, so a Restart now / Instant Swap game keeps its services and season look.
-    args.extend(flint_game_properties(state));
-    // A mod taken out that couldn't be deleted yet stays out of this one.
-    let pending = crate::content::ingame::pending_names(state, id);
-    if let Some(folder) = crate::swap::mods_without_pending(&game_dir, &pending)? {
-        args.push(format!("-Dfabric.modsFolder={}", folder.display()));
-    }
-    let main_class = installed.fabric.as_ref().and_then(|f| f["mainClass"].as_str()).or_else(|| version["mainClass"].as_str()).ok_or("Version has no main class")?;
-    args.push(main_class.to_owned());
-    if modern {
-        collect_args(version["arguments"].get("game"), &vars, installed.arch, &mut args);
-    } else {
-        args.extend(version["minecraftArguments"].as_str().unwrap_or_default().split_whitespace().map(|a| substitute(a, &vars)));
-    }
-    if let Some(fabric) = &installed.fabric {
-        collect_args(fabric["arguments"].get("game"), &vars, installed.arch, &mut args);
-    }
-    if demo {
-        args.push("--demo".into());
-    }
-    crate::runtime::verify(state, &profile)?;
-    let logs = game_dir.join("logs");
-    std::fs::create_dir_all(&logs).map_err(err("Could not create the log folder"))?;
-    old_swap_logs(&logs);
-    let log_path = logs.join(format!("flint-swap-{tag}.log"));
-    let log = std::fs::File::create(&log_path).map_err(err("Could not create the launch log"))?;
-    let log_err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut command = tokio::process::Command::new(&installed.java);
-    command.args(&args).current_dir(&game_dir).stdin(std::process::Stdio::null()).stdout(log).stderr(log_err).kill_on_drop(false);
-    #[cfg(target_os = "linux")]
-    start_from_host_env(&mut command, launcher_env());
-    #[cfg(windows)]
-    {
-        command.creation_flags(crate::swap::URGENT_FLAGS);
-    }
-    prepare_java_env(&mut command);
-    crate::gpupref::prepare(&load_settings(state), &installed.java, &mut command);
-    let address = state.game_link.address(|| crate::gamelink::AppBackend { app: app.clone() }).await?;
-    let secret = state.game_link.registry.register(id, &account.uuid);
-    command
-        .env(crate::gamelink::ENV_ADDRESS, address.to_string())
-        .env(crate::gamelink::ENV_SECRET, &secret)
-        .env(crate::swap::ENV_STANDBY, "urgent");
-    for (key, value) in &attest.env {
-        command.env(key, value);
-    }
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            state.game_link.registry.unregister(&secret);
-            return Err(format!("Could not start Java: {e}"));
-        }
-    };
-    let (kill_tx, mut kill_rx) = tokio::sync::oneshot::channel::<()>();
-    let taken = Arc::new(AtomicBool::new(false));
-    if !state.game_link.swaps.started(id, generation, secret.clone(), child.id(), kill_tx, taken.clone()) {
-        let _ = child.kill().await;
-        state.game_link.registry.unregister(&secret);
-        return Ok(());
-    }
-    eprintln!("[flint] restart: Minecraft is starting again with the new mods");
-    let launched_wall = std::time::SystemTime::now();
-    let started = std::time::Instant::now();
-    let (app, id) = (app.clone(), id.to_owned());
-    tauri::async_runtime::spawn(async move {
-        use tauri::Manager;
-        let state = app.state::<AppState>();
-        let status = tokio::select! {
-            status = child.wait() => status.ok(),
-            _ = &mut kill_rx => {
-                let _ = child.kill().await;
-                None
-            }
-        };
-        state.game_link.registry.unregister(&secret);
-        if !taken.load(Ordering::SeqCst) {
-            let reason = match status {
-                Some(s) if !s.success() => failure_state(&game_dir, &log_path, launched_wall, s.code(), true)["message"].as_str().unwrap_or("Minecraft closed").to_owned(),
-                _ => "Minecraft closed before it was ready".to_owned(),
-            };
-            if state.game_link.swaps.failed(&id, generation, reason) {
-                crate::swapstill::close(&app);
-            }
-            return;
-        }
-        // It was the profile's game.
-        state.running.lock().unwrap().remove(&id);
-        if let Some(presence) = app.try_state::<crate::discord::Presence>() {
-            presence.ended(&id);
-        }
-        let played = started.elapsed().as_secs();
-        if played > 0 {
-            // The session itself, for the Playtime view (playstats.rs): first, so its one-time carry-over of earlier totals
-            // doesn't count this session twice.
-            crate::playstats::record(&state, &id, launched_wall, played).await;
-            let _ = update_profile(&state, &id, |p| p.play_seconds = p.play_seconds.saturating_add(played)).await;
-        }
-        let clean = status.as_ref().is_some_and(|s| finished_cleanly(s, &game_dir, &log_path, launched_wall));
-        let handing_over = state.game_link.swaps.handing_over(&id);
-        if !handing_over {
-            // Ended (crashed or stopped), possibly before it was back in the world: the old game's still (topmost, closed only
-            // when this game joined) would otherwise cover the screen and the error for up to two minutes. Nothing when
-            // it already closed.
-            crate::swapstill::close(&app);
-        }
-        if handing_over {
-            // It handed over in turn.
-        } else if let Some(s) = status.filter(|_| !clean) {
-            let failure = failure_state(&game_dir, &log_path, launched_wall, s.code(), false);
-            emit(&app, &state, &id, failure);
-        } else {
-            emit(&app, &state, &id, json!({ "state": "ready" }));
-        }
-        let exit = if clean { crate::gamesettings::autosync::Exit::Clean } else { crate::gamesettings::autosync::Exit::Unclean };
-        let synced = id.clone();
-        let _ = crate::data::blocking(&app, move |state| crate::gamesettings::autosync::after_exit(state, &synced, exit)).await;
-        crate::content::ingame::settle_pending(&state, &id).await;
-        if crate::gamewindow::hidden_in_tray(&app) && state.running.lock().unwrap().is_empty() {
-            crate::gamewindow::bring_back(&app);
-        }
-    });
-    Ok(())
-}
-
-/// Mojang's logging setup for a standby game, writing its own `logs/flint-swap-<tag>-latest.log` (the running game has latest.log open
-/// and would otherwise have it rolled over under it). The original when it can't be copied.
-fn standby_logging(installed: &Installed, game_dir: &std::path::Path, tag: &str) -> Option<String> {
-    let arg = installed.logging_arg.clone()?;
-    let (flag, path) = arg.split_once('=')?;
-    let xml = std::fs::read_to_string(path).ok()?;
-    let changed = standby_log_xml(&xml, tag);
-    let copy = game_dir.join(format!(".flint-swap-log4j-{tag}.xml"));
-    std::fs::write(&copy, changed).ok()?;
-    Some(format!("{flag}={}", copy.display()))
-}
-
-/// Mojang's log4j setup with a standby game's own file names (`flint-swap-<tag>-latest.log`, rolled to
-/// `flint-swap-<tag>-<date>-<n>.log.gz`).
-fn standby_log_xml(xml: &str, tag: &str) -> String {
-    xml.replace("logs/latest.log", &format!("logs/flint-swap-{tag}-latest.log"))
-        .replace("logs/%d{yyyy-MM-dd}-%i.log.gz", &format!("logs/flint-swap-{tag}-%d{{yyyy-MM-dd}}-%i.log.gz"))
-}
-
-/// Standby logs older than a day go (one set per swap); a file still open in a running game can't be removed and stays.
-fn old_swap_logs(logs: &std::path::Path) {
-    let day_ago = std::time::SystemTime::now() - Duration::from_secs(24 * 3600);
-    for entry in std::fs::read_dir(logs).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("flint-swap") && entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < day_ago) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    for entry in std::fs::read_dir(logs.parent().unwrap_or(logs)).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(".flint-swap-log4j") && entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t < day_ago) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-/// The new game of an Instant Swap took over and the old one has ended: it is the profile's running game now.
-pub fn took_over(app: &AppHandle, state: &AppState, id: &str, generation: u64) {
-    let Some((pid, kill)) = state.game_link.swaps.finish(id, generation) else { return };
-    state.running.lock().unwrap().insert(id.to_owned(), RunningGame { kill });
-    emit(app, state, id, json!({ "state": "running", "demo": false }));
-    if let (Some(pid), Some(presence), Ok(profile)) = (pid, tauri::Manager::try_state::<crate::discord::Presence>(app), find_profile(state, id)) {
-        presence.started(crate::discord::Session {
-            id: id.to_owned(),
-            pid,
-            version: profile.game_version.clone(),
-            loader: profile.loader.clone(),
-            started_at: now_secs(),
-            game_dir: Some(state.paths.profile_dir(id)),
-        });
-    }
-    crate::gamewindow::follow_game(pid, &state.paths.profile_dir(id));
-    eprintln!("[flint] instant swap: the new game took over");
-}
-
 /// The profile shows as ready to play.
 pub fn emit_ready(app: &AppHandle, state: &AppState, id: &str) {
     emit(app, state, id, json!({ "state": "ready" }));
@@ -3631,9 +3378,9 @@ mod tests {
         // Unconfigured (a dev build without the project): nothing is added, as before.
         let bare = AppState::for_tests(dir.0.clone());
         assert!(!flint_game_properties(&bare).iter().any(|a| a.starts_with("-Dflint.services.")));
-        // Both start paths, launch() and launch_standby() (Restart now / Instant Swap), take them from the one helper.
+        // Every start path takes them from the one helper.
         let source = include_str!("game.rs");
-        assert_eq!(source.matches(concat!("args.extend(flint_game_", "properties(state));")).count(), 2);
+        assert_eq!(source.matches(concat!("args.extend(flint_game_", "properties(state));")).count(), 1);
         assert_eq!(source.matches(concat!("args.extend(state.social.game_", "args());")).count(), 1, "only inside the helper");
     }
 
@@ -3707,14 +3454,6 @@ mod tests {
         // ahead as it would have.
         assert!(!java_too_old("vanilla", &mods, &fake_java(&dir.0, "21")));
         assert!(!java_too_old("fabric", &mods, &dir.0.join("custom").join("bin").join("java")));
-    }
-
-    #[test]
-    fn each_standby_game_logs_to_its_own_files() {
-        let xml = r#"<File fileName="logs/latest.log" filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">"#;
-        let a = standby_log_xml(xml, "3-ab12");
-        assert_eq!(a, r#"<File fileName="logs/flint-swap-3-ab12-latest.log" filePattern="logs/flint-swap-3-ab12-%d{yyyy-MM-dd}-%i.log.gz">"#);
-        assert_ne!(a, standby_log_xml(xml, "4-cd34"), "a later standby never rolls the file a running former standby writes");
     }
 
     #[test]

@@ -632,6 +632,7 @@ The launcher downloads Fabric Loader and its libraries from meta.fabricmc.net / 
 | Inter | app/src/assets/fonts/Inter-Latin.woff2, Inter-LatinExt.woff2; game-runtime/.../font/inter-{regular,medium,semibold}.ttf (static instances made by game-runtime/tools/make_fonts.py) | SIL OFL 1.1 | 2016 The Inter Project Authors | app/src/assets/fonts/OFL-Inter.txt; game-runtime/src/client/resources/META-INF/licenses/OFL-Inter.txt |
 | Instrument Sans | InstrumentSans-Latin.woff2, InstrumentSans-LatinExt.woff2 | SIL OFL 1.1 | 2022 The Instrument Sans Project Authors | OFL-InstrumentSans.txt |
 | Space Grotesk | SpaceGrotesk-Latin.woff2, SpaceGrotesk-LatinExt.woff2 | SIL OFL 1.1 | 2020 The Space Grotesk Project Authors | OFL-SpaceGrotesk.txt |
+| Sora | Sora-Latin.woff2, Sora-LatinExt.woff2 (the Old UI font) | SIL OFL 1.1 | 2019 The Sora Project Authors | OFL-Sora.txt |
 | Outfit | Outfit-Variable.ttf; game-runtime/.../font/outfit-bold.ttf | SIL OFL 1.1 | 2021 The Outfit Project Authors | OFL-Outfit.txt (both locations) |
 | Monocraft | Monocraft.woff2 | SIL OFL 1.1 | 2022 Idrees Hassan | OFL-Monocraft.txt |
 | Plus Jakarta Sans | game-runtime/.../font/jakarta-{medium,semibold,bold,extrabold}.ttf | SIL OFL 1.1 | 2020 The Plus Jakarta Sans Project Authors | META-INF/licenses/OFL-PlusJakartaSans.txt |

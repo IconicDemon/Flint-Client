@@ -93,10 +93,22 @@ public final class GlyphRaster {
 			if (gw <= 0 || gh <= 0) {
 				return argb;
 			}
+			// A glyph wider (or taller) than its em, such as comments and store (640 units on a 512 em), is drawn a little
+			// smaller so it fits its square whole, centred, instead of having its sides cut off.
+			boolean fitted = gw > size || gh > size;
+			if (fitted) {
+				scale *= Math.min(size / (float) gw, size / (float) gh);
+				STBTruetype.stbtt_GetCodepointBitmapBoxSubpixel(info, codepoint, scale, scale, 0, 0, x0, y0, x1, y1);
+				gw = Math.min(size, x1.get(0) - x0.get(0));
+				gh = Math.min(size, y1.get(0) - y0.get(0));
+				if (gw <= 0 || gh <= 0) {
+					return argb;
+				}
+			}
 			ByteBuffer bitmap = MemoryUtil.memAlloc(gw * gh);
 			try {
 				STBTruetype.stbtt_MakeCodepointBitmapSubpixel(info, bitmap, gw, gh, gw, scale, scale, 0, 0, codepoint);
-				copy(bitmap, gw, gh, Math.round(ASCENT * size) + y0.get(0), argb, size);
+				copy(bitmap, gw, gh, fitted ? (size - gh) / 2 : Math.round(ASCENT * size) + y0.get(0), argb, size);
 			} finally {
 				MemoryUtil.memFree(bitmap);
 			}

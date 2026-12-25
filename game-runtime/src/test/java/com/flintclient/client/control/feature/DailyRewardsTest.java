@@ -37,11 +37,24 @@ class DailyRewardsTest {
 
 	/** While true, status answers wait in {@link #pending} until run (a slow network). */
 	private boolean holdStatus;
+	/** While true, claim answers wait in {@link #pending} too. */
+	private boolean holdClaim;
+	/** While true, a claim gets no answer (the connection drops). */
+	private boolean claimOffline;
+	/** Claims answered "expired" before the real answer. */
+	private int expiredClaims;
 	private final List<Runnable> pending = new ArrayList<>();
 	private final ProfileShareClient.Transport transport = (URI uri, Map<String, String> headers, String body) -> {
 		String path = uri.getPath();
 		String name = path.substring(path.lastIndexOf('/') + 1);
 		calls.add(name);
+		if (name.equals("merit_daily_claim") && claimOffline) {
+			return CompletableFuture.failedFuture(new java.io.IOException("connection reset"));
+		}
+		if (name.equals("merit_daily_claim") && expiredClaims > 0) {
+			expiredClaims--;
+			return CompletableFuture.completedFuture(new ProfileShareClient.Reply(200, "{\"ok\":false,\"error\":\"expired\"}"));
+		}
 		String answer = switch (name) {
 			case "join" -> "";
 			case "flint_signin_challenge" -> "{\"ok\":true,\"challenge\":\"6f1c2e0a-8f4b-4d55-9a7e-2b3c4d5e6f70\",\"server_id\":\"0123456789abcdef0123456789abcdef01234567\"}";
@@ -50,7 +63,7 @@ class DailyRewardsTest {
 			case "merit_daily_claim" -> claimError != null ? "{\"ok\":false,\"error\":\"" + claimError + "\"}" : claim();
 			default -> "{\"ok\":true}";
 		};
-		if (holdStatus && name.equals("merit_daily_status")) {
+		if (holdStatus && name.equals("merit_daily_status") || holdClaim && name.equals("merit_daily_claim")) {
 			CompletableFuture<ProfileShareClient.Reply> later = new CompletableFuture<>();
 			String held = answer;
 			pending.add(() -> later.complete(new ProfileShareClient.Reply(200, held)));
@@ -196,7 +209,127 @@ class DailyRewardsTest {
 		second();
 		second();
 		assertTrue(calls.containsAll(List.of("merit_daily_claim", "flint_signin_challenge", "join", "flint_presence_announce_v2")), calls.toString());
-		assertEquals(0, rewards.claims());
+		assertEquals(2, calls.stream().filter("merit_daily_claim"::equals).count(), "sent once more after the renewal, not again and again");
+		assertEquals(100, rewards.rewards().balance(), "nothing was claimed: the Merits shown at the click go back");
+		assertEquals(1, rewards.claimFailures());
+	}
+
+	@Test
+	void aClickShowsTheClaimAtOnceWhileTheRequestTravels() {
+		second();
+		second();
+		holdClaim = true;
+		rewards.claim(localNow);
+		rewards.update(localNow);
+		// No answer yet: the claim is already shown (no spinner to wait on), and a second click sends nothing more.
+		assertEquals(1, rewards.claims());
+		assertEquals(105, rewards.rewards().balance());
+		assertFalse(rewards.claimable(localNow));
+		assertFalse(rewards.claiming(), "nothing waits on the network");
+		assertEquals(100, rewards.shownBalance(localNow), "the count up starts from the old total");
+		assertEquals(105, rewards.shownBalance(localNow + DailyRewards.COUNT_DELAY_MILLIS + DailyRewards.COUNT_MILLIS));
+		rewards.claim(localNow);
+		assertEquals(1, calls.stream().filter("merit_daily_claim"::equals).count());
+		// A status read while the claim travels never brings Claim back.
+		localNow += DailyRewards.REFRESH_MILLIS;
+		second();
+		assertFalse(rewards.claimable(localNow));
+		holdClaim = false;
+		while (!pending.isEmpty()) {
+			pending.remove(0).run();
+		}
+		second();
+		assertEquals(1, rewards.claims(), "the server's answer doesn't play the moment twice");
+		assertEquals(105, rewards.rewards().balance());
+		assertEquals(0, rewards.claimFailures());
+		assertEquals(24 * HOUR, rewards.untilNext(localNow) + (localNow - (lastClaim - skew)), 1500);
+	}
+
+	@Test
+	void aClaimWithoutAnAnswerGoesBackAndSaysSo() {
+		second();
+		second();
+		claimOffline = true;
+		rewards.claim(localNow);
+		assertEquals(105, rewards.rewards().balance());
+		second();
+		assertEquals(100, rewards.rewards().balance(), "back to the server's total");
+		assertEquals(1, rewards.claimFailures());
+		assertEquals(DailyRewards.NO_ANSWER, rewards.refusal(localNow));
+		assertFalse(rewards.claimable(localNow), "a moment to read why");
+		localNow += DailyRewards.NO_ANSWER_MILLIS + 100;
+		claimOffline = false;
+		assertTrue(rewards.claimable(localNow), "then Claim is back");
+		rewards.claim(localNow);
+		second();
+		assertEquals(105, rewards.rewards().balance());
+		assertEquals(1, rewards.claimFailures());
+	}
+
+	@Test
+	void aClickWhileTheProofIsRenewedIsKeptAndSentWhenItIsBack() {
+		second();
+		second();
+		calls.clear();
+		presence.tokenExpired();
+		assertTrue(rewards.claimable(localNow), "the rewards are still shown while the proof is renewed");
+		rewards.claim(localNow);
+		assertEquals(105, rewards.rewards().balance(), "shown at once");
+		assertFalse(calls.contains("merit_daily_claim"), "no token yet: kept, not dropped");
+		second();
+		second();
+		assertEquals(1, calls.stream().filter("merit_daily_claim"::equals).count(), calls.toString());
+		assertEquals(105, rewards.rewards().balance());
+		assertEquals(1, rewards.claims());
+		assertEquals(0, rewards.claimFailures());
+	}
+
+	@Test
+	void anExpiredClaimIsSentOnceMoreAfterTheRenewalAndCounts() {
+		second();
+		second();
+		expiredClaims = 1;
+		rewards.claim(localNow);
+		second();
+		second();
+		second();
+		assertEquals(2, calls.stream().filter("merit_daily_claim"::equals).count(), calls.toString());
+		assertEquals(105, rewards.rewards().balance());
+		assertEquals(0, rewards.claimFailures());
+	}
+
+	@Test
+	void aClaimKeptForAProofThatNeverComesIsGivenUp() {
+		second();
+		second();
+		presence.tokenExpired();
+		rewards.claim(localNow);
+		localNow += DailyRewards.CLAIM_WAIT_MILLIS + 1;
+		rewards.update(localNow);
+		assertEquals(100, rewards.rewards().balance());
+		assertEquals(1, rewards.claimFailures());
+		assertEquals(DailyRewards.NO_ANSWER, rewards.refusal(localNow));
+	}
+
+	@Test
+	void thePredictionAddsTodaysMeritsAndOpensTheNextDayAtTheReset() {
+		List<RewardsClient.Day> week = List.of(new RewardsClient.Day(1, 5), new RewardsClient.Day(2, 5), new RewardsClient.Day(3, 10),
+			new RewardsClient.Day(4, 15), new RewardsClient.Day(5, 20), new RewardsClient.Day(6, 25), new RewardsClient.Day(7, 40));
+		long server = pacific(2026, 12, 23, 19, 0);
+		RewardsClient.Rewards day4 = new RewardsClient.Rewards(1250, 3, 7, true, 4, 15, -1, -1, server, 40, week, 0, 0);
+		RewardsClient.Rewards p = DailyRewards.predicted(day4, server);
+		assertEquals(1265, p.balance());
+		assertEquals(4, p.streak());
+		assertFalse(p.canClaim());
+		assertEquals(5, p.nextDay());
+		assertEquals(20, p.nextReward());
+		assertEquals(pacific(2026, 12, 24, 16, 0), p.nextClaimAt());
+		assertEquals(4, p.claimedDay());
+		assertEquals(15, p.claimedReward());
+		// Day 7 claimed: the week starts again (day 8 gives day 1's reward).
+		RewardsClient.Rewards day7 = new RewardsClient.Rewards(1330, 6, 7, true, 7, 40, -1, -1, server, 40, week, 0, 0);
+		assertEquals(5, DailyRewards.predicted(day7, server).nextReward());
+		assertEquals(7, DailyRewards.predicted(day7, server).best());
 	}
 
 	@Test

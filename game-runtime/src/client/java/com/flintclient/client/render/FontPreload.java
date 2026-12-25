@@ -114,8 +114,8 @@ public final class FontPreload {
 		// Flint's main menu and its pages draw at their own size (MenuScale), often a fractional one: their faces too.
 		float menu = com.flintclient.client.ui.MenuScale.pixels();
 		Predicate<Identifier> exists = created;
-		// The font setting's face too: a change to Space Grotesk prepares its fonts ahead as well.
-		int key = (scale * 10_000 + Math.round(menu * 100.0F)) * 2 + UiFont.faceKey();
+		// The font setting's face too: a change to Space Grotesk (or Sora) prepares its fonts ahead as well.
+		int key = (scale * 10_000 + Math.round(menu * 100.0F)) * 3 + UiFont.faceKey();
 		if (exists == null || !PREPARED.switchTo(key)) {
 			return;
 		}

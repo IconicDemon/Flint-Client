@@ -423,8 +423,8 @@ pub fn draw(style: &str, faces: impl Into<Paint>, size: u32) -> Vec<u8> {
                     }
                 }
             }
-            if hits > 0 {
-                let rgb = (r / hits) << 16 | (g / hits) << 8 | (b / hits);
+            if let Some(div) = std::num::NonZeroU32::new(hits) {
+                let rgb = (r / div) << 16 | (g / div) << 8 | (b / div);
                 put(px, py, rgb, (seen + n * n / 2) / (n * n), (hits * 255 + n * n / 2) / (n * n));
             }
         }
@@ -490,7 +490,7 @@ fn dib(rgba: &[u8], size: u32) -> Vec<u8> {
         out.extend_from_slice(&value.to_le_bytes());
     }
     for y in (0..size).rev() {
-        for p in rgba[(y * size * 4) as usize..][..(size * 4) as usize].chunks_exact(4) {
+        for p in rgba[(y * size * 4) as usize..][..(size * 4) as usize].as_chunks::<4>().0 {
             out.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
         }
     }
@@ -737,7 +737,7 @@ fn prune(root: &Path, keep: &[&Path], looks: &[String], now: std::time::SystemTi
             (now.duration_since(changed).unwrap_or_default() >= KEEP_RECENT).then_some((changed, path, ico))
         })
         .collect();
-    old.sort_by(|a, b| b.0.cmp(&a.0));
+    old.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut kept = 0;
     for (_, path, ico) in old {
         if ico && kept < KEEP_NEWEST {
@@ -1154,6 +1154,7 @@ fn bar_or_default(measured: Option<u32>, light: bool) -> u32 {
 }
 
 /// The colour most of the pixels are, when it is at least a quarter of them (a plain bar, not a picture behind glass).
+#[cfg(any(windows, test))]
 fn most_common(pixels: &[u32]) -> Option<u32> {
     let mut counts = std::collections::HashMap::new();
     for &p in pixels {

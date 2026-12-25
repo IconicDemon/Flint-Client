@@ -261,6 +261,7 @@ fn reask(ended: bool, holds: bool, tries_left: bool) -> Reask {
 
 /// After an Instant Swap or Restart now, the new game is the profile's: Flint notes where its window is from then on (the
 /// game put its window back where the old one was itself, so nothing is placed).
+#[allow(dead_code)] // unused since 1.9.1 (no standby game); deleted in the next version
 pub fn follow_game(pid: Option<u32>, game_dir: &Path) {
     #[cfg(windows)]
     if let Some(pid) = pid {

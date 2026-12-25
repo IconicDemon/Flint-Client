@@ -80,7 +80,7 @@ fn client_jars(game: &Path) -> Vec<PathBuf> {
             (meta.len() > 0).then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), jar))
         })
         .collect();
-    jars.sort_by(|a, b| b.0.cmp(&a.0));
+    jars.sort_by_key(|a| std::cmp::Reverse(a.0));
     jars.into_iter().map(|(_, jar)| jar).collect()
 }
 

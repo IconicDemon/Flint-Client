@@ -92,7 +92,7 @@ public abstract class CustomChat189Mixin implements Chat.Lines {
 		// Under the Right Shift HUD page chat stays hidden: its buttons and tiles sit where chat runs on a small window.
 		// Under Flint's menus with their top bar (Right Shift, Cosmetics, Store, Social) too: no chat line reads through the page
 		// over its rows (fit review 12-22, as on the newer lines); it is back when the menu closes.
-		if (com.flintclient.client.platform.HostScreen.current() instanceof com.flintclient.client.control.rshift.HudPageScreen
+		if (com.flintclient.client.control.rshift.RightShiftMenu.isHudPage(com.flintclient.client.platform.HostScreen.current())
 			|| com.flintclient.client.ui.kit.KitScreen.flintMenuOpen()) {
 			ci.cancel();
 			return;

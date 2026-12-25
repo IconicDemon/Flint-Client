@@ -17,7 +17,7 @@ public interface MenuParent {
 	 * the menu, so it clicks instead of playing the open or close sound (control.sound.MenuSounds).
 	 */
 	static boolean menu(@Nullable Object screen) {
-		return screen instanceof HudPageScreen || screen instanceof ModMenuScreen || screen instanceof WindowScreen
+		return screen instanceof HudPageScreen || screen instanceof ClassicHudScreen || screen instanceof ModMenuScreen || screen instanceof WindowScreen
 			|| screen instanceof DailyRewardsScreen;
 	}
 }

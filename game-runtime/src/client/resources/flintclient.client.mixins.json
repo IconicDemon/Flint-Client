@@ -13,6 +13,7 @@
     "MinecraftSessionAccessor",
     "TitleScreenFlintButtonMixin",
     "PauseScreenFlintStripMixin",
+    "PauseScreenFlintSwitchMixin",
     "control.ClientPackSourceMixin",
     "control.HudMixin",
     "control.KeyMappingAccessor",

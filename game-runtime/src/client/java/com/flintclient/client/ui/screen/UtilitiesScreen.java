@@ -45,7 +45,7 @@ public final class UtilitiesScreen extends FlintPageScreen {
 					() -> dailyReady() ? Component.translatable("flintclient.utilities.ready").getString() : "").pixel("nav_gift"),
 				// The main menu's part sizes, shown live on the menu this page was opened from.
 				new Row("flintclient.utilities.menuSizes", com.flintclient.client.ui.kit.ds.DsIcon.ARROWS_MAXIMIZE,
-					() -> minecraft.gui.setScreen(new MenuSizesScreen(this, parent instanceof FlintTitleScreen menu ? menu : null))),
+					() -> minecraft.gui.setScreen(new MenuSizesScreen(this, parent instanceof FlintTitleScreen || parent instanceof FlintTitleScreenOld ? (com.flintclient.client.compat.TitleScreenBase) parent : null))),
 			}),
 			new Group("flintclient.utilities.group.folders", new Row[] {
 				new Row("flintclient.utilities.gameFolder", com.flintclient.client.ui.kit.ds.DsIcon.FOLDER, () -> open(game)),

@@ -44,6 +44,16 @@ public final class Watermark {
 	/** The gap between the mark and the words (0.5 em) and between Flint and Client (a space), in capital heights. */
 	static final float GAP = 0.72F;
 	static final float SPACE = 0.37F;
+	/**
+	 * The Old logo's lockup (1.0.8, {@link FlintLogo#old}): "FLINT" black capitals and "CLIENT", capitals 1.8 % of the height it
+	 * sizes from, the mark 5 %, 0.6 capitals between them and 0.32 between the words. It keeps every 1.0.9 fix: sized from
+	 * {@link #basisPx} (never huge at a low GUI scale), clear of the buttons, transparent, faded under the pointer.
+	 */
+	static final float OLD_CAP = 0.018F;
+	static final float OLD_MARK = 0.05F;
+	static final float OLD_GAP = 0.6F;
+	static final float OLD_SPACE = 0.32F;
+	static final int OLD_INK_SOFT = 0xC8FFFFFF;
 	/** How far something on the screen must stay from it, GUI units. */
 	static final float CLEARANCE = 3;
 	/** The pointer box: this many GUI units left of the watermark and above it. */
@@ -68,6 +78,8 @@ public final class Watermark {
 	private static final TextLine[][] LETTERS = new TextLine[2][BOLD.length()];
 	private static final TextLine[] CLIENT = new TextLine[2];
 	private static final float[] MADE_AT = {-1, -1};
+	/** Which logo the words were made in ({@link FlintLogo#old}). */
+	private static final boolean[] MADE_OLD = {false, false};
 
 	/** What is on the screen now (GUI units: x0, y0, x1, y1 each), set by the line's hook before {@link #paint}. */
 	private static int[] boxes = new int[64];
@@ -159,12 +171,22 @@ public final class Watermark {
 
 	/** The words' capital height in pixels for a window {@code windowH} pixels tall at size {@code k}. Pure. */
 	static int capPx(int windowH, float k) {
-		return Math.max(1, Math.round(windowH * CAP * k));
+		return Math.max(1, Math.round(windowH * (FlintLogo.old() ? OLD_CAP : CAP) * k));
 	}
 
 	/** The mark's height in pixels. Pure. */
 	static int markPx(int windowH, float k) {
-		return Math.max(1, Math.round(windowH * MARK * k));
+		return Math.max(1, Math.round(windowH * (FlintLogo.old() ? OLD_MARK : MARK) * k));
+	}
+
+	/** The gap between the mark and the words, in capital heights, for the logo picked. */
+	private static float gap() {
+		return FlintLogo.old() ? OLD_GAP : GAP;
+	}
+
+	/** The space between the two words, in capital heights, for the logo picked. */
+	private static float space() {
+		return FlintLogo.old() ? OLD_SPACE : SPACE;
 	}
 
 	/** The margin from the right and bottom edges in pixels. Pure. */
@@ -223,7 +245,7 @@ public final class Watermark {
 				int was = UiFont.begin(pixelFont ? pixelScale(cap) : PixelFace.BY_SIZE);
 				try {
 					prepare(c, level, cap);
-					w += Math.round(cap * GAP) + wordsWidth(c, level, pixelFont ? pixelScale(cap) : 0, cap);
+					w += Math.round(cap * gap()) + wordsWidth(c, level, pixelFont ? pixelScale(cap) : 0, cap);
 					h = Math.max(h, Math.round(flint(level).capHeightPx(c.unitScale())));
 				} finally {
 					UiFont.end(was);
@@ -273,13 +295,13 @@ public final class Watermark {
 		// Transparent (owner 12-21): no pill or panel, the mark and the words straight on Minecraft's dimmed screen, white on
 		// every theme (the screen behind is the game's dark dim, never the theme's cream), no shadow.
 		int ink = INK;
-		int soft = INK_SOFT;
+		int soft = FlintLogo.old() ? OLD_INK_SOFT : INK_SOFT;
 		c.mark(x, cy - markH / 2, markH, (INK >>> 24) / 255.0F);
 		if (!WORDS[pick]) {
 			return;
 		}
 		int cap = capPx(screenH, k);
-		x += MaskAtlas.markWidth(markH) + Math.round(cap * GAP);
+		x += MaskAtlas.markWidth(markH) + Math.round(cap * gap());
 		int ps = pixelFont ? pixelScale(cap) : 0;
 		int was = UiFont.begin(pixelFont ? ps : PixelFace.BY_SIZE);
 		try {
@@ -296,7 +318,7 @@ public final class Watermark {
 				c.text(flint, x, baseline, ink);
 				x += c.width(flint);
 			}
-			x += Math.round(cap * SPACE);
+			x += Math.round(cap * space());
 			c.text(CLIENT[level], x, baseline, soft);
 		} finally {
 			UiFont.end(was);
@@ -313,7 +335,7 @@ public final class Watermark {
 		} else {
 			w += c.width(FLINT[level]);
 		}
-		return w + Math.round(cap * SPACE) + c.width(CLIENT[level]);
+		return w + Math.round(cap * space()) + c.width(CLIENT[level]);
 	}
 
 	/** Minecraft's font at the whole pixel scale whose capitals (7 font pixels) come nearest {@code capPx}, never under 1. Pure. */
@@ -324,16 +346,21 @@ public final class Watermark {
 	/** Makes the words at {@code level} for capitals {@code cap} pixels tall (only when that size changed). */
 	private static void prepare(Canvas c, int level, int cap) {
 		float size = cap / (FACE_CAP * c.unitScale());
-		if (FLINT[level] != null && Math.abs(MADE_AT[level] - size) < 1e-3F) {
+		boolean old = FlintLogo.old();
+		if (FLINT[level] != null && Math.abs(MADE_AT[level] - size) < 1e-3F && MADE_OLD[level] == old) {
 			return;
 		}
 		MADE_AT[level] = size;
-		FontFace heavy = ScaledFont.exact(FlintFonts.UI_HEAVY, size);
-		FLINT[level] = new TextLine(heavy, BOLD, TRACKING);
-		for (int i = 0; i < BOLD.length(); i++) {
-			LETTERS[level][i] = new TextLine(heavy, String.valueOf(BOLD.charAt(i)));
+		MADE_OLD[level] = old;
+		// The logo the player picked ({@link FlintLogo}): the 1.0.9 "Flint Client" or the 1.0.8 "FLINT CLIENT".
+		String bold = FlintLogo.word();
+		float tracking = FlintLogo.tracking();
+		FontFace heavy = ScaledFont.exact(FlintLogo.heavyFace(), size);
+		FLINT[level] = new TextLine(heavy, bold, tracking);
+		for (int i = 0; i < bold.length(); i++) {
+			LETTERS[level][i] = new TextLine(heavy, String.valueOf(bold.charAt(i)));
 		}
-		CLIENT[level] = new TextLine(ScaledFont.exact(FlintFonts.UI, size), "Client", TRACKING);
+		CLIENT[level] = new TextLine(ScaledFont.exact(FlintFonts.UI, size), FlintLogo.second(), tracking);
 	}
 
 	private static TextLine flint(int level) {

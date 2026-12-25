@@ -594,6 +594,7 @@ final class RewardsPage extends Node {
 			case "daily_cap_reached" -> "Today's rewards are all handed out. Come back after the daily reset.";
 			case "disabled" -> "Daily rewards were just switched off. This window updates by itself.";
 			case "store_account_required" -> "Sign in to the Flint Store once with this account first.";
+			case DailyRewards.NO_ANSWER -> "Flint's servers didn't answer, so nothing was claimed. Claim comes back in a moment.";
 			default -> "Flint couldn't give this reward right now. Try again a little later.";
 		};
 	}
@@ -605,6 +606,7 @@ final class RewardsPage extends Node {
 			case "daily_cap_reached" -> "Today's rewards are handed out";
 			case "disabled" -> "Daily rewards were switched off";
 			case "store_account_required" -> "Sign in to the Flint Store first";
+			case DailyRewards.NO_ANSWER -> "Couldn't reach Flint";
 			default -> "Couldn't claim right now";
 		};
 	}

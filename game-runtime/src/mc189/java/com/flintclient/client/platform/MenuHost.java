@@ -255,7 +255,7 @@ public final class MenuHost {
 
 	/** Opens the Right Shift window over {@code parent} (the HUD page), which it returns to. */
 	public static void openWindow(Object parent) {
-		show(new com.flintclient.client.control.rshift.FlintMenu(parent));
+		show(com.flintclient.client.control.rshift.RightShiftMenu.window(parent));
 	}
 
 	/** Minecraft's Options screen, returning to {@code parent}. */
@@ -381,7 +381,35 @@ public final class MenuHost {
 	}
 
 	public static @Nullable Object packsScreen(Object parent) {
-		return new net.minecraft.client.gui.screen.menu.resourcepacks.ResourcePacksScreen((net.minecraft.client.gui.screen.Screen) parent);
+		return new PacksScreen((net.minecraft.client.gui.screen.Screen) parent);
+	}
+
+	/**
+	 * Minecraft's Resource Packs screen with Escape as Done (1.9.1): Minecraft's own Escape closes every screen, so from the
+	 * Library or the HUD page it fell through to the title (or the game) instead of coming back. Done applies the choice and
+	 * returns to the screen it was opened from.
+	 */
+	private static final class PacksScreen extends net.minecraft.client.gui.screen.menu.resourcepacks.ResourcePacksScreen {
+		/** Vanilla's Done button id on this screen. */
+		private static final int DONE = 1;
+
+		PacksScreen(net.minecraft.client.gui.screen.Screen parent) {
+			super(parent);
+		}
+
+		@Override
+		protected void keyPressed(char chr, int key) {
+			if (key == Keyboard.KEY_ESCAPE) {
+				com.flintclient.legacy.mixin.ScreenButtonsAccessor screen = (com.flintclient.legacy.mixin.ScreenButtonsAccessor) (Object) this;
+				for (net.minecraft.client.gui.widget.ButtonWidget button : new ArrayList<>(screen.flint$buttons())) {
+					if (button.id == DONE && button.active) {
+						screen.flint$buttonClicked(button);
+						return;
+					}
+				}
+			}
+			super.keyPressed(chr, key);
+		}
 	}
 
 	/** Opens the game's folder in the system's file browser. */

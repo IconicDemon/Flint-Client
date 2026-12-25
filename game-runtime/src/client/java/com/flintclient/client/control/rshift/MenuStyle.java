@@ -511,6 +511,22 @@ final class MenuStyle {
 		BLOCK_FILL_TOP = BG2;
 		BLOCK_FILL_BOTTOM = bg;
 		BLOCK_HOVER_TOP = HOVER_LIGHT;
+		// Old UI Right Shift menu (1.9.1 "New vs Old"): 1.0.8's colours: green for what is on, a solid accent chip when selected,
+		// green tags. Every fix since (text fit, sizes, contrast of the rest) stays.
+		oldColors = com.flintclient.client.control.LookChoice.isOld(com.flintclient.client.control.LookChoice.Part.RSHIFT);
+		if (oldColors) {
+			SUCCESS = 0xFF2A9328;
+			SUCCESS_TEXT = light ? 0xFF145214 : 0xFF4CC94A;
+			CHIP_SELECTED = a;
+			CHIP_SELECTED_TEXT = ON_ACCENT;
+			CHIP_SELECTED_COUNT = Palette.lerp(a, ON_ACCENT, 0.5F);
+			BADGE = SUCCESS;
+			BADGE_TEXT = TEXT;
+			ENABLED = Palette.over(Palette.withAlpha(SUCCESS, 0.40F), bg);
+			ENABLED_HOVER = Palette.over(Palette.withAlpha(SUCCESS, 0.50F), bg);
+			ENABLED_EDGE = SUCCESS;
+			ENABLED_TEXT = SUCCESS_TEXT;
+		}
 		makeSwitches(a, light);
 		if (glassColors) {
 			glassColors(light, a);
@@ -697,8 +713,10 @@ final class MenuStyle {
 		CHIP_HOVER = soft2;
 		CHIP_EDGE = Palette.withAlpha(TEXT, 0.18F);
 		CHIP_EDGE_HOVER = Palette.withAlpha(TEXT, 0.28F);
-		CHIP_SELECTED = PILL;
-		BADGE = PILL;
+		if (!oldColors) {
+			CHIP_SELECTED = PILL;
+			BADGE = PILL;
+		}
 		VIEW = soft;
 		VIEW_HOVER = soft2;
 		SEARCH = soft;
@@ -1445,9 +1463,13 @@ final class MenuStyle {
 	 * eased between them for a filter being chosen; the pointer deepens the fill and edge a little. 8 design px corners, a 1 px
 	 * edge, flat. Words go on in {@link #chipInk}.
 	 */
+	/** The Old UI Right Shift menu's 1.0.8 colours are on (computeColors): a selected chip is a solid accent block. */
+	static boolean oldColors;
+
 	static void chip(Canvas c, float x, float y, float w, float h, float accent, float hover) {
-		int fill = Palette.lerp(Palette.lerp(CHIP, CHIP_HOVER, hover), Palette.lerp(PILL, PILL_HOVER, hover), accent);
-		int edge = Palette.lerp(Palette.lerp(CHIP_EDGE, CHIP_EDGE_HOVER, hover), PILL_EDGE, accent);
+		int on = oldColors ? CHIP_SELECTED : Palette.lerp(PILL, PILL_HOVER, hover);
+		int fill = Palette.lerp(Palette.lerp(CHIP, CHIP_HOVER, hover), on, accent);
+		int edge = Palette.lerp(Palette.lerp(CHIP_EDGE, CHIP_EDGE_HOVER, hover), oldColors ? CHIP_SELECTED : PILL_EDGE, accent);
 		float rad = Math.min(radius(), h / 2);
 		box(c, x, y, w, h, rad, fill);
 		ring(c, x, y, w, h, rad, Math.max(1, c.px(d(1))), edge);
@@ -1455,7 +1477,7 @@ final class MenuStyle {
 
 	/** A chip's words: grey on the neutral chip (white under the pointer), the accent's text on the accent chip. */
 	static int chipInk(float accent, float hover) {
-		return Palette.lerp(Palette.lerp(CHIP_TEXT, TEXT, hover * 0.6F), CHIP_ACCENT_TEXT, accent);
+		return Palette.lerp(Palette.lerp(CHIP_TEXT, TEXT, hover * 0.6F), oldColors ? CHIP_SELECTED_TEXT : CHIP_ACCENT_TEXT, accent);
 	}
 
 	/**

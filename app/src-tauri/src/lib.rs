@@ -201,6 +201,8 @@ pub fn run() {
             let (setup_began, steps) = (startup::since_start_ms(), timing::Steps::new());
             // Home's season loops are installed beside the app (season.rs).
             if let Ok(resources) = tauri::Manager::path(app).resource_dir() {
+                // The Old UI title background's wallpapers are installed beside the app too (wallpaper.rs).
+                wallpaper::set_resource_dir(resources.clone());
                 season::set_resource_dir(resources);
             }
             let root = data::app_data_root(app.handle());

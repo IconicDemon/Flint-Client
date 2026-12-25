@@ -253,7 +253,7 @@ fn trim_lines(spans: Vec<Span>) -> Vec<Span> {
         if let Some(i) = span.text.rfind('\n') {
             // The text after the newline starts a line.
             let (head, tail) = span.text.split_at(i + 1);
-            let head = head.trim_end_matches(|c| c == ' ' || c == '\n').to_owned() + "\n";
+            let head = head.trim_end_matches([' ', '\n']).to_owned() + "\n";
             let tail = tail.trim_start_matches(' ').to_owned();
             at_line_start = tail.is_empty();
             span.text = head + &tail;
@@ -274,6 +274,7 @@ fn trim_lines(spans: Vec<Span>) -> Vec<Span> {
 }
 
 /// The plain text of the runs (for search and the accessible label).
+#[cfg(test)]
 pub fn plain(spans: &[Span]) -> String {
     spans.iter().map(|s| s.text.as_str()).collect()
 }

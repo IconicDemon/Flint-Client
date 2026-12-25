@@ -450,6 +450,7 @@ impl Joins {
     }
 
     /// The join for `profile`'s game: at once when one waits, else the first put in within `wait`, else none.
+    #[cfg(test)]
     pub async fn wait(&self, profile: &str, wait: Duration) -> Option<Value> {
         self.wait_for(profile, wait, None).await.0
     }

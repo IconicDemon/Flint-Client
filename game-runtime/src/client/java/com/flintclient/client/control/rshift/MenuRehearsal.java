@@ -286,12 +286,27 @@ public final class MenuRehearsal {
 			switch (piece) {
 				case 0 -> aheadVanilla = PauseHost.rehearsalVanilla(true);
 				case 1 -> {
-					HudPageScreen page = new HudPageScreen(null);
-					page.rehearsed();
-					page.rehearseOpen();
+					if (RightShiftMenu.old()) {
+						// The Old Right Shift menu (1.0.8): its HUD page is what Right Shift opens in a world.
+						ClassicHudScreen page = new ClassicHudScreen(null);
+						page.rehearsed();
+						page.rehearseOpen();
+					} else {
+						HudPageScreen page = new HudPageScreen(null);
+						page.rehearsed();
+						page.rehearseOpen();
+					}
 				}
 				default -> {
-					if (Services.readyWindowAhead()) {
+					if (Services.readyWindowAhead() && RightShiftMenu.old()) {
+						// The Old Right Shift menu's window (1.0.8), readied the same way.
+						ModMenuScreen window = new ModMenuScreen(null);
+						window.rehearsed();
+						window.rehearseOpen();
+						if (!window.rehearsalBroken()) {
+							window.rehearseLayout();
+						}
+					} else if (Services.readyWindowAhead()) {
 						// Built, set up and laid out: its fonts are made here (a longer loading frame costs the world nothing), so a
 						// Right Shift the moment the world shows finds them.
 						FlintMenu menu = new FlintMenu(null);
@@ -544,11 +559,23 @@ public final class MenuRehearsal {
 				try {
 					built = switch (screenIndex) {
 						case MENU -> {
+							if (RightShiftMenu.old()) {
+								// The Old Right Shift menu's window (1.0.8).
+								ModMenuScreen window = new ModMenuScreen(null);
+								window.rehearsed();
+								yield window;
+							}
 							FlintMenu menu = new FlintMenu(null);
 							menu.rehearsed();
 							yield menu;
 						}
 						case HUD_PAGE -> {
+							if (RightShiftMenu.old()) {
+								// The Old Right Shift menu's HUD page (1.0.8), what Right Shift opens in a world.
+								ClassicHudScreen page = new ClassicHudScreen(null);
+								page.rehearsed();
+								yield page;
+							}
 							HudPageScreen page = new HudPageScreen(null);
 							page.rehearsed();
 							yield page;
